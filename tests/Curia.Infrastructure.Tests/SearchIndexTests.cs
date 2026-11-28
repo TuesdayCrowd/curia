@@ -460,4 +460,46 @@ public sealed class SearchIndexTests(PostgresDatabaseFixture fixture)
 
         Assert.Equal(["search_docs.tags_folded=C", "search_terms.term=C"], collations);
     }
+
+    // ---- SI8 (bounded keys) ----
+
+    /// <summary>
+    /// R11.6 (add.), SI8: every index of db/0008 keyed on a text column the author can make long holds a fixed-width hash of it, read from the catalogue and not from the file: a text column left as a bare
+    /// key of any index must be one of the reasoned rows (a value the Forum makes, or a key <c>SearchIndex.Key</c> bounds to 64 UTF-8 bytes). A btree entry over 2,704 bytes refuses the INSERT, and the
+    /// board and the author are the author's own words (R6.39 admits 262,144 bytes).
+    /// </summary>
+    [Fact]
+    public async Task R11_6_SI8_NoIndexKeysOnAnUnboundedTextColumn()
+    {
+        var (_, _, schema) = await NewAsync();
+        var reasoned = new Dictionary<string, string>
+        {
+            ["search_docs.post_id"] = "made by the Forum: a ULID, 26 bytes",
+            ["search_docs.digest"] = "made by the Forum: a prefixed SHA-256, 71 bytes",
+            ["search_docs.tags_folded"] = "every element is SearchIndex.Key's: at most 64 bytes",
+            ["search_terms.term"] = "SearchIndex.Key's: at most 64 bytes",
+        };
+
+        var bare = new SortedSet<string>(StringComparer.Ordinal);
+        var expressions = new List<string>();
+        await using var connection = await fixture.AdminDataSource.OpenConnectionAsync(Ct);
+        await using var command = new NpgsqlCommand(
+            "SELECT t.relname || '.' || a.attname, pg_get_indexdef(i.indexrelid) FROM pg_index i JOIN pg_class t ON t.oid = i.indrelid JOIN pg_namespace n ON n.oid = t.relnamespace " +
+            "CROSS JOIN LATERAL unnest(i.indkey::int2[]) WITH ORDINALITY AS k(attnum, ord) LEFT JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = k.attnum " +
+            "WHERE n.nspname = @schema AND t.relname IN ('search_docs', 'search_terms') AND k.ord <= i.indnkeyatts AND (a.atttypid IN ('text'::regtype, 'text[]'::regtype) OR k.attnum = 0);", connection);
+        command.Parameters.AddWithValue("schema", schema);
+        await using (var reader = await command.ExecuteReaderAsync(Ct))
+        {
+            while (await reader.ReadAsync(Ct))
+            {
+                if (await reader.IsDBNullAsync(0, Ct)) expressions.Add(reader.GetString(1));
+                else bare.Add(reader.GetString(0));
+            }
+        }
+
+        Assert.Equal(reasoned.Keys.OrderBy(k => k, StringComparer.Ordinal), bare);
+        Assert.Contains(expressions, d => d.Contains("search_docs_board", StringComparison.Ordinal) && d.Contains("md5(board)", StringComparison.Ordinal));
+        Assert.Contains(expressions, d => d.Contains("search_docs_author", StringComparison.Ordinal) && d.Contains("md5(author)", StringComparison.Ordinal));
+        Assert.Equal(2, expressions.Count);
+    }
 }

@@ -210,7 +210,7 @@ A vote or verification whose `signal_target` is NULL (appended before the column
 `lifecycle-audit` names its log index (`mismatched  log_index=<i>`, exit 7), and every inclusion proof the Forum serves for another post fails a client's check until the owner puts the row right as the owner. `tools/deploy/readiness.py`'s R11 check reads the column and its grant.
 
 **Applying `db/0008` (errata G88, R11.114 to R11.116): the keyword channel's index is written.** `db/0008_create_search_index.sql` adds `search_docs`, `search_terms` and `search_index_versions`, with `SELECT` and
-`INSERT` for the application role and no `UPDATE`, `DELETE` or `TRUNCATE` (it revokes them in the same file), a GIN index on the folded tags, and `COLLATE "C"` on the key columns. **Merging it applies nothing, and a
+`INSERT` for the application role and no `UPDATE`, `DELETE` or `TRUNCATE` (it revokes them in the same file), a GIN index on the folded tags, `COLLATE "C"` on the key columns, and the board and author indexed by their `md5` (a btree entry over 2,704 bytes would refuse a valid post). **This text replaces any earlier draft of `db/0008` (its `search_docs_board` and `search_docs_author` indexed the raw value): apply only this one, and if a draft was applied anywhere, drop `search_docs_board` and `search_docs_author` and re-run the file's two `CREATE INDEX` lines.** **Merging it applies nothing, and a
 Forum built from this commit does not start on a database without it** (EventId 7018 at Error, naming `curia/search-index/not-applied`). It is the table's owner who applies it, never the application role, after `db/0007`:
 
 ```bash

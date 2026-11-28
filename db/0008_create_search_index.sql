@@ -31,8 +31,12 @@ CREATE TABLE IF NOT EXISTS search_docs (
     CONSTRAINT search_docs_pkey PRIMARY KEY (seq, index_version)
 );
 
-CREATE INDEX IF NOT EXISTS search_docs_board   ON search_docs (index_version, board, seq);
-CREATE INDEX IF NOT EXISTS search_docs_author  ON search_docs (index_version, author, seq);
+-- BOUNDED KEYS (R11.6 (add.)). A btree entry over 2,704 bytes refuses the INSERT, and R6.39 admits a 256 KiB board or author that the store has already accepted (the board grammar of R8.85 is the door's;
+-- a row older than the door, and the reconcile of it, meets this index too). So the two author-chosen columns are indexed by their md5 (fixed width, IMMUTABLE, total), and a reader that filters on
+-- one writes `md5(board) = md5(@b) AND board = @b`: the second term is the recheck, a collision costs bloat and never a wrong answer. post_id and digest are made by the Forum (a 26-byte ULID and a
+-- 71-byte prefixed digest), and every key of search_terms and every tags_folded element is SearchIndex.Key's (at most 64 UTF-8 bytes), so those stay bare (a probe at each maximum is in the stage's audit).
+CREATE INDEX IF NOT EXISTS search_docs_board   ON search_docs (index_version, md5(board), seq);
+CREATE INDEX IF NOT EXISTS search_docs_author  ON search_docs (index_version, md5(author), seq);
 CREATE INDEX IF NOT EXISTS search_docs_digest  ON search_docs (index_version, digest);
 CREATE INDEX IF NOT EXISTS search_docs_post_id ON search_docs (index_version, post_id);
 -- Task 0c (item iii): a conjunctive tag filter (@>) is 4.6 ms without it and 0.33 ms with it at 12,000 posts; a btree cannot serve @> at all.

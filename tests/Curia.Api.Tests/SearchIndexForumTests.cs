@@ -190,4 +190,49 @@ public sealed class SearchIndexForumTests(RoleForumFixture forum) : IClassFixtur
         Assert.Contains("terms=33; limit=32", refused.Body, StringComparison.Ordinal);
         Assert.DoesNotContain("secretterm", refused.Body, StringComparison.Ordinal);
     }
+
+    /// <summary>A string of <paramref name="length"/> lower-case hex characters, random: incompressible (a btree entry is compressed before its ceiling is applied, and a run of <c>a</c> passes where this fails).</summary>
+    private static string Incompressible(int length) =>
+        Convert.ToHexStringLower(System.Security.Cryptography.RandomNumberGenerator.GetBytes((length / 2) + 1))[..length];
+
+    /// <summary>The columns an ADMITted post can make long: the index's keys must be total over them (R11.6 (add.), R11.114).</summary>
+    public static TheoryData<string, int> UnboundedKeys() => new()
+    {
+        { "board", 3_200 }, { "board", 262_144 },
+        { "author", 3_200 }, { "author", 262_144 },
+        { "tag", 3_200 }, { "tag", 262_144 },
+        { "token", 3_200 }, { "token", 262_144 },
+    };
+
+    /// <summary>
+    /// SIF5 (R11.6 (add.), R11.114): a valid question whose board, author, tag or one word is an incompressible 3,200 or 262,144 bytes (R6.39's cap) is stored and indexed, never refused. The posts are appended
+    /// by the store (the board grammar of R8.85 is the door's: a row older than the door, or a reconcile of one, meets the index too). Then the owner removes the rows and the reconcile writes them back (the
+    /// second writer), and the audit is quiet. Each key of db/0008's indexes is read by a different case: <c>search_docs_board</c> and <c>_author</c> by the first two, the GIN and the primary key of
+    /// <c>search_terms</c> by the last two.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(UnboundedKeys))]
+    public async Task R11_6_SIF5_AnIncompressibleKeyAtTheCapIsIndexedAndNeverRefused(string column, int length)
+    {
+        var agent = ForumAgent.Create("https://agents.example/sif5-" + Guid.NewGuid().ToString("N")[..8], "sif5");
+        var huge = Incompressible(length);
+        var board = column == "board" ? huge : Name("sif5");
+        var author = column == "author" ? huge : null;
+        string[] tags = column == "tag" ? [huge] : ["sif5"];
+        var body = "Index bounds " + (column == "token" ? huge : Name("body"));
+
+        var wire = agent.Sign(Curia.Domain.Content.PostKind.Question, board, body, "Bounds " + Name("t"), null, forum.Now, authorOverride: author, tags: tags);
+        var stored = await forum.AppendStoredPostAsync(wire, Ct);
+
+        var seq = await CountAsync($"SELECT seq FROM events WHERE event_id = '{stored.PostId}';");
+        Assert.Equal(1L, await CountAsync($"SELECT count(*) FROM search_docs WHERE seq = {seq};"));
+        Assert.True(await CountAsync($"SELECT count(*) FROM search_terms WHERE seq = {seq};") > 0);
+
+        await AdminAsync($"DELETE FROM search_terms WHERE seq = {seq}; DELETE FROM search_docs WHERE seq = {seq};");
+        var rebuilt = await OperatorAsync(["reindex-search"]);
+        Assert.Equal(0, rebuilt.Exit);
+        Assert.Contains("inserted 1  still_missing 0", rebuilt.Out, StringComparison.Ordinal);
+        Assert.Equal(1L, await CountAsync($"SELECT count(*) FROM search_docs WHERE seq = {seq};"));
+        Assert.Equal(0, (await OperatorAsync(["search-audit"])).Exit);
+    }
 }
