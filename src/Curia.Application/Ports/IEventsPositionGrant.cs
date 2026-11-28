@@ -18,4 +18,11 @@ public interface IEventsPositionGrant
     /// store that could not be asked.
     /// </summary>
     Task<Result<bool>> RoleCanWriteLeafAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Errata G87, fifth part, R11.117: the indexes a read clause names (<see cref="Curia.Application.Reads.ReadClause.ReadIndexes"/>) that this database does not hold, each by name. Empty means every one is there. A Forum
+    /// without one is correct and reads without its bound, so the answer is said at every start and never refuses it. A failed result is a store that could not be asked; the default (a fake) names none.
+    /// </summary>
+    Task<Result<IReadOnlyList<string>>> MissingReadIndexesAsync(IReadOnlyList<string> indexes, CancellationToken cancellationToken = default) =>
+        Task.FromResult(Result<IReadOnlyList<string>>.Ok([]));
 }

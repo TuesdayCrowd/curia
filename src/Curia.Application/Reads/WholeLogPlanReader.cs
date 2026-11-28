@@ -36,6 +36,9 @@ public static class WholeLogPlanReader
 
         var chosen = new SortedDictionary<int, PositionedEvent>();
         var scope = new ScopeBuilder();
+
+        // The closures one clause needs (a thread's members, the posts' streams of some authors), made once per call and dropped with it: nothing here outlives the plan.
+        var memo = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
         foreach (var stage in plan.Stages)
         {
             var clauses = stage([.. chosen.Values.Select(r => r.Event)]);
@@ -43,29 +46,114 @@ public static class WholeLogPlanReader
             {
                 scope.Note(clause);
                 for (var i = 0; i < log.Count; i++)
-                    if (Matches(clause, log[i]))
+                    if (Matches(clause, log[i], log, memo))
                         chosen[i] = new PositionedEvent(i, log[i]);
             }
         }
 
-        return new LogSlice([.. chosen.Values], log.Count == 0 ? EventSequence.Zero : log[^1].Seq, scope.Build());
+        LeafRead? leaves = null;
+        if (plan.Leaves)
+        {
+            var built = ImmutableArray.CreateBuilder<ImmutableArray<byte>>(log.Count);
+            var recomputed = 0;
+            string? unhashable = null;
+            foreach (var row in log)
+            {
+                if (LogEntries.Unprefixed(row.StoredLeafHash) is { } stored) built.Add(stored);
+                else
+                {
+                    if (!LogLeaf.Hash(row).TryGetValue(out var hashed, out var failure))
+                    {
+                        unhashable = failure!.Type;
+                        break;
+                    }
+
+                    built.Add(hashed);
+                    recomputed++;
+                }
+            }
+
+            leaves = unhashable is null ? new LeafRead(built.MoveToImmutable(), recomputed) : new LeafRead([], recomputed, unhashable);
+        }
+
+        return new LogSlice([.. chosen.Values], log.Count == 0 ? EventSequence.Zero : log[^1].Seq, scope.Build(chosen.Values.Select(r => r.Event)), leaves);
     }
 
-    private static bool Matches(ReadClause clause, AppendedEvent e)
+    private static bool Matches(ReadClause clause, AppendedEvent e, IReadOnlyList<AppendedEvent> log, Dictionary<string, HashSet<string>> memo)
     {
         var type = e.Event.Type.Value;
         return clause.Match(
             ids => ids.Contains(e.AggregateId.Value, StringComparer.Ordinal),
             () => type is LogEntries.KeyType or LogEntries.DeclarationKeyType or LogEntries.OperatorKeyType,
-            actor => type == PostProjector.PostAcceptedType && e.Event.Actor is { } a && a.Value == actor,
+            actors => type == PostProjector.PostAcceptedType && e.Event.Actor is { } a && actors.Contains(a.Value, StringComparer.Ordinal),
             actor => type == AcceptanceProjector.AnswerAcceptedType && e.Event.Actor is { } a && a.Value == actor,
             (member, values) => type == PostProjector.PostAcceptedType && PayloadValue(member, e) is { } v && values.Contains(v, StringComparer.Ordinal),
             ids => ids.Contains(e.Event.Id.Value, StringComparer.Ordinal),
             () => type == FlagProjector.FlagRaisedType,
             kid => type is AgentStandingProjector.EnrolledType or AgentStandingProjector.KeyBoundType or LifecycleAppendGuard.KeyRetiredType
                 && e.Event.Payload is JsonValue.Object o
-                && o.Members.Any(m => m.Key == AgentStandingProjector.KeyIdField && m.Value is JsonValue.String s && s.Value == kid));
+                && o.Members.Any(m => m.Key == AgentStandingProjector.KeyIdField && m.Value is JsonValue.String s && s.Value == kid),
+            roots => type == PostProjector.PostAcceptedType && InThreads(roots, log, e, memo),
+            () => type == LogEntries.HeadType,
+            actors => InPostStreams(actors, log, e, memo));
     }
+
+    /// <summary>
+    /// Whether <paramref name="e"/> is in the descendant closure by <c>parent</c> of any of <paramref name="roots"/>, over <paramref name="log"/>: the reference of <c>ThreadOf</c>, computed from payloads
+    /// and never from an index. The closure is a set (a cycle ends).
+    /// </summary>
+    private static bool InThreads(IReadOnlyList<string> roots, IReadOnlyList<AppendedEvent> log, AppendedEvent e, Dictionary<string, HashSet<string>> closure)
+    {
+        var key = string.Join('\u001f', roots);
+        lock (closure)
+        {
+            if (!closure.TryGetValue(key, out var members))
+            {
+                var childrenOf = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+                foreach (var row in log)
+                {
+                    if (row.Event.Type.Value != PostProjector.PostAcceptedType) continue;
+                    if (PayloadValue(ReadClause.PayloadMember.Parent, row) is not { } parent) continue;
+                    if (PayloadText(row, "post_id") is not { } id) continue;
+                    if (!childrenOf.TryGetValue(parent, out var list)) childrenOf[parent] = list = [];
+                    list.Add(id);
+                }
+
+                members = new HashSet<string>(StringComparer.Ordinal);
+                var queue = new Queue<string>(roots);
+                while (queue.Count > 0)
+                    if (childrenOf.TryGetValue(queue.Dequeue(), out var kids))
+                        foreach (var kid in kids)
+                            if (members.Add(kid)) queue.Enqueue(kid);
+
+                closure[key] = members;
+            }
+
+            return PayloadText(e, "post_id") is { } post && members.Contains(post);
+        }
+    }
+
+
+    /// <summary>Whether <paramref name="e"/> is a row of the stream of a post one of <paramref name="actors"/> wrote (the reference of <c>PostStreamsBy</c>).</summary>
+    private static bool InPostStreams(IReadOnlyList<string> actors, IReadOnlyList<AppendedEvent> log, AppendedEvent e, Dictionary<string, HashSet<string>> cache)
+    {
+        var key = "streams\u001f" + string.Join('\u001f', actors);
+        lock (cache)
+        {
+            if (!cache.TryGetValue(key, out var streams))
+            {
+                streams = new HashSet<string>(
+                    log.Where(r => r.Event.Type.Value == PostProjector.PostAcceptedType && r.Event.Actor is { } a && actors.Contains(a.Value, StringComparer.Ordinal)).Select(r => r.AggregateId.Value),
+                    StringComparer.Ordinal);
+                cache[key] = streams;
+            }
+
+            return streams.Contains(e.AggregateId.Value);
+        }
+    }
+
+    private static string? PayloadText(AppendedEvent e, string name) =>
+        e.Event.Payload is JsonValue.Object o && o.Members.FirstOrDefault(m => m.Key == name).Value is JsonValue.String s ? s.Value : null;
 
     /// <summary>What a payload clause compares: the post's <c>digest</c>, or the <c>target</c> of a vote's or verification's signed envelope (null for a post of another kind).</summary>
     private static string? PayloadValue(ReadClause.PayloadMember member, AppendedEvent e)
@@ -78,6 +166,10 @@ public static class WholeLogPlanReader
         {
             case ReadClause.PayloadMember.Digest:
                 return Text(payload, "digest");
+            case ReadClause.PayloadMember.Parent:
+                return Text(payload, "parent");
+            case ReadClause.PayloadMember.Board:
+                return Text(payload, "board");
             case ReadClause.PayloadMember.SignalTarget:
                 if (Text(payload, "kind") is not ("vote" or "verification")) return null;
                 if (Text(payload, "canonical") is not { } canonical) return null;
@@ -98,8 +190,13 @@ public sealed class ScopeBuilder
     private readonly HashSet<string> _digests = new(StringComparer.Ordinal);
     private readonly HashSet<string> _signalTargets = new(StringComparer.Ordinal);
     private readonly HashSet<string> _flagEvents = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _parents = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _boards = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _threads = new(StringComparer.Ordinal);
     private bool _keys;
     private bool _legacyFlags;
+    private bool _heads;
+    private readonly HashSet<string> _postStreamActors = new(StringComparer.Ordinal);
 
     /// <summary>Notes what <paramref name="clause"/> reads.</summary>
     public void Note(ReadClause clause)
@@ -109,18 +206,44 @@ public sealed class ScopeBuilder
         clause.Match(
             ids => { _aggregates.UnionWith(ids); return 0; },
             () => { _keys = true; return 0; },
-            actor => { _postActors.Add(actor); return 0; },
+            actors => { _postActors.UnionWith(actors); return 0; },
             actor => { _acceptanceActors.Add(actor); return 0; },
             (member, values) =>
             {
-                (member == ReadClause.PayloadMember.Digest ? _digests : _signalTargets).UnionWith(values);
+                switch (member)
+                {
+                    case ReadClause.PayloadMember.Digest: _digests.UnionWith(values); break;
+                    case ReadClause.PayloadMember.SignalTarget: _signalTargets.UnionWith(values); break;
+                    case ReadClause.PayloadMember.Parent: _parents.UnionWith(values); break;
+                    case ReadClause.PayloadMember.Board: _boards.UnionWith(values); break;
+                    default: throw new ArgumentOutOfRangeException(nameof(member), member, "Not a payload member");
+                }
+
                 return 0;
             },
             ids => { _flagEvents.UnionWith(ids); return 0; },
             () => { _legacyFlags = true; return 0; },
-            _ => 0);
+            _ => 0,
+            roots => { _threads.UnionWith(roots); _parents.UnionWith(roots); return 0; },
+            () => { _heads = true; return 0; },
+            actors => { _postStreamActors.UnionWith(actors); _postActors.UnionWith(actors); return 0; });
+    }
+
+    /// <summary>
+    /// The scope of what was noted, once the rows are known: the stream of every post a <see cref="ReadClause.PostStreamsBy"/> actor wrote was read whole, so each such post's id is an aggregate the read covers.
+    /// </summary>
+    public ReadScope Build(IEnumerable<AppendedEvent> rows)
+    {
+        ArgumentNullException.ThrowIfNull(rows);
+
+        if (_postStreamActors.Count > 0)
+            foreach (var row in rows)
+                if (row.Event.Type.Value == PostProjector.PostAcceptedType && row.Event.Actor is { } a && _postStreamActors.Contains(a.Value))
+                    _aggregates.Add(row.AggregateId.Value);
+
+        return Build();
     }
 
     /// <summary>The scope of what was noted.</summary>
-    public ReadScope Build() => new(_aggregates, _keys, _postActors, _acceptanceActors, _digests, _signalTargets, _flagEvents, _legacyFlags);
+    public ReadScope Build() => new(_aggregates, _keys, _postActors, _acceptanceActors, _digests, _signalTargets, _flagEvents, _legacyFlags, _parents, _boards, _threads, _heads);
 }

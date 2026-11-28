@@ -25,6 +25,28 @@ public sealed record SignedHead(
     string Signature,
     JsonValue.Object Document);
 
+/// <summary>
+/// What a response that serves a post asks of the Acta (R6.18): the leaf index of an event, the tree size, the signed heads, and an inclusion proof. The whole-log <see cref="ActaLog"/> is one
+/// and the page's (<c>PageActa</c>, built from the leaves of a read plan: errata G87, fifth part) is the other, so a route says what it needs and not which fold made it.
+/// </summary>
+public interface IActaView
+{
+    /// <summary>The leaf count of the tree (the log's length).</summary>
+    long TreeSize { get; }
+
+    /// <summary>Every signed head in the log, in log order.</summary>
+    ImmutableArray<SignedHead> Heads { get; }
+
+    /// <summary>The latest signed head, or null before the operator has signed one.</summary>
+    SignedHead? LatestHead { get; }
+
+    /// <summary>The leaf index of the event with this event id, or null when the view holds none.</summary>
+    long? IndexOf(string eventId);
+
+    /// <summary>The audit path for leaf <paramref name="index"/> in the tree of the first <paramref name="treeSize"/> leaves; null when it is no leaf of that tree.</summary>
+    InclusionProof? Inclusion(long index, long treeSize);
+}
+
 /// <summary>A log signing key as published to the log (R6.50). Never retired here: R12.16's history is append-only.</summary>
 public sealed record LogKey(long LogIndex, string Kid, JsonValue.Object Jwk, string ValidFrom);
 
@@ -76,7 +98,7 @@ public sealed record ConsistencyProof(
 /// which events became visible; otherwise a tree folded during a race could change under a head
 /// that had already been signed.</para>
 /// </summary>
-public sealed class ActaLog
+public sealed class ActaLog : IActaView
 {
     private ActaLog(
         IReadOnlyList<AppendedEvent> events,
@@ -317,7 +339,7 @@ public sealed class ActaLog
             recomputed));
     }
 
-    private static Result<SignedHead> ReadHead(long logIndex, JsonValue payload)
+    internal static Result<SignedHead> ReadHead(long logIndex, JsonValue payload)
     {
         if (payload is not JsonValue.Object o
             || Member(o, LogEntries.HeadMember) is not JsonValue.Object head

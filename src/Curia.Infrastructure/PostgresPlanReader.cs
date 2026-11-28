@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Data;
 using System.Diagnostics.CodeAnalysis;
 using Curia.Application.Credentials;
@@ -34,11 +35,20 @@ internal static class PostgresPlanReader
         return clause.Match<(string, NpgsqlParameter?)>(
             ids => ($"{select}aggregate_id = ANY(@p);", Array("p", ids)),
             () => ($"{select}event_type = ANY(@p);", Array("p", keyTypes)),
-            actor => ($"{select}event_type = '{PostProjector.PostAcceptedType}' AND actor_id = @p;", Text("p", actor)),
+            actors => ($"{select}event_type = '{PostProjector.PostAcceptedType}' AND {ActorIn};", Array("p", Storable(actors))),
             actor => ($"{select}event_type = '{AcceptanceProjector.AnswerAcceptedType}' AND actor_id = @p;", Text("p", actor)),
             (member, values) => member switch
             {
-                ReadClause.PayloadMember.Digest => ($"{select}event_type = '{PostProjector.PostAcceptedType}' AND (payload->>'digest') = ANY(@p);", Array("p", values)),
+                ReadClause.PayloadMember.Digest => ($"{select}event_type = '{PostProjector.PostAcceptedType}' AND (payload->>'digest') = ANY(@p);", Array("p", Storable(values))),
+
+                // db/0009 (R11.6 (add.), second): the key is md5 of the member, bounded whatever the author wrote; the second term is the recheck, so a collision costs a row fetched and discarded.
+                // The hashes are made by the database (md5 of the same text, in the database's own encoding) and never by this process.
+                ReadClause.PayloadMember.Parent => (
+                    $"{select}event_type = '{PostProjector.PostAcceptedType}' AND payload->>'parent' IS NOT NULL AND md5(payload->>'parent') = ANY(ARRAY(SELECT md5(v) FROM unnest(@p) v)) AND payload->>'parent' = ANY(@p);",
+                    Array("p", Storable(values))),
+                ReadClause.PayloadMember.Board => (
+                    $"{select}event_type = '{PostProjector.PostAcceptedType}' AND md5(payload->>'board') = ANY(ARRAY(SELECT md5(v) FROM unnest(@p) v)) AND payload->>'board' = ANY(@p);",
+                    Array("p", Storable(values))),
                 ReadClause.PayloadMember.SignalTarget => (
                     // R11.6 (add.): the column the append wrote from the signed envelope, never SQL over the canonical text; the partial index's predicate is implied by the equality.
                     $"{select}event_type = '{PostProjector.PostAcceptedType}' AND signal_target = ANY(@p);",
@@ -47,7 +57,37 @@ internal static class PostgresPlanReader
             },
             ids => ($"{select}event_id = ANY(@p);", Array("p", ids)),
             () => ($"{select}event_type = '{FlagProjector.FlagRaisedType}';", null),
-            kid => ($"{select}event_type = ANY(@types) AND payload->>'kid' = @p;", Text("p", kid)));
+            kid => ($"{select}event_type = ANY(@types) AND payload->>'kid' = @p;", Text("p", kid)),
+            roots => (
+                // The descendant closure by parent, as one statement over events_post_parent. UNION (not UNION ALL) is set semantics: a cycle in a log a credential holder forged ends.
+                $"WITH RECURSIVE thread(seq, pid) AS (SELECT e.seq, e.payload->>'post_id' FROM {table} e WHERE e.seq > 0 AND e.event_type = '{PostProjector.PostAcceptedType}' AND e.payload->>'parent' IS NOT NULL "
+                + "AND md5(e.payload->>'parent') = ANY(ARRAY(SELECT md5(v) FROM unnest(@p) v)) AND e.payload->>'parent' = ANY(@p) "
+                + $"UNION SELECT c.seq, c.payload->>'post_id' FROM thread t JOIN {table} c ON c.event_type = '{PostProjector.PostAcceptedType}' AND c.payload->>'parent' IS NOT NULL "
+                + "AND md5(c.payload->>'parent') = md5(t.pid) AND c.payload->>'parent' = t.pid) "
+                + $"SELECT {columns} FROM {table} WHERE seq > 0 AND seq IN (SELECT seq FROM thread);",
+                Array("p", Storable(roots))),
+            () => ($"{select}event_type = '{LogEntries.HeadType}';", null),
+            actors => (
+                $"{select}aggregate_id IN (SELECT aggregate_id FROM {table} WHERE seq > 0 AND event_type = '{PostProjector.PostAcceptedType}' AND {ActorIn});",
+                Array("p", Storable(actors))));
+    }
+
+    /// <summary>The actor predicate of the posts of a list of actors: md5 of the column (db/0009's <c>events_post_actor</c>, bounded whatever the author wrote) with an equality recheck.</summary>
+    private const string ActorIn = "md5(actor_id) = ANY(ARRAY(SELECT md5(v) FROM unnest(@p) v)) AND actor_id = ANY(@p)";
+
+    /// <summary>The values a <c>jsonb</c> member could hold and a <c>text</c> parameter can carry: one with U+0000 or an unpaired surrogate matches no row, because no row can hold it.</summary>
+    private static string[] Storable(IEnumerable<string> values) =>
+        [.. values.Where(v => !v.Contains('\0', StringComparison.Ordinal) && IsWellFormed(v))];
+
+    private static bool IsWellFormed(string value)
+    {
+        for (var i = 0; i < value.Length; i++)
+        {
+            if (char.IsHighSurrogate(value[i]) && i + 1 < value.Length && char.IsLowSurrogate(value[i + 1])) i++;
+            else if (char.IsSurrogate(value[i])) return false;
+        }
+
+        return true;
     }
 
     /// <summary>The lifecycle types the kid clause's statement binds as <c>@types</c>.</summary>
@@ -94,16 +134,80 @@ internal static class PostgresPlanReader
                 }
             }
 
-            var rows = await Positioned(chosen.Values, connection, transaction, table, cancellationToken).ConfigureAwait(false);
+            LeafRead? leaves = null;
+            IReadOnlyList<PositionedEvent> rows;
+            if (plan.Leaves)
+            {
+                // One index-only pass over events_seq_leaf_hash gives every leaf in seq order, and the row's R6.47 index is its place in that very list, in this very snapshot: the window pass over
+                // the primary key that every other read makes is not made again.
+                var (read, seqs) = await ReadLeavesAsync(connection, transaction, table, highWater, cancellationToken).ConfigureAwait(false);
+                leaves = read;
+                var place = new Dictionary<long, long>(seqs.Length);
+                for (var i = 0; i < seqs.Length; i++) place[seqs[i]] = i;
+                rows = [.. chosen.Values.Select(r => new PositionedEvent(place[r.Seq.Value], r))];
+            }
+            else
+            {
+                rows = await Positioned(chosen.Values, connection, transaction, table, cancellationToken).ConfigureAwait(false);
+            }
+
             await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
 
-            return new LogSlice(rows, EventSequence.From(highWater).Match(v => v, e => throw new InvalidOperationException($"Corrupt events.seq: {e.Title}")), scope.Build());
+            return new LogSlice(rows, EventSequence.From(highWater).Match(v => v, e => throw new InvalidOperationException($"Corrupt events.seq: {e.Title}")), scope.Build(chosen.Values), leaves);
         }
         catch (Exception e) when (PostgresStoreFaults.IsStoreFault(e, cancellationToken))
         {
             // R11.71: a fault of the store is thrown, never returned as an empty slice.
             throw PostgresStoreFaults.Unreadable(e);
         }
+    }
+
+    /// <summary>The statement the leaves are read by: index-only over <c>events_seq_leaf_hash</c> (db/0007), which the planner's own plan is read for.</summary>
+    internal static string LeafStatement(string table) => $"SELECT seq, leaf_hash FROM {table} WHERE seq > 0 AND seq <= @max ORDER BY seq;";
+
+    /// <summary>
+    /// The leaf of every row of the log up to <paramref name="highWater"/> in <c>seq</c> order, read from <c>events_seq_leaf_hash</c> without the heap, and the <c>seq</c> of each. A row whose column is
+    /// NULL (older than db/0007) is read whole by its primary key and hashed, and counted.
+    /// </summary>
+    [SuppressMessage("Security", "CA2100:Review SQL queries for security vulnerabilities", Justification = "The only interpolated text is the table name computed once in the store's constructor.")]
+    [SuppressMessage("Reliability", "CA2007:Consider calling ConfigureAwait on the awaited task", Justification = "`await using`'s compiler-generated DisposeAsync awaits have no call site to attach one to.")]
+    private static async Task<(LeafRead Leaves, long[] Seqs)> ReadLeavesAsync(
+        NpgsqlConnection connection, NpgsqlTransaction transaction, string table, long highWater, CancellationToken cancellationToken)
+    {
+        var leaves = new List<ImmutableArray<byte>?>();
+        var seqs = new List<long>();
+        await using (var command = new NpgsqlCommand(LeafStatement(table), connection, transaction))
+        {
+            command.Parameters.Add(new NpgsqlParameter("max", NpgsqlDbType.Bigint) { Value = highWater });
+            await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+            while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+            {
+                seqs.Add(reader.GetInt64(0));
+                leaves.Add(await reader.IsDBNullAsync(1, cancellationToken).ConfigureAwait(false) ? null : [.. await reader.GetFieldValueAsync<byte[]>(1, cancellationToken).ConfigureAwait(false)]);
+            }
+        }
+
+        var recomputed = 0;
+        var missing = Enumerable.Range(0, leaves.Count).Where(i => leaves[i] is null || leaves[i]!.Value.Length != 32).Select(i => seqs[i]).ToArray();
+        if (missing.Length > 0)
+        {
+            await using var command = new NpgsqlCommand($"SELECT {PostgresEventStore.SelectColumns} FROM {table} WHERE seq = ANY(@seqs);", connection, transaction);
+            command.Parameters.Add(new NpgsqlParameter("seqs", NpgsqlDbType.Array | NpgsqlDbType.Bigint) { Value = missing });
+            await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+            var slot = new Dictionary<long, int>();
+            for (var i = 0; i < seqs.Count; i++) slot[seqs[i]] = i;
+            while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+            {
+                var row = PostgresEventStore.MapRow(reader);
+                if (!LogLeaf.Hash(row).TryGetValue(out var hashed, out var failure))
+                    return (new LeafRead([], recomputed, failure!.Type), [.. seqs]);
+
+                leaves[slot[row.Seq.Value]] = hashed;
+                recomputed++;
+            }
+        }
+
+        return (new LeafRead([.. leaves.Select(l => l!.Value)], recomputed), [.. seqs]);
     }
 
     /// <summary>The rows with their R6.47 indices: one window over the primary key up to the greatest <c>seq</c> chosen, filtered to the chosen rows.</summary>
@@ -131,12 +235,15 @@ internal static class PostgresPlanReader
     private static bool IsEmpty(ReadClause clause) => clause.Match(
         ids => ids.Count == 0,
         () => false,
+        actors => actors.Count == 0,
         _ => false,
-        _ => false,
-        (_, values) => values.Count == 0,
+        (member, values) => member is ReadClause.PayloadMember.Parent or ReadClause.PayloadMember.Board ? Storable(values).Length == 0 : values.Count == 0,
         ids => ids.Count == 0,
         () => false,
-        _ => false);
+        _ => false,
+        roots => Storable(roots).Length == 0,
+        () => false,
+        actors => actors.Count == 0);
 
     private static NpgsqlParameter Text(string name, string value) => new(name, NpgsqlDbType.Text) { Value = value };
 

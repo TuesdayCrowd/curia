@@ -345,8 +345,9 @@ public sealed class OperatorActsRequestCostTests(ForumFixture forum) : IClassFix
         Assert.Equal(baselineSaid, grownSaid);
 
         // Errata G87 (R11.113, RC11): a class A request (the token, an enrolment) decides from the caller's own rows, so the operator acts of other agents are not rows it reads and it verifies none of
-        // them: the three more genuine acts cost it nothing. The routes that fold the corpus still verify each act row once.
-        var expected = route is "POST /oauth/token" or "POST /v1/agents (re-announcement)" ? 0 : 3;
+        // them: the three more genuine acts cost it nothing. The routes that fold the corpus (search, the ask) still verify each act row once.
+        // Errata G87, fifth part (class B): a post's page is decided from its own rows and its authors', so a post served here verifies none of another agent's act either.
+        var expected = route is "POST /oauth/token" or "POST /v1/agents (re-announcement)" or "GET /v1/posts/{id}" ? 0 : 3;
         WholeText.Same($"{expected} more verifications", $"{grown - baseline} more verifications");
     }
 }

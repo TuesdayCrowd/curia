@@ -18,7 +18,7 @@ public sealed partial class ReadSetsTableTests(ForumFixture forum) : IClassFixtu
     private static readonly string[] Classes = ["A", "B", "C", "W", "A+B", "A+C", "-"];
 
     // The vocabulary a class A read set is written in: the notation's own terms, and the words that join them.
-    private static readonly string[] Vocabulary = ["S(a)", "K", "P(a)", "M(P)", "R", "G", "A(a)", "F", "D(p)"];
+    private static readonly string[] Vocabulary = ["S(a)", "K", "P(a)", "M(P)", "R", "G", "A(a)", "F", "D(p)", "D(answer)", "D(r)", "U(a)", "X(d)", "Corr(a)", "Corr(author)", "Ch(p)", "T(r)", "B(b)", "H", "L"];
 
     [GeneratedRegex(@"^\|\s*`(?<route>[^`]+)`\s*\|\s*(?<class>[A-Z+\-]+)\s*\|\s*(?<set>.*?)\s*\|\s*$", RegexOptions.CultureInvariant)]
     private static partial Regex Row();
@@ -69,17 +69,17 @@ public sealed partial class ReadSetsTableTests(ForumFixture forum) : IClassFixtu
     }
 
     [Fact]
-    public void RC14_AClassARowIsWrittenInTheNotationAndNamesNoWholeRead()
+    public void RC14_AClassABOrAPlusBRowIsWrittenInTheNotationAndNamesNoWholeRead()
     {
         var problems = new List<string>();
         foreach (var (route, (cls, set)) in Published())
         {
             if (!Classes.Contains(cls)) problems.Add($"{route}: class {cls} is none of {string.Join(", ", Classes)}");
-            if (cls != "A") continue;
+            if (cls is not ("A" or "B" or "A+B")) continue;
 
             // Every term of the read set is one of the notation's, so a class A route says which rows it reads; "the log, whole" is no class A read.
-            if (set.Contains("whole", StringComparison.OrdinalIgnoreCase)) problems.Add($"{route}: class A names a whole read: {set}");
-            if (!Vocabulary.Any(v => set.Contains('`' + v + '`', StringComparison.Ordinal))) problems.Add($"{route}: class A names no term of the notation: {set}");
+            if (set.Contains("whole", StringComparison.OrdinalIgnoreCase)) problems.Add($"{route}: class {cls} names a whole read: {set}");
+            if (!Vocabulary.Any(v => set.Contains('`' + v + '`', StringComparison.Ordinal))) problems.Add($"{route}: class {cls} names no term of the notation: {set}");
         }
 
         Assert.True(problems.Count == 0, string.Join("; ", problems));

@@ -36,12 +36,7 @@ public sealed partial class StoreFaultEdgeTests(FaultableForumFixture forum) : I
     private static readonly (int Line, string Route, string Variant)[] Sites =
     [
         (883, "POST /v1/posts", "question"),
-        (1554, "GET /v1/posts/{postId}", "plain"),
-        (1664, "POST /v1/posts/batch", "plain"),
-        (1700, "GET /v1/threads/{rootPostId}", "plain"),
-        (1745, "GET /v1/boards/{board}/posts", "plain"),
         (1971, "GET /v1/boards", "plain"),
-        (1939, "POST /v1/posts/{postId}/accept", "plain"),
         (2280, "GET /v1/search", "plain"),
         (2427, "GET /v1/inbox", "plain"),
     ];
@@ -55,6 +50,13 @@ public sealed partial class StoreFaultEdgeTests(FaultableForumFixture forum) : I
         ("POST /v1/posts/{postId}/flags", "plain"),
         ("GET /v1/flags", "plain"),
         ("POST /v1/agents/{id}/keys", "plain"),
+
+        // Errata G87, fifth part: the serving routes and the target of an acceptance read a plan too.
+        ("GET /v1/posts/{postId}", "plain"),
+        ("POST /v1/posts/batch", "plain"),
+        ("GET /v1/threads/{rootPostId}", "plain"),
+        ("GET /v1/boards/{board}/posts", "plain"),
+        ("POST /v1/posts/{postId}/accept", "plain"),
     ];
 
     /// <summary>

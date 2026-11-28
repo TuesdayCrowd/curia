@@ -2003,10 +2003,14 @@ public static class ForumEndpoints
         if (PostReadQueryParameters.CheckPosts(http.Query.Keys) is { } unknownName)
             return Problem(StatusCodes.Status400BadRequest, unknownName);
 
-        var log = await ReadEventsAsync(events, cancellationToken).ConfigureAwait(false);
-        var verified = VerifierOf(http).OfLog(log);
-        var servable = Servable(verified);
-        var posts = PostProjector.Fold(log);
+        // Errata G87, fifth part (R9.73): the post is decided from the rows of its own page, read in one plan and one snapshot: its stream and its author's, the author's posts (its corrections), its signals
+        // and, for a question, its answers. An id that is no post id names no post and is answered without a read, as any unknown post is.
+        var page = PostId.Parse(postId, "post_id").TryGetValue(out var id, out _)
+            ? await ServedPageRead.OfPostAsync(events, VerifierOf(http), id!, withActa: true, cancellationToken).ConfigureAwait(false)
+            : null;
+        var context = page?.Context;
+        var posts = context?.Posts ?? [];
+        var servable = context?.Servable ?? (static _ => false);
         var post = ServedPost(posts, servable, postId);
 
         // R9.42 (errata G41): a post that exists and is not served is answered "withheld", and an id no post bears
@@ -2035,13 +2039,11 @@ public static class ForumEndpoints
         if (!MarkingFrom(http).TryGetValue(out var marking, out var markingError))
             return Problem(StatusCodes.Status400BadRequest, markingError!);
 
-        var standings = verified.Standings();
-        var disputed = DisputedPosts.Fold(verified, posts);
         var representation = JsonSerializer.SerializeToUtf8Bytes(
             ToResponse(
-                post, standings, marking, ReaderContractUrl(http),
-                AcceptedAnswerIndex.Fold(log, posts, servable), VerificationProjector.Fold(posts, standings, servable, disputed), disputed,
-                CorrectionIndex.Fold(posts, servable), ActaOf(log)),
+                post, context!.Standings, marking, ReaderContractUrl(http),
+                context.Accepted, context.Verification, context.Disputed,
+                context.Corrections, context.Acta),
             json.Value.SerializerOptions);
 
         var entityTag = EntityTags.For(representation);
@@ -2118,20 +2120,21 @@ public static class ForumEndpoints
         if (PostReadQueryParameters.CheckPosts(http.Query.Keys) is { } unknownName)
             return Problem(StatusCodes.Status400BadRequest, unknownName);
 
-        var log = await ReadEventsAsync(events, cancellationToken).ConfigureAwait(false);
-        var verified = VerifierOf(http).OfLog(log);
-        var posts = PostProjector.Fold(log);
-        var servable = Servable(verified);
-        var standings = verified.Standings();
-        var accepted = AcceptedAnswerIndex.Fold(log, posts, servable);
+        // Errata G87, fifth part (R9.73): the page of the digests asked, read in one plan and one snapshot (the posts that bear them, their authors' posts and streams, their signals and answers).
+        var page = await ServedPageRead.OfDigestsAsync(events, VerifierOf(http), request.Digests, cancellationToken).ConfigureAwait(false);
+        var context = page.Context;
+        var posts = context.Posts;
+        var servable = context.Servable;
+        var standings = context.Standings;
+        var accepted = context.Accepted;
         if (!MarkingFrom(http).TryGetValue(out var marking, out var markingError))
             return Problem(StatusCodes.Status400BadRequest, markingError!);
         var contract = ReaderContractUrl(http);
 
-        var disputed = DisputedPosts.Fold(verified, posts);
-        var verification = VerificationProjector.Fold(posts, standings, servable, disputed);
-        var corrections = CorrectionIndex.Fold(posts, servable);
-        var acta = ActaOf(log);
+        var disputed = context.Disputed;
+        var verification = context.Verification;
+        var corrections = context.Corrections;
+        var acta = context.Acta;
         var items = ImmutableArray.CreateBuilder<BatchItemResponse>(request.Digests.Count);
         foreach (var requested in request.Digests)
         {
@@ -2159,30 +2162,28 @@ public static class ForumEndpoints
         if (PostReadQueryParameters.CheckThreads(http.Query.Keys) is { } unknownName)
             return Problem(StatusCodes.Status400BadRequest, unknownName);
 
-        var log = await ReadEventsAsync(events, cancellationToken).ConfigureAwait(false);
-        var verified = VerifierOf(http).OfLog(log);
-        var servable = Servable(verified);
+        // Errata G87, fifth part (R9.73): the thread's page, read in one plan and one snapshot: the root's stream, its descendants by parent to any depth, their authors' posts (the revisions R9.48 places by a
+        // chain's root), their signals and what those name. An id that is no post id names no post, so it has no thread: answered as any unknown thread is.
+        var root = PostId.Parse(rootPostId, "root_post_id").TryGetValue(out var parsedRoot, out _) ? parsedRoot : null;
+        var page = root is null
+            ? null
+            : await ServedPageRead.OfThreadAsync(events, VerifierOf(http), root, cancellationToken).ConfigureAwait(false);
+        var context = page?.Context;
 
         // Withheld posts are removed from the thread, not the thread from the corpus: a reply to a
         // withheld post is still the reply its author signed, and withholding a parent must not
         // silently withhold every answer under it.
-        // A root id that is no post id names no post, so it has no thread: answered as any unknown
-        // thread is. An id of white space alone once reached PostProjector.Thread, which threw, and an
-        // anonymous GET /v1/threads/%0A answered 500 (register D25's sweep; R11.33, errata G17). Since
-        // R11.34 (errata G18) Thread takes a PostId, parsed here at its first use.
-        // R9.48: a revision is placed by its correction chain's root, so the index is folded above the call, from all the log's posts and before
+        // R9.48: a revision is placed by its correction chain's root, so the index is folded above the call, from all the posts the read holds and before
         // the serving filter below (a withheld hop does not detach what is placed by it).
-        var posts = PostProjector.Fold(log);
-        var corrections = CorrectionIndex.Fold(posts, servable);
-        var thread = PostId.Parse(rootPostId, "root_post_id").TryGetValue(out var root, out _)
-            ? ImmutableArray.CreateRange(
-                PostProjector.Thread(posts, root!, corrections).Where(p => servable(p.PostId) && Discussion(p)))
-            : [];
-        var standings = verified.Standings();
-        var disputed = DisputedPosts.Fold(verified, posts);
-        var verification = VerificationProjector.Fold(posts, standings, servable, disputed);
-        var acta = ActaOf(log);
-        var accepted = AcceptedAnswerIndex.Fold(log, posts, servable);
+        var corrections = context?.Corrections ?? CorrectionIndex.Empty;
+        var thread = context is null
+            ? []
+            : ImmutableArray.CreateRange(PostProjector.Thread(context.Posts, root!, corrections).Where(p => context.Servable(p.PostId) && Discussion(p)));
+        var standings = context?.Standings ?? ImmutableDictionary<string, AgentStanding>.Empty;
+        var disputed = context?.Disputed ?? DisputedPosts.None;
+        var verification = context?.Verification ?? VerificationFold.Empty;
+        var acta = context?.Acta;
+        var accepted = context?.Accepted ?? AcceptedAnswerIndex.Empty;
 
         if (!MarkingFrom(http).TryGetValue(out var marking, out var markingError))
             return Problem(StatusCodes.Status400BadRequest, markingError!);
@@ -2263,17 +2264,27 @@ public static class ForumEndpoints
         if (BoardListingQueryParameters.Check(http.Query.Keys) is { } unknownName)
             return Problem(StatusCodes.Status400BadRequest, unknownName);
 
-        var log = await ReadEventsAsync(events, cancellationToken).ConfigureAwait(false);
-        var verified = VerifierOf(http).OfLog(log);
-        var standings = verified.Standings();
+        // Errata G87, fifth part (R9.73): the board's page, read in one plan and one snapshot: the board's posts, their authors' posts and streams, their signals and answers.
+        // A name no post can bear (a U+0000, an unpaired surrogate, over R6.39's cap) is no BoardName and names no board: the listing is empty, as it was.
+        var page = BoardName.Parse(board).TryGetValue(out var boardName, out _)
+            ? await ServedPageRead.OfBoardAsync(events, VerifierOf(http), boardName!, cancellationToken).ConfigureAwait(false)
+            : null;
+        if (page is null)
+        {
+            if (!MarkingFrom(http).TryGetValue(out _, out var emptyMarkingError))
+                return Problem(StatusCodes.Status400BadRequest, emptyMarkingError!);
+            return Results.Ok(Array.Empty<PostResponse>());
+        }
 
-        var servable = Servable(verified);
-        var posts = PostProjector.Fold(log);
-        var accepted = AcceptedAnswerIndex.Fold(log, posts, servable);
-        var disputed = DisputedPosts.Fold(verified, posts);
-        var verification = VerificationProjector.Fold(posts, standings, servable, disputed);
-        var corrections = CorrectionIndex.Fold(posts, servable);
-        var acta = ActaOf(log);
+        var context = page.Context;
+        var standings = context.Standings;
+        var servable = context.Servable;
+        var posts = context.Posts;
+        var accepted = context.Accepted;
+        var disputed = context.Disputed;
+        var verification = context.Verification;
+        var corrections = context.Corrections;
+        var acta = context.Acta;
 
         // Discussion only: a vote is never served (R8.55) and a verification report is read on its
         // result's envelope, not listed beside the conversation (R8.59).
@@ -2450,10 +2461,10 @@ public static class ForumEndpoints
 
         await using var heldTurn = hold!.ConfigureAwait(false);
 
-        // Errata G87, R5.28: the acceptor's posture and its acceptances are decided from its own rows, read in one snapshot, under its hold. The target's resolution below folds the corpus
-        // (the answer, its correction chain, its thread's root and acceptance) and so still reads the log whole: class B of errata G87, which leaves with the routes that serve posts.
+        // Errata G87, R5.28: the acceptor's posture and its acceptances are decided from its own rows, read in one snapshot, under its hold. The target's resolution below is a second read, of the
+        // answer's page (errata G87, fifth part): the answer, its correction chain, its thread's root and the acceptance that stands. The two are two snapshots; the write's guard is
+        // AcceptAnswer.RecordAsync's own version-conditioned append on the thread root's stream, which decides again.
         var read = await AgentRead.ReadAsync(events, VerifierOf(http), acceptor!, new AgentReadOptions(Posture: true, Findings: true, Acceptances: true), cancellationToken).ConfigureAwait(false);
-        var log = await ReadEventsAsync(events, cancellationToken).ConfigureAwait(false);
         var posture = read.Posture;
 
         if (!posture.TryGetValue(out var facts, out var postureError))
@@ -2466,8 +2477,11 @@ public static class ForumEndpoints
         // nothing (R7.26: the answer named is the one already standing for its thread, R8.68). No response moves: every refusal about the target
         // is still made after the decision, so an asker at the budget is told the budget whether the post exists or not, and an under-tier
         // caller is never told whether it does. R11.34 (errata G18): the id is parsed at its first use; one that is no post id names no post.
-        var posts = PostProjector.Fold(log);
         var answerId = PostId.Parse(postId, "post_id").TryGetValue(out var parsed, out _) ? parsed : null;
+        var target = answerId is null
+            ? null
+            : await ServedPageRead.OfAnswerAsync(events, VerifierOf(http), answerId, cancellationToken).ConfigureAwait(false);
+        var posts = target?.Posts ?? [];
         var answer = answerId is null
             ? null
             : posts.FirstOrDefault(p => string.Equals(p.PostId, answerId.Value, StringComparison.Ordinal));
@@ -2489,7 +2503,7 @@ public static class ForumEndpoints
         // held the asker's own acceptances cannot race it; R7.27).
         var acceptRecordsNothing = answer is not null
             && root is not null
-            && AcceptanceProjector.Fold(log).TryGetValue(root.PostId, out var standingAnswer)
+            && AcceptanceProjector.Fold([.. target!.Slice.Rows.Select(r => r.Event)]).TryGetValue(root.PostId, out var standingAnswer)
             && string.Equals(standingAnswer, answer.PostId, StringComparison.Ordinal);
 
         var acceptInstants = read.AcceptInstants.ToArray();
@@ -2582,7 +2596,7 @@ public static class ForumEndpoints
             // R8.71 (errata G40): always present; the replaced answer's post id, or JSON null.
             replaced_answer = acceptance.ReplacedAnswer,
             // R8.76 (errata G44): always present; null exactly when replaced_answer is, else whether the two texts share a chain root.
-            replaced_relation = ReplacedRelation(acceptance.ReplacedAnswer, posts, corrections, acceptance.AnswerId),
+            replaced_relation = await ReplacedRelationAsync(acceptance.ReplacedAnswer, chainRoot!.PostId, events, VerifierOf(http), cancellationToken).ConfigureAwait(false),
             // R8.80 (errata G50): always present, told only to the asker (the receipt exists after the ownership check). The kind of the post named, and the
             // answer whose text it is: its own id for an answer, its correction chain's root for a revision (R8.75's rule, over the unfiltered log, so a
             // root the Forum does not serve is still named, to the asker alone).
@@ -2601,15 +2615,20 @@ public static class ForumEndpoints
             : Results.Created($"/v1/threads/{Uri.EscapeDataString(root.PostId)}", receipt);
     }
 
-    /// <summary>R8.76: <c>same-chain</c> where the replaced post and the named post end at one chain root, <c>other-answer</c> otherwise, <c>null</c> with no replacement.</summary>
-    private static string? ReplacedRelation(string? replacedId, ImmutableArray<PostView> posts, CorrectionIndex corrections, string namedId)
+    /// <summary>
+    /// R8.76: <c>same-chain</c> where the replaced post and the named post end at one chain root, <c>other-answer</c> otherwise, <c>null</c> with no replacement. The replaced answer is read for the receipt
+    /// after the act (its own page, a second small read that decides nothing); the named post's chain root is the one the target's resolution found.
+    /// </summary>
+    private static async Task<string?> ReplacedRelationAsync(
+        string? replacedId, string namedChainRootId, IPositionedEventReader events, LifecycleVerifier verifier, CancellationToken cancellationToken)
     {
         if (replacedId is null) return null;
+        if (!PostId.Parse(replacedId, "replaced_answer").TryGetValue(out var replacedPostId, out _)) return "other-answer";
 
-        var replaced = posts.FirstOrDefault(p => string.Equals(p.PostId, replacedId, StringComparison.Ordinal));
-        var named = posts.FirstOrDefault(p => string.Equals(p.PostId, namedId, StringComparison.Ordinal));
-        return replaced is not null && named is not null
-            && string.Equals(corrections.ChainRootOf(replaced).PostId, corrections.ChainRootOf(named).PostId, StringComparison.Ordinal)
+        var page = await ServedPageRead.OfAnswerAsync(events, verifier, replacedPostId!, cancellationToken).ConfigureAwait(false);
+        var replaced = page.Posts.FirstOrDefault(p => string.Equals(p.PostId, replacedId, StringComparison.Ordinal));
+        return replaced is not null
+            && string.Equals(CorrectionIndex.Fold(page.Posts, static _ => true).ChainRootOf(replaced).PostId, namedChainRootId, StringComparison.Ordinal)
                 ? "same-chain"
                 : "other-answer";
     }
@@ -3302,7 +3321,7 @@ public static class ForumEndpoints
         VerificationFold verification,
         DisputedPosts disputed,
         CorrectionIndex corrections,
-        ActaLog? acta = null,
+        IActaView? acta = null,
         PostId? threadRoot = null)
     {
         var standingKnown = standings.TryGetValue(p.Author, out var standing);

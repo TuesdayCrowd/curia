@@ -54,6 +54,7 @@ public sealed class VerifiedLog
     private readonly Lazy<ImmutableDictionary<string, AgentStanding>> _standings;
     private readonly Lazy<ImmutableDictionary<string, PostModeration>> _moderation;
     private readonly Lazy<Dictionary<string, long>> _positions;
+    private readonly Lazy<ILookup<string, AppendedEvent>> _honouredByAggregate;
     private readonly Dictionary<string, VerifiedLifecycle> _memo = new(StringComparer.Ordinal);
     private readonly Dictionary<string, LifecycleFold.Decided> _decided = new(StringComparer.Ordinal);
 
@@ -83,6 +84,7 @@ public sealed class VerifiedLog
         _standings = new Lazy<ImmutableDictionary<string, AgentStanding>>(() => throw new OutOfScopeException("every agent's standing"));
         _moderation = new Lazy<ImmutableDictionary<string, PostModeration>>(() => throw new OutOfScopeException("every post's moderation"));
         _positions = new Lazy<Dictionary<string, long>>(PositionsOfRows);
+        _honouredByAggregate = new Lazy<ILookup<string, AppendedEvent>>(() => _honoured.Value.Events.ToLookup(e => e.AggregateId.Value, StringComparer.Ordinal));
     }
 
     /// <summary>The log over <paramref name="log"/>, whose act decisions for the rows <paramref name="prior"/> was made over are prior's (nothing of them verified again) and for the rows beyond it are made now.</summary>
@@ -103,6 +105,7 @@ public sealed class VerifiedLog
         _standings = new Lazy<ImmutableDictionary<string, AgentStanding>>(() => AgentStandingProjector.Fold(_honoured.Value.Events));
         _moderation = new Lazy<ImmutableDictionary<string, PostModeration>>(() => FlagProjector.Fold(_honoured.Value.Events));
         _positions = new Lazy<Dictionary<string, long>>(PositionsOfRows);
+        _honouredByAggregate = new Lazy<ILookup<string, AppendedEvent>>(() => _honoured.Value.Events.ToLookup(e => e.AggregateId.Value, StringComparer.Ordinal));
     }
 
     /// <summary>The verifier this log was verified by.</summary>
@@ -199,7 +202,7 @@ public sealed class VerifiedLog
         ArgumentNullException.ThrowIfNull(agent);
         RequireAggregate(agent.Value);
 
-        var own = _honoured.Value.Events.Where(e => string.Equals(e.AggregateId.Value, agent.Value, StringComparison.Ordinal)).ToArray();
+        var own = _honouredByAggregate.Value[agent.Value].ToArray();
         return AgentStandingProjector.Fold(own).GetValueOrDefault(agent.Value);
     }
 
@@ -243,7 +246,7 @@ public sealed class VerifiedLog
         ArgumentNullException.ThrowIfNull(postId);
         RequireAggregate(postId);
 
-        var own = _honoured.Value.Events.Where(e => string.Equals(e.AggregateId.Value, postId, StringComparison.Ordinal)).ToArray();
+        var own = _honouredByAggregate.Value[postId].ToArray();
         return FlagProjector.Fold(own).GetValueOrDefault(postId);
     }
 
