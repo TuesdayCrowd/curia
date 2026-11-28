@@ -191,7 +191,7 @@ public sealed class BoardNewReceiptTests(ConfirmFixture forum) : IClassFixture<C
         var members = string.Join(" ", json.RootElement.EnumerateObject().Select(m => m.Name).Order(StringComparer.Ordinal));
         var canonicalHolds = json.RootElement.TryGetProperty("canonical", out var canonical) && canonical.GetString()!.Contains("board_new", StringComparison.Ordinal);
 
-        Said("the payload holds author board canonical digest kind parent post_id risk_flags server_ts signature; the canonical text holds no board_new", $"the payload holds {members}; the canonical text holds {(canonicalHolds ? "a board_new" : "no board_new")}");
+        Said("the payload holds author board canonical digest kind parent post_id prev risk_flags server_ts signature; the canonical text holds no board_new", $"the payload holds {members}; the canonical text holds {(canonicalHolds ? "a board_new" : "no board_new")}");
     }
 
     /// <summary>

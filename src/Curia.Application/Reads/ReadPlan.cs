@@ -60,8 +60,12 @@ public abstract class ReadClause
     public static ReadClause OnBoard(string board) => new PayloadClause(PayloadMember.Board, [board]);
 
     /// <summary>
-    /// The descendant closure by <c>parent</c> of each of <paramref name="rootIds"/>: every post whose <c>parent</c> is a root, or is a post already in the closure, to any depth, as one statement
-    /// (a recursive <c>UNION</c> over <c>events_post_parent</c>, so a cycle in a log a credential holder forged ends). The roots themselves are not returned unless a cycle names them.
+    /// The thread closure of each of <paramref name="rootIds"/>, as one statement over both relations <see cref="Curia.Application.Projections.PostProjector.Thread"/> places by (errata G87, fifth part, R9.48): the fixpoint of the roots' own post rows;
+    /// every post whose <c>parent</c> is a member's post id; and every post of kind <c>revision</c> by the <b>same author</b> as the member (<see cref="Curia.Application.Projections.CorrectionIndex.IsRevisionBy"/>, the one definition) whose
+    /// <c>prev</c> is a member's digest. A revision's own <c>parent</c> is its author's word and nothing reads it, so a comment under a correction of a member is reached by the <c>prev</c> edge and then the <c>parent</c>
+    /// edge, at any alternation depth, in the one statement: a recursive <c>UNION</c> over <c>events_post_parent</c> and <c>events_post_prev</c> (a set, so a cycle in either relation ends).
+    /// <b>The result is a superset:</b> a correction found through <c>prev</c> is not claimed a member (the chain's root decides, as the fold decides), so the children of a correction that is no member's are read and not served.
+    /// The same-author predicate is what keeps the extra rows to the corrections of members and what hangs from them.
     /// </summary>
     public static ReadClause ThreadOf(IEnumerable<string> rootIds) => new ThreadOfClause([.. rootIds.Distinct(StringComparer.Ordinal)]);
 
@@ -114,10 +118,13 @@ public abstract class ReadClause
     /// <summary>The index that serves the posts of an actor (<see cref="PostsBy(string)"/>, <see cref="PostStreamsBy"/>): db/0009's, over <c>md5(actor_id)</c> (an author can be 262,144 bytes, so the key is hashed and the query rechecks equality).</summary>
     public const string ActorIndex = "events_post_actor";
 
+    /// <summary>The index that serves the <c>prev</c> edge of <see cref="ThreadOf"/> (db/0009): over <c>md5(payload-&gt;&gt;'prev')</c> of a <c>post.accepted</c> row, which the append writes beside <c>parent</c> from the signed envelope; the query rechecks equality.</summary>
+    public const string PrevIndex = "events_post_prev";
+
     /// <summary>Every index a read clause names, by name: what the Forum says at start it does not find (R11.117) and readiness fails (R12.20).</summary>
     public static IReadOnlyList<string> ReadIndexes { get; } =
     [
-        IndexOf(PayloadMember.Digest), IndexOf(PayloadMember.SignalTarget), IndexOf(PayloadMember.Parent), IndexOf(PayloadMember.Board), ActorIndex, LeafIndex,
+        IndexOf(PayloadMember.Digest), IndexOf(PayloadMember.SignalTarget), IndexOf(PayloadMember.Parent), IndexOf(PayloadMember.Board), ActorIndex, PrevIndex, LeafIndex,
     ];
 
     private sealed class AggregatesClause(ImmutableArray<string> ids) : ReadClause

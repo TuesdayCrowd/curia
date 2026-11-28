@@ -8,6 +8,7 @@ using Curia.Application.Projections;
 using Curia.Application.Reads;
 using Curia.Domain;
 using Curia.Domain.Acta;
+using Curia.Domain.Content;
 using Npgsql;
 using NpgsqlTypes;
 
@@ -59,11 +60,16 @@ internal static class PostgresPlanReader
             () => ($"{select}event_type = '{FlagProjector.FlagRaisedType}';", null),
             kid => ($"{select}event_type = ANY(@types) AND payload->>'kid' = @p;", Text("p", kid)),
             roots => (
-                // The descendant closure by parent, as one statement over events_post_parent. UNION (not UNION ALL) is set semantics: a cycle in a log a credential holder forged ends.
-                $"WITH RECURSIVE thread(seq, pid) AS (SELECT e.seq, e.payload->>'post_id' FROM {table} e WHERE e.seq > 0 AND e.event_type = '{PostProjector.PostAcceptedType}' AND e.payload->>'parent' IS NOT NULL "
-                + "AND md5(e.payload->>'parent') = ANY(ARRAY(SELECT md5(v) FROM unnest(@p) v)) AND e.payload->>'parent' = ANY(@p) "
-                + $"UNION SELECT c.seq, c.payload->>'post_id' FROM thread t JOIN {table} c ON c.event_type = '{PostProjector.PostAcceptedType}' AND c.payload->>'parent' IS NOT NULL "
-                + "AND md5(c.payload->>'parent') = md5(t.pid) AND c.payload->>'parent' = t.pid) "
+                // The thread closure (errata G87, fifth part, change A) as ONE statement over both relations the thread fold places by: the roots themselves (an id the log holds no post of still has the posts that name it as parent) and the roots' own post rows (by aggregate, for their digest and author), then every post whose parent is a
+                // member's post id (events_post_parent) and every revision by the same actor whose prev is a member's digest (events_post_prev), each by md5 with an equality recheck. Postgres allows the recursive
+                // reference once, so the two edges are one LATERAL over a UNION ALL. UNION (not UNION ALL) of the recursion is set semantics: a cycle in either relation, in a log a credential holder forged, ends.
+                $"WITH RECURSIVE thread(seq, pid, digest, author) AS (SELECT NULL::bigint, v, NULL::text, NULL::text FROM unnest(@p) v UNION SELECT r.seq, r.payload->>'post_id', r.payload->>'digest', r.actor_id FROM {table} r WHERE r.seq > 0 AND r.event_type = '{PostProjector.PostAcceptedType}' AND r.aggregate_id = ANY(@p) "
+                + "UNION SELECT c.seq, c.pid, c.digest, c.author FROM thread t CROSS JOIN LATERAL ("
+                + $"SELECT x.seq, x.payload->>'post_id' AS pid, x.payload->>'digest' AS digest, x.actor_id AS author FROM {table} x WHERE x.seq > 0 AND x.event_type = '{PostProjector.PostAcceptedType}' AND x.payload->>'parent' IS NOT NULL "
+                + "AND md5(x.payload->>'parent') = md5(t.pid) AND x.payload->>'parent' = t.pid "
+                + "UNION ALL "
+                + $"SELECT x.seq, x.payload->>'post_id', x.payload->>'digest', x.actor_id FROM {table} x WHERE x.seq > 0 AND x.event_type = '{PostProjector.PostAcceptedType}' AND x.payload->>'prev' IS NOT NULL "
+                + $"AND md5(x.payload->>'prev') = md5(t.digest) AND x.payload->>'prev' = t.digest AND x.payload->>'kind' = '{PostKinds.Wire(PostKind.Revision)}' AND x.actor_id = t.author) c) "
                 + $"SELECT {columns} FROM {table} WHERE seq > 0 AND seq IN (SELECT seq FROM thread);",
                 Array("p", Storable(roots))),
             () => ($"{select}event_type = '{LogEntries.HeadType}';", null),

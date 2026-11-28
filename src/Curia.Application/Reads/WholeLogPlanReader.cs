@@ -6,6 +6,7 @@ using Curia.Application.Projections;
 using Curia.Canon.Json;
 using Curia.Domain;
 using Curia.Domain.Acta;
+using Curia.Domain.Content;
 
 namespace Curia.Application.Reads;
 
@@ -99,8 +100,9 @@ public static class WholeLogPlanReader
     }
 
     /// <summary>
-    /// Whether <paramref name="e"/> is in the descendant closure by <c>parent</c> of any of <paramref name="roots"/>, over <paramref name="log"/>: the reference of <c>ThreadOf</c>, computed from payloads
-    /// and never from an index. The closure is a set (a cycle ends).
+    /// Whether <paramref name="e"/> is in the thread closure of any of <paramref name="roots"/>, over <paramref name="log"/>: the reference of <c>ThreadOf</c>, computed from payloads and never from an index. The
+    /// closure is the fixpoint of the roots (as ids, and their own post rows), every post whose <c>parent</c> is a member's post id, and every <c>revision</c> by the same actor whose <c>prev</c> is a member's digest. It is a set of rows
+    /// (a cycle in either relation ends).
     /// </summary>
     private static bool InThreads(IReadOnlyList<string> roots, IReadOnlyList<AppendedEvent> log, AppendedEvent e, Dictionary<string, HashSet<string>> closure)
     {
@@ -109,27 +111,51 @@ public static class WholeLogPlanReader
         {
             if (!closure.TryGetValue(key, out var members))
             {
-                var childrenOf = new Dictionary<string, List<string>>(StringComparer.Ordinal);
-                foreach (var row in log)
+                var posts = log.Where(r => r.Event.Type.Value == PostProjector.PostAcceptedType).ToArray();
+                var byParent = new Dictionary<string, List<AppendedEvent>>(StringComparer.Ordinal);
+                var byPrev = new Dictionary<string, List<AppendedEvent>>(StringComparer.Ordinal);
+                foreach (var row in posts)
                 {
-                    if (row.Event.Type.Value != PostProjector.PostAcceptedType) continue;
-                    if (PayloadValue(ReadClause.PayloadMember.Parent, row) is not { } parent) continue;
-                    if (PayloadText(row, "post_id") is not { } id) continue;
-                    if (!childrenOf.TryGetValue(parent, out var list)) childrenOf[parent] = list = [];
-                    list.Add(id);
+                    if (PayloadValue(ReadClause.PayloadMember.Parent, row) is { } parent)
+                    {
+                        if (!byParent.TryGetValue(parent, out var list)) byParent[parent] = list = [];
+                        list.Add(row);
+                    }
+
+                    if (PayloadText(row, "prev") is { } prev && PayloadText(row, "kind") == PostKinds.Wire(PostKind.Revision))
+                    {
+                        if (!byPrev.TryGetValue(prev, out var list)) byPrev[prev] = list = [];
+                        list.Add(row);
+                    }
                 }
 
                 members = new HashSet<string>(StringComparer.Ordinal);
-                var queue = new Queue<string>(roots);
+                var queue = new Queue<AppendedEvent>();
+                foreach (var row in posts)
+                    if (roots.Contains(row.AggregateId.Value, StringComparer.Ordinal) && members.Add(row.Event.Id.Value)) queue.Enqueue(row);
+
+                // A root is a member by its id even where the log holds no post of it: the posts that name it as parent are its thread.
+                foreach (var root in roots)
+                    if (byParent.TryGetValue(root, out var orphans))
+                        foreach (var child in orphans)
+                            if (members.Add(child.Event.Id.Value)) queue.Enqueue(child);
+
                 while (queue.Count > 0)
-                    if (childrenOf.TryGetValue(queue.Dequeue(), out var kids))
-                        foreach (var kid in kids)
-                            if (members.Add(kid)) queue.Enqueue(kid);
+                {
+                    var member = queue.Dequeue();
+                    if (PayloadText(member, "post_id") is { } id && byParent.TryGetValue(id, out var children))
+                        foreach (var child in children)
+                            if (members.Add(child.Event.Id.Value)) queue.Enqueue(child);
+
+                    if (PayloadText(member, "digest") is { } digest && byPrev.TryGetValue(digest, out var corrections))
+                        foreach (var correction in corrections)
+                            if (member.Event.Actor is not null && correction.Event.Actor == member.Event.Actor && members.Add(correction.Event.Id.Value)) queue.Enqueue(correction);
+                }
 
                 closure[key] = members;
             }
 
-            return PayloadText(e, "post_id") is { } post && members.Contains(post);
+            return members.Contains(e.Event.Id.Value);
         }
     }
 

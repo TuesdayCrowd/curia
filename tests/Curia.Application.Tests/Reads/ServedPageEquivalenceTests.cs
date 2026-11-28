@@ -30,9 +30,9 @@ public sealed class ServedPageEquivalenceTests
     public async Task RB1_AGeneratedLogIsServedByAPagesOwnReadAsTheWholeLogsFoldsServeIt(int seed)
     {
         var store = new InMemoryEventStore(TimeProvider.System, new PermissiveLifecycleAppendGate());
-        await ServedPageScene.BuildAsync(store, seed, burn: null, Ct);
+        var built = await ServedPageScene.BuildAsync(store, seed, burn: null, Ct);
 
-        var differences = await ServedPageScene.DifferencesAsync(store, store, Ct);
+        var differences = await ServedPageScene.DifferencesAsync(store, store, Ct, built);
 
         Assert.True(differences.Count == 0, differences.Count + " difference(s); the first: " + (differences.Count > 0 ? differences[0] : null));
     }

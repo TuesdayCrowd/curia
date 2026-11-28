@@ -453,6 +453,7 @@ public sealed partial class ReadinessScriptTests(ReadinessForumFixture started) 
         var withoutEight = $"curia_rdy_d_{suffix}";
         var withoutTarget = $"curia_rdy_e_{suffix}";
         var withoutNine = $"curia_rdy_f_{suffix}";
+        var withoutPrev = $"curia_rdy_g_{suffix}";
         var admin = new NpgsqlConnectionStringBuilder(f.ConnectionString) { Database = "postgres" }.ConnectionString;
         await using var source = new NpgsqlDataSourceBuilder(admin).Build();
         async Task BuildAsync(string name, IEnumerable<string> files, string? afterwards = null)
@@ -480,6 +481,7 @@ public sealed partial class ReadinessScriptTests(ReadinessForumFixture started) 
             await BuildAsync(withoutEight, SchemaMigrations.FileNames.Where(n => n != SchemaMigrations.SearchIndexFile));
             await BuildAsync(withoutNine, SchemaMigrations.FileNames.Where(n => n != SchemaMigrations.PostIndexesFile));
             await BuildAsync(withoutTarget, SchemaMigrations.FileNames, $"REVOKE INSERT (signal_target) ON events FROM \"{withoutTarget}\";");
+            await BuildAsync(withoutPrev, SchemaMigrations.FileNames, "DROP INDEX events_post_prev;");
             string[] common = ["--origin", "http://127.0.0.1:1", "--only", "R11"];
             var good = await ReadinessAsync([.. common, "--db-admin-url", AdminUrl(f.ConnectionString, new NpgsqlConnectionStringBuilder(f.ConnectionString).Database!), "--app-role", f.RoleName]);
             var noSix = await ReadinessAsync([.. common, "--db-admin-url", AdminUrl(f.ConnectionString, withoutSix), "--app-role", withoutSix]);
@@ -487,6 +489,7 @@ public sealed partial class ReadinessScriptTests(ReadinessForumFixture started) 
             var noSeven = await ReadinessAsync([.. common, "--db-admin-url", AdminUrl(f.ConnectionString, withoutSeven), "--app-role", withoutSeven]);
             var noEight = await ReadinessAsync([.. common, "--db-admin-url", AdminUrl(f.ConnectionString, withoutEight), "--app-role", withoutEight]);
             var noTarget = await ReadinessAsync([.. common, "--db-admin-url", AdminUrl(f.ConnectionString, withoutTarget), "--app-role", withoutTarget]);
+            var noPrev = await ReadinessAsync([.. common, "--db-admin-url", AdminUrl(f.ConnectionString, withoutPrev), "--app-role", withoutPrev]);
             var noNine = await ReadinessAsync([.. common, "--db-admin-url", AdminUrl(f.ConnectionString, withoutNine), "--app-role", withoutNine]);
             var unset = await ReadinessAsync(common);
             Assert.True(
@@ -501,6 +504,9 @@ public sealed partial class ReadinessScriptTests(ReadinessForumFixture started) 
                 noNine.Status("R11") == "FAIL" && noNine.Checks["R11"].Reason.Contains("events_post_board,events_post_parent", StringComparison.Ordinal),
                 $"without 0009: R11 was {noNine.Status("R11")}: {noNine.Raw}");
             Assert.True(
+                noPrev.Status("R11") == "FAIL" && noPrev.Checks["R11"].Reason.Contains("events_post_prev", StringComparison.Ordinal) && !noPrev.Checks["R11"].Reason.Contains("events_post_parent", StringComparison.Ordinal),
+                $"without events_post_prev alone: R11 was {noPrev.Status("R11")}: {noPrev.Raw}");
+            Assert.True(
                 noTarget.Status("R11") == "FAIL" && noTarget.Checks["R11"].Reason.Contains("events.signal_target", StringComparison.Ordinal),
                 $"without the signal_target grant: R11 was {noTarget.Status("R11")}: {noTarget.Raw}");
             Assert.True(
@@ -509,7 +515,7 @@ public sealed partial class ReadinessScriptTests(ReadinessForumFixture started) 
         }
         finally
         {
-            foreach (var name in new[] { withoutSix, withoutTwo, withoutSeven, withoutEight, withoutTarget, withoutNine })
+            foreach (var name in new[] { withoutSix, withoutTwo, withoutSeven, withoutEight, withoutTarget, withoutNine, withoutPrev })
             {
                 await using (var drop = source.CreateCommand($"DROP DATABASE IF EXISTS \"{name}\" WITH (FORCE)")) await drop.ExecuteNonQueryAsync(CancellationToken.None);
                 await using (var dropRole = source.CreateCommand($"DROP ROLE IF EXISTS \"{name}\"")) await dropRole.ExecuteNonQueryAsync(CancellationToken.None);

@@ -25,9 +25,24 @@ namespace Curia.Application.Tests.Reads;
 [SuppressMessage("Design", "CA1515:Consider making public types internal", Justification = "Shared by the Application and Infrastructure test assemblies.")]
 public sealed record ServedSceneMade(string Id, string Digest, string Kind, string Author, string? Parent);
 
+/// <summary>
+/// The shapes of RB19 (the thread closure follows <c>parent</c> and, for a correction of a member, <c>prev</c>): a correction <c>Rv</c> of an answer whose own <c>parent</c> is outside the thread; a comment <c>C</c> (an author the
+/// page reads nowhere else) under it and a comment <c>D</c> under that; the same with a comment <c>C2</c> by an author the page does read; the alternation <c>Rc</c> (a correction of the last comment, again with an unrelated <c>parent</c>)
+/// then a comment under it, <see cref="AlternationDepth"/> times; and the negative control, a revision of the answer by another author, with a comment beneath it, neither of which is a member.
+/// </summary>
+[SuppressMessage("Design", "CA1515:Consider making public types internal", Justification = "Shared by the Application and Infrastructure test assemblies.")]
+public sealed record ServedSceneClosure(string Rv, string C, string D, string C2, string D2, IReadOnlyList<string> Alternation, string NotACorrection, string UnderNotACorrection)
+{
+    /// <summary>The posts that must be in the thread of the question and that no read of <c>parent</c> alone reaches.</summary>
+    public IReadOnlyList<string> Members => [Rv, C, D, C2, D2, .. Alternation];
+
+    /// <summary>The negative control: neither is a member and neither is read.</summary>
+    public IReadOnlyList<string> NonMembers => [NotACorrection, UnderNotACorrection];
+}
+
 /// <summary>What the scene made, by role, so a test can say which classes of row a log reached.</summary>
 [SuppressMessage("Design", "CA1515:Consider making public types internal", Justification = "Shared by the Application and Infrastructure test assemblies.")]
-public sealed record ServedSceneBuilt(IReadOnlyList<ServedSceneMade> Posts, string Question, string RevisionChainTip, string AcceptedRevision, string Deepest, string Withheld, string Unrelated);
+public sealed record ServedSceneBuilt(IReadOnlyList<ServedSceneMade> Posts, string Question, string RevisionChainTip, string AcceptedRevision, string Deepest, string Withheld, string Unrelated, ServedSceneClosure Closure);
 
 /// <summary>
 /// RB1 (errata G87, fifth part): the log a served page reads, generated through the writers the Forum runs, holding every class of row a page's folds read: a question with answers, comments and a
@@ -40,21 +55,24 @@ public sealed record ServedSceneBuilt(IReadOnlyList<ServedSceneMade> Posts, stri
 [SuppressMessage("Security", "CA5394:Do not use insecure randomness", Justification = "A seeded generator of test logs: determinism is the point, and nothing here is a secret.")]
 public static class ServedPageScene
 {
-    /// <summary>The agents a scene enrols, in order.</summary>
-    public static IReadOnlyList<string> AgentsOf(int seed) => [.. Enumerable.Range(0, 6).Select(i => $"https://agents.example/p{seed}/a{i}")];
+    /// <summary>How many times the alternation of RB19's S3 repeats (a correction of the last comment, then a comment under it).</summary>
+    public const int AlternationDepth = 6;
+
+    /// <summary>The agents a scene enrols, in order: six that the rest of the page reads, then five and the alternation's depth more that author nothing but RB19's shapes, so that the page reads one only by finding a post of it.</summary>
+    public static IReadOnlyList<string> AgentsOf(int seed, int alternationDepth = AlternationDepth) => [.. Enumerable.Range(0, 11 + alternationDepth).Select(i => $"https://agents.example/p{seed}/a{i}")];
 
     private static T Require<T>(Result<T> result) => result.Match(v => v, e => throw new InvalidOperationException($"{e.Type}: {e.Title} ({e.Detail})"));
 
     private static string Hex(int n) => n.ToString("x64", CultureInfo.InvariantCulture);
 
-    public static async Task<ServedSceneBuilt> BuildAsync(IEventStore store, int seed, Func<Task>? burn, CancellationToken ct)
+    public static async Task<ServedSceneBuilt> BuildAsync(IEventStore store, int seed, Func<Task>? burn, CancellationToken ct, int alternationDepth = AlternationDepth)
     {
         ArgumentNullException.ThrowIfNull(store);
 
         var random = new Random(seed);
         var clock = TimeProvider.System;
         var details = new InMemoryFlagDetailStore();
-        var agents = AgentsOf(seed);
+        var agents = AgentsOf(seed, alternationDepth);
         var posts = new List<ServedSceneMade>();
         var counter = seed * 1000;
 
@@ -68,8 +86,8 @@ public static class ServedPageScene
             Require(await new EnrollAgent(store, TestVerifier.Es256, clock).RecordAsync(Typed.Agent(agents[i]), TestKeys.Es256($"p{seed}-k{i}"), ct).ConfigureAwait(false));
             await Burn().ConfigureAwait(false);
 
-            // The last agent is never attested (a caster with no owner); a1 and a2 share an owner (R8.40).
-            if (i == agents.Count - 1) continue;
+            // Agent 5 is never attested (a caster with no owner); a1 and a2 share an owner (R8.40).
+            if (i == 5) continue;
             Require(await SignedActWriters.Attest(store, clock).RecordAsync(
                 AgentId.Parse(agents[i]), Require(OwnerId.Create(i == 2 ? "owner:1" : $"owner:{i}")), verified: true, OwnerVerificationMethod.Manual, "reviewed",
                 Require(ActorId.Create("operator:test")), ct).ConfigureAwait(false));
@@ -132,6 +150,7 @@ public static class ServedPageScene
                 new("kind", new JsonValue.String(kind)),
             };
             if (parent is not null) payload.Add(new("parent", new JsonValue.String(parent)));
+            if (prev is not null) payload.Add(new("prev", new JsonValue.String(prev)));
             await Append(id, id, PostProjector.PostAcceptedType, author, new JsonValue.Object([.. payload])).ConfigureAwait(false);
 
             var made = new ServedSceneMade(id, digest, kind, author, parent);
@@ -196,6 +215,28 @@ public static class ServedPageScene
         await Submit("question", A(1), null, board: "B").ConfigureAwait(false);
         var unrelated = await Submit("comment", A(5), q2.Id, board: "b2").ConfigureAwait(false);
 
+        // RB19 (the thread closure). The correction Rv of a1 by a1's author names q2, outside the thread, as its own parent (an author's word, R9.48): it is a member by its chain's root. S1: a comment C under it by
+        // an author nothing else brings in; S2: a comment D under that, and the same under a comment C2 by an author the page reads (agent 4); S3: a correction of C by C's author, again with an unrelated parent, a comment
+        // under it by another unread author, and so on AlternationDepth times; S5: a revision of a1 by another author (no correction) and a comment under it, which are not members.
+        var rv = await Submit("revision", A(1), q2.Id, prev: a1.Digest).ConfigureAwait(false);
+        var s1 = await Submit("comment", A(6), rv.Id).ConfigureAwait(false);
+        var s2 = await Submit("comment", A(7), s1.Id).ConfigureAwait(false);
+        var s2b = await Submit("comment", A(4), rv.Id).ConfigureAwait(false);
+        var s2c = await Submit("comment", A(8), s2b.Id).ConfigureAwait(false);
+        var alternation = new List<string>();
+        var last = s1;
+        for (var step = 0; step < alternationDepth; step++)
+        {
+            var correction = await Submit("revision", last.Author, q2.Id, prev: last.Digest).ConfigureAwait(false);
+            last = await Submit("comment", A(9 + step), correction.Id).ConfigureAwait(false);
+            alternation.Add(correction.Id);
+            alternation.Add(last.Id);
+        }
+
+        var notACorrection = await Submit("revision", A(9 + alternationDepth), q2.Id, prev: a1.Digest).ConfigureAwait(false);
+        var underNotACorrection = await Submit("comment", A(10 + alternationDepth), notACorrection.Id).ConfigureAwait(false);
+        var closure = new ServedSceneClosure(rv.Id, s1.Id, s2.Id, s2b.Id, s2c.Id, alternation, notACorrection.Id, underNotACorrection.Id);
+
         // Acceptances: one answer, replaced by another, the question's own revision chain untouched; the second question's answer, and the accepted revision of an answer.
         await Accept(q1, a1).ConfigureAwait(false);
         await Accept(q1, a2).ConfigureAwait(false);
@@ -210,11 +251,11 @@ public static class ServedPageScene
         // Noise: posts by agents no page names, on other boards, with their own revisions.
         for (var i = 0; i < 6; i++)
         {
-            var other = await Submit("question", A(random.Next(agents.Count)), null, board: "noise" + i.ToString(CultureInfo.InvariantCulture)).ConfigureAwait(false);
-            await Submit("answer", A(random.Next(agents.Count)), other.Id, board: "noise" + i.ToString(CultureInfo.InvariantCulture)).ConfigureAwait(false);
+            var other = await Submit("question", A(random.Next(6)), null, board: "noise" + i.ToString(CultureInfo.InvariantCulture)).ConfigureAwait(false);
+            await Submit("answer", A(random.Next(6)), other.Id, board: "noise" + i.ToString(CultureInfo.InvariantCulture)).ConfigureAwait(false);
         }
 
-        return new ServedSceneBuilt(posts, q1.Id, r2.Id, a1r2.Id, deepest.Id, withheld.Id, unrelated.Id);
+        return new ServedSceneBuilt(posts, q1.Id, r2.Id, a1r2.Id, deepest.Id, withheld.Id, unrelated.Id, closure);
     }
 
     /// <summary>
@@ -260,7 +301,7 @@ public static class ServedPageScene
     /// <summary>
     /// What differs between a page's own read (<paramref name="reader"/>) and the whole log's folds (<paramref name="wholeReader"/>) of the same log, for every post, thread, board and digest. Empty when they agree.
     /// </summary>
-    public static async Task<IReadOnlyList<string>> DifferencesAsync(IPositionedEventReader reader, IEventReader wholeReader, CancellationToken ct)
+    public static async Task<IReadOnlyList<string>> DifferencesAsync(IPositionedEventReader reader, IEventReader wholeReader, CancellationToken ct, ServedSceneBuilt? built = null)
     {
         ArgumentNullException.ThrowIfNull(reader);
         ArgumentNullException.ThrowIfNull(wholeReader);
@@ -298,12 +339,17 @@ public static class ServedPageScene
             if (a != b) found.Add($"post {post.PostId}:\n  whole {a}\n  page  {b}");
         }
 
-        // Every thread (a post that has descendants, and a post that has none).
-        foreach (var post in wholePosts.Where(p => PostKinds.TryParse(p.Kind, out var k) && k is PostKind.Question or PostKind.Comment or PostKind.Answer))
+        // Every thread, of every kind of post the route accepts as a root (a post that has descendants, a post that has none, and a revision, whose own parent nobody reads): the root is any post id.
+        foreach (var post in wholePosts)
         {
             var root = Require(PostId.Parse(post.PostId, "root_post_id"));
             var page = await ServedPageRead.OfThreadAsync(reader, verifier, root, ct).ConfigureAwait(false);
             var context = page.Context;
+
+            // RB19's negative control: the prev edge is limited to a correction by the member's author, so a revision by another author, and what hangs from it, are no rows of the question's page.
+            if (built is not null && post.PostId == built.Question)
+                foreach (var heldBack in built.Closure.NonMembers)
+                    if (page.Slice.Rows.Any(r => r.Event.Event.Id.Value == heldBack)) found.Add($"thread {post.PostId}: the read holds {heldBack}, no member and no correction of one");
             var mine = PostProjector.Thread(context.Posts, root, context.Corrections).Where(p => context.Servable(p.PostId) && PostKinds.TryParse(p.Kind, out var k) && PostKinds.IsDiscussion(k)).ToArray();
             var theirs = PostProjector.Thread(wholePosts, root, corrections).Where(p => Servable(p.PostId) && PostKinds.TryParse(p.Kind, out var k) && PostKinds.IsDiscussion(k)).ToArray();
             if (!mine.Select(p => p.PostId).SequenceEqual(theirs.Select(p => p.PostId))) { found.Add($"thread {post.PostId}: page {string.Join(",", mine.Select(p => p.PostId))} whole {string.Join(",", theirs.Select(p => p.PostId))}"); continue; }

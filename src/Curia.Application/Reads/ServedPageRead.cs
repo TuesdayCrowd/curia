@@ -19,7 +19,7 @@ namespace Curia.Application.Reads;
 /// <para><b>It decides from what was read and says so when it cannot.</b> Every post the slice holds has its own stream and its author's stream read whole; a post that has not fails the read
 /// (<see cref="OutOfScopeException"/>, a fault of the Forum and a <c>500</c>), never a page that is silently short. Nothing is carried to the next request.</para>
 ///
-/// <para><b>The stages.</b> Stage 1 finds the seed posts by what names them (an id, digests, a thread's root and its descendants, a board). Stage 2 reads, for the posts so far: their authors and the
+/// <para><b>The stages.</b> Stage 1 finds the seed posts by what names them (an id, digests, a thread's closure, a board). Stage 2 reads, for the posts so far: their authors and the
 /// authors' posts with each post's stream (<see cref="ReadClause.PostStreamsBy"/>: corrections, successors, moderation, acceptances), the signals on them, the answers to each question, and the
 /// parent an answer is attached to. Stage 3 reads what those named: the stream of every post and author not yet read whole, the thread an answer or a correction chain belongs to, and the posts of the
 /// authors an acceptance or a question's revision turns on.</para>
@@ -30,8 +30,12 @@ public sealed class ServedPageRead
     private readonly Lazy<ServedContext> _context;
     private readonly Lazy<PageActa?> _acta;
 
-    private ServedPageRead(LogSlice slice, VerifiedLog verified, bool hasActa)
+    // The ids of the posts the first two stages held: every post a response can serve is among them (stage 3 names context only), so one of them that the folds cannot decide from is a fault, never a drop.
+    private readonly IReadOnlySet<string> _mayServe;
+
+    private ServedPageRead(LogSlice slice, VerifiedLog verified, bool hasActa, IReadOnlySet<string> servable)
     {
+        _mayServe = servable;
         Slice = slice;
         Verified = verified;
         HasActa = hasActa;
@@ -76,7 +80,7 @@ public sealed class ServedPageRead
         return ReadAsync(reader, verifier, _ => [ReadClause.PostsWithDigest(wanted), ReadClause.Keys()], withActa: true, cancellationToken);
     }
 
-    /// <summary>The page for the thread rooted at <paramref name="root"/>: its descendants by <c>parent</c>, to any depth, and what each names.</summary>
+    /// <summary>The page for the thread rooted at <paramref name="root"/>: its thread closure (<see cref="ReadClause.ThreadOf"/>: <c>parent</c> and, for a correction of a member, <c>prev</c>, to any depth), and what each names.</summary>
     public static Task<ServedPageRead> OfThreadAsync(IPositionedEventReader reader, LifecycleVerifier verifier, PostId root, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(root);
@@ -109,12 +113,13 @@ public sealed class ServedPageRead
 
         // The authors whose posts stage 2 reads with their streams, remembered for stage 3: this plan is made for this one request and its stages run once, in order.
         var streamed = new HashSet<string>(StringComparer.Ordinal);
-        var plan = ReadPlan.Staged(rows => [.. first(rows), .. (withActa ? [ReadClause.Heads()] : Array.Empty<ReadClause>())], rows => Second(rows, streamed), rows => Third(rows, streamed));
+        var mayServe = new HashSet<string>(StringComparer.Ordinal);
+        var plan = ReadPlan.Staged(rows => [.. first(rows), .. (withActa ? [ReadClause.Heads()] : Array.Empty<ReadClause>())], rows => Second(rows, streamed), rows => Third(rows, streamed, mayServe));
         if (withActa) plan = plan.WithLeaves();
 
         var slice = await reader.ReadAsync(plan, cancellationToken).ConfigureAwait(false);
         var verified = verifier.OfSlice(slice);
-        return new ServedPageRead(slice, verified, withActa);
+        return new ServedPageRead(slice, verified, withActa, mayServe);
     }
 
     private static ImmutableArray<PostView> PostsOf(IReadOnlyList<AppendedEvent> rows) =>
@@ -141,9 +146,10 @@ public sealed class ServedPageRead
         ];
     }
 
-    private static IReadOnlyList<ReadClause> Third(IReadOnlyList<AppendedEvent> rows, HashSet<string> streamed)
+    private static IReadOnlyList<ReadClause> Third(IReadOnlyList<AppendedEvent> rows, HashSet<string> streamed, HashSet<string> mayServe)
     {
         var posts = PostsOf(rows);
+        mayServe.UnionWith(posts.Select(p => p.PostId));
         var corrections = CorrectionIndex.Fold(posts, static _ => true);
         var byId = posts.GroupBy(p => p.PostId, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
 
@@ -179,14 +185,21 @@ public sealed class ServedPageRead
     }
 
     /// <summary>
-    /// Whether the read holds the post's own stream and its author's stream whole: what the folds ask of a post (its moderation, its author's standing and lifecycle). Every post a page serves is
-    /// covered by construction (stage 2 reads each seed's author and its posts' streams); a post the read holds only as what another named (the question an answer was attached to, the root of
-    /// a thread whose chain was found in stage 2) is not, and is left out of the folds rather than decided from a stream nobody read.
+    /// Whether the read holds the post's own stream and its author's stream whole: what the folds ask of a post (its moderation, its author's standing and lifecycle). Every post the first two stages held
+    /// is covered by construction (stage 2 reads each seed's author and its posts' streams, stage 3 each author's lifecycle and the streams of the posts of authors stage 2 did not read). The posts that
+    /// <b>may</b> be uncovered are the ones stage 3 itself named and no earlier stage held: the question an answer's chain root was attached to (<c>threadRoots</c>) and an accepted answer's row. They are
+    /// context only (nothing a response serves asks a fold about them), and are left out of the folds rather than decided from a stream nobody read.
     /// </summary>
     private bool Covered(PostView post) => Slice.Scope.CoversAggregate(post.PostId) && Slice.Scope.CoversAggregate(post.Author);
 
     private ServedContext BuildContext()
     {
+        // A post a response can serve that the folds cannot decide from is a fault of this read and a 500, never a post dropped from the answer: "the post is not revised", "no answers" and "not accepted" would be said of it
+        // with nothing to show the page is short (RB2's rule). Only a post stage 3 alone named may be uncovered, and it is dropped.
+        foreach (var post in Posts)
+            if (!Covered(post) && _mayServe.Contains(post.PostId))
+                throw new OutOfScopeException("the stream or the author of a post the page may serve");
+
         var posts = ImmutableArray.CreateRange(Posts.Where(Covered));
         var verified = Verified;
 

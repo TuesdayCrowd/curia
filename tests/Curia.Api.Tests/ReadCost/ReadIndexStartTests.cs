@@ -44,6 +44,19 @@ public sealed class ReadIndexStartTests(ForumFixture forum) : IClassFixture<Foru
             $"{status} | {errors.Count(e => e.Level == LogLevel.Error)} Error line(s) | {string.Join(",", errors.Select(e => e.Value("Index")))}");
     }
 
+    /// <summary>RB19 (probe 5): the thread's prev index is one the start names when the database lacks it, and the Forum starts.</summary>
+    [Fact]
+    public async Task RB19_AForumWithoutThePrevIndexNamesItAtErrorAndStarts()
+    {
+        var (log, status) = await StartAsync(Result<bool>.Ok(false), ["events_post_prev"]);
+
+        var errors = log.All.Where(e => e.EventId == 7020).ToArray();
+        WholeText.Same(
+            "200 | 1 Error line(s) | events_post_prev",
+            $"{status} | {errors.Count(e => e.Level == LogLevel.Error)} Error line(s) | {string.Join(",", errors.Select(e => e.Value("Index")))}");
+        Assert.Contains("events_post_prev", ReadClause.ReadIndexes);
+    }
+
     [Fact]
     public async Task RB7_AForumThatCannotAskSaysSoAtWarningAndStarts()
     {

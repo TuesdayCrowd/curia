@@ -2162,7 +2162,7 @@ public static class ForumEndpoints
         if (PostReadQueryParameters.CheckThreads(http.Query.Keys) is { } unknownName)
             return Problem(StatusCodes.Status400BadRequest, unknownName);
 
-        // Errata G87, fifth part (R9.73): the thread's page, read in one plan and one snapshot: the root's stream, its descendants by parent to any depth, their authors' posts (the revisions R9.48 places by a
+        // Errata G87, fifth part (R9.73): the thread's page, read in one plan and one snapshot: the root's stream, its thread closure (descendants by parent and corrections of members by prev, to any depth and alternation), their authors' posts (the revisions R9.48 places by a
         // chain's root), their signals and what those name. An id that is no post id names no post, so it has no thread: answered as any unknown thread is.
         var root = PostId.Parse(rootPostId, "root_post_id").TryGetValue(out var parsedRoot, out _) ? parsedRoot : null;
         var page = root is null

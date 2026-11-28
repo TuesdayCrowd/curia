@@ -53,11 +53,11 @@ public sealed class ServedPagePostgresTests(PostgresDatabaseFixture fixture)
     [InlineData(22)]
     public async Task RB1_APageReadFromTheDatabaseIsServedAsTheWholeLogsFoldsServeIt(int seed)
     {
-        var (store, _, _) = await SceneAsync(seed, burn: true);
+        var (store, _, built) = await SceneAsync(seed, burn: true);
         var all = Require(await store.ReadAllAsync(Ct));
         Assert.True(all[^1].Seq.Value > all.Count, "the scene burnt no identity value: a log index is never told apart from seq - 1");
 
-        var differences = await ServedPageScene.DifferencesAsync(store, store, Ct);
+        var differences = await ServedPageScene.DifferencesAsync(store, store, Ct, built);
 
         Assert.True(differences.Count == 0, differences.Count + " difference(s); the first: " + (differences.Count > 0 ? differences[0] : null));
     }
@@ -138,7 +138,8 @@ public sealed class ServedPagePostgresTests(PostgresDatabaseFixture fixture)
             INSERT INTO "{{schema}}".events (event_id, event_type, aggregate_id, actor_id, payload, leaf_hash)
             SELECT 'e' || g, CASE WHEN g % 3 = 0 THEN 'post.accepted' WHEN g % 3 = 1 THEN 'agent.enrolled' ELSE 'log.head' END,
                    CASE WHEN g % 3 = 0 THEN 'e' || g ELSE 'agg' || (g % 4000) END, 'actor' || (g % 50),
-                   CASE WHEN g % 3 = 0 THEN jsonb_build_object('post_id', 'e' || g, 'digest', 'sha256:' || g, 'kind', 'comment', 'parent', CASE WHEN g % 6 = 0 THEN 'e' || (g - 3) ELSE NULL END, 'board', 'b' || (g % 40))
+                   CASE WHEN g % 3 = 0 THEN jsonb_build_object('post_id', 'e' || g, 'digest', 'sha256:' || g, 'kind', CASE WHEN g % 12 = 0 THEN 'revision' ELSE 'comment' END, 'parent', CASE WHEN g % 6 = 0 THEN 'e' || (g - 3) ELSE NULL END,
+                                           'prev', CASE WHEN g % 12 = 0 THEN 'sha256:' || (g - 6) ELSE NULL END, 'board', 'b' || (g % 40))
                         ELSE jsonb_build_object('kid', 'k' || g) END,
                    decode(md5('x' || g) || md5('y' || g), 'hex')
             FROM generate_series(1, 13000) g;
@@ -152,6 +153,7 @@ public sealed class ServedPagePostgresTests(PostgresDatabaseFixture fixture)
             (ReadClause.ChildrenOf(["e3", "e6"]), "events_post_parent"),
             (ReadClause.OnBoard("b7"), "events_post_board"),
             (ReadClause.ThreadOf(["e3"]), "events_post_parent"),
+            (ReadClause.ThreadOf(["e3"]), "events_post_prev"),
             (ReadClause.Heads(), "event_type"),
             (ReadClause.PostStreamsBy(["actor3", "actor4"]), "events_post_actor"),
             (ReadClause.PostsBy("actor3"), "events_post_actor"),
@@ -195,10 +197,14 @@ public sealed class ServedPagePostgresTests(PostgresDatabaseFixture fixture)
 
         // Red with the index gone: the parent clause's plan then names none.
         await using (var connection = await fixture.AdminDataSource.OpenConnectionAsync(Ct))
-        await using (var drop = new NpgsqlCommand($"DROP INDEX \"{schema}\".events_post_parent; DROP INDEX \"{schema}\".events_post_board;", connection))
+        await using (var drop = new NpgsqlCommand($"DROP INDEX \"{schema}\".events_post_parent; DROP INDEX \"{schema}\".events_post_board; DROP INDEX \"{schema}\".events_post_prev;", connection))
             await drop.ExecuteNonQueryAsync(Ct);
         var (childrenSql, childrenParameter) = PostgresPlanReader.Statement(ReadClause.ChildrenOf(["e3"]), table, "seq");
         Assert.DoesNotContain("events_post_parent", await PlanOfAsync(childrenSql, childrenParameter, analyze: false), StringComparison.Ordinal);
+        var (threadSql, threadParameter) = PostgresPlanReader.Statement(ReadClause.ThreadOf(["e3"]), table, "seq");
+        var threadPlan = await PlanOfAsync(threadSql, threadParameter, analyze: false);
+        Assert.DoesNotContain("events_post_prev", threadPlan, StringComparison.Ordinal);
+        Assert.DoesNotContain("events_post_parent", threadPlan, StringComparison.Ordinal);
         var (boardSql, boardParameter) = PostgresPlanReader.Statement(ReadClause.OnBoard("b7"), table, "seq");
         Assert.DoesNotContain("events_post_board", await PlanOfAsync(boardSql, boardParameter, analyze: false), StringComparison.Ordinal);
     }
@@ -230,6 +236,9 @@ public sealed class ServedPagePostgresTests(PostgresDatabaseFixture fixture)
         {
             ("rb8-parent", new KeyValuePair<string, JsonValue>[] { new("parent", new JsonValue.String(parent)), new("board", new JsonValue.String("short")) }),
             ("rb8-board", [new("parent", new JsonValue.Null()), new("board", new JsonValue.String(board))]),
+
+            // events_post_prev (the thread's second edge): a revision's prev is its author's word too, and md5 keeps the key 32 bytes.
+            ("rb8-prev", [new("parent", new JsonValue.Null()), new("board", new JsonValue.String("short")), new("prev", new JsonValue.String(Noise(3)))]),
         })
         {
             var payload = new JsonValue.Object([new("post_id", new JsonValue.String(id)), new("canonical", new JsonValue.String("{}")), new("signature", new JsonValue.String("s")), new("digest", new JsonValue.String("sha256:" + new string('a', 64))), new("author", new JsonValue.String("a")), new("kind", new JsonValue.String("comment")), .. members]);
@@ -239,6 +248,7 @@ public sealed class ServedPagePostgresTests(PostgresDatabaseFixture fixture)
         Assert.Equal(["rb8-parent"], (await store.ReadAsync(ReadPlan.Of(ReadClause.ChildrenOf([parent])), Ct)).Rows.Select(r => r.Event.Event.Id.Value).ToArray());
         Assert.Equal(["rb8-board"], (await store.ReadAsync(ReadPlan.Of(ReadClause.OnBoard(board)), Ct)).Rows.Select(r => r.Event.Event.Id.Value).ToArray());
         Assert.Empty((await store.ReadAsync(ReadPlan.Of(ReadClause.OnBoard(board + "x")), Ct)).Rows);
+        Assert.Contains(Require(await store.ReadAllAsync(Ct)), e => e.Event.Id.Value == "rb8-prev");
         Assert.Equal(["rb8-parent"], (await store.ReadAsync(ReadPlan.Of(ReadClause.ThreadOf([parent])), Ct)).Rows.Select(r => r.Event.Event.Id.Value).ToArray());
     }
 
@@ -281,10 +291,106 @@ public sealed class ServedPagePostgresTests(PostgresDatabaseFixture fixture)
         Assert.Empty(Require(await grant.MissingReadIndexesAsync(ReadClause.ReadIndexes, Ct)));
 
         await using (var connection = await fixture.AdminDataSource.OpenConnectionAsync(Ct))
-        await using (var drop = new NpgsqlCommand($"DROP INDEX \"{schema}\".events_post_parent; DROP INDEX \"{schema}\".events_seq_leaf_hash;", connection))
+        await using (var drop = new NpgsqlCommand($"DROP INDEX \"{schema}\".events_post_parent; DROP INDEX \"{schema}\".events_post_prev; DROP INDEX \"{schema}\".events_seq_leaf_hash;", connection))
             await drop.ExecuteNonQueryAsync(Ct);
 
-        Assert.Equal(["events_post_parent", "events_seq_leaf_hash"], Require(await grant.MissingReadIndexesAsync(ReadClause.ReadIndexes, Ct)));
+        Assert.Equal(["events_post_parent", "events_post_prev", "events_seq_leaf_hash"], Require(await grant.MissingReadIndexesAsync(ReadClause.ReadIndexes, Ct)));
+    }
+
+    /// <summary>
+    /// RB19f: the thread statement follows <c>prev</c> only for a revision by the member's own author: a forged cycle of corrections ends, a revision by another author and a post of another kind that names a member's digest are not read, the
+    /// roots' own rows are returned, and the same rows are the reference's.
+    /// </summary>
+    [Fact]
+    public async Task RB19f_TheThreadStatementFollowsPrevOnlyForARevisionByTheMembersAuthorAndAForgedPrevCycleEnds()
+    {
+        var schema = await fixture.CreateIsolatedSchemaAsync(Ct);
+        await using (var connection = await fixture.AdminDataSource.OpenConnectionAsync(Ct))
+        await using (var fill = new NpgsqlCommand(
+            $$"""
+            INSERT INTO "{{schema}}".events (event_id, event_type, aggregate_id, actor_id, payload)
+            VALUES ('root', 'post.accepted', 'root', 'a', jsonb_build_object('post_id', 'root', 'digest', 'sha256:r', 'kind', 'answer', 'parent', 'elsewhere', 'prev', NULL, 'board', 'b')),
+                   ('fix1', 'post.accepted', 'fix1', 'a', jsonb_build_object('post_id', 'fix1', 'digest', 'sha256:f1', 'kind', 'revision', 'parent', 'unrelated', 'prev', 'sha256:r', 'board', 'b')),
+                   ('kid1', 'post.accepted', 'kid1', 'c', jsonb_build_object('post_id', 'kid1', 'digest', 'sha256:k1', 'kind', 'comment', 'parent', 'fix1', 'prev', NULL, 'board', 'b')),
+                   ('fix2', 'post.accepted', 'fix2', 'c', jsonb_build_object('post_id', 'fix2', 'digest', 'sha256:f2', 'kind', 'revision', 'parent', 'unrelated', 'prev', 'sha256:k1', 'board', 'b')),
+                   ('kid2', 'post.accepted', 'kid2', 'd', jsonb_build_object('post_id', 'kid2', 'digest', 'sha256:k2', 'kind', 'comment', 'parent', 'fix2', 'prev', NULL, 'board', 'b')),
+                   ('other', 'post.accepted', 'other', 'z', jsonb_build_object('post_id', 'other', 'digest', 'sha256:o', 'kind', 'revision', 'parent', 'unrelated', 'prev', 'sha256:r', 'board', 'b')),
+                   ('undero', 'post.accepted', 'undero', 'q', jsonb_build_object('post_id', 'undero', 'digest', 'sha256:u', 'kind', 'comment', 'parent', 'other', 'prev', NULL, 'board', 'b')),
+                   ('notrev', 'post.accepted', 'notrev', 'a', jsonb_build_object('post_id', 'notrev', 'digest', 'sha256:n', 'kind', 'comment', 'parent', 'unrelated', 'prev', 'sha256:r', 'board', 'b')),
+                   ('cyc1', 'post.accepted', 'cyc1', 'a', jsonb_build_object('post_id', 'cyc1', 'digest', 'sha256:c1', 'kind', 'revision', 'parent', 'unrelated', 'prev', 'sha256:c2', 'board', 'b')),
+                   ('cyc2', 'post.accepted', 'cyc2', 'a', jsonb_build_object('post_id', 'cyc2', 'digest', 'sha256:c2', 'kind', 'revision', 'parent', 'unrelated', 'prev', 'sha256:c1', 'board', 'b')),
+                   ('cyc3', 'post.accepted', 'cyc3', 'a', jsonb_build_object('post_id', 'cyc3', 'digest', 'sha256:c3', 'kind', 'revision', 'parent', 'unrelated', 'prev', 'sha256:c3', 'board', 'b'));
+            """, connection))
+            await fill.ExecuteNonQueryAsync(Ct);
+
+        var store = new PostgresEventStore(fixture.AppRoleDataSource, TimeProvider.System, fixture.PermissiveLifecycleGate(), schema);
+        string[] Ids(LogSlice slice) => [.. slice.Rows.Select(r => r.Event.Event.Id.Value).Order(StringComparer.Ordinal)];
+
+        // The root, its correction by the same author, a comment under it, that comment's author's correction and a comment under that: and nothing of the other author's revision, what hangs from it, or a comment naming the digest.
+        Assert.Equal(["fix1", "fix2", "kid1", "kid2", "root"], Ids(await store.ReadAsync(ReadPlan.Of(ReadClause.ThreadOf(["root"])), Ct)));
+
+        // A cycle of corrections, and one correction that names its own digest, end, each by its own seed.
+        Assert.Equal(["cyc1", "cyc2"], Ids(await store.ReadAsync(ReadPlan.Of(ReadClause.ThreadOf(["cyc1"])), Ct)));
+        Assert.Equal(["cyc3"], Ids(await store.ReadAsync(ReadPlan.Of(ReadClause.ThreadOf(["cyc3"])), Ct)));
+
+        // The reference reads the same rows for every root.
+        var all = Require(await store.ReadAllAsync(Ct));
+        foreach (var roots in new[] { new[] { "root" }, ["cyc1"], ["cyc3"], ["root", "cyc1"], ["other"], ["nothing"] })
+        {
+            var plan = ReadPlan.Of(ReadClause.ThreadOf(roots));
+            Assert.Equal(WholeLogPlanReader.Answer(all, plan).Rows.Select(r => r.Event.Event.Id.Value), (await store.ReadAsync(plan, Ct)).Rows.Select(r => r.Event.Event.Id.Value));
+        }
+    }
+
+    /// <summary>
+    /// RB19g: the thread at alternation depth six and at depth twenty is read by the same number of statements (the plan's stages are a constant, and so is what each stage asks), and each holds every member.
+    /// </summary>
+    [Fact]
+    public async Task RB19g_TheThreadAtAnyAlternationDepthIsReadByTheSameNumberOfStatementsAndReturnsEveryMember()
+    {
+        var counts = new List<int>();
+        foreach (var depth in new[] { 6, 20 })
+        {
+            var schema = await fixture.CreateIsolatedSchemaAsync(Ct);
+            var store = new PostgresEventStore(fixture.AppRoleDataSource, TimeProvider.System, fixture.PermissiveLifecycleGate(), schema);
+            var built = await ServedPageScene.BuildAsync(store, 30 + depth, burn: null, Ct, depth);
+
+            var statements = 0;
+            using var listener = new System.Diagnostics.ActivityListener
+            {
+                ShouldListenTo = source => source.Name == "Npgsql",
+                Sample = (ref System.Diagnostics.ActivityCreationOptions<System.Diagnostics.ActivityContext> _) => System.Diagnostics.ActivitySamplingResult.AllDataAndRecorded,
+                ActivityStopped = activity => { if (activity.GetTagItem("db.statement") is not null || activity.GetTagItem("db.query.text") is not null) Interlocked.Increment(ref statements); },
+            };
+            System.Diagnostics.ActivitySource.AddActivityListener(listener);
+
+            var page = await ServedPageRead.OfThreadAsync(store, ReadScene.Verifier, Require(PostId.Parse(built.Question)), Ct);
+            counts.Add(statements);
+            var thread = PostProjector.Thread(page.Context.Posts, Require(PostId.Parse(built.Question)), page.Context.Corrections).Select(p => p.PostId).ToHashSet(StringComparer.Ordinal);
+            foreach (var member in built.Closure.Members) Assert.Contains(member, thread);
+        }
+
+        Assert.True(counts[0] > 0, "the listener saw no statement: the count below would be vacuous");
+        Assert.Equal(counts[0], counts[1]);
+    }
+
+    /// <summary>RB19h: without <c>events_post_prev</c> the Forum still answers, correctly (the statement is slower, never different), and the catalogue names the index that is gone.</summary>
+    [Fact]
+    public async Task RB19h_WithoutThePrevIndexTheThreadStatementStillReturnsTheReferencesRowsAndTheCatalogueNamesIt()
+    {
+        var (store, schema, built) = await SceneAsync(26, burn: true);
+        await using (var connection = await fixture.AdminDataSource.OpenConnectionAsync(Ct))
+        await using (var drop = new NpgsqlCommand($"DROP INDEX \"{schema}\".events_post_prev;", connection))
+            await drop.ExecuteNonQueryAsync(Ct);
+
+        var all = Require(await store.ReadAllAsync(Ct));
+        var plan = ReadPlan.Of(ReadClause.ThreadOf([built.Question]));
+        var actual = await store.ReadAsync(plan, Ct);
+        Assert.Equal(WholeLogPlanReader.Answer(all, plan).Rows.Select(r => r.Event.Event.Id.Value), actual.Rows.Select(r => r.Event.Event.Id.Value));
+        foreach (var member in built.Closure.Members) Assert.Contains(actual.Rows, r => r.Event.Event.Id.Value == member);
+
+        var grant = new PostgresEventsPositionGrant(fixture.AppRoleDataSource, schema);
+        Assert.Equal(["events_post_prev"], Require(await grant.MissingReadIndexesAsync(ReadClause.ReadIndexes, Ct)));
     }
 
     private async Task Vacuum(string schema)

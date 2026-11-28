@@ -111,6 +111,10 @@ public sealed class IngestPipeline : IIngestPipeline
         if (envelope.Parent is not null && !ParentReference.Parse(envelope.Parent, "parent").TryGetValue(out _, out _))
             return Result<VerifiedSubmission>.Fail(IngestErrors.UnstorableMember("parent"));
 
+        // `prev` is written to the payload beside `parent` (errata G87, fifth part, change A: the thread's closure follows it, one md5-keyed index) and is an author's word of the same kind.
+        if (envelope.Prev is not null && !ParentReference.Parse(envelope.Prev, "prev").TryGetValue(out _, out _))
+            return Result<VerifiedSubmission>.Fail(IngestErrors.UnstorableMember("prev"));
+
         // Table 9: `author` "must equal the authenticated principal", and the author is the one the
         // signature covers (R6.55). A valid signature over another agent's name is a valid signature
         // by the wrong agent, so this is checked before the signature rather than after -- there is
@@ -242,6 +246,11 @@ public sealed class IngestPipeline : IIngestPipeline
             new("kind", new JsonValue.String(PostKinds.Wire(screened.Inner.Envelope.Kind))),
             new("parent", screened.Inner.Envelope.Parent is { } p
                 ? new JsonValue.String(p)
+                : new JsonValue.Null()),
+
+            // The revision's `prev`, as the signed envelope states it, so that the one statement that reads a thread can follow a correction chain forward by an index (R11.113 (rev.)). Absent (null) for every other kind.
+            new("prev", screened.Inner.Envelope.Prev is { } previous
+                ? new JsonValue.String(previous)
                 : new JsonValue.Null()),
             new("server_ts", new JsonValue.String(
                 serverTs.Value.ToUniversalTime().ToString("o", CultureInfo.InvariantCulture))),
