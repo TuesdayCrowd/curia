@@ -16,8 +16,10 @@ public readonly record struct PositionedEvent(long LogIndex, AppendedEvent Event
 /// </summary>
 public sealed class LogSlice
 {
-    public LogSlice(IReadOnlyList<PositionedEvent> rows, EventSequence highWater, ReadScope scope, LeafRead? leaves = null, IReadOnlyDictionary<ReadClause, DocsResult>? docs = null)
+    public LogSlice(IReadOnlyList<PositionedEvent> rows, EventSequence highWater, ReadScope scope, LeafRead? leaves = null, IReadOnlyDictionary<ReadClause, DocsResult>? docs = null, ActaProofs? proofs = null, ActaReadReport? report = null)
     {
+        Proofs = proofs;
+        Report = report ?? ActaReadReport.None;
         _docs = docs ?? new Dictionary<ReadClause, DocsResult>();
         ArgumentNullException.ThrowIfNull(rows);
         ArgumentNullException.ThrowIfNull(scope);
@@ -37,8 +39,14 @@ public sealed class LogSlice
     /// <summary>The docs results of this read, by clause.</summary>
     public IReadOnlyDictionary<ReadClause, DocsResult> Docs => _docs;
 
-    /// <summary>The leaves of the log in the snapshot, in <c>seq</c> order, when the plan asked for them (<see cref="ReadPlan.WithLeaves"/>); null otherwise.</summary>
+    /// <summary>The leaves of the log in the snapshot, in <c>seq</c> order, when the plan asked for the Acta (<see cref="ReadPlan.WithActa"/>) and the reader served it from the leaves (the whole-log reference, or the fall-back); null otherwise.</summary>
     public LeafRead? Leaves { get; }
+
+    /// <summary>The proofs the page serves, assembled and checked from stored nodes in the plan's snapshot (errata G89, R6.71), when the plan asked for the Acta and the reader served it from nodes; null otherwise.</summary>
+    public ActaProofs? Proofs { get; }
+
+    /// <summary>What the reader did to answer the Acta: the statements it made and whether it fell back. <see cref="ActaReadReport.None"/> when the plan asked for none.</summary>
+    public ActaReadReport Report { get; }
 
     /// <summary>The rows, ascending by <c>seq</c>.</summary>
     public IReadOnlyList<PositionedEvent> Rows { get; }

@@ -88,4 +88,32 @@ public sealed class PostgresEventsPositionGrant : IEventsPositionGrant
             return Result<IReadOnlyList<string>>.Fail(new Error("curia/store/unavailable", "The store could not be asked", PostgresStoreFaults.Cause(e)));
         }
     }
+
+    /// <summary>Errata G89, R11.120: the connected role's standing on <c>acta_nodes</c>, asked of the catalogue (never of a row).</summary>
+    [SuppressMessage("Reliability", "CA2007:Consider calling ConfigureAwait on the awaited task", Justification = "Every awaited call carries ConfigureAwait(false); the analyzer flags the `await using` disposal.")]
+    public async Task<Result<ActaNodesGrant>> ActaNodesGrantAsync(CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            await using var connection = await _dataSource.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+            await using var command = new NpgsqlCommand(
+                "SELECT to_regclass(@table) IS NOT NULL, " +
+                "COALESCE(has_table_privilege(current_user, to_regclass(@table), 'SELECT') AND has_table_privilege(current_user, to_regclass(@table), 'INSERT'), false), " +
+                "COALESCE(has_table_privilege(current_user, to_regclass(@table), 'UPDATE'), false), " +
+                "COALESCE(has_table_privilege(current_user, to_regclass(@table), 'DELETE'), false), " +
+                "COALESCE(has_table_privilege(current_user, to_regclass(@table), 'TRUNCATE'), false);", connection);
+            command.Parameters.AddWithValue("table", _quotedSchema + ".acta_nodes");
+            await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+            await reader.ReadAsync(cancellationToken).ConfigureAwait(false);
+            var extra = new List<string>(3);
+            if (reader.GetBoolean(2)) extra.Add("UPDATE");
+            if (reader.GetBoolean(3)) extra.Add("DELETE");
+            if (reader.GetBoolean(4)) extra.Add("TRUNCATE");
+            return Result<ActaNodesGrant>.Ok(new ActaNodesGrant(reader.GetBoolean(0), reader.GetBoolean(1), extra));
+        }
+        catch (Exception e) when (e is not OperationCanceledException && PostgresStoreFaults.Is(e))
+        {
+            return Result<ActaNodesGrant>.Fail(new Error("curia/store/unavailable", "The store could not be asked", PostgresStoreFaults.Cause(e)));
+        }
+    }
 }

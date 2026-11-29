@@ -149,8 +149,14 @@ public abstract class ReadClause
         _ => throw new ArgumentOutOfRangeException(nameof(member), member, "Not a payload member"),
     };
 
-    /// <summary>The index that serves the leaves a plan asks for (<see cref="ReadPlan.WithLeaves"/>): db/0007's covering index.</summary>
+    /// <summary>The index that serves the leaf pass, the fall-back of <see cref="ReadPlan.WithActa"/>: db/0007's covering index.</summary>
     public const string LeafIndex = "events_seq_leaf_hash";
+
+    /// <summary>The primary key of <c>acta_nodes</c> (db/0010): <c>(level, idx)</c> including the hash, which serves the node statement index-only (errata G89, R11.120).</summary>
+    public const string NodeIndex = "acta_nodes_pkey";
+
+    /// <summary>The partial unique index of <c>acta_nodes</c> on the leaves' <c>seq</c> (db/0010), which serves the position lookup: a row's <c>seq</c> to its log index (errata G89, R11.120).</summary>
+    public const string NodeSeqIndex = "acta_nodes_seq";
 
     /// <summary>The index that serves the posts of an actor (<see cref="PostsBy(string)"/>, <see cref="PostStreamsBy"/>): db/0009's, over <c>md5(actor_id)</c> (an author can be 262,144 bytes, so the key is hashed and the query rechecks equality).</summary>
     public const string ActorIndex = "events_post_actor";
@@ -161,7 +167,7 @@ public abstract class ReadClause
     /// <summary>Every index a read clause names, by name: what the Forum says at start it does not find (R11.117) and readiness fails (R12.20).</summary>
     public static IReadOnlyList<string> ReadIndexes { get; } =
     [
-        IndexOf(PayloadMember.Digest), IndexOf(PayloadMember.SignalTarget), IndexOf(PayloadMember.Parent), IndexOf(PayloadMember.Board), ActorIndex, PrevIndex, LeafIndex,
+        IndexOf(PayloadMember.Digest), IndexOf(PayloadMember.SignalTarget), IndexOf(PayloadMember.Parent), IndexOf(PayloadMember.Board), ActorIndex, PrevIndex, LeafIndex, NodeIndex, NodeSeqIndex,
     ];
 
     private sealed class AggregatesClause(ImmutableArray<string> ids) : ReadClause
@@ -253,21 +259,31 @@ public sealed class ReadPlan
     private readonly ImmutableArray<Func<IReadOnlyList<AppendedEvent>, IReadOnlyList<ReadClause>>> _stages;
     private readonly ImmutableArray<Func<StageView, IReadOnlyList<ReadClause>>> _viewStages;
 
-    private ReadPlan(ImmutableArray<Func<IReadOnlyList<AppendedEvent>, IReadOnlyList<ReadClause>>> stages, bool leaves = false, ImmutableArray<Func<StageView, IReadOnlyList<ReadClause>>> viewStages = default)
+    private ReadPlan(ImmutableArray<Func<IReadOnlyList<AppendedEvent>, IReadOnlyList<ReadClause>>> stages, Func<LogSlice, IReadOnlyList<string>>? rendered = null, ImmutableArray<Func<StageView, IReadOnlyList<ReadClause>>> viewStages = default)
     {
         _stages = stages;
         _viewStages = viewStages;
-        Leaves = leaves;
+        ActaRendered = rendered;
     }
 
     /// <summary>
-    /// True when the plan asks for the stored leaf hash of every row of the log in its snapshot (errata G87, fifth part, R6.69 (rev.)): not a clause, because it returns hashes and not rows, and
-    /// read index-only from <c>events_seq_leaf_hash</c>. A row with no stored leaf, or one that is not the 32-byte wire form, is hashed from its own row.
+    /// The posts a response will render with a proof, decided over the rows the stages read (errata G89, ruling 1): the plan asks for the Acta of the posts this function names, and for no other. It is run once, after the last
+    /// stage, over a slice whose rows carry their log indices, and it is pure CPU (the folds the page runs anyway). Null when the plan asks for no Acta.
     /// </summary>
-    public bool Leaves { get; }
+    public Func<LogSlice, IReadOnlyList<string>>? ActaRendered { get; }
 
-    /// <summary>This plan, asking also for the stored leaves of the log (<see cref="Leaves"/>).</summary>
-    public ReadPlan WithLeaves() => new(_stages, leaves: true, _viewStages);
+    /// <summary>True when the plan asks for the Acta of a page (<see cref="ActaRendered"/>).</summary>
+    public bool WantsActa => ActaRendered is not null;
+
+    /// <summary>
+    /// This plan, asking also for the Acta of the posts <paramref name="rendered"/> names (errata G89, R6.71): the reader serves each proof from the stored nodes of the plan's own snapshot, O(log n) of them, and, when a
+    /// node is missing, the table does not cover the log or a check fails, from the leaves of the log (the fall-back, counted in <see cref="LogSlice.Report"/>).
+    /// </summary>
+    public ReadPlan WithActa(Func<LogSlice, IReadOnlyList<string>> rendered)
+    {
+        ArgumentNullException.ThrowIfNull(rendered);
+        return new(_stages, rendered, _viewStages);
+    }
 
     /// <summary>A plan of one stage whose clauses do not depend on anything read.</summary>
     public static ReadPlan Of(params ReadClause[] clauses) => new([_ => clauses]);
@@ -284,7 +300,7 @@ public sealed class ReadPlan
 
     /// <summary>
     /// The search plan: <see cref="SearchPlanStages"/> stages, each given the rows the earlier ones returned with their log indices, the scope read so far and the docs the earlier docs clauses returned (<see cref="StageView"/>),
-    /// so a stage can decide from what ranking decided. Only a plan that asks for the leaves can have it: the rows' indices are then known before the last stage.
+    /// so a stage can decide from what ranking decided. The rows' indices are known before each stage: looked up in <c>acta_nodes</c> a stage at a time, or read with the leaves where the table does not cover the log.
     /// </summary>
     public static ReadPlan StagedWithView(params Func<StageView, IReadOnlyList<ReadClause>>[] stages)
     {
@@ -292,7 +308,7 @@ public sealed class ReadPlan
         if (stages.Length != SearchPlanStages)
             throw new ArgumentOutOfRangeException(nameof(stages), stages.Length, $"A view plan has exactly {SearchPlanStages} stages (the search plan).");
 
-        return new([], leaves: false, [.. stages]);
+        return new([], rendered: null, [.. stages]);
     }
 
     /// <summary>The stages of a view plan (<see cref="StagedWithView"/>), or an empty array for every other plan.</summary>

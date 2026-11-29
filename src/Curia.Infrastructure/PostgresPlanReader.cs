@@ -6,6 +6,7 @@ using Curia.Application.Moderation;
 using Curia.Application.Ports;
 using Curia.Application.Projections;
 using Curia.Application.Reads;
+using Curia.Canon.Acta;
 using Curia.Domain;
 using Curia.Domain.Acta;
 using Curia.Domain.Content;
@@ -116,7 +117,7 @@ internal static class PostgresPlanReader
 
     [SuppressMessage("Security", "CA2100:Review SQL queries for security vulnerabilities", Justification = "The only interpolated text is the table name, computed once from the schema in the store's constructor, and the clause text of Statement: constants. Every caller-supplied value is a parameter.")]
     [SuppressMessage("Reliability", "CA2007:Consider calling ConfigureAwait on the awaited task", Justification = "`await using`'s compiler-generated DisposeAsync awaits have no call site to attach one to.")]
-    internal static async Task<LogSlice> ReadAsync(NpgsqlDataSource dataSource, string table, ReadPlan plan, CancellationToken cancellationToken)
+    internal static async Task<LogSlice> ReadAsync(NpgsqlDataSource dataSource, string table, ReadPlan plan, ActaNodeDiagnostics? diagnostics, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(plan);
 
@@ -177,52 +178,154 @@ internal static class PostgresPlanReader
                 }
             }
 
+            // Errata G89: the Acta of a page is read from the stored nodes of the plan's own snapshot. A log index (a rank) is looked up in acta_nodes one statement per call, for the rows not yet ranked; the nodes the
+            // proofs name are read in one statement; and the leaf pass of before this stage is the fall-back for everything the nodes cannot answer, in the same transaction, counted and said.
+            var nodesTable = prefix + "acta_nodes";
+            var ranks = new Dictionary<long, long>();
+            long? treeSize = null;
+            var positionStatements = 0;
+            var positionKeys = 0;
+            var nodeStatements = 0;
+            var leafPasses = 0;
+            var keysRead = 0;
+            string? fellBack = null;
+            LeafRead? leafRead = null;
+            Dictionary<long, long>? leafRanks = null;
+
+            async Task FallBackAsync(string reason)
+            {
+                if (leafRanks is not null) return;
+                fellBack = reason;
+                diagnostics?.Report(ActaNodeNoticeKind.FellBack, reason);
+                var (read, seqs) = await ReadLeavesAsync(connection, transaction, table, highWater, cancellationToken).ConfigureAwait(false);
+                leafRead = read;
+                leafRanks = new Dictionary<long, long>(seqs.Length);
+                for (var i = 0; i < seqs.Length; i++) leafRanks[seqs[i]] = i;
+                leafPasses++;
+            }
+
+            // Ranks the rows chosen so far that are not ranked yet (and, the first time, the log's last row, whose rank is the tree size less one): one statement, or the leaf pass when the table cannot say.
+            async Task EnsureRanksAsync()
+            {
+                if (leafRanks is not null) return;
+                var wanted = chosen.Keys.Where(seq => !ranks.ContainsKey(seq)).ToList();
+                var needHighWater = treeSize is null && highWater > 0;
+                if (needHighWater && !chosen.ContainsKey(highWater)) wanted.Add(highWater);
+                if (treeSize is null && highWater == 0) treeSize = 0;
+                if (wanted.Count == 0) return;
+
+                await using var command = new NpgsqlCommand($"SELECT idx, seq FROM {nodesTable} WHERE level = 0 AND seq = ANY(@seqs);", connection, transaction);
+                command.Parameters.Add(new NpgsqlParameter("seqs", NpgsqlDbType.Array | NpgsqlDbType.Bigint) { Value = wanted.ToArray() });
+                positionStatements++;
+                positionKeys += wanted.Count;
+                await using (var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false))
+                {
+                    while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+                        ranks[reader.GetInt64(1)] = reader.GetInt64(0);
+                }
+
+                if (wanted.Any(seq => !ranks.ContainsKey(seq)))
+                {
+                    await FallBackAsync(needHighWater && !ranks.ContainsKey(highWater) ? "not-covered" : "position-missing").ConfigureAwait(false);
+                    return;
+                }
+
+                if (needHighWater) treeSize = ranks[highWater] + 1;
+            }
+
+            long RankOf(long seq) => leafRanks is not null ? leafRanks[seq] : ranks[seq];
+            IReadOnlyList<PositionedEvent> Positions() => [.. chosen.Values.Select(r => new PositionedEvent(RankOf(r.Seq.Value), r))];
+
+            var snapshotEnd = EventSequence.From(highWater).Match(v => v, e => throw new InvalidOperationException($"Corrupt events.seq: {e.Title}"));
+
             if (!plan.ViewStages.IsEmpty)
             {
-                // The search plan (errata G88, R11.113 (rev. 3)): a stage decides from the rows' indices and the docs, so the leaves, which carry every index, are read first, in the same snapshot, and each stage is
-                // handed what the stages before it read.
-                if (!plan.Leaves) throw new InvalidOperationException("A view plan asks for the leaves: the indices of its rows are decided before its last stage.");
+                // The search plan (errata G88, R11.113 (rev. 3)): a stage decides from the rows' indices and the docs, so each row chosen is ranked before the next stage runs, and each stage is handed what the stages before it read.
+                if (!plan.WantsActa) throw new InvalidOperationException("A view plan asks for the Acta: the indices of its rows are decided before its last stage.");
 
-                var (earlyLeaves, earlySeqs) = await ReadLeavesAsync(connection, transaction, table, highWater, cancellationToken).ConfigureAwait(false);
-                var early = new Dictionary<long, long>(earlySeqs.Length);
-                for (var i = 0; i < earlySeqs.Length; i++) early[earlySeqs[i]] = i;
-
-                var snapshotEnd = EventSequence.From(highWater).Match(v => v, e => throw new InvalidOperationException($"Corrupt events.seq: {e.Title}"));
                 foreach (var stage in plan.ViewStages)
                 {
-                    var partial = new LogSlice([.. chosen.Values.Select(r => new PositionedEvent(early[r.Seq.Value], r))], snapshotEnd, scope.Build(chosen.Values), null, new Dictionary<ReadClause, DocsResult>(docs));
+                    await EnsureRanksAsync().ConfigureAwait(false);
+                    var partial = new LogSlice(Positions(), snapshotEnd, scope.Build(chosen.Values), null, new Dictionary<ReadClause, DocsResult>(docs));
                     foreach (var clause in stage(new StageView(partial)))
                         await TakeAsync(clause).ConfigureAwait(false);
                 }
-
-                await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
-                return new LogSlice([.. chosen.Values.Select(r => new PositionedEvent(early[r.Seq.Value], r))], snapshotEnd, scope.Build(chosen.Values), earlyLeaves, docs);
-            }
-
-            foreach (var stage in plan.Stages)
-                foreach (var clause in stage([.. chosen.Values]))
-                    await TakeAsync(clause).ConfigureAwait(false);
-
-            LeafRead? leaves = null;
-            IReadOnlyList<PositionedEvent> rows;
-            if (plan.Leaves)
-            {
-                // One index-only pass over events_seq_leaf_hash gives every leaf in seq order, and the row's R6.47 index is its place in that very list, in this very snapshot: the window pass over
-                // the primary key that every other read makes is not made again.
-                var (read, seqs) = await ReadLeavesAsync(connection, transaction, table, highWater, cancellationToken).ConfigureAwait(false);
-                leaves = read;
-                var place = new Dictionary<long, long>(seqs.Length);
-                for (var i = 0; i < seqs.Length; i++) place[seqs[i]] = i;
-                rows = [.. chosen.Values.Select(r => new PositionedEvent(place[r.Seq.Value], r))];
             }
             else
             {
-                rows = await Positioned(chosen.Values, connection, transaction, table, cancellationToken).ConfigureAwait(false);
+                foreach (var stage in plan.Stages)
+                    foreach (var clause in stage([.. chosen.Values]))
+                        await TakeAsync(clause).ConfigureAwait(false);
             }
 
-            await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+            if (!plan.WantsActa)
+            {
+                var plain = await Positioned(chosen.Values, connection, transaction, table, cancellationToken).ConfigureAwait(false);
+                await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+                return new LogSlice(plain, snapshotEnd, scope.Build(chosen.Values), null, docs);
+            }
 
-            return new LogSlice(rows, EventSequence.From(highWater).Match(v => v, e => throw new InvalidOperationException($"Corrupt events.seq: {e.Title}")), scope.Build(chosen.Values), leaves, docs);
+            await EnsureRanksAsync().ConfigureAwait(false);
+            ActaProofs? proofs = null;
+            var recomputed = 0;
+            if (leafRanks is null)
+            {
+                var positioned = Positions();
+                var partial = new LogSlice(positioned, snapshotEnd, scope.Build(chosen.Values), null, docs);
+                var request = ActaNodeRequest.For(positioned, treeSize!.Value, plan.ActaRendered!(partial));
+                if (request is null || request.Keys.Count == 0)
+                {
+                    // A head row the fold cannot read (the page carries no proof, PageActa.Of says so), or nothing to prove: no node is read.
+                    proofs = new ActaProofs(treeSize.Value, ImmutableDictionary<(long, long), InclusionProof>.Empty);
+                }
+                else
+                {
+                    var fetched = await ReadNodesAsync(connection, transaction, nodesTable, table, request.Keys, cancellationToken).ConfigureAwait(false);
+                    nodeStatements++;
+                    keysRead = request.Keys.Count;
+                    var assembly = request.Assemble(fetched);
+                    recomputed = assembly.LeavesRecomputed;
+                    if (assembly.Proofs is { } assembled) proofs = assembled;
+                    else
+                    {
+                        if (assembly.FailedBecause == "check-failed:head-root") diagnostics?.Report(ActaNodeNoticeKind.HeadDisagrees, "head-root");
+                        await FallBackAsync(assembly.FailedBecause ?? "node-missing").ConfigureAwait(false);
+                    }
+                }
+            }
+
+            if (leafRanks is not null)
+            {
+                // The fall-back: the leaf pass answers as before G89, and the rows' indices are its own.
+                var rows = Positions();
+                await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+                return new LogSlice(rows, snapshotEnd, scope.Build(chosen.Values), leafRead, docs, null, new ActaReadReport
+                {
+                    PositionStatements = positionStatements,
+                    PositionKeys = positionKeys,
+                    RowsRanked = chosen.Count,
+                    NodeStatements = nodeStatements,
+                    LeafPasses = leafPasses,
+                    NodesFellBack = 1,
+                    FallbackReason = fellBack,
+                    KeysRead = keysRead,
+                    LeavesRecomputed = leafRead?.Recomputed ?? 0,
+                });
+            }
+
+            var final = Positions();
+            await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+            return new LogSlice(final, snapshotEnd, scope.Build(chosen.Values), null, docs, proofs, new ActaReadReport
+            {
+                PositionStatements = positionStatements,
+                PositionKeys = positionKeys,
+                RowsRanked = chosen.Count,
+                NodeStatements = nodeStatements,
+                LeafPasses = 0,
+                KeysRead = keysRead,
+                ProofsServed = proofs!.Proofs.Count,
+                LeavesRecomputed = recomputed,
+            });
         }
         catch (Exception e) when (PostgresStoreFaults.IsStoreFault(e, cancellationToken))
         {
@@ -230,6 +333,49 @@ internal static class PostgresPlanReader
             throw PostgresStoreFaults.Unreadable(e);
         }
     }
+
+    /// <summary>
+    /// The perfect nodes <paramref name="keys"/> name, in one statement over the primary key (index-only on <c>acta_nodes_pkey</c>), with, for a leaf, the row's <c>seq</c> and the column <c>events.leaf_hash</c> read beside it
+    /// (index-only on <c>events_seq_leaf_hash</c>): the checks of R6.71 need both. A key the table does not hold is absent from the answer and never invented.
+    /// </summary>
+    [SuppressMessage("Security", "CA2100:Review SQL queries for security vulnerabilities", Justification = "The only interpolated text is the table names computed once in the store's constructor.")]
+    [SuppressMessage("Reliability", "CA2007:Consider calling ConfigureAwait on the awaited task", Justification = "`await using`'s compiler-generated DisposeAsync awaits have no call site to attach one to.")]
+    internal static async Task<Dictionary<(int Level, long Index), StoredNode>> ReadNodesAsync(
+        NpgsqlConnection connection, NpgsqlTransaction transaction, string nodesTable, string eventsTable, IReadOnlyList<(int Level, long Index)> keys, CancellationToken cancellationToken)
+    {
+        // The planner prices a random page as an expensive one and, for a few hundred keys over a table of tens of thousands of rows, chose a hash join over a sequential scan of the whole table (measured at 25,000 events: 4.8 ms,
+        // against 0.4 ms by the primary key). The statement is made for the index and the table grows with the log, so this transaction's last statement says so (SET LOCAL ends with it); it changes no result.
+        await using var command = new NpgsqlCommand("SET LOCAL enable_seqscan = off; " + NodeStatement(nodesTable, eventsTable), connection, transaction);
+        command.Parameters.Add(new NpgsqlParameter("levels", NpgsqlDbType.Array | NpgsqlDbType.Smallint) { Value = keys.Select(k => (short)k.Level).ToArray() });
+        command.Parameters.Add(new NpgsqlParameter("idxs", NpgsqlDbType.Array | NpgsqlDbType.Bigint) { Value = keys.Select(k => k.Index).ToArray() });
+
+        var fetched = new Dictionary<(int, long), StoredNode>(keys.Count);
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        // The SET answers no row and may or may not be a result set of its own; the rows are the SELECT's, wherever the reader finds them.
+        do
+        {
+            while (reader.FieldCount == 5 && await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+            {
+                var hash = await reader.GetFieldValueAsync<byte[]>(2, cancellationToken).ConfigureAwait(false);
+                long? seq = await reader.IsDBNullAsync(3, cancellationToken).ConfigureAwait(false) ? null : reader.GetInt64(3);
+                ImmutableArray<byte>? column = null;
+                if (!await reader.IsDBNullAsync(4, cancellationToken).ConfigureAwait(false))
+                {
+                    var bytes = await reader.GetFieldValueAsync<byte[]>(4, cancellationToken).ConfigureAwait(false);
+                    if (bytes.Length == MerkleTree.HashLength) column = [.. bytes];
+                }
+
+                fetched[(reader.GetInt16(0), reader.GetInt64(1))] = new StoredNode([.. hash], seq, column);
+            }
+        }
+        while (await reader.NextResultAsync(cancellationToken).ConfigureAwait(false));
+
+        return fetched;
+    }
+
+    /// <summary>The statement the nodes are read by (errata G89): the keys joined to the primary key, and each leaf's column read beside it by <c>events_seq_leaf_hash</c>. The tests read the planner's plan for it.</summary>
+    internal static string NodeStatement(string nodesTable, string eventsTable) =>
+        $"SELECT n.level, n.idx, n.hash, n.seq, e.leaf_hash FROM unnest(@levels, @idxs) AS k(level, idx) JOIN {nodesTable} n ON n.level = k.level AND n.idx = k.idx LEFT JOIN {eventsTable} e ON n.level = 0 AND e.seq = n.seq AND e.seq > 0;";
 
     /// <summary>The statement the leaves are read by: index-only over <c>events_seq_leaf_hash</c> (db/0007), which the planner's own plan is read for.</summary>
     internal static string LeafStatement(string table) => $"SELECT seq, leaf_hash FROM {table} WHERE seq > 0 AND seq <= @max ORDER BY seq;";

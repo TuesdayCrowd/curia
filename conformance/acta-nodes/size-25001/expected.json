@@ -1,0 +1,60 @@
+{
+  "size": 25001,
+  "count": 49995,
+  "root": "01a8c1d6c51dc8e8b7bf3c6138898e6da2eafad0e24476db322f817d5b355bd6",
+  "per_level": [
+    25001,
+    12500,
+    6250,
+    3125,
+    1562,
+    781,
+    390,
+    195,
+    97,
+    48,
+    24,
+    12,
+    6,
+    3,
+    1
+  ],
+  "peaks": [
+    {
+      "level": 14,
+      "idx": 0,
+      "hash": "ba454c88a535e3e386e6673fa3a3cfba14721cf5d4d13d3b2296d9456313246a"
+    },
+    {
+      "level": 13,
+      "idx": 2,
+      "hash": "63c4fce5d69dfd0e9422cc7c16fd2f9921f376586761f0f0a189dd89b6ff6e9e"
+    },
+    {
+      "level": 8,
+      "idx": 96,
+      "hash": "32a3e3ad7c554077f88a3c0142e510ca66af72de5a02eb5dd5328a1e2d8434fe"
+    },
+    {
+      "level": 7,
+      "idx": 194,
+      "hash": "0e21c1f0c086e4bbdf82af33718af1ad3a936566970b322c41a925932fa71317"
+    },
+    {
+      "level": 5,
+      "idx": 780,
+      "hash": "b193797d1016d02d8691b8717e409805fec525cbab439ef736b045cd90fc608a"
+    },
+    {
+      "level": 3,
+      "idx": 3124,
+      "hash": "e3e3ad3899672a2f9e99859beded71d4272f205b658467c3889a48b6d0d188e7"
+    },
+    {
+      "level": 0,
+      "idx": 25000,
+      "hash": "abf9ef185098d3692b102153b134079ed0b873cf0f8e3f4f0244c9c5ebe291b7"
+    }
+  ],
+  "set_digest": "3366bedf5d930c1d23a6de5ffb113238ea57092aac65e1ff666a0a7cc4a0b7ca"
+}

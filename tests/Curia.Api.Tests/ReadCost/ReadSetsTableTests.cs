@@ -18,7 +18,7 @@ public sealed partial class ReadSetsTableTests(ForumFixture forum) : IClassFixtu
     private static readonly string[] Classes = ["A", "B", "C", "CS", "W", "A+B", "A+C", "A+CW", "-"];
 
     // The vocabulary a class A read set is written in: the notation's own terms, and the words that join them.
-    private static readonly string[] Vocabulary = ["Ix(q)", "Ix(nbr)", "Ix(f)", "M*", "S(M*)", "D(cand)", "G(D)", "S(a)", "K", "P(a)", "M(P)", "R", "G", "A(a)", "F", "D(p)", "D(answer)", "D(r)", "U(a)", "X(d)", "Corr(a)", "Corr(author)", "Ch(p)", "T(r)", "B(b)", "H", "L", "Tw(D)", "Sc(prev)", "V(T, a)", "S(owner)", "M*", "Np(board)"];
+    private static readonly string[] Vocabulary = ["Ix(q)", "Ix(nbr)", "Ix(f)", "M*", "S(M*)", "D(cand)", "G(D)", "S(a)", "K", "P(a)", "M(P)", "R", "G", "A(a)", "F", "D(p)", "D(answer)", "D(r)", "U(a)", "X(d)", "Corr(a)", "Corr(author)", "Ch(p)", "T(r)", "B(b)", "H", "L", "N", "Pos", "Rd", "Tw(D)", "Sc(prev)", "V(T, a)", "S(owner)", "M*", "Np(board)"];
 
     [GeneratedRegex(@"^\|\s*`(?<route>[^`]+)`\s*\|\s*(?<class>[A-Z+\-]+)\s*\|\s*(?<set>.*?)\s*\|\s*$", RegexOptions.CultureInvariant)]
     private static partial Regex Row();

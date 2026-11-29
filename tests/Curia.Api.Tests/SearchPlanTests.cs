@@ -59,7 +59,7 @@ internal sealed class SearchPlanReader(IEventReader inner, IHttpContextAccessor 
             if (i == beforeStage && Interlocked.Exchange(ref _fired, 1) == 0) hook().GetAwaiter().GetResult();
             return stage(view);
         })).ToArray();
-        return inner.ReadAsync(ReadPlan.StagedWithView(wrapped).WithLeaves(), cancellationToken);
+        return inner.ReadAsync(ReadPlan.StagedWithView(wrapped).WithActa(plan.ActaRendered!), cancellationToken);
     }
 }
 

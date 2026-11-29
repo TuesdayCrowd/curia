@@ -134,6 +134,7 @@ public sealed partial class StoreFaultFenceTests
     /// <summary>The two files that catch <c>PostgresException</c> for a reason of their own, each with the reason (R11.71, ruling 20; the plan's ULG14).</summary>
     private static readonly (string File, string Reason)[] PostgresCatchesWithReasons =
     [
+        ("PostgresEventStore.cs", "a unique violation of acta_nodes during the append is counted as a node write conflict (errata G89, R6.70, EventId 7028) and rethrown unchanged: the append fails as for any store fault, and the one predicate classifies it when it leaves the store"),
         ("PostgresFlagDetailStore.cs", "a unique violation is the domain refusal FlagDetailRules.Exists; its Unavailable arms are moved onto the one predicate by the same PR"),
         ("PostgresVectorIndex.cs", "a vector's SQLSTATE is the index's own refusal, and D92 made the step total"),
     ];

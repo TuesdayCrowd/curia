@@ -209,6 +209,22 @@ A vote or verification whose `signal_target` is NULL (appended before the column
 (`signal-targets  mismatched <n>  missing <m>`, exit 7) and does not let it pass; a column that is not its envelope's target is reported and never repaired. A row with no leaf is served by recomputation (correct, slower). A stored leaf that is not its row's leaf is **never repaired by the Forum or by the backfill**: `curia-operator sign-head` refuses to sign over it (exit 7),
 `lifecycle-audit` names its log index (`mismatched  log_index=<i>`, exit 7), and every inclusion proof the Forum serves for another post fails a client's check until the owner puts the row right as the owner. `tools/deploy/readiness.py`'s R11 check reads the column and its grant.
 
+**Applying `db/0010` (errata G89, R6.70, R11.120): the Acta's complete subtrees are stored.** `db/0010_store_acta_nodes.sql` adds one table, `acta_nodes`, and one index, `acta_nodes_seq`, and touches no row. A node
+`(level, idx)` is the hash of the perfect subtree of `2^level` leaves covering the log indices `idx * 2^level` to `(idx + 1) * 2^level - 1` (a log index is a row's rank, never its `seq`); only complete subtrees are stored
+(`(idx + 1) * 2^level <= n`, so a log of `n` rows holds `sum over L of floor(n / 2^L)` nodes), the append writes them in its own transaction under the log's lock, and a page reads O(log n) of them in its own snapshot instead of
+every leaf of the log. The application role holds `SELECT` and `INSERT` on the table and nothing else. **A Forum built from this commit does not start on a database without it** (EventId 7030). On a log that already holds rows
+it starts, says so (EventId 7024 at Warning), serves every page from the leaves as before and writes no node, until `curia-operator backfill-nodes` has run; that verb needs only the Forum's own role. It is the table's owner who
+applies the migration, after `db/0009`:
+
+```bash
+sed 's/__CURIA_APP_ROLE__/curia_app/g' db/0010_store_acta_nodes.sql | psql -v ON_ERROR_STOP=1 --single-transaction -f - "$OWNER_CONNECTION"
+curia-operator backfill-nodes      # as the Forum's role, beside a running Forum; run it again until it prints "absent 0"
+curia-operator lifecycle-audit     # its "stored-nodes" line names a node that differs from its recomputation (exit 7); a node is never repaired
+```
+
+`curia-operator sign-head` computes the root it signs from leaves hashed from the rows and refuses, exit 7, a log in which a stored node differs. `tools/deploy/readiness.py`'s R14 check FAILs a table that lacks nodes or holds
+nodes the tree does not have, and R11 reads the grant. **Rollback:** the previous build does not read the table, so redeploying it is enough; the table is the owner's to `DROP TABLE acta_nodes`.
+
 **Applying `db/0009` (errata G87, fifth part, R11.113 (rev.), R11.117): the page's lookups are indexed.** `db/0009_index_posts_by_parent_and_board.sql` adds `events_post_parent` and `events_post_board`, two of the lookups a served page
 makes by what a post says about another post (the answers to a question, the posts of a thread, the discussion posts of a board), `events_post_actor` for an author's posts (the stage's rule PB: a scan of every post row measured 10 to 12 ms for one author at 20,000 events) and `events_post_prev`, the second edge of a thread's closure (a correction of a thread's post, found by the digest it names, and the comments under it; the Forum writes `prev` into a revision's payload beside `parent` from this build on, so a revision appended earlier is not found through it: alpha, no migration). Each key is `md5()` of the member, so every key is total and 32 bytes whatever an author wrote
 (a parent or board of 262,144 bytes would otherwise refuse a valid post), and every query rechecks equality, so a collision costs a wrong entry fetched and discarded and never a wrong answer. It grants nothing, so no role name is

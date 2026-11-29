@@ -306,8 +306,14 @@ with its own vectors; these vectors take the leaf inputs as given.
 
 ### Directory shape
 
-`shape: "merkle"` in `index.json`. One directory per tree size, `size-0/` to
-`size-8/`, each holding three files:
+`shape: "merkle"` in `index.json`. One directory per tree size: `size-0/` to
+`size-8/` (the Certificate Transparency reference sizes), and, since errata G89 (R14.17),
+the adversarial sizes of the stored subtrees (15, 16, 17, 31, 32, 33, 63, 64, 65, 127, 128,
+129, 1,023, 1,024, 1,025 and 3 * 2^k + 1 for k = 2, 5 and 8: 13, 97 and 769), each holding three files.
+A size up to 130 carries every audit path and every consistency proof; a larger one carries a
+stated sample: the first and last leaf, every power of two and its neighbours, and sixty-four
+more by a fixed generator (the consistency proofs likewise, from the first size, the last and
+forty more). The nine reference directories are byte-for-byte what they were:
 
 - `input.json` — `{"leaves": [<hex>, ...]}`: the first *n* leaf inputs as
   lowercase hex, because the reference inputs include the empty string and a
@@ -338,6 +344,23 @@ proof in the family was computed by an oracle written from the RFC's recursive
 definitions alone (`MTH`, `PATH`, `SUBPROOF`), before either of this repository's
 implementations existed, and the published CT values agree with it. Neither
 implementation produced any expected value here.
+
+## The `acta-nodes/` family
+
+The Acta's complete perfect subtrees, one row each in `acta_nodes` (errata G89, R6.70, `db/0010`): a node
+`(level, idx)` is the subtree of `2^level` leaves covering the log indices `idx * 2^level` to
+`(idx + 1) * 2^level - 1`, and exists exactly when `(idx + 1) * 2^level <= n`, so a tree of `n` leaves holds
+`sum over L of floor(n / 2^L)` of them (1 to 8 leaves: 1, 3, 4, 7, 8, 10, 11, 15). The incomplete right edge is never a
+node. `shape: "acta-nodes"` and `profile: "acta-nodes"`; one directory per adversarial size (0 to 9, every
+2^k - 1, 2^k and 2^k + 1 for k = 2 to 12, 3 * 2^k + 1 for k = 2 to 12, and 25,001): `input.json` (`{"leaves": [hex...]}`, as
+`merkle/`), `expected.json` and `meta.json`. `expected.json` carries `size`, `count` (the formula's value), `root` and,
+up to 1,025 leaves, `nodes` (`{level, idx, hash}` in level-major order); above that the set is stated by `per_level`
+(the count at each level), `peaks` (the maximal perfect subtrees) and `set_digest`, the SHA-256 of the whole set in
+level-major order, each node as its level (one byte), its index (eight bytes, big-endian) and its hash. A runner SHALL
+hash the leaves, derive the set **by its own code** (`MerkleNodes.All`, the writer's `Append` and `curia-testis`'s
+`perfect_nodes` are three derivations; none calls another) and compare it with `expected.json`, and the count with the
+formula. Every value was computed by an oracle written from the RFC's recursive definitions and the definition of a
+perfect subtree (`MTH`, then the subtree of each aligned range), sharing no code with either implementation.
 
 ## The `acta/` family
 

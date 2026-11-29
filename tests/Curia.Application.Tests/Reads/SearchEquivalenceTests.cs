@@ -231,7 +231,7 @@ public sealed class SearchEquivalenceTests
                     _ => ("LifecycleNaming", []), roots => ("ThreadOf", roots), () => ("Heads", []), actors => ("PostStreamsBy", actors), () => ("ModerationSubjects", []), (b, s, l) => ("BoardDiscussionOutside", []), _ => ("Docs", [])))]);
                 return clauses;
             })).ToArray();
-            return ((IPositionedEventReader)inner).ReadAsync(ReadPlan.StagedWithView(wrapped).WithLeaves(), cancellationToken);
+            return ((IPositionedEventReader)inner).ReadAsync(ReadPlan.StagedWithView(wrapped).WithActa(plan.ActaRendered!), cancellationToken);
         }
     }
 

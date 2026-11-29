@@ -85,7 +85,7 @@ public sealed partial class ReadinessScriptTests(ReadinessForumFixture started) 
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private static readonly string[] UnrunChecks = ["R5", "R6", "R9", "R10", "R11"];
+    private static readonly string[] UnrunChecks = ["R5", "R6", "R9", "R10", "R11", "R14"];
 
     private static readonly string[] RunChecks = ["R1", "R2", "R3", "R4", "R7", "R8", "R12", "R13"];
 

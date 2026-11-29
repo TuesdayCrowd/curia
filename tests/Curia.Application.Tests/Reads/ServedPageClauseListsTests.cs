@@ -35,7 +35,7 @@ public sealed class ServedPageClauseListsTests
                 return clauses;
             })).ToArray();
             var rewritten = ReadPlan.Staged(wrapped);
-            return ((IPositionedEventReader)inner).ReadAsync(plan.Leaves ? rewritten.WithLeaves() : rewritten, cancellationToken);
+            return ((IPositionedEventReader)inner).ReadAsync(plan.WantsActa ? rewritten.WithActa(plan.ActaRendered!) : rewritten, cancellationToken);
         }
     }
 

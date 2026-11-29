@@ -29,6 +29,8 @@ public sealed partial class WholeLogReadFenceTests
         ("src/Curia.Api/ActaEndpoints.cs", "FoldAsync", 2, W, "the Acta's own routes: a root needs every leaf"),
         ("src/Curia.Api/Adapters/LifecycleEntryScan.cs", "StartAsync", 1, W, "the start-up scan (EventId 7007)"),
         ("src/Curia.Api/Adapters/OperatorActEntryScan.cs", "StartAsync", 1, W, "the start-up scan (EventId 7010)"),
+        ("src/Curia.Api/Adapters/ActaNodesStartCheck.cs", "StartAsync", 2, W, "the start-up check of the Acta's stored nodes against the tree the rows make (EventIds 7023 to 7025, errata G89), once: one read of the log and one of the table of nodes"),
+        ("src/Curia.Infrastructure/PostgresActaNodeStore.cs", "RunAsync", 1, NotTheLog, "the backfill's read of the table of nodes (errata G89, R11.121); the log it reads in batches of its own"),
         ("src/Curia.Api/ForumEndpoints.cs", "ActaOf", 1, W, "the Acta the class C routes (the inbox) fold for an inline proof; class B, a duplicate refusal's thread and search (errata G88) read the stored leaves of their own plan (errata G87, fifth and sixth parts)"),
         ("src/Curia.Api/ForumEndpoints.cs", "InboxAsync", 3, C, "the inbox is a function of the corpus (R10.101)"),
         ("src/Curia.Api/ForumEndpoints.cs", "ListBoardsAsync", 2, C, "the list of boards is a function of the corpus"),

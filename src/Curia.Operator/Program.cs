@@ -67,6 +67,12 @@ public static class ExitCode
     public const int StoredLeafMismatch = 7;
 
     /// <summary>
+    /// Errata G89, R6.72: a stored node of the Acta (<c>acta_nodes</c>) differs from its recomputation, or is one the log's tree does not have. <c>sign-head</c> signed nothing and appended nothing; <c>lifecycle-audit</c> names the
+    /// nodes; <c>backfill-nodes</c> stopped at the first. A node the table merely lacks is not this: it is reported and the page falls back. The same number as the other audits.
+    /// </summary>
+    public const int StoredNodeMismatch = 7;
+
+    /// <summary>
     /// Errata G88: <c>search-audit</c> found a post with no rows in the keyword channel's index, a row that is not the one the post's content makes, or a row for no post. The audit only reads. The same number
     /// as the other audits: a finding in the database that a person reads before anything relies on it.
     /// </summary>
@@ -196,6 +202,18 @@ public static class OperatorCommands
               "filled <n>  already_held <m>  signal_targets_filled <k>". sign-head refuses, exit 7, a log in which a stored
               leaf is not the leaf of its row; lifecycle-audit reports it (and the rows with none).
 
+          curia-operator backfill-nodes
+
+              Inserts the nodes of the Acta that the table of nodes (db/0010, errata G89, R6.70) lacks, each from leaves hashed from the log's own rows
+              (never the stored column), in the order the leaves came, under the log's lock in batches. Run it with the Forum's own connection string in
+              CURIA_EVENTS_POSTGRES: it needs INSERT and SELECT only, no owner role; it overwrites nothing (a node that is held is compared and never
+              replaced), stops at the first held node that differs from the recomputation and reports it (exit 7), and is safe beside a running Forum,
+              which writes the nodes of its own appends once the table covers the log. A log from before db/0010 is served from its leaves, and its
+              appends write no node, until this has run. Prints "inserted <n>  already_held <m>  absent <k>"; run it again until absent is 0.
+              lifecycle-audit prints "stored-nodes" with the counts of missing, differing and extra nodes when there is anything to say (differing
+              or extra: exit 7; missing alone: reported, exit 0); sign-head computes the root it signs from the rows' own leaves and refuses, exit 7,
+              a log in which a stored node differs.
+
           curia-operator reindex-search
 
               Writes the keyword channel's index (db/0008, errata G88) for every discussion post the log holds and the index does not, each from its own post by the rule of the current index version.
@@ -311,8 +329,8 @@ public static class OperatorCommands
           6  sign-head --if-grown withheld the head: a lifecycle or operator-act row the Forum does not honour follows the
              latest head this tool signed -- nothing was written; stderr names the log indices, types
              and predicates
-          7  sign-head found a stored leaf hash that is not the leaf of its row (R6.69) -- nothing was
-             written; stderr names the log indices. Or lifecycle-audit found a lifecycle or operator-act
+          7  sign-head found a stored leaf hash that is not the leaf of its row (R6.69), or a stored node of the Acta that differs from its recomputation (R6.72) -- nothing was
+             written; stderr names the log indices or the nodes. Or backfill-nodes stopped at a node that differs. Or lifecycle-audit found a lifecycle or operator-act
              row the Forum does not honour, or such a stored leaf --
              nothing was written; stdout names the rows; compromise appended a declaration, and
              attest-owner or moderate appended an act, that the Forum then skips -- the row is in
@@ -444,6 +462,10 @@ public static class OperatorCommands
 
         if (args[0] == "backfill-leaves")
             return await BackfillLeavesAsync(args.Skip(1).ToArray(), connectionString, stdout, stderr, cancellationToken)
+                .ConfigureAwait(false);
+
+        if (args[0] == "backfill-nodes")
+            return await BackfillNodesAsync(args.Skip(1).ToArray(), connectionString, stdout, stderr, cancellationToken)
                 .ConfigureAwait(false);
 
         if (args[0] == "reindex-search")
@@ -599,6 +621,11 @@ public static class OperatorCommands
                 if (await StoredLeavesMismatchAsync(acta!, stderr).ConfigureAwait(false))
                     return ExitCode.StoredLeafMismatch;
 
+                // Errata G89, R6.72: the root signed below is built from the rows' own leaves (the fold above recomputes every one) and from nothing stored; a stored node that differs is the same finding as a stored
+                // leaf that does, and a head is not signed past it. A node the table merely lacks is reported by lifecycle-audit and does not stop a head.
+                if (await StoredNodesMismatchAsync(acta!, adapters.ActaNodeStore, stderr, cancellationToken).ConfigureAwait(false) is { } nodeExit)
+                    return nodeExit;
+
                 // R11.97: a log key is never an operator key, by kid or by public key. Before the log.key append and the head: a key that signs heads and acts is one key to whatever holds it.
                 if (string.Equals(PublishedKeys.OfLog(acta!.Events).FirstPublishedClass(key.Kid, key.PublicJwk()), LogEntries.OperatorKeyType, StringComparison.Ordinal))
                     return await RefuseAsync(stderr, KeyActErrors.LogKeyIsOperatorKey()).ConfigureAwait(false);
@@ -646,6 +673,8 @@ public static class OperatorCommands
                         return await RefuseAsync(stderr, foldError!).ConfigureAwait(false);
                     if (await StoredLeavesMismatchAsync(acta!, stderr).ConfigureAwait(false))
                         return ExitCode.StoredLeafMismatch;
+                    if (await StoredNodesMismatchAsync(acta!, adapters.ActaNodeStore, stderr, cancellationToken).ConfigureAwait(false) is { } nodeExitAgain)
+                        return nodeExitAgain;
 
                     // The race (Amendment 3 ruling 40): a row may have been appended between the two folds, and the head is built from this one, so the stop is applied to what this one
                     // holds. No head was signed; the one log.key just published stays (it is not a head and not growth, and the next run finds it published).
@@ -831,7 +860,26 @@ public static class OperatorCommands
                     await stdout.WriteLineAsync($"and {(targets.Missing.Count - AuditListed).ToString(CultureInfo.InvariantCulture)} more missing").ConfigureAwait(false);
             }
 
-            return skipped.IsEmpty && leaves.Mismatched.Count == 0 && targets.Mismatched.Count == 0 && targets.Missing.Count == 0 ? ExitCode.Ok : ExitCode.LifecycleRowsSkipped;
+            // Errata G89, R6.72: the stored nodes, held to the recomputation of the whole tree from the rows. A node the table lacks is said and is no finding; one that differs, or that the tree does not have, is.
+            var nodeRead = await adapters.ActaNodeStore.ReadAllAsync(cancellationToken).ConfigureAwait(false);
+            if (!nodeRead.TryGetValue(out var storedNodes, out var nodeReadError))
+                return await RefuseAsync(stderr, nodeReadError!).ConfigureAwait(false);
+            if (!StoredNodeAudit.Check(log!, storedNodes!).TryGetValue(out var nodes, out var nodeError))
+                return await RefuseAsync(stderr, nodeError!).ConfigureAwait(false);
+
+            if (nodes!.MissingCount > 0 || nodes.HasFindings)
+            {
+                await stdout.WriteLineAsync(
+                    $"stored-nodes  expected {nodes.Expected.ToString(CultureInfo.InvariantCulture)}  held {nodes.Stored.ToString(CultureInfo.InvariantCulture)}  missing {nodes.MissingCount.ToString(CultureInfo.InvariantCulture)}  differing {nodes.DifferingCount.ToString(CultureInfo.InvariantCulture)}  extra {nodes.ExtraCount.ToString(CultureInfo.InvariantCulture)}").ConfigureAwait(false);
+                foreach (var (level, index) in nodes.Differing.Take(AuditListed))
+                    await stdout.WriteLineAsync($"differing  level={level.ToString(CultureInfo.InvariantCulture)}  index={index.ToString(CultureInfo.InvariantCulture)}  stored node is not the recomputed node").ConfigureAwait(false);
+                foreach (var (level, index) in nodes.Extra.Take(AuditListed))
+                    await stdout.WriteLineAsync($"extra  level={level.ToString(CultureInfo.InvariantCulture)}  index={index.ToString(CultureInfo.InvariantCulture)}  the log's tree has no such node").ConfigureAwait(false);
+                if (nodes.MissingCount > 0)
+                    await stdout.WriteLineAsync("missing  pages are served from the leaves for what the table lacks; run curia-operator backfill-nodes with the Forum's connection").ConfigureAwait(false);
+            }
+
+            return skipped.IsEmpty && leaves.Mismatched.Count == 0 && targets.Mismatched.Count == 0 && targets.Missing.Count == 0 && !nodes.HasFindings ? ExitCode.Ok : ExitCode.LifecycleRowsSkipped;
         }
     }
 
@@ -897,6 +945,58 @@ public static class OperatorCommands
         foreach (var index in findings.Mismatched.Take(AuditListed))
             await stderr.WriteLineAsync($"mismatched  log_index={index.ToString(CultureInfo.InvariantCulture)}").ConfigureAwait(false);
         return true;
+    }
+
+    /// <summary>
+    /// Errata G89, R6.72: whether a stored node of the Acta differs from its recomputation from the rows (or is one the tree does not have). Says so on stderr (the first <see cref="AuditListed"/> keys, never a hash) and writes
+    /// nothing. A node the table lacks is no finding here.
+    /// </summary>
+    private static async Task<int?> StoredNodesMismatchAsync(ActaLog acta, IActaNodeStore nodes, TextWriter stderr, CancellationToken cancellationToken)
+    {
+        var stored = await nodes.ReadAllAsync(cancellationToken).ConfigureAwait(false);
+        if (!stored.TryGetValue(out var rows, out var readError))
+            return await RefuseAsync(stderr, readError!).ConfigureAwait(false);
+
+        if (!StoredNodeAudit.Check(acta.Events, rows!).TryGetValue(out var findings, out _) || !findings!.HasFindings)
+            return null;
+
+        await stderr.WriteLineAsync(
+            $"error: {(findings.DifferingCount + findings.ExtraCount).ToString(CultureInfo.InvariantCulture)} stored node(s) of the Acta differ from their recomputation or are no node of the log's tree (R6.72); nothing was signed or written. " +
+            "The Forum may serve proofs from them; read the table (lifecycle-audit lists them); a stored node is never repaired by this tool.")
+            .ConfigureAwait(false);
+        foreach (var (level, index) in findings.Differing.Concat(findings.Extra).Take(AuditListed))
+            await stderr.WriteLineAsync($"differing  level={level.ToString(CultureInfo.InvariantCulture)}  index={index.ToString(CultureInfo.InvariantCulture)}").ConfigureAwait(false);
+        return ExitCode.StoredNodeMismatch;
+    }
+
+    /// <summary>
+    /// Errata G89, R11.121: <c>backfill-nodes</c> inserts the nodes <c>acta_nodes</c> lacks, from leaves hashed from the rows, with the Forum's own role (INSERT and SELECT). It overwrites nothing and stops at the first
+    /// stored node that differs, exit 7.
+    /// </summary>
+    private static async Task<int> BackfillNodesAsync(string[] argv, string connectionString, TextWriter stdout, TextWriter stderr, CancellationToken cancellationToken)
+    {
+        if (argv.Length != 0)
+            return await UsageErrorAsync(stderr, $"unexpected argument '{argv[0]}'. backfill-nodes takes no argument.").ConfigureAwait(false);
+
+        var backfill = PostgresActaNodeBackfill.ForConnection(connectionString);
+        await using (backfill.ConfigureAwait(false))
+        {
+            var report = await backfill.RunAsync(cancellationToken).ConfigureAwait(false);
+            if (!report.TryGetValue(out var done, out var error))
+                return await RefuseAsync(stderr, error!).ConfigureAwait(false);
+
+            if (done!.FirstDiffering is { } differing)
+            {
+                await stderr.WriteLineAsync(
+                    $"error: the stored node at level {differing.Level.ToString(CultureInfo.InvariantCulture)}, index {differing.Index.ToString(CultureInfo.InvariantCulture)} differs from its recomputation; nothing was inserted and nothing was replaced. " +
+                    "Read the table (lifecycle-audit lists the nodes); a stored node is never repaired by this tool.").ConfigureAwait(false);
+                return ExitCode.StoredNodeMismatch;
+            }
+
+            await stdout.WriteLineAsync(
+                $"inserted {done.Inserted.ToString(CultureInfo.InvariantCulture)}  already_held {done.AlreadyHeld.ToString(CultureInfo.InvariantCulture)}  absent {done.Absent.ToString(CultureInfo.InvariantCulture)}").ConfigureAwait(false);
+            return ExitCode.Ok;
+        }
     }
 
     /// <summary>

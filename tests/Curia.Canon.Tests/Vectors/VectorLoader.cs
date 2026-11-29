@@ -37,6 +37,12 @@ internal enum VectorProfile
     MerkleTree,
 
     /// <summary>
+    /// <c>acta-nodes</c> -- the complete perfect subtrees of RFC 9162's tree over given leaves, as <c>MerkleNodes.All</c> derives them and as <c>curia-testis</c> derives them by its own recursion
+    /// (errata G89, R14.17); above 1,025 leaves the set is stated by per-level counts, the peaks and a digest of the whole set.
+    /// </summary>
+    ActaNodes,
+
+    /// <summary>
     /// <c>acta-leaf</c> — a log entry document canonicalized under <b>pure</b> RFC 8785 and
     /// hashed as <c>SHA-256(0x00 ‖ canonical)</c>: R6.46's leaf input, frozen by R15.1.
     /// </summary>
@@ -113,6 +119,7 @@ internal static class VectorLoader
         "admit-accept" => VectorProfile.AdmitAccept,
         "envelope" => VectorProfile.Envelope,
         "merkle-tree" => VectorProfile.MerkleTree,
+        "acta-nodes" => VectorProfile.ActaNodes,
         "acta-leaf" => VectorProfile.ActaLeaf,
         "display-literal" => VectorProfile.DisplayLiteral,
         "lifecycle-log" => VectorProfile.LifecycleLog,
@@ -132,6 +139,7 @@ internal static class VectorLoader
         VectorProfile.AdmitAccept => "admit-accept",
         VectorProfile.Envelope => "envelope",
         VectorProfile.MerkleTree => "merkle-tree",
+        VectorProfile.ActaNodes => "acta-nodes",
         VectorProfile.ActaLeaf => "acta-leaf",
         VectorProfile.DisplayLiteral => "display-literal",
         VectorProfile.LifecycleLog => "lifecycle-log",

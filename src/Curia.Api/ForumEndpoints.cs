@@ -1937,8 +1937,9 @@ public static class ForumEndpoints
             : null;
         var context = page?.Context;
         var posts = context?.Posts ?? [];
-        var servable = context?.Servable ?? (static _ => false);
-        var post = ServedPost(posts, servable, postId);
+
+        // Errata G89, ruling 1: the post the page renders, and the only post the plan read a proof for.
+        var post = page?.Rendered.FirstOrDefault();
 
         // R9.42 (errata G41): a post that exists and is not served is answered "withheld", and an id no post bears
         // "not-found". The concealment this replaced bought nothing: the batch route (R9.10), the thread, a flag
@@ -2050,8 +2051,6 @@ public static class ForumEndpoints
         // Errata G87, fifth part (R9.73): the page of the digests asked, read in one plan and one snapshot (the posts that bear them, their authors' posts and streams, their signals and answers).
         var page = await ServedPageRead.OfDigestsAsync(events, VerifierOf(http), request.Digests, cancellationToken).ConfigureAwait(false);
         var context = page.Context;
-        var posts = context.Posts;
-        var servable = context.Servable;
         var standings = context.Standings;
         var accepted = context.Accepted;
         if (!MarkingFrom(http).TryGetValue(out var marking, out var markingError))
@@ -2063,9 +2062,10 @@ public static class ForumEndpoints
         var corrections = context.Corrections;
         var acta = context.Acta;
         var items = ImmutableArray.CreateBuilder<BatchItemResponse>(request.Digests.Count);
-        foreach (var requested in request.Digests)
+
+        // Errata G89, ruling 1: one state for each digest asked, in the order asked, decided once by the function that also named the proofs the plan read.
+        foreach (var state in page.Citations)
         {
-            var state = CitationCheck.Resolve(requested, posts, servable);
             items.Add(new BatchItemResponse(
                 state.Digest,
                 CitationStatuses.Wire(state.Status),
@@ -2103,9 +2103,9 @@ public static class ForumEndpoints
         // R9.48: a revision is placed by its correction chain's root, so the index is folded above the call, from all the posts the read holds and before
         // the serving filter below (a withheld hop does not detach what is placed by it).
         var corrections = context?.Corrections ?? CorrectionIndex.Empty;
-        var thread = context is null
-            ? []
-            : ImmutableArray.CreateRange(PostProjector.Thread(context.Posts, root!, corrections).Where(p => context.Servable(p.PostId) && Discussion(p)));
+
+        // Errata G89, ruling 1: the posts the thread renders are the page's, decided once by the function that also named the proofs the plan read.
+        var thread = page?.Rendered ?? [];
         var standings = context?.Standings ?? ImmutableDictionary<string, AgentStanding>.Empty;
         var disputed = context?.Disputed ?? DisputedPosts.None;
         var verification = context?.Verification ?? VerificationFold.Empty;
@@ -2205,8 +2205,6 @@ public static class ForumEndpoints
 
         var context = page.Context;
         var standings = context.Standings;
-        var servable = context.Servable;
-        var posts = context.Posts;
         var accepted = context.Accepted;
         var disputed = context.Disputed;
         var verification = context.Verification;
@@ -2218,8 +2216,8 @@ public static class ForumEndpoints
         if (!MarkingFrom(http).TryGetValue(out var marking, out var markingError))
             return Problem(StatusCodes.Status400BadRequest, markingError!);
 
-        return Results.Ok(posts
-            .Where(p => p.Board == board && servable(p.PostId) && Discussion(p))
+        // Errata G89, ruling 1: every served discussion post of the board, as the page decided it once (R9.37: the listing is whole).
+        return Results.Ok(page.Rendered
             .Select(p => ToResponse(p, standings, marking, ReaderContractUrl(http), accepted, verification, disputed, corrections, acta))
             .ToArray());
     }
@@ -2594,7 +2592,7 @@ public static class ForumEndpoints
         // Errata G87, sixth part (R9.80): the thread is the page of the canonical question as GET /v1/posts/{id} serves it, one read of its own (it writes nothing and no guard relies on it): the answers, their provenance and
         // the `answers=N` of the detail come from that one fold, so they cannot disagree.
         var page = PostId.Parse(canonical.PostId, "post_id").TryGetValue(out var canonicalId, out _)
-            ? await ServedPageRead.OfPostAsync(events, VerifierOf(http), canonicalId!, withActa: true, cancellationToken).ConfigureAwait(false)
+            ? await ServedPageRead.OfQuestionAnswersAsync(events, VerifierOf(http), canonicalId!, cancellationToken).ConfigureAwait(false)
             : null;
         var context = page?.Context;
         if (!MarkingFrom(http).TryGetValue(out var marking, out var markingError))
@@ -2602,11 +2600,10 @@ public static class ForumEndpoints
         var contract = ReaderContractUrl(http);
 
         // R9.69 (errata G76): the answers are the index's, the list the question's `served` count is the length of, so `answers=N` below and the question's own member cannot disagree.
-        var question = context?.Posts.FirstOrDefault(v => string.Equals(v.PostId, canonical.PostId, StringComparison.Ordinal));
-        var answers = question is null
+        var answers = page is null
             ? []
-            : context!.Accepted.ServedAnswersOf(question)
-                .Select(p => ToResponse(p, context.Standings, marking, contract, context.Accepted, context.Verification, context.Disputed, context.Corrections, context.Acta))
+            : page.Rendered
+                .Select(p => ToResponse(p, context!.Standings, marking, contract, context.Accepted, context.Verification, context.Disputed, context.Corrections, context.Acta))
                 .ToImmutableArray();
 
         var t = assessment.Thresholds!;

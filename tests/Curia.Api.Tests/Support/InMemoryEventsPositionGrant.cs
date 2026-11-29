@@ -4,7 +4,7 @@ using Curia.Domain.Primitives;
 namespace Curia.Api.Tests;
 
 /// <summary>The R11.4 in-memory adapter for <see cref="IEventsPositionGrant"/> (errata G69): answers what it was built with, so a fact can make the check's port fail without a database.</summary>
-internal sealed class InMemoryEventsPositionGrant(Result<bool> answer, IReadOnlyList<string>? missing = null) : IEventsPositionGrant
+internal sealed class InMemoryEventsPositionGrant(Result<bool> answer, IReadOnlyList<string>? missing = null, Result<ActaNodesGrant>? nodes = null) : IEventsPositionGrant
 {
     public Task<Result<bool>> RoleCanNameSeqAsync(CancellationToken cancellationToken = default) => Task.FromResult(answer);
 
@@ -17,4 +17,10 @@ internal sealed class InMemoryEventsPositionGrant(Result<bool> answer, IReadOnly
         Task.FromResult(answer.IsOk
             ? Result<IReadOnlyList<string>>.Ok(missing ?? [])
             : answer.Match(_ => Result<IReadOnlyList<string>>.Ok([]), error => Result<IReadOnlyList<string>>.Fail(error)));
+
+    /// <summary>Errata G89: how the role stands to <c>acta_nodes</c>: healthy unless a test says otherwise, or the failure when the store cannot be asked.</summary>
+    public Task<Result<ActaNodesGrant>> ActaNodesGrantAsync(CancellationToken cancellationToken = default) =>
+        Task.FromResult(nodes ?? (answer.IsOk
+            ? Result<ActaNodesGrant>.Ok(new ActaNodesGrant(Exists: true, CanSelectAndInsert: true, ExtraPrivileges: []))
+            : answer.Match(_ => Result<ActaNodesGrant>.Ok(new ActaNodesGrant(true, true, [])), error => Result<ActaNodesGrant>.Fail(error))));
 }
