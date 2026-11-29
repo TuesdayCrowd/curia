@@ -115,8 +115,8 @@ public sealed class SubmitReadEquivalenceTests
 
     /// <summary>
     /// RS18, <b>documenting a non-property and not killing a mutant</b> (errata G87, sixth part, non-property (c); H9): a revision appended before the fifth part has no <c>prev</c> in its payload. The whole-log reference reads it from
-    /// the signed canonical form and says <c>already-revised</c>; the successor clause reads the payload and is blind to it, so the scoped read admits a second revision of the original. Alpha, no migration; the Forum names such a log
-    /// at every start (EventId 7022).
+    /// the signed canonical form and says <c>already-revised</c>; the successor clause reads the payload and is blind to it, so the scoped read admits a second revision of the original. Alpha, no migration; the Forum does not detect such a log
+    /// (the start check was costed at 59.7 ms at 20,000 events and not built).
     /// </summary>
     [Fact]
     public async Task RS18_ALegacyRevisionWithNoPayloadPrevIsInvisibleToTheSuccessorClauseAndVisibleToTheWholeLog()
