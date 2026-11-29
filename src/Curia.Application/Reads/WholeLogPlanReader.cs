@@ -35,6 +35,10 @@ public static class WholeLogPlanReader
         ArgumentNullException.ThrowIfNull(log);
         ArgumentNullException.ThrowIfNull(plan);
 
+        // A plan read as of a bound (R11.122) answers over the prefix of the log with seq at most the bound: every clause, the docs and the high-water mark. A row's index is its place in the log, which a prefix leaves as it was.
+        var newest = log.Count == 0 ? EventSequence.Zero : log[^1].Seq;
+        if (plan.Bound is { } bound) log = [.. log.Where(e => e.Seq.Value <= bound)];
+
         var chosen = new SortedDictionary<int, PositionedEvent>();
         var scope = new ScopeBuilder();
         var docs = new Dictionary<ReadClause, DocsResult>();
@@ -102,7 +106,7 @@ public static class WholeLogPlanReader
             leaves = unhashable is null ? new LeafRead(built.MoveToImmutable(), recomputed) : new LeafRead([], recomputed, unhashable);
         }
 
-        return new LogSlice([.. chosen.Values], highWater, scope.Build(chosen.Values.Select(r => r.Event)), leaves, docs);
+        return new LogSlice([.. chosen.Values], highWater, scope.Build(chosen.Values.Select(r => r.Event)), leaves, docs, newest: newest);
     }
 
     private static bool Matches(ReadClause clause, AppendedEvent e, IReadOnlyList<AppendedEvent> log, Dictionary<string, HashSet<string>> memo)

@@ -71,7 +71,8 @@ public sealed class BoardWordsFenceTests
     {
         var rows = PortStringAllowlist.Rows.Select(r => $"{r.Member}({r.Parameter})").ToHashSet(StringComparer.Ordinal);
         // BoardRow's name is no row: the fence reads a row for a member in its scope (a port or a host-called use case), and a projection record is neither, so a row for it is stale (measured at Task 2).
-        string[] needed = ["Curia.Application.Projections.NamedFilters.ServedBoards(servable)"];
+        // Errata G87, seventh part (an H7 row, FRL14): the list is read by BoardsRead, whose one string a caller chose is the board filter; ServedBoards left the host and is the oracle of the tests.
+        string[] needed = ["Curia.Application.Reads.BoardsRead.ReadAsync(board)"];
         var missing = needed.Where(n => !rows.Contains(n)).ToArray();
 
         Assert.True(missing.Length == 0, $"the allowlist has no reasoned row for: {string.Join(", ", missing)}");

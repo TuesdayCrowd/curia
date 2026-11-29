@@ -93,3 +93,15 @@ internal sealed class PlanCountingReader(IEventReader inner, IHttpContextAccesso
         return inner.ReadAsync(plan, cancellationToken);
     }
 }
+
+/// <summary>Rebuilds a hooked plan as the plan it replaces: the Acta it asked for (errata G89) stays asked for, so a probe's wrapper changes what a stage does and nothing the reader is asked to answer.</summary>
+internal static class PlanHooks
+{
+    internal static ReadPlan Rewrapped(ReadPlan original, ReadPlan wrapped)
+    {
+        ArgumentNullException.ThrowIfNull(original);
+        ArgumentNullException.ThrowIfNull(wrapped);
+
+        return original.WantsActa ? wrapped.WithActa(original.ActaRendered!) : wrapped;
+    }
+}

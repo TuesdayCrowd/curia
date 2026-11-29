@@ -23,6 +23,8 @@ public sealed record ScoreTerms(ImmutableArray<TermWeight> TitleAndBody, Immutab
 /// <summary>
 /// What a docs clause asks (errata G88, R9.81, R11.119): a keyword statement (<see cref="Terms"/> set), a listing (no terms, seq order, <see cref="Ranked"/>) or a plain read of docs (<see cref="Ranked"/> false),
 /// with the filters, an optional <see cref="Bound"/> (<c>seq</c> at most) and optional <see cref="Digests"/> (any of). <see cref="Rules"/> is the reference reader's tag fold and the index version: the Postgres reader reads the version only.
+/// When <see cref="Aggregate"/> is set the clause is one of the aggregate shapes of errata G87 (seventh part, R11.122): the same docs, the same filters and the same partition into the docs no moderation record names and those one does,
+/// answered as counts and a page and not as every doc (<see cref="DocsAggregate"/>).
 /// </summary>
 public sealed record DocsRequest(
     DocFilter Filter,
@@ -31,7 +33,8 @@ public sealed record DocsRequest(
     ImmutableArray<string>? Digests,
     long? Bound,
     int? PlainLimit,
-    SearchIndexRules Rules);
+    SearchIndexRules Rules,
+    DocsAggregateRequest? Aggregate = null);
 
 /// <summary>One row of <c>search_docs</c>: no text, no instant, no <c>possible_duplicate</c>.</summary>
 public sealed record DocRow(long Seq, string PostId, string Digest, string Board, string Kind, string Author, ImmutableArray<string> TagsFolded);
@@ -44,7 +47,7 @@ public sealed record ScoredDoc(DocRow Doc, int TitleMatches, int BodyMatches, in
 /// from the plan's own moderation rows. For a ranked request <see cref="Unnamed"/> holds at most <see cref="DocsPartition.Depth"/> docs of distinct digests, in the ranking's order; <see cref="SecondPass"/> says the exact
 /// statement was needed (more than half of the fetched rows were twins of an earlier row).
 /// </summary>
-public sealed record DocsResult(ImmutableArray<ScoredDoc> Unnamed, ImmutableArray<ScoredDoc> Named, bool SecondPass);
+public sealed record DocsResult(ImmutableArray<ScoredDoc> Unnamed, ImmutableArray<ScoredDoc> Named, bool SecondPass, DocsAggregateResult? Aggregate = null);
 
 /// <summary>The rules every adapter applies to what a docs statement fetched, so the reference and the database cannot differ about when a list is complete.</summary>
 public static class DocsPartition
@@ -98,6 +101,9 @@ public static class DocsReference
 
         // Twins travel together: a doc is on the named side when its post is named or any doc of its digest is.
         var namedDigests = new HashSet<string>(indexed.Where(d => subjects.Contains(d.PostId)).Select(d => d.Digest), StringComparer.Ordinal);
+
+        if (request.Aggregate is not null)
+            return DocsAggregate.Run(log, request, [.. indexed.Where(p => Matches(p, request))], namedDigests);
 
         var scored = new List<ScoredDoc>();
         foreach (var post in indexed)

@@ -27,51 +27,7 @@ internal static class PostgresDocsReader
         var docs = prefix + "search_docs";
         var terms = prefix + "search_terms";
         var parameters = new List<NpgsqlParameter> { Param("v", NpgsqlDbType.Smallint, request.Rules.Version), Array("subjects", subjects.Where(IsStorable)) };
-        var filter = new StringBuilder();
-
-        void And(string text) => filter.Append(" AND ").Append(text);
-
-        if (request.Bound is { } bound)
-        {
-            parameters.Add(Param("bound", NpgsqlDbType.Bigint, bound));
-            And("d.seq <= @bound");
-        }
-
-        if (request.Digests is { } digests)
-        {
-            var storable = digests.Where(IsStorable).ToArray();
-            if (storable.Length == 0) return null;
-            parameters.Add(Array("digests", storable));
-            And("d.digest = ANY(@digests)");
-        }
-
-        var f = request.Filter;
-        if (f.Board is { } board)
-        {
-            if (!IsStorable(board)) return null;
-            parameters.Add(Param("board", NpgsqlDbType.Text, board));
-            And("md5(d.board) = md5(@board) AND d.board = @board");
-        }
-
-        if (f.Author is { } author)
-        {
-            if (!IsStorable(author)) return null;
-            parameters.Add(Param("author", NpgsqlDbType.Text, author));
-            And("md5(d.author) = md5(@author) AND d.author = @author");
-        }
-
-        if (!f.KindWires.IsEmpty)
-        {
-            parameters.Add(Array("kinds", f.KindWires));
-            And("d.kind = ANY(@kinds)");
-        }
-
-        if (!f.TagKeys.IsEmpty)
-        {
-            if (!f.TagKeys.All(IsStorable)) return null;
-            parameters.Add(Array("tagkeys", f.TagKeys));
-            And("d.tags_folded @> @tagkeys");
-        }
+        if (Filter(request, parameters) is not { } filter) return null;
 
         const string named = "WITH nd AS MATERIALIZED (SELECT DISTINCT digest FROM {0} WHERE index_version = @v AND post_id = ANY(@subjects))";
         var preface = string.Format(CultureInfo.InvariantCulture, named, docs);
@@ -123,12 +79,69 @@ internal static class PostgresDocsReader
         return (statement, parameters);
     }
 
+    /// <summary>
+    /// The predicate of <paramref name="request"/>'s bound, digests and filters over a docs row <c>d</c> (each as <c>" AND ..."</c>), binding its parameters; null when the request names a value no doc can hold, so that it matches nothing and no
+    /// statement is run. Shared by every statement over the docs, so the filters have one SQL definition.
+    /// </summary>
+    private static string? Filter(DocsRequest request, List<NpgsqlParameter> parameters)
+    {
+        var filter = new StringBuilder();
+
+        void And(string text) => filter.Append(" AND ").Append(text);
+
+        if (request.Bound is { } bound)
+        {
+            parameters.Add(Param("bound", NpgsqlDbType.Bigint, bound));
+            And("d.seq <= @bound");
+        }
+
+        if (request.Digests is { } digests)
+        {
+            var storable = digests.Where(IsStorable).ToArray();
+            if (storable.Length == 0) return null;
+            parameters.Add(Array("digests", storable));
+            And("d.digest = ANY(@digests)");
+        }
+
+        var f = request.Filter;
+        if (f.Board is { } board)
+        {
+            if (!IsStorable(board)) return null;
+            parameters.Add(Param("board", NpgsqlDbType.Text, board));
+            And("md5(d.board) = md5(@board) AND d.board = @board");
+        }
+
+        if (f.Author is { } author)
+        {
+            if (!IsStorable(author)) return null;
+            parameters.Add(Param("author", NpgsqlDbType.Text, author));
+            And("md5(d.author) = md5(@author) AND d.author = @author");
+        }
+
+        if (!f.KindWires.IsEmpty)
+        {
+            parameters.Add(Array("kinds", f.KindWires));
+            And("d.kind = ANY(@kinds)");
+        }
+
+        if (!f.TagKeys.IsEmpty)
+        {
+            if (!f.TagKeys.All(IsStorable)) return null;
+            parameters.Add(Array("tagkeys", f.TagKeys));
+            And("d.tags_folded @> @tagkeys");
+        }
+
+        return filter.ToString();
+    }
+
     /// <summary>Runs <paramref name="request"/> in the plan's transaction: the first statement and, only when the rows it fetched cannot give <see cref="DocsPartition.Depth"/> distinct digests, the exact second one.</summary>
     [SuppressMessage("Security", "CA2100:Review SQL queries for security vulnerabilities", Justification = "The only interpolated text is the schema prefix computed once in the store's constructor and constants of this file; every value is a bound parameter.")]
     [SuppressMessage("Reliability", "CA2007:Consider calling ConfigureAwait on the awaited task", Justification = "`await using`'s compiler-generated DisposeAsync awaits have no call site to attach one to.")]
     internal static async Task<DocsResult> RunAsync(
         NpgsqlConnection connection, NpgsqlTransaction transaction, string prefix, DocsRequest request, IReadOnlyList<string> subjects, CancellationToken cancellationToken)
     {
+        if (request.Aggregate is not null) return await AggregateAsync(connection, transaction, prefix, request, subjects, cancellationToken).ConfigureAwait(false);
+
         var first = Statement(prefix, request, subjects, exact: false);
         if (first is null) return new DocsResult([], [], false);
 
@@ -167,12 +180,146 @@ internal static class PostgresDocsReader
         return ([.. unnamed], [.. named]);
     }
 
+    private static string NamedDigests(string docs) => $"WITH nd AS MATERIALIZED (SELECT DISTINCT digest FROM {docs} WHERE index_version = @v AND post_id = ANY(@subjects))";
+
+    /// <summary>
+    /// The statements of an aggregate docs clause (errata G87, seventh part, R11.122) over the same docs, the same filters (<see cref="Filter"/>) and the same partition as every docs statement: the unnamed docs counted and the named ones whole,
+    /// each statement reading <c>search_docs</c> (and, for the boards' instants and the inbox's acceptances, the event rows its docs name or the acceptance rows: <c>events_pkey</c> or the type index). Returns the statements with the parameters
+    /// they bind, one per piece of the answer, or null when the request names a value no doc can hold.
+    /// </summary>
+    internal static (string Counts, string Named, List<NpgsqlParameter> Parameters)? AggregateStatements(string prefix, DocsRequest request, IReadOnlyList<string> subjects)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(subjects);
+
+        var docs = prefix + "search_docs";
+        var events = prefix + "events";
+        var parameters = new List<NpgsqlParameter> { Param("v", NpgsqlDbType.Smallint, request.Rules.Version), Array("subjects", subjects.Where(IsStorable)) };
+        if (Filter(request, parameters) is not { } filter) return null;
+
+        var preface = NamedDigests(docs);
+        const string columns = "d.seq, d.post_id, d.digest, d.board, d.kind, d.author, d.tags_folded";
+        const string isNamed = "(d.digest IN (SELECT digest FROM nd))";
+
+        switch (request.Aggregate)
+        {
+            case BoardTallyRequest:
+            {
+                var boundOnUnnamed = request.Bound is null ? string.Empty : " AND u.seq <= @bound";
+                var counts =
+                    $"{preface}, u AS MATERIALIZED (SELECT d.seq, d.board, d.author FROM {docs} d WHERE d.index_version = @v{filter} AND NOT {isNamed}), "
+                    + $"pairs AS MATERIALIZED (SELECT u.board, u.author, count(*) AS n, max(e.server_ts) AS ts FROM u JOIN {events} e ON e.seq = u.seq GROUP BY u.board, u.author) "
+                    + "SELECT board, sum(n)::bigint, count(*)::bigint, max(ts) FROM pairs GROUP BY board;";
+                var named =
+                    $"{preface} SELECT {columns}, EXISTS (SELECT 1 FROM {docs} u WHERE u.index_version = @v AND md5(u.author) = md5(d.author) AND u.author = d.author AND u.board = d.board{boundOnUnnamed} AND NOT (u.digest IN (SELECT digest FROM nd))) "
+                    + $"FROM {docs} d WHERE d.index_version = @v{filter} AND {isNamed} ORDER BY d.seq;";
+                return (counts, named, parameters);
+            }
+
+            case InboxTallyRequest inbox:
+            {
+                if (!IsStorable(inbox.Reader)) return null;
+                parameters.Add(Param("reader", NpgsqlDbType.Text, inbox.Reader));
+                parameters.Add(Array("answered", inbox.Answered.Where(IsStorable)));
+                parameters.Add(Param("after", NpgsqlDbType.Bigint, inbox.After));
+                parameters.Add(Param("lim", NpgsqlDbType.Integer, inbox.Limit));
+                var common =
+                    $"{preface}, res AS MATERIALIZED (SELECT DISTINCT payload->>'thread_root' AS root FROM {events} WHERE seq > 0 AND event_type = '{AcceptanceEventType}' AND jsonb_typeof(payload->'thread_root') = 'string' AND jsonb_typeof(payload->'answer_id') = 'string'), "
+                    + $"q AS MATERIALIZED (SELECT {columns} FROM {docs} d WHERE d.index_version = @v AND d.kind = '{QuestionKind}'{filter} AND NOT EXISTS (SELECT 1 FROM res WHERE res.root = d.post_id)), "
+                    + "u AS MATERIALIZED (SELECT * FROM q d WHERE NOT (d.digest IN (SELECT digest FROM nd)))";
+                var counts =
+                    $"{common} SELECT count(*) FILTER (WHERE author = @reader)::bigint, count(*) FILTER (WHERE author <> @reader AND post_id = ANY(@answered))::bigint, count(*) FILTER (WHERE author <> @reader AND NOT (post_id = ANY(@answered)))::bigint, "
+                    + "NULL::bigint, NULL::text, NULL::text, NULL::text, NULL::text, NULL::text, NULL::text[] FROM u "
+                    + $"UNION ALL (SELECT NULL, NULL, NULL, seq, post_id, digest, board, kind, author, tags_folded FROM u WHERE author <> @reader AND NOT (post_id = ANY(@answered)) AND seq > @after ORDER BY seq LIMIT @lim);";
+                var named = $"{common} SELECT seq, post_id, digest, board, kind, author, tags_folded, false FROM q d WHERE {isNamed} ORDER BY seq;";
+                return (counts, named, parameters);
+            }
+
+            default:
+                throw new ArgumentOutOfRangeException(nameof(request), request.Aggregate, "Not an aggregate docs request this build names");
+        }
+    }
+
+    private const string AcceptanceEventType = "answer.accepted";
+    private const string QuestionKind = "question";
+
+    [SuppressMessage("Security", "CA2100:Review SQL queries for security vulnerabilities", Justification = "The statement texts are built by AggregateStatements from constants and the schema prefix; every value is a bound parameter.")]
+    [SuppressMessage("Reliability", "CA2007:Consider calling ConfigureAwait on the awaited task", Justification = "`await using`'s compiler-generated DisposeAsync awaits have no call site to attach one to.")]
+    private static async Task<DocsResult> AggregateAsync(
+        NpgsqlConnection connection, NpgsqlTransaction transaction, string prefix, DocsRequest request, IReadOnlyList<string> subjects, CancellationToken cancellationToken)
+    {
+        if (AggregateStatements(prefix, request, subjects) is not { } statements)
+            return new DocsResult([], [], false, request.Aggregate is InboxTallyRequest ? new InboxTallyResult(0, 0, 0) : new BoardTallyResult([], []));
+
+        NpgsqlCommand Command(string sql)
+        {
+            var command = new NpgsqlCommand(sql, connection, transaction);
+            foreach (var parameter in statements.Parameters) command.Parameters.Add(Clone(parameter));
+            return command;
+        }
+
+        DocRow Doc(NpgsqlDataReader row, int at, ImmutableArray<string> tags) =>
+            new(row.GetInt64(at), row.GetString(at + 1), row.GetString(at + 2), row.GetString(at + 3), row.GetString(at + 4), row.GetString(at + 5), tags);
+
+        var named = new List<ScoredDoc>();
+        var seen = ImmutableHashSet.CreateBuilder<long>();
+        await using (var command = Command(statements.Named))
+        await using (var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false))
+        {
+            while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+            {
+                var tags = ImmutableArray.Create(await reader.GetFieldValueAsync<string[]>(6, cancellationToken).ConfigureAwait(false));
+                var doc = Doc(reader, 0, tags);
+                named.Add(new ScoredDoc(doc, 0, 0, 0, 0));
+                if (reader.GetBoolean(7)) seen.Add(doc.Seq);
+            }
+        }
+
+        if (request.Aggregate is BoardTallyRequest)
+        {
+            var boards = new List<BoardCount>();
+            await using var command = Command(statements.Counts);
+            await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+            while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+                boards.Add(new BoardCount(reader.GetString(0), checked((int)reader.GetInt64(1)), checked((int)reader.GetInt64(2)), await reader.GetFieldValueAsync<DateTimeOffset>(3, cancellationToken).ConfigureAwait(false)));
+
+            boards.Sort((a, b) => string.CompareOrdinal(a.Board, b.Board));
+            return new DocsResult([], [.. named], false, new BoardTallyResult([.. boards], seen.ToImmutable()));
+        }
+
+        int own = 0, answered = 0, open = 0;
+        var page = new List<ScoredDoc>();
+        await using (var command = Command(statements.Counts))
+        await using (var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false))
+        {
+            while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+            {
+                if (!await reader.IsDBNullAsync(0, cancellationToken).ConfigureAwait(false))
+                {
+                    own = checked((int)reader.GetInt64(0));
+                    answered = checked((int)reader.GetInt64(1));
+                    open = checked((int)reader.GetInt64(2));
+                    continue;
+                }
+
+                var tags = ImmutableArray.Create(await reader.GetFieldValueAsync<string[]>(9, cancellationToken).ConfigureAwait(false));
+                page.Add(new ScoredDoc(Doc(reader, 3, tags), 0, 0, 0, 0));
+            }
+        }
+
+        page.Sort((a, b) => a.Doc.Seq.CompareTo(b.Doc.Seq));
+        return new DocsResult([.. page], [.. named], false, new InboxTallyResult(own, answered, open));
+    }
+
+    private static NpgsqlParameter Clone(NpgsqlParameter parameter) => new(parameter.ParameterName, parameter.NpgsqlDbType) { Value = parameter.Value };
+
     /// <summary>The ids of every <c>moderation.applied</c> row (<c>ModerationSubjects</c>' own statement), read in the plan's transaction.</summary>
     [SuppressMessage("Security", "CA2100:Review SQL queries for security vulnerabilities", Justification = "The only interpolated text is the table name computed once in the store's constructor.")]
     [SuppressMessage("Reliability", "CA2007:Consider calling ConfigureAwait on the awaited task", Justification = "`await using`'s compiler-generated DisposeAsync awaits have no call site to attach one to.")]
-    internal static async Task<string[]> SubjectsAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, string table, CancellationToken cancellationToken)
+    internal static async Task<string[]> SubjectsAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, string table, long? bound, CancellationToken cancellationToken)
     {
-        await using var command = new NpgsqlCommand($"SELECT aggregate_id FROM {table} WHERE seq > 0 AND event_type = 'moderation.applied';", connection, transaction);
+        await using var command = new NpgsqlCommand($"SELECT aggregate_id FROM {table} WHERE seq > 0 AND event_type = 'moderation.applied'{(bound is null ? string.Empty : " AND seq <= @bound")};", connection, transaction);
+        if (bound is { } limit) command.Parameters.Add(Param("bound", NpgsqlDbType.Bigint, limit));
         var ids = new List<string>();
         await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
         while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false)) ids.Add(reader.GetString(0));

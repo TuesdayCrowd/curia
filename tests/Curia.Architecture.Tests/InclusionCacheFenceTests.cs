@@ -31,6 +31,7 @@ public sealed class InclusionCacheFenceTests
     private static readonly (string Type, string Reason)[] PerCallValues =
     [
         ("Curia.Application.Credentials.KeyActs+WholeLifecycleRead", "an internal record that carries the operator's whole lifecycle read (the Acta it folded) back to the declaration, made per call; no route reads it (errata G87)"),
+        ("Curia.Application.Reads.SearchRead+RenderContext", "the folds one page is rendered from (errata G87, seventh part): a value made per call by RenderContextOf, held by the request's read (search or inbox) and dropped with it; never a service"),
         ("Curia.Application.Credentials.KeyActs+LifecycleRead", "an internal record that carries one lifecycle read's result (the log it folded, the lifecycle, the skipped rows) back to its caller; made by ReadLifecycleAsync per call"),
     ];
 

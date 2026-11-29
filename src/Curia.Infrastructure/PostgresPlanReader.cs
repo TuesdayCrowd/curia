@@ -27,12 +27,16 @@ internal static class PostgresPlanReader
     /// The statement for <paramref name="clause"/> over <paramref name="table"/>: its text and its one parameter. The text names the clause's index by construction and reads no row it was not asked for;
     /// it is public to the tests so that the planner's choice for each can be read.
     /// </summary>
-    internal static (string Sql, NpgsqlParameter? Parameter) Statement(ReadClause clause, string table, string columns)
+    internal static (string Sql, NpgsqlParameter? Parameter) Statement(ReadClause clause, string table, string columns, bool bounded = false)
     {
         ArgumentNullException.ThrowIfNull(clause);
 
+        // A plan read as of a bound (R11.122) adds `seq <= @bound` to every statement it makes. The thread closure's recursion has no bound in its edges, so a plan with one is refused: only the plans of the class C list are read as of a bound.
+        if (bounded && clause.Match(_ => false, () => false, _ => false, _ => false, (_, _) => false, _ => false, () => false, _ => false, roots => true, () => false, _ => false, () => false, (_, _, _) => false, _ => false))
+            throw new InvalidOperationException("A plan read as of a bound names no thread closure.");
+
         string[] keyTypes = [LogEntries.KeyType, LogEntries.DeclarationKeyType, LogEntries.OperatorKeyType];
-        var select = $"SELECT {columns} FROM {table} WHERE seq > 0 AND ";
+        var select = $"SELECT {columns} FROM {table} WHERE seq > 0{(bounded ? " AND seq <= @bound" : string.Empty)} AND ";
 
         return clause.Match<(string, NpgsqlParameter?)>(
             ids => ($"{select}aggregate_id = ANY(@p);", Array("p", ids)),
@@ -130,8 +134,20 @@ internal static class PostgresPlanReader
 
             // The snapshot's own end of the log: what an append guard's After is when the decision is made on this read.
             long highWater;
-            await using (var high = new NpgsqlCommand($"SELECT COALESCE(max(seq), 0) FROM {table} WHERE seq > 0;", connection, transaction))
-                highWater = (long)(await high.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false) ?? 0L);
+            long newestSeq;
+            var bound = plan.Bound;
+            await using (var high = new NpgsqlCommand(
+                bound is null
+                    ? $"SELECT COALESCE(max(seq), 0), COALESCE(max(seq), 0) FROM {table} WHERE seq > 0;"
+                    : $"SELECT COALESCE(max(seq) FILTER (WHERE seq <= @bound), 0), COALESCE(max(seq), 0) FROM {table} WHERE seq > 0;",
+                connection, transaction))
+            {
+                if (bound is { } limit) high.Parameters.Add(new NpgsqlParameter("bound", NpgsqlDbType.Bigint) { Value = limit });
+                await using var highRead = await high.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+                await highRead.ReadAsync(cancellationToken).ConfigureAwait(false);
+                highWater = highRead.GetInt64(0);
+                newestSeq = highRead.GetInt64(1);
+            }
 
             var chosen = new SortedDictionary<long, AppendedEvent>();
             var scope = new ScopeBuilder();
@@ -145,7 +161,8 @@ internal static class PostgresPlanReader
                 if (clause.AsDocs() is { } request)
                 {
                     // R11.119: the docs and the event rows they name are one snapshot, and the statement never decides moderation: it is handed the ids moderation names, read here in the same transaction.
-                    subjects ??= await PostgresDocsReader.SubjectsAsync(connection, transaction, table, cancellationToken).ConfigureAwait(false);
+                    subjects ??= await PostgresDocsReader.SubjectsAsync(connection, transaction, table, bound, cancellationToken).ConfigureAwait(false);
+                    if (bound is { } planBound) request = request with { Bound = Math.Min(request.Bound ?? long.MaxValue, planBound) };
                     var result = await PostgresDocsReader.RunAsync(connection, transaction, prefix, request, subjects, cancellationToken).ConfigureAwait(false);
                     docs[clause] = result;
                     var seqs = result.Unnamed.Concat(result.Named).Select(d => d.Doc.Seq).Distinct().ToArray();
@@ -165,9 +182,10 @@ internal static class PostgresPlanReader
 
                 if (IsEmpty(clause)) return;
 
-                var (sql, parameter) = Statement(clause, table, PostgresEventStore.SelectColumns);
+                var (sql, parameter) = Statement(clause, table, PostgresEventStore.SelectColumns, bound is not null);
                 await using var command = new NpgsqlCommand(sql, connection, transaction);
                 if (parameter is not null) command.Parameters.Add(parameter);
+                if (bound is { } rowBound) command.Parameters.Add(new NpgsqlParameter("bound", NpgsqlDbType.Bigint) { Value = rowBound });
                 if (sql.Contains("@types", StringComparison.Ordinal)) command.Parameters.Add(Array("types", LifecycleTypes));
 
                 await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
@@ -262,7 +280,7 @@ internal static class PostgresPlanReader
             {
                 var plain = await Positioned(chosen.Values, connection, transaction, table, cancellationToken).ConfigureAwait(false);
                 await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
-                return new LogSlice(plain, snapshotEnd, scope.Build(chosen.Values), null, docs);
+                return new LogSlice(plain, snapshotEnd, scope.Build(chosen.Values), null, docs, newest: EventSequence.From(newestSeq).Match(v => v, e => throw new InvalidOperationException($"Corrupt events.seq: {e.Title}")));
             }
 
             await EnsureRanksAsync().ConfigureAwait(false);
