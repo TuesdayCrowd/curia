@@ -37,19 +37,44 @@ public static class WholeLogPlanReader
 
         var chosen = new SortedDictionary<int, PositionedEvent>();
         var scope = new ScopeBuilder();
+        var docs = new Dictionary<ReadClause, DocsResult>();
+        var highWater = log.Count == 0 ? EventSequence.Zero : log[^1].Seq;
 
         // The closures one clause needs (a thread's members, the posts' streams of some authors), made once per call and dropped with it: nothing here outlives the plan.
         var memo = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
-        foreach (var stage in plan.Stages)
+
+        void Take(ReadClause clause)
         {
-            var clauses = stage([.. chosen.Values.Select(r => r.Event)]);
-            foreach (var clause in clauses)
+            scope.Note(clause);
+            if (clause.AsDocs() is { } request)
             {
-                scope.Note(clause);
+                var result = DocsReference.Run(log, request);
+                docs[clause] = result;
+                var seqs = new HashSet<long>(result.Unnamed.Concat(result.Named).Select(d => d.Doc.Seq));
                 for (var i = 0; i < log.Count; i++)
-                    if (Matches(clause, log[i], log, memo))
-                        chosen[i] = new PositionedEvent(i, log[i]);
+                    if (seqs.Contains(log[i].Seq.Value)) chosen[i] = new PositionedEvent(i, log[i]);
+                return;
             }
+
+            for (var i = 0; i < log.Count; i++)
+                if (Matches(clause, log[i], log, memo))
+                    chosen[i] = new PositionedEvent(i, log[i]);
+        }
+
+        if (!plan.ViewStages.IsEmpty)
+        {
+            foreach (var stage in plan.ViewStages)
+            {
+                var partial = new LogSlice([.. chosen.Values], highWater, scope.Build(chosen.Values.Select(r => r.Event)), null, new Dictionary<ReadClause, DocsResult>(docs));
+                foreach (var clause in stage(new StageView(partial)))
+                    Take(clause);
+            }
+        }
+        else
+        {
+            foreach (var stage in plan.Stages)
+                foreach (var clause in stage([.. chosen.Values.Select(r => r.Event)]))
+                    Take(clause);
         }
 
         LeafRead? leaves = null;
@@ -77,7 +102,7 @@ public static class WholeLogPlanReader
             leaves = unhashable is null ? new LeafRead(built.MoveToImmutable(), recomputed) : new LeafRead([], recomputed, unhashable);
         }
 
-        return new LogSlice([.. chosen.Values], log.Count == 0 ? EventSequence.Zero : log[^1].Seq, scope.Build(chosen.Values.Select(r => r.Event)), leaves);
+        return new LogSlice([.. chosen.Values], highWater, scope.Build(chosen.Values.Select(r => r.Event)), leaves, docs);
     }
 
     private static bool Matches(ReadClause clause, AppendedEvent e, IReadOnlyList<AppendedEvent> log, Dictionary<string, HashSet<string>> memo)
@@ -98,7 +123,8 @@ public static class WholeLogPlanReader
             () => type == LogEntries.HeadType,
             actors => InPostStreams(actors, log, e, memo),
             () => type == FlagProjector.ModerationAppliedType,
-            (board, subjects, limit) => InBoardDiscussion(board, subjects, limit, log, e, memo));
+            (board, subjects, limit) => InBoardDiscussion(board, subjects, limit, log, e, memo),
+            _ => false);
     }
 
     /// <summary>
@@ -291,7 +317,8 @@ public sealed class ScopeBuilder
             () => { _heads = true; return 0; },
             actors => { _postStreamActors.UnionWith(actors); _postActors.UnionWith(actors); return 0; },
             () => { _moderationSubjects = true; return 0; },
-            (board, _, _) => { _boardDiscussion.Add(board); return 0; });
+            (board, _, _) => { _boardDiscussion.Add(board); return 0; },
+            _ => 0);
     }
 
     /// <summary>

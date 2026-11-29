@@ -86,7 +86,8 @@ internal static class PostgresPlanReader
                 // The first `limit` discussion posts of the board that no moderation record names, in seq order, by events_post_board (md5 of the board, then seq) with an equality recheck: one array holds the board
                 // (element 1) and the subjects (the rest), so the clause is one parameter like every other, and the limit and the kinds are constants of this text.
                 $"{select}event_type = '{PostProjector.PostAcceptedType}' AND md5(payload->>'board') = md5((@p)[1]) AND payload->>'board' = (@p)[1] AND payload->>'kind' IN ({DiscussionKinds}) AND NOT (aggregate_id = ANY((@p)[2:])) ORDER BY seq LIMIT {limit.ToString(System.Globalization.CultureInfo.InvariantCulture)};",
-                Array("p", Storable([board, .. subjects]))));
+                Array("p", Storable([board, .. subjects]))),
+            _ => throw new InvalidOperationException("A docs clause is run by PostgresDocsReader, not by a statement of this table."));
     }
 
     /// <summary>The wire names of the discussion kinds, as the quoted list a statement filters <c>payload-&gt;&gt;'kind'</c> by.</summary>
@@ -133,26 +134,74 @@ internal static class PostgresPlanReader
 
             var chosen = new SortedDictionary<long, AppendedEvent>();
             var scope = new ScopeBuilder();
-            foreach (var stage in plan.Stages)
+            var docs = new Dictionary<ReadClause, DocsResult>();
+            var prefix = table[..^".events".Length] + ".";
+            string[]? subjects = null;
+
+            async Task TakeAsync(ReadClause clause)
             {
-                foreach (var clause in stage([.. chosen.Values]))
+                scope.Note(clause);
+                if (clause.AsDocs() is { } request)
                 {
-                    scope.Note(clause);
-                    if (IsEmpty(clause)) continue;
+                    // R11.119: the docs and the event rows they name are one snapshot, and the statement never decides moderation: it is handed the ids moderation names, read here in the same transaction.
+                    subjects ??= await PostgresDocsReader.SubjectsAsync(connection, transaction, table, cancellationToken).ConfigureAwait(false);
+                    var result = await PostgresDocsReader.RunAsync(connection, transaction, prefix, request, subjects, cancellationToken).ConfigureAwait(false);
+                    docs[clause] = result;
+                    var seqs = result.Unnamed.Concat(result.Named).Select(d => d.Doc.Seq).Distinct().ToArray();
+                    if (seqs.Length == 0) return;
 
-                    var (sql, parameter) = Statement(clause, table, PostgresEventStore.SelectColumns);
-                    await using var command = new NpgsqlCommand(sql, connection, transaction);
-                    if (parameter is not null) command.Parameters.Add(parameter);
-                    if (sql.Contains("@types", StringComparison.Ordinal)) command.Parameters.Add(Array("types", LifecycleTypes));
-
-                    await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
-                    while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+                    await using var byKey = new NpgsqlCommand($"SELECT {PostgresEventStore.SelectColumns} FROM {table} WHERE seq > 0 AND seq = ANY(@seqs);", connection, transaction);
+                    byKey.Parameters.Add(new NpgsqlParameter("seqs", NpgsqlDbType.Array | NpgsqlDbType.Bigint) { Value = seqs });
+                    await using var rowsRead = await byKey.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+                    while (await rowsRead.ReadAsync(cancellationToken).ConfigureAwait(false))
                     {
-                        var row = PostgresEventStore.MapRow(reader);
-                        chosen[row.Seq.Value] = row;
+                        var docRow = PostgresEventStore.MapRow(rowsRead);
+                        chosen[docRow.Seq.Value] = docRow;
                     }
+
+                    return;
+                }
+
+                if (IsEmpty(clause)) return;
+
+                var (sql, parameter) = Statement(clause, table, PostgresEventStore.SelectColumns);
+                await using var command = new NpgsqlCommand(sql, connection, transaction);
+                if (parameter is not null) command.Parameters.Add(parameter);
+                if (sql.Contains("@types", StringComparison.Ordinal)) command.Parameters.Add(Array("types", LifecycleTypes));
+
+                await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+                while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+                {
+                    var row = PostgresEventStore.MapRow(reader);
+                    chosen[row.Seq.Value] = row;
                 }
             }
+
+            if (!plan.ViewStages.IsEmpty)
+            {
+                // The search plan (errata G88, R11.113 (rev. 3)): a stage decides from the rows' indices and the docs, so the leaves, which carry every index, are read first, in the same snapshot, and each stage is
+                // handed what the stages before it read.
+                if (!plan.Leaves) throw new InvalidOperationException("A view plan asks for the leaves: the indices of its rows are decided before its last stage.");
+
+                var (earlyLeaves, earlySeqs) = await ReadLeavesAsync(connection, transaction, table, highWater, cancellationToken).ConfigureAwait(false);
+                var early = new Dictionary<long, long>(earlySeqs.Length);
+                for (var i = 0; i < earlySeqs.Length; i++) early[earlySeqs[i]] = i;
+
+                var snapshotEnd = EventSequence.From(highWater).Match(v => v, e => throw new InvalidOperationException($"Corrupt events.seq: {e.Title}"));
+                foreach (var stage in plan.ViewStages)
+                {
+                    var partial = new LogSlice([.. chosen.Values.Select(r => new PositionedEvent(early[r.Seq.Value], r))], snapshotEnd, scope.Build(chosen.Values), null, new Dictionary<ReadClause, DocsResult>(docs));
+                    foreach (var clause in stage(new StageView(partial)))
+                        await TakeAsync(clause).ConfigureAwait(false);
+                }
+
+                await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+                return new LogSlice([.. chosen.Values.Select(r => new PositionedEvent(early[r.Seq.Value], r))], snapshotEnd, scope.Build(chosen.Values), earlyLeaves, docs);
+            }
+
+            foreach (var stage in plan.Stages)
+                foreach (var clause in stage([.. chosen.Values]))
+                    await TakeAsync(clause).ConfigureAwait(false);
 
             LeafRead? leaves = null;
             IReadOnlyList<PositionedEvent> rows;
@@ -173,7 +222,7 @@ internal static class PostgresPlanReader
 
             await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
 
-            return new LogSlice(rows, EventSequence.From(highWater).Match(v => v, e => throw new InvalidOperationException($"Corrupt events.seq: {e.Title}")), scope.Build(chosen.Values), leaves);
+            return new LogSlice(rows, EventSequence.From(highWater).Match(v => v, e => throw new InvalidOperationException($"Corrupt events.seq: {e.Title}")), scope.Build(chosen.Values), leaves, docs);
         }
         catch (Exception e) when (PostgresStoreFaults.IsStoreFault(e, cancellationToken))
         {
@@ -265,7 +314,8 @@ internal static class PostgresPlanReader
         () => false,
         actors => actors.Count == 0,
         () => false,
-        (board, _, _) => Storable([board]).Length == 0);
+        (board, _, _) => Storable([board]).Length == 0,
+        _ => false);
 
     private static NpgsqlParameter Text(string name, string value) => new(name, NpgsqlDbType.Text) { Value = value };
 

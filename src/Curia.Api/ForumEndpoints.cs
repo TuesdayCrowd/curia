@@ -2648,7 +2648,8 @@ public static class ForumEndpoints
     /// </summary>
     private static async Task<IResult> SearchAsync(
         HttpRequest http,
-        IEventReader events,
+        IPositionedEventReader events,
+        SearchIndexRules rules,
         IPolicyDecisionPoint pdp,
         HybridSearch search,
         IndexBacklog backlog,
@@ -2760,21 +2761,11 @@ public static class ForumEndpoints
             return Problem(mismatch ? StatusCodes.Status400BadRequest : StatusCodes.Status503ServiceUnavailable, searchError);
         }
 
-        // From here to the answer nothing waits: what the page is cut from is the log as it stands after the embedding and the index have answered.
-        var log = await ReadEventsAsync(events, cancellationToken).ConfigureAwait(false);
-        var verified = VerifierOf(http).OfLog(log);
-        var views = PostProjector.Fold(log);
-        var posts = views.ToDictionary(p => p.PostId, StringComparer.Ordinal);
-        var standings = verified.Standings();
-        var disputed = DisputedPosts.Fold(verified, views);
-        var servable = Servable(verified);
-        var verification = VerificationProjector.Fold(views, standings, servable, disputed);
-        var corrections = CorrectionIndex.Fold(views, servable);
-        var acta = ActaOf(log);
+        // From here to the answer nothing waits: what the page is cut from is the log as it stands after the embedding and the index have answered. Errata G88 (R9.81, R11.119): the index's docs and the
+        // event rows they name are read in one plan and one snapshot; no whole-log read is made, and no fold runs over a log.
+        var read = await SearchRead.ReadAsync(events, VerifierOf(http), search, rules, ready!, boardWire, authorWire, cancellationToken).ConfigureAwait(false);
         var contract = ReaderContractUrl(http);
-        var acceptedByThread = AcceptedAnswerIndex.Fold(log, views, servable);
-
-        if (!search.Search(verified, ready!, verification).TryGetValue(out var page, out var rankError))
+        if (!HybridSearch.Search(read, ready!).TryGetValue(out var page, out var rankError))
             return Problem(StatusCodes.Status503ServiceUnavailable, rankError!);
 
         // R9.8: "when requested". Off by default because R8.36's purpose is auditing rather than
@@ -2793,13 +2784,11 @@ public static class ForumEndpoints
         var results = ImmutableArray.CreateBuilder<SearchHitResponse>();
         foreach (var hit in matchesNothing ? [] : page!.Results)
         {
-            // A ranked post the serving projection does not have is dropped rather than served
-            // half-formed. The two projections read the same events, so this cannot happen today --
-            // and a result carrying no provenance envelope would violate R10.17 if it ever did.
-            if (!posts.TryGetValue(hit.Post.PostId, out var view)) continue;
+            // A hit the page was not read for is a fault of this read (OutOfScopeException, a 500), never a hit dropped.
+            var view = read.ViewOf(hit.Post.PostId);
 
             results.Add(new SearchHitResponse(
-                ToResponse(view, standings, marking, contract, acceptedByThread, verification, disputed, corrections, acta),
+                ToResponse(view, read.Standings, marking, contract, read.Accepted, read.Verification, read.Disputed, read.Corrections, read.Acta),
                 Micro(hit.Score),
                 wantsWhy ? WhyRanked(hit, page.Model.Id, page.K) : null,
                 hit.MatchedBy is { } mark ? MarkWire(mark) : null));
@@ -2835,8 +2824,8 @@ public static class ForumEndpoints
             // R9.53: the check's own record, from the clock port and never from the request; not part of a cursor's binding.
             Instant(checkedAt),
             dueAt is { } due ? Instant(due) : null,
-            // R9.55: judged on each filter alone, from the projection already folded for this request; no read is added.
-            NamedFilters.Unmatched(views, servable, boardWire, authorWire),
+            // R9.55, R9.82: judged on each filter alone, on the log as it stands, from the index's docs in the page's own snapshot.
+            read.Unmatched(),
             page.ByChannel is { } counts ? (matchesNothing ? new ByChannelResponse(0, 0, 0) : new ByChannelResponse(counts.Words, counts.Meaning, counts.WordsAndMeaning)) : null,
             matchesNothing ? 0 : page.Diversified,
             matchesNothing ? [] : page.IgnoredTerms,

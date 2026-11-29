@@ -127,9 +127,14 @@ public sealed class ServedPageRead
 
     private static bool IsKind(PostView post, PostKind kind) => PostKinds.TryParse(post.Kind, out var parsed) && parsed == kind;
 
-    private static IReadOnlyList<ReadClause> Second(IReadOnlyList<AppendedEvent> rows, HashSet<string> streamed)
+    /// <summary>
+    /// Stage 2. <paramref name="seed"/> is the search route's (errata G88, amendment 1): the posts the render context is made for, a page's hits and not the four hundred candidates ranking read. Absent, every post
+    /// the earlier stage returned is a seed, as every other route reads it, byte for byte.
+    /// </summary>
+    internal static IReadOnlyList<ReadClause> Second(IReadOnlyList<AppendedEvent> rows, HashSet<string> streamed, Func<PostView, bool>? seed = null)
     {
         var posts = PostsOf(rows);
+        if (seed is not null) posts = [.. posts.Where(seed)];
         var authors = posts.Select(p => p.Author).Distinct(StringComparer.Ordinal).ToArray();
         streamed.UnionWith(authors);
         return
@@ -146,12 +151,17 @@ public sealed class ServedPageRead
         ];
     }
 
-    private static IReadOnlyList<ReadClause> Third(IReadOnlyList<AppendedEvent> rows, HashSet<string> streamed, HashSet<string> mayServe)
+    /// <summary>
+    /// Stage 3. For the search route (errata G88, amendment 2, c1), <paramref name="seed"/> limits what the stage names to the posts the page was read for, and <paramref name="readAnswerAuthors"/> false leaves out the
+    /// authors of the answers a question's page lists: a search hit states how many answers a question has and never lists them, so their corrections are no part of it. Every other route passes neither.
+    /// </summary>
+    internal static IReadOnlyList<ReadClause> Third(IReadOnlyList<AppendedEvent> rows, HashSet<string> streamed, HashSet<string> mayServe, Func<PostView, bool>? seed = null, bool readAnswerAuthors = true)
     {
-        var posts = PostsOf(rows);
+        var everything = PostsOf(rows);
+        var posts = seed is null ? everything : [.. everything.Where(seed)];
         mayServe.UnionWith(posts.Select(p => p.PostId));
-        var corrections = CorrectionIndex.Fold(posts, static _ => true);
-        var byId = posts.GroupBy(p => p.PostId, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+        var corrections = CorrectionIndex.Fold(everything, static _ => true);
+        var byId = everything.GroupBy(p => p.PostId, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
 
         // The thread each post belongs to: an answer's parent, and for a correction chain that ends at an answer the answer's parent (R9.46).
         var threadRoots = posts
@@ -177,7 +187,7 @@ public sealed class ServedPageRead
 
         // The authors of the answers a question's page holds (stage 2 read them as the question's children): their posts are the corrections of each answer (R9.28), which the question's page lists beside it (R9.32), and the
         // duplicate refusal's thread is this page (errata G87, sixth part, R9.80). Read here, in the stage that learned who they are.
-        var answerAuthors = posts.Where(p => IsKind(p, PostKind.Answer)).Select(p => p.Author);
+        var answerAuthors = readAnswerAuthors ? posts.Where(p => IsKind(p, PostKind.Answer)).Select(p => p.Author) : [];
 
         var authors = posts.Select(p => p.Author).Distinct(StringComparer.Ordinal).ToArray();
         return
