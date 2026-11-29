@@ -40,7 +40,9 @@ internal static class PostgresPlanReader
             actor => ($"{select}event_type = '{AcceptanceProjector.AnswerAcceptedType}' AND actor_id = @p;", Text("p", actor)),
             (member, values) => member switch
             {
-                ReadClause.PayloadMember.Digest => ($"{select}event_type = '{PostProjector.PostAcceptedType}' AND (payload->>'digest') = ANY(@p);", Array("p", Storable(values))),
+                // The list is an initplan of unknown length (as the md5 arms below), so the planner does not estimate a thousand rows per digest and choose a sequential scan of the log (SA12, S2 amendment 3 ruling 3).
+                // The digest is server-made and 71 bytes: total and bounded, so no md5 key and no recheck.
+                ReadClause.PayloadMember.Digest => ($"{select}event_type = '{PostProjector.PostAcceptedType}' AND (payload->>'digest') = ANY(ARRAY(SELECT v FROM unnest(@p) v));", Array("p", Storable(values))),
 
                 // db/0009 (R11.6 (add.), second): the key is md5 of the member, bounded whatever the author wrote; the second term is the recheck, so a collision costs a row fetched and discarded.
                 // The hashes are made by the database (md5 of the same text, in the database's own encoding) and never by this process.
