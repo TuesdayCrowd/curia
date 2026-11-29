@@ -75,8 +75,10 @@ pub fn perfect_nodes(leaves: &[Hash]) -> Vec<(u32, u64, Hash)> {
             out.push((level, idx as u64, *hash));
         }
         layer = layer
-            .chunks_exact(2)
-            .map(|pair| node_hash(&pair[0], &pair[1]))
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|[left, right]| node_hash(left, right))
             .collect();
         level += 1;
     }
