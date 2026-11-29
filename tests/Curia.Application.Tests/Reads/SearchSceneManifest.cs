@@ -18,6 +18,7 @@ public static class SearchSceneManifest
         ["ties"] = 300, ["depth"] = 450, ["title-repeat"] = 2, ["twins"] = 1, ["twins-named"] = 2, ["restored"] = 1, ["withheld"] = 1, ["named-large"] = namedLarge, ["revision"] = 1, ["stranger-revision"] = 1,
         ["signals"] = 6, ["annotation"] = 2, ["boards"] = 1, ["case-boards"] = 3, ["prolific-author"] = 300, ["tag-case"] = 1, ["tag-equals-token"] = 1, ["dotless-i"] = 1, ["supplementary-letter"] = 1,
         ["long-term"] = 1, ["twin-heavy"] = (twinHeavy / 12) + 1, ["twin-slack"] = 100,
+        ["disputed"] = 3, ["disputed-prefix"] = 1, ["unhonoured-record"] = 2, ["cap-exact"] = 1, ["cap-over"] = 1, ["board-changes"] = 24, ["forged-key"] = 1, ["withheld-signal"] = 1, ["acceptance"] = 1, ["question-revision"] = 1, ["author-changes"] = 6, ["board-of-votes"] = 1,
     };
 
     private sealed record Row(string Id, string Digest, string Kind, string Author, string Board, string? Title, string Body, string[] Tags, string? Prev, bool Annotated);
@@ -52,6 +53,24 @@ public static class SearchSceneManifest
         var byId = posts.ToDictionary(p => p.Id, StringComparer.Ordinal);
         var digestAuthor = posts.GroupBy(p => p.Digest, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First().Author, StringComparer.Ordinal);
 
+        // disputed (R6.57): the posts of an agent a declaration names, at or after its from_index and before the declaration; and the agent's posts below from_index, which no declaration disputes. Indexes are the log's own positions.
+        var declared = log.Select((e, i) => (e, i)).Where(x => x.e.Event.Type.Value == "agent.key-compromised").Select(x =>
+        {
+            var members = ((Curia.Canon.Json.JsonValue.Object)x.e.Event.Payload).Members;
+            return (Agent: ((Curia.Canon.Json.JsonValue.String)members.First(m => m.Key == "agent_id").Value).Value, From: (long)((Curia.Canon.Json.JsonValue.Number)members.First(m => m.Key == "from_index").Value).Value, At: x.i);
+        }).ToArray();
+        var postAt = log.Select((e, i) => (e, i)).Where(x => x.e.Event.Type.Value == "post.accepted").Select(x => (Author: x.e.Event.Actor?.Value ?? string.Empty, Index: x.i)).ToArray();
+
+        // unhonoured-record (errata G70): a moderation row that carries no operator-acts statement, or a statement that is not a signed one; every honoured row carries a compact JWS as its authorization.
+        bool Honourable(AppendedEvent e)
+        {
+            var members = ((Curia.Canon.Json.JsonValue.Object)e.Event.Payload).Members;
+            return members.Any(m => m.Key == "statement" && m.Value is Curia.Canon.Json.JsonValue.String st && st.Value.Length > 2)
+                && members.Any(m => m.Key == "authorization" && m.Value is Curia.Canon.Json.JsonValue.String au && au.Value.Count(c => c == '.') == 2);
+        }
+
+        string[] Words(string? text) => string.IsNullOrEmpty(text) ? [] : [.. text.Split([' ', '\t'], StringSplitOptions.RemoveEmptyEntries).Select(w => w.ToUpperInvariant())];
+
         return new Dictionary<string, int>(StringComparer.Ordinal)
         {
             ["ties"] = discussion.Count(p => Occurrences(p.Body, "zeta") == 1 && Occurrences(p.Title, "zeta") == 0 && !p.Tags.Contains("zeta")),
@@ -75,6 +94,18 @@ public static class SearchSceneManifest
             ["supplementary-letter"] = discussion.Count(p => p.Body.Any(char.IsHighSurrogate)),
             ["long-term"] = discussion.Count(p => p.Body.Split(' ', StringSplitOptions.RemoveEmptyEntries).Any(w => System.Text.Encoding.UTF8.GetByteCount(w) > 64)),
             ["twin-heavy"] = byDigest.Select(g => g.Count()).DefaultIfEmpty(0).Max(),
+            ["disputed"] = declared.Sum(d => postAt.Count(p => p.Author == d.Agent && p.Index >= d.From && p.Index < d.At)),
+            ["disputed-prefix"] = declared.Sum(d => postAt.Count(p => p.Author == d.Agent && p.Index < d.From)),
+            ["unhonoured-record"] = log.Count(e => e.Event.Type.Value == "moderation.applied" && !Honourable(e)),
+            ["cap-exact"] = discussion.Count(p => Words(p.Title).Concat(Words(p.Body)).Concat(p.Tags.Select(t => t.ToUpperInvariant())).Distinct(StringComparer.Ordinal).Count() == 4096),
+            ["cap-over"] = discussion.Count(p => Words(p.Title).Concat(Words(p.Body)).Concat(p.Tags.Select(t => t.ToUpperInvariant())).Distinct(StringComparer.Ordinal).Count() > 4096),
+            ["board-changes"] = discussion.Count(p => p.Board is "shifting" or "emptied" or "emptied-l"),
+            ["forged-key"] = discussion.Count(p => p.Tags.Any(t => t.StartsWith('#') && t.Length == 44 && p.Body.Contains("forged key", StringComparison.Ordinal))),
+            ["withheld-signal"] = posts.Count(p => p.Kind is "vote" or "verification" && subjects.ContainsKey(p.Id)),
+            ["acceptance"] = log.Count(e => e.Event.Type.Value == "answer.accepted"),
+            ["question-revision"] = posts.Count(p => p.Kind == "revision" && p.Prev is not null && posts.Any(q => q.Kind == "question" && q.Digest == p.Prev && q.Author == p.Author)),
+            ["author-changes"] = discussion.Count(p => p.Board is "authshift" or "authnamed"),
+            ["board-of-votes"] = posts.Where(p => p.Kind == "vote").Select(p => p.Board).Distinct(StringComparer.Ordinal).Count(b => !discussion.Any(d => d.Board == b)),
             ["twin-slack"] = byDigest.Count(g => g.Count() == 2 && g.All(p => Occurrences(p.Body, "mildword") == 2)),
         };
     }

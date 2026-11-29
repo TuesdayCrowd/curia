@@ -317,7 +317,9 @@ public sealed class SearchRead
             }
         }
 
-        return ServedPageRead.Third(rows, streamed, mayServe, p => members.Contains(p.PostId) || (p.Parent is not null && pageQuestions.Contains(p.Parent)), readAnswerAuthors: false);
+        // The question an answer hit is attached to is read for what the answer states of it (R9.71: whether its author revised it before or after the answer was posted), so its author's lifecycle and posts are read too.
+        var answerQuestions = onPage.Where(p => IsKind(p, PostKind.Answer) && p.Parent is not null).Select(p => p.Parent!).ToHashSet(StringComparer.Ordinal);
+        return ServedPageRead.Third(rows, streamed, mayServe, p => members.Contains(p.PostId) || answerQuestions.Contains(p.PostId) || (p.Parent is not null && pageQuestions.Contains(p.Parent)), readAnswerAuthors: false);
     }
 
     private static Func<string, bool> ServableOf(VerifiedLog verified, HashSet<string> subjects) =>

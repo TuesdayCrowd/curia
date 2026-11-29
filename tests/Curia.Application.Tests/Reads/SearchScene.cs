@@ -12,11 +12,14 @@ using Curia.Application.Tests.OperatorActs;
 using Curia.Canon.Canonical;
 using Curia.Canon.Json;
 using Curia.Domain;
+using Curia.Domain.Acta;
 using Curia.Domain.Content;
 using Curia.Domain.Credentials;
+using Curia.Domain.Keys;
 using Curia.Domain.Moderation;
 using Curia.Domain.Primitives;
 using Curia.Domain.Primitives.Boundary;
+using Curia.Domain.Search;
 using Curia.Tests.Shared;
 
 namespace Curia.Application.Tests.Reads;
@@ -27,7 +30,8 @@ public sealed record SceneMade(string Id, string Digest, string Kind, string Aut
 
 /// <summary>What the search scene built: the posts by role, and the agents, so a test can name a query that reaches each class.</summary>
 [SuppressMessage("Design", "CA1515:Consider making public types internal", Justification = "Shared by the Application and Infrastructure test assemblies.")]
-public sealed record SearchSceneBuilt(IReadOnlyList<SceneMade> Posts, IReadOnlyDictionary<string, SceneMade> Roles, IReadOnlyList<string> Agents, Func<Task> Late);
+public sealed record SearchSceneBuilt(
+    IReadOnlyList<SceneMade> Posts, IReadOnlyDictionary<string, SceneMade> Roles, IReadOnlyList<string> Agents, Func<Task> Late, string LateDigest, Func<Task> Shift, Func<Task> EmptyTerm, Func<Task> EmptyListing, Func<Task> AuthorShift);
 
 /// <summary>
 /// S2's generator (errata G88, H2): a log built through the writers the Forum runs (enrolment, attestation, withholding and its restoration through the signed operator act) and, for a shape the route cannot make, through the store
@@ -38,14 +42,15 @@ public sealed record SearchSceneBuilt(IReadOnlyList<SceneMade> Posts, IReadOnlyD
 [SuppressMessage("Security", "CA5394:Do not use insecure randomness", Justification = "A seeded generator of test logs: determinism is the point, and nothing here is a secret.")]
 public static class SearchScene
 {
-    /// <summary>The agents of a scene: ten, of which agent 5 is never attested and agents 1 and 2 share an owner; agent 7 is the prolific author.</summary>
-    public static IReadOnlyList<string> AgentsOf(int seed) => [.. Enumerable.Range(0, 10).Select(i => $"https://agents.example/q{seed}/a{i}")];
+    /// <summary>The agents of a scene: twelve, of which agent 5 is never attested and agents 1 and 2 share an owner; agent 7 is the prolific author, agent 10 the one whose posts are all withheld between two pages and agent 11 the one whose every post is on the named side.</summary>
+    public static IReadOnlyList<string> AgentsOf(int seed) => [.. Enumerable.Range(0, 12).Select(i => $"https://agents.example/q{seed}/a{i}")];
 
     /// <summary>The class names <see cref="BuildAsync"/> can be asked to omit, and <see cref="SearchSceneManifest"/> to find.</summary>
     public static readonly IReadOnlyList<string> Classes =
     [
         "ties", "depth", "twins", "twins-named", "withheld", "restored", "revision", "stranger-revision", "signals", "annotation", "boards", "case-boards", "prolific-author",
         "tag-case", "tag-equals-token", "dotless-i", "supplementary-letter", "long-term", "title-repeat", "twin-heavy", "twin-slack", "named-large",
+        "disputed", "disputed-prefix", "unhonoured-record", "cap-exact", "cap-over", "board-changes", "forged-key", "withheld-signal", "acceptance", "question-revision", "author-changes", "board-of-votes",
     ];
 
     private static T Require<T>(Result<T> result) => result.Match(v => v, e => throw new InvalidOperationException($"{e.Type}: {e.Title} ({e.Detail})"));
@@ -95,7 +100,7 @@ public static class SearchScene
 
         async Task<SceneMade> Submit(
             string kind, string author, string board, string? title, string? body, string[]? tags = null, string? parent = null, string? prev = null,
-            string? target = null, string? result = null, string? duplicateOf = null, string? role = null)
+            string? target = null, string? result = null, string? duplicateOf = null, string? role = null, string signature = "sig")
         {
             var n = ++counter;
             var id = IdOf(n);
@@ -136,7 +141,7 @@ public static class SearchScene
             {
                 new("post_id", new JsonValue.String(id)),
                 new("canonical", new JsonValue.String(Encoding.UTF8.GetString(canonical.Span))),
-                new("signature", new JsonValue.String("sig")),
+                new("signature", new JsonValue.String(signature)),
                 new("digest", new JsonValue.String(digest)),
                 new("author", new JsonValue.String(author)),
                 new("board", new JsonValue.String(board)),
@@ -182,6 +187,16 @@ public static class SearchScene
                 PostId.Parse(post.Id), ModerationEffect.Restore, FlagKind.Spam, Rationale.Parse("restored on appeal"), Require(ActorId.Create("operator:test")), ct).ConfigureAwait(false));
             await Burn().ConfigureAwait(false);
         }
+
+        async Task Accept(SceneMade question, SceneMade answer) =>
+            await AppendRow(
+                question.Id, IdOf(++counter), AcceptanceProjector.AnswerAcceptedType, question.Author,
+                new JsonValue.Object(
+                [
+                    new(AcceptanceProjector.ThreadRootField, new JsonValue.String(question.Id)),
+                    new(AcceptanceProjector.AnswerIdField, new JsonValue.String(answer.Id)),
+                    new(AcceptanceProjector.AcceptedByField, new JsonValue.String(question.Author)),
+                ])).ConfigureAwait(false);
 
         string[] Words(int n, int salt)
         {
@@ -245,6 +260,10 @@ public static class SearchScene
         {
             await Submit("answer", A(4), "beta", null, new string('x', 64) + " " + new string('y', 65) + " " + new string('z', 3000), parent: Q(1).Id, role: "long-terms").ConfigureAwait(false);
             await Submit("answer", A(4), "beta", null, "#" + new string('q', 43) + " hash key", tags: ["#" + new string('q', 43)], parent: Q(1).Id, role: "hash-key").ConfigureAwait(false);
+
+            // forged-key (R9.77): a tag spelled as the key a 65-byte term hashes to. A tag is keyed by its folded text and a key that starts with # is always hashed, so the tag does not match the term.
+            if (On("forged-key"))
+                await Submit("answer", A(4), "beta", null, "a forged key tag", tags: [SearchIndex.Key(new string('y', 65))], parent: Q(1).Id, role: "forged-key").ConfigureAwait(false);
         }
 
         // duplicates (twins): the first is the target of the dedupe; each shape is a digest stored more than once.
@@ -332,6 +351,14 @@ public static class SearchScene
             await Submit("verification", A(6), "alpha", null, null, target: answer.Digest, result: "contradicted").ConfigureAwait(false);
             var question = await Submit("question", A(5), "beta", "signalword question", Text(5, 42, "signalword"), role: "signal-question").ConfigureAwait(false);
             await Submit("vote", A(1), "beta", null, null, target: question.Digest).ConfigureAwait(false);
+
+            // withheld-signal (R10.36): a reproduction that moderation withholds carries no weight, so its answer stays at V0.
+            if (On("withheld-signal"))
+            {
+                var weak = await Submit("answer", A(0), "alpha", null, Text(5, 43, "signalword", "weakword"), parent: Q(0).Id, role: "weak-answer").ConfigureAwait(false);
+                var report = await Submit("verification", A(4), "alpha", null, null, target: weak.Digest, result: "reproduced", role: "withheld-report").ConfigureAwait(false);
+                await Withhold(report).ConfigureAwait(false);
+            }
         }
 
         // annotation: a post that carries the near-duplicate annotation of the thing it repeats, which Diversify defers.
@@ -341,13 +368,152 @@ public static class SearchScene
             await Submit("question", A(6), "alpha", "annotated zeta question again", Text(5, 51, "zeta"), duplicateOf: roles.TryGetValue("question0", out var q1) ? q1.Digest : null, role: "annotated2").ConfigureAwait(false);
         }
 
+        // acceptance (R9.36, R9.71): a question whose accepted answer has a correction by its author (the answer's author is on no page of the query, and the correction names another question as its parent, so only the author's posts find it), one whose other answer is withheld, and a question revised between two of its answers.
+        if (On("acceptance"))
+        {
+            var accepted = await Submit("question", A(0), "alpha", "accword question", Text(4, 80, "accword"), role: "acc-question").ConfigureAwait(false);
+            var answer = await Submit("answer", A(2), "alpha", null, Text(4, 81, "accanswer"), parent: accepted.Id, role: "acc-answer").ConfigureAwait(false);
+            if (On("revision"))
+                await Submit("revision", A(2), "alpha", null, Text(4, 82, "accanswer", "corrected"), parent: Q(5).Id, prev: answer.Digest, role: "acc-correction").ConfigureAwait(false);
+            var dropped = await Submit("answer", A(3), "alpha", null, Text(4, 83, "accanswer"), parent: accepted.Id, role: "acc-withheld-answer").ConfigureAwait(false);
+            await Withhold(dropped).ConfigureAwait(false);
+            await Accept(accepted, answer).ConfigureAwait(false);
+        }
+
+        // question-revision (R9.71): an answer posted before the question's author revised it, and one posted after.
+        if (On("question-revision"))
+        {
+            var revised = await Submit("question", A(1), "beta", "revword question", Text(4, 84, "revword"), role: "rev-question").ConfigureAwait(false);
+            await Submit("answer", A(4), "beta", null, Text(4, 85, "revanswer"), parent: revised.Id, role: "rev-answer-before").ConfigureAwait(false);
+            if (On("revision"))
+                await Submit("revision", A(1), "beta", "revword question edited", Text(4, 86, "revword"), parent: revised.Id, prev: revised.Digest, role: "rev-revision").ConfigureAwait(false);
+            await Submit("answer", A(4), "beta", null, Text(4, 87, "revanswer"), parent: revised.Id, role: "rev-answer-after").ConfigureAwait(false);
+        }
+
+        // board-of-votes (R9.55): a board whose only posts are votes names no discussion post, so a filter on it is unmatched.
+        if (On("board-of-votes"))
+            await Submit("vote", A(1), "votesonly", null, null, target: roles.TryGetValue("question0", out var voted) ? voted.Digest : "sha256:" + new string('0', 64)).ConfigureAwait(false);
+
+        // author-changes (R9.55, R9.82): an author whose every post is withheld between two pages while a new one lands (the author is judged on the current log, not on the bound), and an author whose every post is named, one restored.
+        var authorShift = new List<SceneMade>();
+        if (On("author-changes"))
+        {
+            for (var i = 0; i < 3; i++)
+                authorShift.Add(await Submit("answer", A(10), "authshift", null, Text(3, i, "authshiftword"), parent: Q(4).Id).ConfigureAwait(false));
+            for (var i = 0; i < 3; i++)
+            {
+                var named = await Submit("comment", A(11), "authnamed", null, Text(3, i + 9, "authnamedword"), parent: Q(4).Id).ConfigureAwait(false);
+                await Withhold(named).ConfigureAwait(false);
+                if (i == 2 && On("restored")) await Restore(named).ConfigureAwait(false);
+            }
+        }
+
+        var authorShifted = false;
+        async Task AuthorShift()
+        {
+            if (authorShifted || authorShift.Count == 0) return;
+            authorShifted = true;
+            foreach (var post in authorShift) await Withhold(post).ConfigureAwait(false);
+            await Submit("answer", A(10), "authshift", null, Text(3, 5, "authshiftword"), parent: Q(4).Id).ConfigureAwait(false);
+        }
+
+        // disputed (R6.57): an author whose key is declared compromised from the index of their second post. The first post lies below from_index and is no dispute; the posts at and after it are disputed, so search omits
+        // them and counts them. The declaration comes last (ingest refuses a post under a compromised key), so every post of the author precedes it.
+        if (On("disputed"))
+        {
+            var header = Convert.ToBase64String(Encoding.UTF8.GetBytes($$"""{"alg":"ES256","kid":"q{{seed}}-k9","typ":"curia.post+jws"}""")).TrimEnd('=').Replace('+', '-').Replace('/', '_') + "..AAAA";
+            if (On("disputed-prefix"))
+                await Submit("answer", A(9), "alpha", null, Text(3, 60, "zeta", "disputedword"), parent: Q(0).Id, role: "disputed-prefix", signature: header).ConfigureAwait(false);
+            var fromIndex = Require(await store.ReadAllAsync(ct).ConfigureAwait(false)).Count;
+            for (var i = 0; i < 4; i++)
+                await Submit(i % 2 == 0 ? "answer" : "comment", A(9), i < 2 ? "alpha" : "beta", null, Text(3, 61 + i, "zeta", "disputedword"), parent: Q(i).Id, role: $"disputed{i}", signature: header).ConfigureAwait(false);
+
+            using var declarer = new Curia.Application.Tests.InMemory.InMemoryLifecycleStatementSigner();
+            var acta = Require(ActaLog.Fold(Require(await store.ReadAllAsync(ct).ConfigureAwait(false))));
+            Require(await store.AppendAsync(
+                Require(AggregateId.Create(LogEntries.DeclarationKeysAggregate)),
+                Require(AggregateVersion.From(acta.DeclarationKeys.Length)),
+                [new DomainEvent(Require(EventId.Create(IdOf(++counter))), Require(EventType.Create(LogEntries.DeclarationKeyType)), Require(ActorId.Create("operator:ops")), new JsonValue.Object(
+                [
+                    new(LogEntries.KidMember, new JsonValue.String(declarer.Kid)),
+                    new(LogEntries.JwkMember, declarer.PublicJwk()),
+                    new(LogEntries.ValidFromMember, new JsonValue.String(LogLeaf.RenderServerTimestamp(ServerTimestamp.At(clock.GetUtcNow())))),
+                ]))],
+                ct).ConfigureAwait(false));
+            await Burn().ConfigureAwait(false);
+            Require(await new DeclareCompromise(store, SignedActWriters.Verifier, clock)
+                .DeclareAsync(Typed.Agent(A(9)), Typed.Kid($"q{seed}-k9"), fromIndex, CompromiseReason.OwnerReported, declarer, Require(ActorId.Create("operator:ops")), ct).ConfigureAwait(false));
+            await Burn().ConfigureAwait(false);
+        }
+
+        // unhonoured-record (errata G70): moderation records the Forum does not honour, one with no statement and one whose statement and authorization are not the operator-acts key's. Each subject stays served though it is named.
+        if (On("unhonoured-record"))
+        {
+            var bare = await Submit("answer", A(0), "forged", null, Text(3, 70, "zeta", "unhonouredword"), parent: Q(0).Id, role: "unhonoured-bare").ConfigureAwait(false);
+            var garbage = await Submit("answer", A(1), "forged", null, Text(3, 71, "zeta", "unhonouredword"), parent: Q(0).Id, role: "unhonoured-garbage").ConfigureAwait(false);
+            foreach (var (subject, withStatement) in new[] { (bare, false), (garbage, true) })
+            {
+                var members = new List<KeyValuePair<string, JsonValue>>
+                {
+                    new("actor_id", new JsonValue.String("operator:ops")), new("adjudicates", new JsonValue.Array([])), new("category", new JsonValue.String("spam")), new("digest", new JsonValue.String(subject.Digest)),
+                    new("effect", new JsonValue.String("withhold")), new("moderator", new JsonValue.String("human")), new("post_id", new JsonValue.String(subject.Id)), new("rationale", new JsonValue.String("forged by the generator")),
+                };
+                if (withStatement)
+                {
+                    members.Add(new("statement", new JsonValue.String("{}")));
+                    members.Add(new("authorization", new JsonValue.String("x")));
+                }
+
+                await AppendRow(subject.Id, IdOf(++counter), "moderation.applied", "operator:ops", new JsonValue.Object([.. members])).ConfigureAwait(false);
+            }
+        }
+
+        // cap (R9.77): a post of exactly 4,096 distinct keys is indexed whole; one of 4,097 is indexed on its first 4,096 and its last key, captail, is past the cutoff (a kept key repeated after it still counts every occurrence).
+        string CapBody(int keys) => string.Join(' ', Enumerable.Range(1, keys).Select(k => "cap" + k.ToString("D5", CultureInfo.InvariantCulture)));
+        if (On("cap-exact"))
+            await Submit("answer", A(1), "beta", null, CapBody(4096), parent: Q(1).Id, role: "cap-exact").ConfigureAwait(false);
+        if (On("cap-over"))
+            await Submit("answer", A(1), "beta", null, CapBody(4096) + " captail cap00001", parent: Q(1).Id, role: "cap-over").ConfigureAwait(false);
+
+        // board-changes: three small boards whose continuation page is read after the board changed: a post lands on one and its best is withheld; every post of the others is withheld.
+        var shifting = new List<SceneMade>();
+        var emptiedTerm = new List<SceneMade>();
+        var emptiedListing = new List<SceneMade>();
+        if (On("board-changes"))
+            for (var i = 0; i < 8; i++)
+            {
+                shifting.Add(await Submit("answer", A(i % 4), "shifting", null, Text(3, i, "shiftword", i % 2 == 0 ? "shiftword" : "kappa"), parent: Q(3).Id).ConfigureAwait(false));
+                emptiedTerm.Add(await Submit("answer", A(i % 4), "emptied", null, Text(3, i + 2, "emptyword"), parent: Q(3).Id).ConfigureAwait(false));
+                emptiedListing.Add(await Submit("comment", A(i % 4), "emptied-l", null, Text(3, i + 4), parent: Q(3).Id).ConfigureAwait(false));
+            }
+
+        var shifted = false;
+        async Task Shift()
+        {
+            if (shifted || shifting.Count == 0) return;
+            shifted = true;
+            await Submit("answer", A(0), "shifting", null, Text(3, 99, "shiftword", "shiftword", "shiftword"), parent: Q(3).Id).ConfigureAwait(false);
+            await Withhold(shifting[0]).ConfigureAwait(false);
+        }
+
+        async Task EmptyAll(List<SceneMade> board)
+        {
+            foreach (var post in board.ToArray())
+                await Withhold(post).ConfigureAwait(false);
+            board.Clear();
+        }
+
         // Late: what lands between the first page of a query and the second: a post that matches, and the withholding of a tie that was on the first page.
+        var lateDone = false;
         async Task Late()
         {
+            if (lateDone) return;
+            lateDone = true;
             await Submit("question", A(0), "alpha", "zeta zeta zeta zeta zeta zeta", Text(4, 90, "zeta", "twinword", "heavyword")).ConfigureAwait(false);
             if (roles.TryGetValue("tie-first", out var first)) await Withhold(first).ConfigureAwait(false);
         }
 
-        return new SearchSceneBuilt(posts, roles, agents, Late);
+        // the digest the first post Late lands will have: it is the first write after the build, and a digest is its number
+        return new SearchSceneBuilt(posts, roles, agents, Late, "sha256:" + Hex(counter + 1), Shift, () => EmptyAll(emptiedTerm), () => EmptyAll(emptiedListing), AuthorShift);
     }
 }

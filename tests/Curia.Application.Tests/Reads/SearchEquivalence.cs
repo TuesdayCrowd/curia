@@ -15,6 +15,7 @@ using Curia.Domain.Primitives.Boundary;
 using Curia.Domain.Retrieval;
 using Curia.Domain.Search;
 using Curia.Domain.Verification;
+using Xunit;
 
 namespace Curia.Application.Tests.Reads;
 
@@ -39,6 +40,8 @@ public sealed class SearchTally
     public int Channels { get; set; }
 
     public int Deferred { get; set; }
+
+    public int Disputed { get; set; }
 }
 
 internal sealed record Whole(
@@ -203,6 +206,7 @@ public static class SearchEquivalence
                     tally.Cursors += page.Next is null ? 0 : 1;
                     tally.Channels += page.Results.Count(r => r.LexicalRank > 0 && r.VectorRank > 0);
                     tally.Deferred += page.Results.Count(r => r.Deferred);
+                    tally.Disputed += page.ExcludedDisputed;
                 }
 
                 if (pageNumber == 0 && spec.BetweenPages is { } between) await between().ConfigureAwait(false);
@@ -213,5 +217,30 @@ public static class SearchEquivalence
         }
 
         return found;
+    }
+
+    /// <summary>
+    /// SA11 (amendment 2, FSA19): the keyword list stage 2 names is the channel's depth in distinct digests and never the rows the first statement fetched (twice that): the first statement fetches 400 unnamed rows so that a digest stored
+    /// twice costs no second statement, and the authors and signals of rows 201 to 400 are read by nothing. The control: a query whose 456 rows are 12 digests takes the exact statement and holds 12.
+    /// </summary>
+    public static async Task AssertTheListIsTheDepthAsync(IPositionedEventReader reader, CancellationToken ct)
+    {
+        async Task<DocsResult> DocsOfAsync(string text)
+        {
+            var spec = new SearchSpec(text, text, Limit: 7);
+            var search = SearchEquivalence.SearcherOf(spec);
+            var prepared = Require(await search.PrepareAsync(Curia.Domain.Retrieval.RetrievalSurface.RestSearch, SearchEquivalence.QueryOf(spec, null), ct).ConfigureAwait(false));
+            var read = await SearchRead.ReadAsync(reader, ReadScene.Verifier, search, SearchEquivalence.Rules, prepared, null, null, ct).ConfigureAwait(false);
+            return Assert.Single(read.Slice.Docs.Values);
+        }
+
+        var deep = await DocsOfAsync("zeta").ConfigureAwait(false);
+        Assert.Equal(DocsPartition.Depth, deep.Unnamed.Length);
+        Assert.Equal(DocsPartition.Depth, deep.Unnamed.Select(d => d.Doc.Digest).Distinct(StringComparer.Ordinal).Count());
+        Assert.False(deep.SecondPass);
+
+        var twins = await DocsOfAsync("heavyword").ConfigureAwait(false);
+        Assert.True(twins.SecondPass);
+        Assert.Equal(12, twins.Unnamed.Length);
     }
 }

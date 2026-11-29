@@ -135,10 +135,11 @@ public sealed class SearchPlanTests(ParkingEmbedderForumFixture forum) : IClassF
         Assert.Equal(6, control);   // the control: the counter saw six plans over the requests above, so a zero is not a counter that cannot count
     }
 
-    /// <summary>SS9 / SA7: a post, a withhold of a hit and a compromise declaration of a hit's author that commit between stages 3 and 4, and between stages 1 and 2, are in no stage: the page equals the page of the snapshot, and the next request has them all.</summary>
+    /// <summary>SS9 / SA7: a post, a withhold of a hit and a compromise declaration of a hit's author that commit between stages 3 and 4, between stages 1 and 2 and after the snapshot is taken and before stage 1 reads (the stage that reads the index: a docs statement on a connection of its own would see them), are in no stage: the page equals the page of the snapshot, and the next request has them all.</summary>
     [Theory]
     [InlineData(3)]
     [InlineData(1)]
+    [InlineData(0)]
     public async Task SS9_WhatCommitsBetweenTwoStagesOfThePlanIsInNoneOfThem(int beforeStage)
     {
         var scene = Scene;

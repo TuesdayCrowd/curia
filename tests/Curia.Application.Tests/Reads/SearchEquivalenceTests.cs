@@ -57,6 +57,12 @@ public sealed class SearchEquivalenceTests
             new("mildword", "mildword", Limit: 100),
             new("namedword", "namedword", Limit: 25),
             new("signalword", "signalword"),
+            new("acceptance-question", "accword"),
+            new("acceptance-answers", "accanswer", Limit: 100),
+            new("revised-question", "revword"),
+            new("revised-question-answers", "revanswer", Limit: 100),
+            new("weakword", "weakword"),
+            new("weakword-floor-v1", "weakword", Floor: "V1"),
             new("revisable", "revisable"),
             new("tagged", "tagged"),
             new("year-token-and-tag", "2024"),
@@ -89,6 +95,11 @@ public sealed class SearchEquivalenceTests
             new("author-7", "zeta", Author: agent7),
             new("author-0", null, Author: b.Agents[0]),
             new("author-missing", "zeta", Author: "https://agents.example/nobody"),
+            new("author-named-side-only", "authnamedword", Author: b.Agents[11], Limit: 100),
+            new("author-named-side-only-listing", null, Author: b.Agents[11]),
+            new("board-of-votes-only", null, Board: "votesonly"),
+            new("board-named-side-only", "zeta", Board: "named", Limit: 100),
+            new("board-named-side-only-listing", null, Board: "named"),
             new("tag-rust", "alpha", Tags: ["rust"]),
             new("tag-Rust-go", "question", Tags: ["Rust", "GO"]),
             new("tags-two-listing", null, Tags: ["rust", "go"]),
@@ -97,11 +108,39 @@ public sealed class SearchEquivalenceTests
 
             // the vector channel: neighbours the keyword channel does not match, a neighbour withheld, one below the line, twins
             new("vector-only", "no lexical match whatsoever", Neighbours: [(D("question1"), 0.9), (D("revisable"), 0.8)]),
+            // disputed (R6.57): the author's posts at and after from_index are omitted and counted; the one before is served
+            new("disputedword", "disputedword", Limit: 100),
+            new("disputedword-limit-2", "disputedword", Limit: 2),
+            new("disputed-author-zeta", "zeta", Author: b.Agents[9], Limit: 100),
+            new("disputed-author-listing", null, Author: b.Agents[9]),
+            new("disputed-board-zeta", "zeta", Board: "beta", Limit: 100),
+
+            // unhonoured records (errata G70): the subjects stay served, on the named side
+            new("unhonoured-word", "unhonouredword", Limit: 100),
+            new("unhonoured-board-listing", null, Board: "forged"),
+            new("unhonoured-board-zeta", "zeta", Board: "forged"),
+            new("unhonoured-author-zeta", "zeta", Author: b.Agents[1], Limit: 100),
+
+            // the cap (R9.77): the last key of a post of 4,096 and of 4,097, and a kept key repeated after the cutoff
+            new("cap-last-key", "cap04096", Limit: 100),
+            new("cap-first-key-repeated", "cap00001", Limit: 100),
+            new("cap-both-keys", "cap00001 cap04096", Limit: 100),
+
+            // a board that changes between pages is the hooked specs below; these are the same boards read with no change
+            new("board-shifting-term", "shiftword", Board: "shifting", Limit: 3),
+            new("board-shifting-listing", null, Board: "shifting", Limit: 3),
+
             new("vector-and-words", "zeta", Neighbours: [(D("withheld-top"), 0.95), (D("twin-a"), 0.9), (D("signal-answer"), 0.8), (D("question0"), 0.7)]),
             new("vector-below-line", "zeta", Neighbours: [(D("question0"), 0.2), (D("question1"), 0.9)]),
             new("vector-twins", "twinword", Neighbours: [(D("twin-b"), 0.9)], Limit: 100),
-            new("paging-with-a-landing-post-and-a-withhold", "zeta", Limit: 7, BetweenPages: b.Late),
+            new("paging-with-a-landing-post-and-a-withhold", "zeta", Limit: 7, Neighbours: [(b.LateDigest, 0.95), (D("question0"), 0.8)], BetweenPages: b.Late),
             new("vector-filtered", "no lexical match whatsoever", Board: "alpha", Neighbours: [(D("question0"), 0.9), (D("question1"), 0.85)]),
+
+            // a continuation over a board that changed between the pages: a post lands and the best is withheld; every post of a board is withheld (the filters are judged on the current log, not the bound)
+            new("board-changes-term", "shiftword", Board: "shifting", Limit: 3, BetweenPages: b.Shift),
+            new("board-emptied-term", "emptyword", Board: "emptied", Limit: 3, BetweenPages: b.EmptyTerm),
+            new("board-emptied-listing", null, Board: "emptied-l", Limit: 3, BetweenPages: b.EmptyListing),
+            new("author-withheld-between-pages", "authshiftword", Author: b.Agents[10], Limit: 1, BetweenPages: b.AuthorShift),
         };
 
         return specs;
@@ -115,6 +154,10 @@ public sealed class SearchEquivalenceTests
         var log = Require(await store.ReadAllAsync(Ct));
         Assert.Empty(SearchSceneManifest.Missing(log));
         Assert.Equal(SearchSceneManifest.Minimums().Keys.Order(StringComparer.Ordinal), SearchSceneManifest.Count(log).Keys.Order(StringComparer.Ordinal));
+
+        // The classes that are exact by construction, so that a count which also took the honoured rows (or the undisputed ones) would be seen: two forged records of the log's many, four disputed posts and one before from_index, one forged-key tag and one withheld reproduction.
+        var counted = SearchSceneManifest.Count(log);
+        Assert.Equal((4, 1, 2, 1, 1, 1, 1, 1, 1, 1), (counted["disputed"], counted["disputed-prefix"], counted["unhonoured-record"], counted["cap-exact"], counted["cap-over"], counted["forged-key"], counted["withheld-signal"], counted["acceptance"], counted["question-revision"], counted["board-of-votes"]));
     }
 
     /// <summary>FSS27: the manifest goes red for each class when the generator is made to omit it: a control never seen red has only been quiet.</summary>
@@ -137,9 +180,38 @@ public sealed class SearchEquivalenceTests
         var (store, built) = await SceneAsync(1);
         var specs = SpecsOf(built);
         var tally = new SearchTally();
+        var before = Require(await store.ReadAllAsync(Ct)).Count;
         var differences = await SearchEquivalence.DifferencesAsync(store, store, specs, Ct, tally: tally);
         Assert.True(differences.Count == 0, string.Join("\n====\n", differences.Take(3)));
         Assert.True(tally.Pages > 100 && tally.Hits > 400 && tally.Unmatched > 0 && tally.Cursors > 20 && tally.Channels > 0 && tally.Deferred > 0, $"the run compared too little: {tally.Pages} pages, {tally.Hits} hits, {tally.Unmatched} unmatched, {tally.Cursors} cursors, {tally.Channels} both-channel hits, {tally.Deferred} deferred");
+        Assert.True(tally.Disputed > 0, "no page counted a disputed post");
+        Assert.True(Require(await store.ReadAllAsync(Ct)).Count > before + 20, "the hooks that change a board between two pages did not run");
+    }
+
+    /// <summary>
+    /// SS1's cap mode (R9.77, brief section 4, class cap): a post of 4,097 distinct keys is indexed on its first 4,096, so the one hit whose only matching term, <c>captail</c>, is past the cutoff is absent from the page, and the
+    /// expected set is written here from the construction (the oracle lists that post): the page the plan gives lists nothing, whichever reader, and the post of exactly 4,096 keys is found by its last key.
+    /// </summary>
+    [Fact]
+    public async Task SS1_APostOverTheCapIsAbsentForATermOnlyPastTheCutoffAndNoOtherDifferenceIsAllowed()
+    {
+        var (store, built) = await SceneAsync(1);
+        var tail = new SearchSpec("cap-tail", "captail", Limit: 100);
+        var differences = await SearchEquivalence.DifferencesAsync(store, store, [tail], Ct);
+        var difference = Assert.Single(differences);
+        var oracle = difference.Split("--- read", 2)[0];
+        var read = difference.Split("--- read", 2)[1];
+        Assert.Contains(built.Roles["cap-over"].Id, oracle, StringComparison.Ordinal);
+        Assert.DoesNotContain(built.Roles["cap-over"].Id, read, StringComparison.Ordinal);
+        Assert.DoesNotContain("\n  01SQ", read, StringComparison.Ordinal);
+
+        var last = new SearchSpec("cap-last", "cap04096", Limit: 100);
+        Assert.Empty(await SearchEquivalence.DifferencesAsync(store, store, [last], Ct));
+        var spec = last;
+        var search = SearchEquivalence.SearcherOf(spec);
+        var prepared = Require(await search.PrepareAsync(Curia.Domain.Retrieval.RetrievalSurface.RestSearch, SearchEquivalence.QueryOf(spec, null), Ct));
+        var page = Require(HybridSearch.Search(await SearchRead.ReadAsync(store, ReadScene.Verifier, search, SearchEquivalence.Rules, prepared, null, null, Ct), prepared));
+        Assert.Equal([built.Roles["cap-exact"].Id, built.Roles["cap-over"].Id], page.Results.Select(r => r.Post.PostId).Order(StringComparer.Ordinal));
     }
 
     private static T Require<T>(Result<T> result) => result.Match(v => v, e => throw new InvalidOperationException(e.Type));
@@ -211,6 +283,13 @@ public sealed class SearchEquivalenceTests
         var pageQuestions = page.Results.Where(r => r.Post.Kind == Curia.Domain.Content.PostKind.Question).Select(r => r.Post.PostId).ToHashSet(StringComparer.Ordinal);
         var children = log.Count(e => e.Event.Payload is Curia.Canon.Json.JsonValue.Object o && o.Members.FirstOrDefault(m => m.Key == "parent").Value is Curia.Canon.Json.JsonValue.String parent && pageQuestions.Contains(parent.Value));
         Assert.True(stage5Aggregates <= children + 40, $"stage 5 names {stage5Aggregates} aggregates: {children} answers of the page's questions (each one's own stream decides whether it is served) and a handful more");
+    }
+
+    [Fact]
+    public async Task SA11_TheKeywordListStageTwoNamesIsTheDepthAndNotTheFetch()
+    {
+        var (store, _) = await SceneAsync(1);
+        await SearchEquivalence.AssertTheListIsTheDepthAsync(store, Ct);
     }
 
     /// <summary>SS2 (FSS8): a question about a post, a docs clause or a filter the read was not made for throws, and is never answered "none".</summary>
