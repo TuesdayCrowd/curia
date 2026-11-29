@@ -334,15 +334,33 @@ public sealed class ServedRoutesReadCostTests(ForumFixture forum) : IClassFixtur
 
     private async Task<(long Heap, long Index)> MeasureAsync(IEnumerable<(string Name, Func<Task<string>> Request)> requests)
     {
-        var before = await StatsAsync();
+        var before = await SettledStatsAsync();
         foreach (var (name, request) in requests)
         {
             var said = await request();
             Assert.True(said.StartsWith("200", StringComparison.Ordinal), $"{name}: expected 200, actual {said}");
         }
 
-        await Task.Delay(TimeSpan.FromSeconds(11), Ct);
-        var after = await StatsAsync();
+        var after = await SettledStatsAsync();
         return (after.Heap - before.Heap, after.Index - before.Index);
+    }
+
+    /// <summary>
+    /// Postgres flushes a backend's counters when the backend goes idle, and an idle backend with counters it has not flushed retries only after ten seconds (PGSTAT_IDLE_INTERVAL), so a fixed eleven-second wait sometimes read a
+    /// partial count (CI saw +2,167 of a real +12,000 and called it growth, and a run that read none of it called a whole-log read green). The counters are read after twelve seconds and then until they have not moved for two seconds.
+    /// </summary>
+    private async Task<(long Heap, long Index)> SettledStatsAsync()
+    {
+        await Task.Delay(TimeSpan.FromSeconds(12), Ct);
+        var last = await StatsAsync();
+        for (var i = 0; i < 20; i++)
+        {
+            await Task.Delay(TimeSpan.FromSeconds(2), Ct);
+            var now = await StatsAsync();
+            if (now == last) return now;
+            last = now;
+        }
+
+        return last;
     }
 }

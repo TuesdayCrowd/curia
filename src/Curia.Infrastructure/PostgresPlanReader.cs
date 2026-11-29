@@ -70,7 +70,7 @@ internal static class PostgresPlanReader
                 + "UNION ALL "
                 + $"SELECT x.seq, x.payload->>'post_id', x.payload->>'digest', x.actor_id FROM {table} x WHERE x.seq > 0 AND x.event_type = '{PostProjector.PostAcceptedType}' AND x.payload->>'prev' IS NOT NULL "
                 + $"AND md5(x.payload->>'prev') = md5(t.digest) AND x.payload->>'prev' = t.digest AND x.payload->>'kind' = '{PostKinds.Wire(PostKind.Revision)}' AND x.actor_id = t.author) c) "
-                + $"SELECT {columns} FROM {table} WHERE seq > 0 AND seq IN (SELECT seq FROM thread);",
+                + $"SELECT {columns} FROM {table} WHERE seq > 0 AND seq = ANY(ARRAY(SELECT seq FROM thread));",
                 Array("p", Storable(roots))),
             () => ($"{select}event_type = '{LogEntries.HeadType}';", null),
             actors => (
