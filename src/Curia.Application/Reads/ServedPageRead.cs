@@ -175,12 +175,16 @@ public sealed class ServedPageRead
             .Where(p => IsKind(p, PostKind.Answer) && p.Parent is not null && byId.ContainsKey(p.Parent))
             .Select(p => byId[p.Parent!].Author);
 
+        // The authors of the answers a question's page holds (stage 2 read them as the question's children): their posts are the corrections of each answer (R9.28), which the question's page lists beside it (R9.32), and the
+        // duplicate refusal's thread is this page (errata G87, sixth part, R9.80). Read here, in the stage that learned who they are.
+        var answerAuthors = posts.Where(p => IsKind(p, PostKind.Answer)).Select(p => p.Author);
+
         var authors = posts.Select(p => p.Author).Distinct(StringComparer.Ordinal).ToArray();
         return
         [
             // Every post and author the read holds only in part, whole: the stream of each post an author's own reads did not bring in, and each author's lifecycle.
             ReadClause.Aggregates(posts.Where(p => !streamed.Contains(p.Author)).Select(p => p.PostId).Concat(authors).Concat(threadRoots).Concat(acceptedAnswers.Values.Select(a => a.AnswerId))),
-            ReadClause.PostStreamsBy(acceptanceActors.Concat(questionAuthors).Where(a => !streamed.Contains(a))),
+            ReadClause.PostStreamsBy(acceptanceActors.Concat(questionAuthors).Concat(answerAuthors).Where(a => !streamed.Contains(a))),
         ];
     }
 

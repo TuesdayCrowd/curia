@@ -52,13 +52,13 @@ public static class SubmissionGuard
     /// the original's digest, served or not) are found when this is called, outside the log's lock; the function builds a view of the delta's revisions by the original's author
     /// and no other post, and asks <see cref="SubmissionChecks.StandingSuccessor"/> of the candidates followed by those views, with "served" read after the delta's moderation.
     /// An original that is not among the facts leaves nothing a refusal could be made from, and the function proceeds (ruling 49(c)). The route cannot reach that: it answers 503
-    /// when the original is not in its read (<c>ForumEndpoints</c>, the <c>RevisionRefusal</c> call before <c>PersistSubmissionAsync</c>) and builds this guard from the same facts
+    /// when the original is not in its read (<c>SubmissionDecider.Revision</c>, before <c>PersistSubmissionAsync</c>) and builds this guard from the same facts
     /// (the <c>SubmissionGuard.For</c> call in <c>PersistSubmissionAsync</c>), so a guard for an absent original is a caller of <see cref="For"/> with other facts.
     /// </summary>
     internal static AppendGuard ForRevision(LogFacts facts, string digest, string prev)
     {
         facts.Force();
-        var original = facts.Posts.FirstOrDefault(p => string.Equals(p.Digest, prev, StringComparison.Ordinal));
+        var original = facts.PostsWithDigest(prev).FirstOrDefault();
         if (original is null)
             return new AppendGuard(facts.Position, delta => Verdict(RecordedIn(delta, digest)));
 

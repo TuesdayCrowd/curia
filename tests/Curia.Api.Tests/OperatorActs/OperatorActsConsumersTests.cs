@@ -345,9 +345,10 @@ public sealed class OperatorActsRequestCostTests(ForumFixture forum) : IClassFix
         Assert.Equal(baselineSaid, grownSaid);
 
         // Errata G87 (R11.113, RC11): a class A request (the token, an enrolment) decides from the caller's own rows, so the operator acts of other agents are not rows it reads and it verifies none of
-        // them: the three more genuine acts cost it nothing. The routes that fold the corpus (search, the ask) still verify each act row once.
+        // them: the three more genuine acts cost it nothing. The route that folds the corpus (search) still verifies each act row once.
         // Errata G87, fifth part (class B): a post's page is decided from its own rows and its authors', so a post served here verifies none of another agent's act either.
-        var expected = route is "POST /oauth/token" or "POST /v1/agents (re-announcement)" or "GET /v1/posts/{id}" ? 0 : 3;
+        // Errata G87, sixth part (class C, the write path; an H7 row, FRSe4): an ask decides from the plans of its own envelope (its author's stream, the keys, the neighbours' posts and the board's first served post), so the operator acts of other agents cost it nothing either.
+        var expected = route is "POST /oauth/token" or "POST /v1/agents (re-announcement)" or "GET /v1/posts/{id}" or "POST an ask" ? 0 : 3;
         WholeText.Same($"{expected} more verifications", $"{grown - baseline} more verifications");
     }
 }
@@ -461,7 +462,9 @@ public sealed class OperatorActsRequestCostWhileWaitingTests(ParkingEmbedderForu
 
         Assert.Equal(beforeSaid, waitedSaid);
         Assert.Equal(beforeSaid, grownSaid);
-        WholeText.Same($"{beforeAct + 1} verifications by the ask that waited", $"{waited} verifications by the ask that waited");
+        // Errata G87, sixth part (an H7 row, FRSe4): the ask no longer reads the log whole, so an act of an agent the ask does not name (the attestation appended while it waited) is no row of its plans and costs it no verification:
+        // the count the ask that waited makes is the count of an ask that did not (it was one more when each ask verified every act row of the log).
+        WholeText.Same($"{beforeAct} verifications by the ask that waited", $"{waited} verifications by the ask that waited");
         WholeText.Same($"{grown} verifications by the ask that waited", $"{waited} verifications by the ask that waited");
     }
 }

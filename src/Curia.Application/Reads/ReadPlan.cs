@@ -69,6 +69,21 @@ public abstract class ReadClause
     /// </summary>
     public static ReadClause ThreadOf(IEnumerable<string> rootIds) => new ThreadOfClause([.. rootIds.Distinct(StringComparer.Ordinal)]);
 
+    /// <summary>Every <c>post.accepted</c> row whose payload <c>prev</c> is one of <paramref name="digests"/>: the corrections that name a post as their predecessor (<c>events_post_prev</c>, md5 with an equality recheck, db/0009; errata G87, sixth part).</summary>
+    public static ReadClause PostsWithPrev(IEnumerable<string> digests) => new PayloadClause(PayloadMember.Prev, [.. digests.Distinct(StringComparer.Ordinal)]);
+
+    /// <summary>
+    /// Every <c>moderation.applied</c> row (<c>(event_type, seq)</c>): the moderation records of the log, whose aggregate ids are the posts a moderation record names, honoured or not (the verifier decides which; the clause
+    /// does not). <b>Its cost is the number of moderation records, human-bounded until item 294 gives an automated arm a key (errata G87, sixth part, non-property (d)).</b>
+    /// </summary>
+    public static ReadClause ModerationSubjects() => new ModerationSubjectsClause();
+
+    /// <summary>
+    /// The first <paramref name="limit"/> <c>post.accepted</c> rows of <paramref name="board"/> (exactly as written) whose kind is a discussion kind and whose aggregate id is not one of <paramref name="subjects"/>, in <c>seq</c> order
+    /// (<c>events_post_board</c>, md5 with an equality recheck, early exit): a post no moderation record names, which moderation therefore serves.
+    /// </summary>
+    public static ReadClause BoardDiscussionOutside(string board, IEnumerable<string> subjects, int limit) => new BoardDiscussionOutsideClause(board, [.. subjects.Distinct(StringComparer.Ordinal)], limit);
+
     /// <summary>Every <c>log.head</c> row (<c>(event_type, seq)</c>): one per timer tick of the operator's signer, operator-bounded.</summary>
     public static ReadClause Heads() => new HeadsClause();
 
@@ -84,7 +99,9 @@ public abstract class ReadClause
         Func<string, T> lifecycleNaming,
         Func<IReadOnlyList<string>, T> threadOf,
         Func<T> heads,
-        Func<IReadOnlyList<string>, T> postStreamsBy);
+        Func<IReadOnlyList<string>, T> postStreamsBy,
+        Func<T> moderationSubjects,
+        Func<string, IReadOnlyList<string>, int, T> boardDiscussionOutside);
 
     /// <summary>The payload members a clause can name; each names its index in <c>db/0007</c>.</summary>
     public enum PayloadMember
@@ -100,6 +117,9 @@ public abstract class ReadClause
 
         /// <summary><c>md5(payload-&gt;&gt;'board')</c> of a <c>post.accepted</c> row, rechecked by equality: <c>events_post_board</c> (db/0009).</summary>
         Board,
+
+        /// <summary><c>md5(payload-&gt;&gt;'prev')</c> of a <c>post.accepted</c> row, rechecked by equality: <c>events_post_prev</c> (db/0009).</summary>
+        Prev,
     }
 
     /// <summary>The index each payload member is served by, by name.</summary>
@@ -109,6 +129,7 @@ public abstract class ReadClause
         PayloadMember.SignalTarget => "events_post_signal_target",
         PayloadMember.Parent => "events_post_parent",
         PayloadMember.Board => "events_post_board",
+        PayloadMember.Prev => PrevIndex,
         _ => throw new ArgumentOutOfRangeException(nameof(member), member, "Not a payload member"),
     };
 
@@ -129,57 +150,67 @@ public abstract class ReadClause
 
     private sealed class AggregatesClause(ImmutableArray<string> ids) : ReadClause
     {
-        public override T Match<T>(Func<IReadOnlyList<string>, T> aggregates, Func<T> keys, Func<IReadOnlyList<string>, T> postsBy, Func<string, T> acceptancesBy, Func<PayloadMember, IReadOnlyList<string>, T> payload, Func<IReadOnlyList<string>, T> entries, Func<T> legacyFlags, Func<string, T> lifecycleNaming, Func<IReadOnlyList<string>, T> threadOf, Func<T> heads, Func<IReadOnlyList<string>, T> postStreamsBy) => aggregates(ids);
+        public override T Match<T>(Func<IReadOnlyList<string>, T> aggregates, Func<T> keys, Func<IReadOnlyList<string>, T> postsBy, Func<string, T> acceptancesBy, Func<PayloadMember, IReadOnlyList<string>, T> payload, Func<IReadOnlyList<string>, T> entries, Func<T> legacyFlags, Func<string, T> lifecycleNaming, Func<IReadOnlyList<string>, T> threadOf, Func<T> heads, Func<IReadOnlyList<string>, T> postStreamsBy, Func<T> moderationSubjects, Func<string, IReadOnlyList<string>, int, T> boardDiscussionOutside) => aggregates(ids);
     }
 
     private sealed class KeysClause : ReadClause
     {
-        public override T Match<T>(Func<IReadOnlyList<string>, T> aggregates, Func<T> keys, Func<IReadOnlyList<string>, T> postsBy, Func<string, T> acceptancesBy, Func<PayloadMember, IReadOnlyList<string>, T> payload, Func<IReadOnlyList<string>, T> entries, Func<T> legacyFlags, Func<string, T> lifecycleNaming, Func<IReadOnlyList<string>, T> threadOf, Func<T> heads, Func<IReadOnlyList<string>, T> postStreamsBy) => keys();
+        public override T Match<T>(Func<IReadOnlyList<string>, T> aggregates, Func<T> keys, Func<IReadOnlyList<string>, T> postsBy, Func<string, T> acceptancesBy, Func<PayloadMember, IReadOnlyList<string>, T> payload, Func<IReadOnlyList<string>, T> entries, Func<T> legacyFlags, Func<string, T> lifecycleNaming, Func<IReadOnlyList<string>, T> threadOf, Func<T> heads, Func<IReadOnlyList<string>, T> postStreamsBy, Func<T> moderationSubjects, Func<string, IReadOnlyList<string>, int, T> boardDiscussionOutside) => keys();
     }
 
     private sealed class PostsByClause(ImmutableArray<string> actors) : ReadClause
     {
-        public override T Match<T>(Func<IReadOnlyList<string>, T> aggregates, Func<T> keys, Func<IReadOnlyList<string>, T> postsBy, Func<string, T> acceptancesBy, Func<PayloadMember, IReadOnlyList<string>, T> payload, Func<IReadOnlyList<string>, T> entries, Func<T> legacyFlags, Func<string, T> lifecycleNaming, Func<IReadOnlyList<string>, T> threadOf, Func<T> heads, Func<IReadOnlyList<string>, T> postStreamsBy) => postsBy(actors);
+        public override T Match<T>(Func<IReadOnlyList<string>, T> aggregates, Func<T> keys, Func<IReadOnlyList<string>, T> postsBy, Func<string, T> acceptancesBy, Func<PayloadMember, IReadOnlyList<string>, T> payload, Func<IReadOnlyList<string>, T> entries, Func<T> legacyFlags, Func<string, T> lifecycleNaming, Func<IReadOnlyList<string>, T> threadOf, Func<T> heads, Func<IReadOnlyList<string>, T> postStreamsBy, Func<T> moderationSubjects, Func<string, IReadOnlyList<string>, int, T> boardDiscussionOutside) => postsBy(actors);
     }
 
     private sealed class AcceptancesByClause(string actor) : ReadClause
     {
-        public override T Match<T>(Func<IReadOnlyList<string>, T> aggregates, Func<T> keys, Func<IReadOnlyList<string>, T> postsBy, Func<string, T> acceptancesBy, Func<PayloadMember, IReadOnlyList<string>, T> payload, Func<IReadOnlyList<string>, T> entries, Func<T> legacyFlags, Func<string, T> lifecycleNaming, Func<IReadOnlyList<string>, T> threadOf, Func<T> heads, Func<IReadOnlyList<string>, T> postStreamsBy) => acceptancesBy(actor);
+        public override T Match<T>(Func<IReadOnlyList<string>, T> aggregates, Func<T> keys, Func<IReadOnlyList<string>, T> postsBy, Func<string, T> acceptancesBy, Func<PayloadMember, IReadOnlyList<string>, T> payload, Func<IReadOnlyList<string>, T> entries, Func<T> legacyFlags, Func<string, T> lifecycleNaming, Func<IReadOnlyList<string>, T> threadOf, Func<T> heads, Func<IReadOnlyList<string>, T> postStreamsBy, Func<T> moderationSubjects, Func<string, IReadOnlyList<string>, int, T> boardDiscussionOutside) => acceptancesBy(actor);
     }
 
     private sealed class PayloadClause(PayloadMember member, ImmutableArray<string> values) : ReadClause
     {
-        public override T Match<T>(Func<IReadOnlyList<string>, T> aggregates, Func<T> keys, Func<IReadOnlyList<string>, T> postsBy, Func<string, T> acceptancesBy, Func<PayloadMember, IReadOnlyList<string>, T> payload, Func<IReadOnlyList<string>, T> entries, Func<T> legacyFlags, Func<string, T> lifecycleNaming, Func<IReadOnlyList<string>, T> threadOf, Func<T> heads, Func<IReadOnlyList<string>, T> postStreamsBy) => payload(member, values);
+        public override T Match<T>(Func<IReadOnlyList<string>, T> aggregates, Func<T> keys, Func<IReadOnlyList<string>, T> postsBy, Func<string, T> acceptancesBy, Func<PayloadMember, IReadOnlyList<string>, T> payload, Func<IReadOnlyList<string>, T> entries, Func<T> legacyFlags, Func<string, T> lifecycleNaming, Func<IReadOnlyList<string>, T> threadOf, Func<T> heads, Func<IReadOnlyList<string>, T> postStreamsBy, Func<T> moderationSubjects, Func<string, IReadOnlyList<string>, int, T> boardDiscussionOutside) => payload(member, values);
     }
 
     private sealed class EntriesClause(ImmutableArray<string> ids) : ReadClause
     {
-        public override T Match<T>(Func<IReadOnlyList<string>, T> aggregates, Func<T> keys, Func<IReadOnlyList<string>, T> postsBy, Func<string, T> acceptancesBy, Func<PayloadMember, IReadOnlyList<string>, T> payload, Func<IReadOnlyList<string>, T> entries, Func<T> legacyFlags, Func<string, T> lifecycleNaming, Func<IReadOnlyList<string>, T> threadOf, Func<T> heads, Func<IReadOnlyList<string>, T> postStreamsBy) => entries(ids);
+        public override T Match<T>(Func<IReadOnlyList<string>, T> aggregates, Func<T> keys, Func<IReadOnlyList<string>, T> postsBy, Func<string, T> acceptancesBy, Func<PayloadMember, IReadOnlyList<string>, T> payload, Func<IReadOnlyList<string>, T> entries, Func<T> legacyFlags, Func<string, T> lifecycleNaming, Func<IReadOnlyList<string>, T> threadOf, Func<T> heads, Func<IReadOnlyList<string>, T> postStreamsBy, Func<T> moderationSubjects, Func<string, IReadOnlyList<string>, int, T> boardDiscussionOutside) => entries(ids);
     }
 
     private sealed class LegacyFlagsClause : ReadClause
     {
-        public override T Match<T>(Func<IReadOnlyList<string>, T> aggregates, Func<T> keys, Func<IReadOnlyList<string>, T> postsBy, Func<string, T> acceptancesBy, Func<PayloadMember, IReadOnlyList<string>, T> payload, Func<IReadOnlyList<string>, T> entries, Func<T> legacyFlags, Func<string, T> lifecycleNaming, Func<IReadOnlyList<string>, T> threadOf, Func<T> heads, Func<IReadOnlyList<string>, T> postStreamsBy) => legacyFlags();
+        public override T Match<T>(Func<IReadOnlyList<string>, T> aggregates, Func<T> keys, Func<IReadOnlyList<string>, T> postsBy, Func<string, T> acceptancesBy, Func<PayloadMember, IReadOnlyList<string>, T> payload, Func<IReadOnlyList<string>, T> entries, Func<T> legacyFlags, Func<string, T> lifecycleNaming, Func<IReadOnlyList<string>, T> threadOf, Func<T> heads, Func<IReadOnlyList<string>, T> postStreamsBy, Func<T> moderationSubjects, Func<string, IReadOnlyList<string>, int, T> boardDiscussionOutside) => legacyFlags();
     }
 
     private sealed class LifecycleNamingClause(string kid) : ReadClause
     {
-        public override T Match<T>(Func<IReadOnlyList<string>, T> aggregates, Func<T> keys, Func<IReadOnlyList<string>, T> postsBy, Func<string, T> acceptancesBy, Func<PayloadMember, IReadOnlyList<string>, T> payload, Func<IReadOnlyList<string>, T> entries, Func<T> legacyFlags, Func<string, T> lifecycleNaming, Func<IReadOnlyList<string>, T> threadOf, Func<T> heads, Func<IReadOnlyList<string>, T> postStreamsBy) => lifecycleNaming(kid);
+        public override T Match<T>(Func<IReadOnlyList<string>, T> aggregates, Func<T> keys, Func<IReadOnlyList<string>, T> postsBy, Func<string, T> acceptancesBy, Func<PayloadMember, IReadOnlyList<string>, T> payload, Func<IReadOnlyList<string>, T> entries, Func<T> legacyFlags, Func<string, T> lifecycleNaming, Func<IReadOnlyList<string>, T> threadOf, Func<T> heads, Func<IReadOnlyList<string>, T> postStreamsBy, Func<T> moderationSubjects, Func<string, IReadOnlyList<string>, int, T> boardDiscussionOutside) => lifecycleNaming(kid);
     }
 
     private sealed class ThreadOfClause(ImmutableArray<string> roots) : ReadClause
     {
-        public override T Match<T>(Func<IReadOnlyList<string>, T> aggregates, Func<T> keys, Func<IReadOnlyList<string>, T> postsBy, Func<string, T> acceptancesBy, Func<PayloadMember, IReadOnlyList<string>, T> payload, Func<IReadOnlyList<string>, T> entries, Func<T> legacyFlags, Func<string, T> lifecycleNaming, Func<IReadOnlyList<string>, T> threadOf, Func<T> heads, Func<IReadOnlyList<string>, T> postStreamsBy) => threadOf(roots);
+        public override T Match<T>(Func<IReadOnlyList<string>, T> aggregates, Func<T> keys, Func<IReadOnlyList<string>, T> postsBy, Func<string, T> acceptancesBy, Func<PayloadMember, IReadOnlyList<string>, T> payload, Func<IReadOnlyList<string>, T> entries, Func<T> legacyFlags, Func<string, T> lifecycleNaming, Func<IReadOnlyList<string>, T> threadOf, Func<T> heads, Func<IReadOnlyList<string>, T> postStreamsBy, Func<T> moderationSubjects, Func<string, IReadOnlyList<string>, int, T> boardDiscussionOutside) => threadOf(roots);
     }
 
     private sealed class PostStreamsByClause(ImmutableArray<string> actors) : ReadClause
     {
-        public override T Match<T>(Func<IReadOnlyList<string>, T> aggregates, Func<T> keys, Func<IReadOnlyList<string>, T> postsBy, Func<string, T> acceptancesBy, Func<PayloadMember, IReadOnlyList<string>, T> payload, Func<IReadOnlyList<string>, T> entries, Func<T> legacyFlags, Func<string, T> lifecycleNaming, Func<IReadOnlyList<string>, T> threadOf, Func<T> heads, Func<IReadOnlyList<string>, T> postStreamsBy) => postStreamsBy(actors);
+        public override T Match<T>(Func<IReadOnlyList<string>, T> aggregates, Func<T> keys, Func<IReadOnlyList<string>, T> postsBy, Func<string, T> acceptancesBy, Func<PayloadMember, IReadOnlyList<string>, T> payload, Func<IReadOnlyList<string>, T> entries, Func<T> legacyFlags, Func<string, T> lifecycleNaming, Func<IReadOnlyList<string>, T> threadOf, Func<T> heads, Func<IReadOnlyList<string>, T> postStreamsBy, Func<T> moderationSubjects, Func<string, IReadOnlyList<string>, int, T> boardDiscussionOutside) => postStreamsBy(actors);
     }
 
     private sealed class HeadsClause : ReadClause
     {
-        public override T Match<T>(Func<IReadOnlyList<string>, T> aggregates, Func<T> keys, Func<IReadOnlyList<string>, T> postsBy, Func<string, T> acceptancesBy, Func<PayloadMember, IReadOnlyList<string>, T> payload, Func<IReadOnlyList<string>, T> entries, Func<T> legacyFlags, Func<string, T> lifecycleNaming, Func<IReadOnlyList<string>, T> threadOf, Func<T> heads, Func<IReadOnlyList<string>, T> postStreamsBy) => heads();
+        public override T Match<T>(Func<IReadOnlyList<string>, T> aggregates, Func<T> keys, Func<IReadOnlyList<string>, T> postsBy, Func<string, T> acceptancesBy, Func<PayloadMember, IReadOnlyList<string>, T> payload, Func<IReadOnlyList<string>, T> entries, Func<T> legacyFlags, Func<string, T> lifecycleNaming, Func<IReadOnlyList<string>, T> threadOf, Func<T> heads, Func<IReadOnlyList<string>, T> postStreamsBy, Func<T> moderationSubjects, Func<string, IReadOnlyList<string>, int, T> boardDiscussionOutside) => heads();
+    }
+
+    private sealed class ModerationSubjectsClause : ReadClause
+    {
+        public override T Match<T>(Func<IReadOnlyList<string>, T> aggregates, Func<T> keys, Func<IReadOnlyList<string>, T> postsBy, Func<string, T> acceptancesBy, Func<PayloadMember, IReadOnlyList<string>, T> payload, Func<IReadOnlyList<string>, T> entries, Func<T> legacyFlags, Func<string, T> lifecycleNaming, Func<IReadOnlyList<string>, T> threadOf, Func<T> heads, Func<IReadOnlyList<string>, T> postStreamsBy, Func<T> moderationSubjects, Func<string, IReadOnlyList<string>, int, T> boardDiscussionOutside) => moderationSubjects();
+    }
+
+    private sealed class BoardDiscussionOutsideClause(string board, ImmutableArray<string> subjects, int limit) : ReadClause
+    {
+        public override T Match<T>(Func<IReadOnlyList<string>, T> aggregates, Func<T> keys, Func<IReadOnlyList<string>, T> postsBy, Func<string, T> acceptancesBy, Func<PayloadMember, IReadOnlyList<string>, T> payload, Func<IReadOnlyList<string>, T> entries, Func<T> legacyFlags, Func<string, T> lifecycleNaming, Func<IReadOnlyList<string>, T> threadOf, Func<T> heads, Func<IReadOnlyList<string>, T> postStreamsBy, Func<T> moderationSubjects, Func<string, IReadOnlyList<string>, int, T> boardDiscussionOutside) => boardDiscussionOutside(board, subjects, limit);
     }
 }
 

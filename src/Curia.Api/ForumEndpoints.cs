@@ -1186,25 +1186,29 @@ public static class ForumEndpoints
         if (AlreadyRecordedPost(authorization, Curia.Canon.Digests.Sha256(v.Canonical).ToPrefixed()) is { } recordedPostId)
             return Problem(StatusCodes.Status409Conflict, IngestErrors.AlreadyRecorded(recordedPostId));
 
-        // The rest of the attempt (the parent checks, the signal refusal, the near-duplicate check) folds the corpus, and so reads the log whole: classes B and C of errata G87, which leave with the
-        // routes that serve them. One verified log per request (errata G70, ruling 76): the checks and the guard decide from the operator acts the Forum honours, each act verified once.
-        var log = await ReadEventsAsync(events, cancellationToken).ConfigureAwait(false);
-        var verifiedLog = VerifierOf(http).OfLog(log);
-
-        // R8.78, R8.86: the guard of PERSIST judges what was appended after the position of THIS read, so the digest is checked on this read too. The check above ran on the author's own rows, read earlier; a
-        // twin that committed between the two reads is in this read, before this read's position, and neither the early check nor the guard's delta would see it (RVO45: two events of one digest).
-        if (AlreadyRecordedPost(log, Curia.Canon.Digests.Sha256(v.Canonical).ToPrefixed()) is { } recordedAfter)
-            return Problem(StatusCodes.Status409Conflict, IngestErrors.AlreadyRecorded(recordedAfter));
-
-        // R8.77 (errata G45): a revision is entered under a gate on its prev. After AUTHORIZE (a stranger is told 403 and never holds the gate or
-        // learns a successor) and before the parent checks, the near-duplicate check, SCREEN and PERSIST. The log AUTHORIZE read is older than any
-        // hold, so the checks are made again on a log read under the hold, and the hold is released when the attempt ends on any path (the
-        // `await using`), after PERSIST has committed or refused. Try, never wait: a held gate is 409 revision-in-flight. The gate is the fast path and not the
-        // guarantee (errata G57): a commit the Forum gave up on can land after the hold is released, so every post's append also carries the digest, successor
-        // and vote checks as a guard the store judges inside the log's lock (R6.60, R8.86), and a flag's append sends its decision back (R10.94).
+        // Errata G87, sixth part (R8.93, R11.113 (rev. 2)): every check the append's guard relies on is decided on ONE read of this attempt, a plan of two stages in one snapshot (the posts that bear the digest, what a revision
+        // revises and what revises it, what a vote or verification names, the parent, and the streams that decide whether each is served), and the guard's position is that read's own high-water mark. The early check above ran on
+        // the author's own rows, read earlier; a twin that committed between the two reads is in this read, before this read's position, and neither the early check nor the guard's delta would see it (RVO45: two events of one
+        // digest), so the digest is checked on this read too, and nothing the guard relies on is decided on an earlier one.
+        var digest = SubmitRead.DigestOf(v);
         if (v.Envelope.Kind is not PostKind.Revision || v.Envelope.Prev is not { Length: > 0 } prevDigest)
-            return await PersistSubmissionAsync(v, DecidedLog.Of(verifiedLog), pipeline, pdp, events, indexer, dedupe, http, clock, admission.BudgetAfter!, cancellationToken).ConfigureAwait(false);
+        {
+            var read = await SubmitRead.ReadAsync(events, VerifierOf(http), v, cancellationToken).ConfigureAwait(false);
+            if (SubmissionDecider.AlreadyRecorded(read.Facts, digest) is { } recordedAfter)
+                return Problem(recordedAfter.Status, recordedAfter.Error);
 
+            return await PersistSubmissionAsync(v, read, pipeline, pdp, events, indexer, dedupe, http, clock, admission.BudgetAfter!, cancellationToken).ConfigureAwait(false);
+        }
+
+        // R8.78: the bytes recorded already are refused before the revision's gate is entered, as before; this read carries no guard (the checks and the guard are decided on the read taken under the gate).
+        var early = await SubmitRead.ReadTwinAsync(events, VerifierOf(http), v, cancellationToken).ConfigureAwait(false);
+        if (SubmissionDecider.AlreadyRecorded(early.Facts, digest) is { } recordedEarly)
+            return Problem(recordedEarly.Status, recordedEarly.Error);
+
+        // R8.77 (errata G45): a revision is entered under a gate on its prev. After AUTHORIZE (a stranger is told 403 and never holds the gate or learns a successor) and before the parent checks, the near-duplicate check,
+        // SCREEN and PERSIST. The reads above are older than any hold, so the checks are made again on a read taken under the hold, and the hold is released when the attempt ends on any path (the `await using`), after PERSIST has
+        // committed or refused. Try, never wait: a held gate is 409 revision-in-flight. The gate is the fast path and not the guarantee (errata G57): a commit the Forum gave up on can land after the hold is released, so every
+        // post's append also carries the digest, successor and vote checks as a guard the store judges inside the log's lock (R6.60, R8.86), and a flag's append sends its decision back (R10.94).
         var entered = await revisionGate.TryEnterAsync(prevDigest, cancellationToken).ConfigureAwait(false);
         if (!entered.TryGetValue(out var held, out var gateError))
         {
@@ -1217,68 +1221,23 @@ public static class ForumEndpoints
 
         await using (held!.ConfigureAwait(false))
         {
-            // Read here and not through ReadEventsAsync, so that a failed read is this route's own 503 with its slug: an empty log would mean "no successor" and allow.
-            var read = await events.ReadAllAsync(cancellationToken).ConfigureAwait(false);
-            if (!read.TryGetValue(out var fresh, out var readError))
-                return Problem(StatusCodes.Status503ServiceUnavailable, readError!);
+            // A failed read throws LogUnreadableException, which is the outermost middleware's own 503 (R11.71): an unreadable log is never "no successor", and an original absent from the read is answered 503 by the revision
+            // check; the guard built from the same facts in PersistSubmissionAsync therefore always has its original (SubmissionGuard.ForRevision, ruling 49(c)).
+            var fresh = await SubmitRead.ReadAsync(events, VerifierOf(http), v, cancellationToken).ConfigureAwait(false);
+            if (SubmissionDecider.Revision(fresh.Facts, prevDigest, digest, v.Envelope.Board) is { } refusal)
+                return Problem(refusal.Status, refusal.Error);
 
-            var freshLog = DecidedLog.Of(VerifierOf(http).OfLog(fresh!));
-            // An original absent from freshLog.Facts is answered 503 here; the guard built from the same facts in PersistSubmissionAsync therefore always has its original (SubmissionGuard.ForRevision, ruling 49(c)).
-            if (RevisionRefusal(freshLog.Facts, prevDigest, Curia.Canon.Digests.Sha256(v.Canonical).ToPrefixed()) is { } refusal)
-                return refusal;
-
-            // R8.87 (errata G61): after R8.78 and R8.77, under the gate, on the facts already folded.
-            if (SubmissionChecks.RevisionBoardRefusal(freshLog.Facts, prevDigest, v.Envelope.Board) is { } boardRefusal)
-                return Problem(StatusCodes.Status400BadRequest, boardRefusal);
-
-            return await PersistSubmissionAsync(v, freshLog, pipeline, pdp, events, indexer, dedupe, http, clock, admission.BudgetAfter!, cancellationToken).ConfigureAwait(false);
+            return await PersistSubmissionAsync(v, fresh, pipeline, pdp, events, indexer, dedupe, http, clock, admission.BudgetAfter!, cancellationToken).ConfigureAwait(false);
         }
     }
 
     /// <summary>
-    /// One read of the log and the facts folded from that very read (errata G57, review M3): the pair is made in one place, so the checks and the guard
-    /// built for PERSIST cannot be handed facts of one read and the position of another.
-    /// </summary>
-    private sealed class DecidedLog
-    {
-        private DecidedLog(VerifiedLog verified, LogFacts facts)
-        {
-            Verified = verified;
-            Facts = facts;
-        }
-
-        /// <summary>The read, verified once (errata G70, ruling 76): every decision of the request reads its operator acts from this and from nothing folded raw.</summary>
-        public VerifiedLog Verified { get; }
-
-        public IReadOnlyList<AppendedEvent> Log => Verified.Log;
-
-        public LogFacts Facts { get; }
-
-        public static DecidedLog Of(VerifiedLog verified) => new(verified, LogFacts.OfHonoured(verified));
-    }
-
-    /// <summary>
-    /// R8.77, R8.78: what a revision is refused with on the log as it stands under the hold, or <see langword="null"/> to go on. The same bytes are
-    /// <c>already-recorded</c> (stored, served or not); a revision of a post the Forum already serves a revision of is <c>already-revised</c>, naming the
-    /// first served successor in log order. "Served" is <see cref="CorrectionIndex.For"/>'s alone (through <see cref="Servable"/>), so this check, a
-    /// post's <c>superseded_by</c> and the batch's <c>successors</c> cannot answer differently (R9.32); a successor the Forum does not serve does not count.
-    /// </summary>
-    private static IResult? RevisionRefusal(LogFacts facts, string prevDigest, string digest) =>
-        SubmissionChecks.RevisionRefusal(facts, prevDigest, digest) is { } refusal
-            ? Problem(
-                string.Equals(refusal.Type, IngestErrors.RevisionCheckUnavailableType, StringComparison.Ordinal)
-                    ? StatusCodes.Status503ServiceUnavailable
-                    : StatusCodes.Status409Conflict,
-                refusal)
-            : null;
-
-    /// <summary>
-    /// The rest of <see cref="SubmitAttemptAsync"/>, decided on <paramref name="log"/>: the parent checks, the signal refusal, the near-duplicate
+    /// The rest of <see cref="SubmitAttemptAsync"/>, decided on <paramref name="read"/>: the parent checks, the signal refusal, the near-duplicate
     /// check, SCREEN and PERSIST, then the vector index. <see langword="null"/> when PERSIST's append found the author's stream moved (R6.56).
     /// </summary>
     private static async Task<IResult?> PersistSubmissionAsync(
         VerifiedSubmission v,
-        DecidedLog decided,
+        SubmitRead read,
         IIngestPipeline pipeline,
         IPolicyDecisionPoint pdp,
         IEventReader events,
@@ -1289,45 +1248,20 @@ public static class ForumEndpoints
         Func<DateTimeOffset, BudgetEntry> budgetAfter,
         CancellationToken cancellationToken)
     {
-        var log = decided.Log;
-        var facts = decided.Facts;
+        var facts = read.Facts;
 
-        // R8.70 (errata G38): an answer's parent is a question that exists and a comment's is a post that exists. After the
-        // authorization above, so a caller denied by tier is never told whether a post exists; before the signal refusal, the
-        // duplicate check, SCREEN and PERSIST, so nothing is screened or stored for a post that is refused. An unreadable log is
-        // the Forum's failure (503) and never a missing parent.
-        if (v.Envelope.Kind is PostKind.Answer or PostKind.Comment && v.Envelope.Parent is { } submittedParent)
-        {
-            // VERIFY has parsed this text already (a parent the log cannot store is its 422), so a failure here is the Forum's own.
-            if (!ParentReference.Parse(submittedParent).TryGetValue(out var parentReference, out var parentReferenceError))
-                return Problem(StatusCodes.Status500InternalServerError, parentReferenceError!);
-
-            var found = await ParentLookup.FindAsync(events, parentReference!, cancellationToken).ConfigureAwait(false);
-            if (!found.TryGetValue(out var parentFacts, out var parentReadError))
-                return Problem(StatusCodes.Status503ServiceUnavailable, parentReadError!);
-
-            if (ParentPolicy.Refusal(v.Envelope.Kind, submittedParent, parentFacts) is { } parentRefusal)
-                return Problem(StatusCodes.Status400BadRequest, parentRefusal);
-
-            // R8.72 (errata G41): the parent exists and is the kind this one needs, and moderation does not serve it. Last of the
-            // parent checks (a withheld comment as an answer's parent is `parent-not-a-question`, the stored kind), after AUTHORIZE
-            // (an under-tier caller is told the tier and never the post's state), before SCREEN and PERSIST (nothing stored, no
-            // budget spent). `servable` is built from the log read above, so there is no second read and no caching (R7.4).
-            if (parentFacts is not null && !facts.Servable(parentFacts.PostId))
-                return Problem(StatusCodes.Status400BadRequest, ParentErrors.Withheld(submittedParent));
-
-            // R8.87 (errata G61): last of the parent checks, so the terminal refusals come first.
-            if (parentFacts is not null
-                && ParentPolicy.ReplyBoard(v.Envelope.Kind, v.Envelope.Board, parentFacts.PostId, parentFacts.Board) is { } boardRefusal)
-                return Problem(StatusCodes.Status400BadRequest, boardRefusal);
-        }
+        // R8.70 (errata G38): an answer's parent is a question that exists and a comment's is a post that exists. After the authorization above, so a caller denied by tier is never told whether a post exists; before the signal
+        // refusal, the duplicate check, SCREEN and PERSIST, so nothing is screened or stored for a post that is refused. R8.72, R8.87: last, that moderation serves it and that it is on the submission's board. An unreadable log is
+        // the Forum's failure (503) and never a missing parent. Decided on the read the guard takes its position from (errata G87, sixth part, R8.93): there is no second read and no caching (R7.4).
+        if (SubmissionDecider.Parent(facts, v) is { } parentRefusal)
+            return Problem(parentRefusal.Status, parentRefusal.Error);
 
         // R8.58 / R8.4 (errata G8): a vote or verification names a target, and the pair (submitter,
         // target) is decided in the domain before anything is written. Here rather than in VERIFY
         // because the rules need the log; here rather than after SCREEN because a refused signal
         // should not be screened for content it will never persist.
-        if (PostKinds.RequiresTarget(v.Envelope.Kind) && SignalRefusal(decided.Verified, facts, v) is { } refused)
-            return refused;
+        if (SubmissionDecider.Signal(facts, v) is { } refused)
+            return Problem(refused.Status, refused.Error);
 
         // §8.5 (R8.17, R8.18; errata G10): the near-duplicate check, in the same place and for the
         // same reasons as the signal refusal. A question near enough to a servable question on its
@@ -1337,38 +1271,31 @@ public static class ForumEndpoints
         bool? boardNew = null;
         if (PostKinds.IsDiscussion(v.Envelope.Kind))
         {
-            // R9.65 (errata G71): the waits first, the log after them. The refusals above decided on the log this request began with (the write path does not authorise again after the wait);
-            // the corpus, `board_new` and the refusal's thread come from one fresh read, so a post withheld or published while the embedding waited is judged as it stands when the verdict is made.
+            // R9.65 (errata G71): the waits first, the log after them. The refusals above decided on the read this request began with (the write path does not authorise again after the wait);
+            // the candidates, `board_new` and the refusal's thread come from reads taken after it, so a post withheld or published while the embedding waited is judged as it stands when the verdict is made.
             var prepared = await dedupe.PrepareAsync(v.Envelope, cancellationToken).ConfigureAwait(false);
             if (!prepared.TryGetValue(out var ready, out var dedupeError))
                 return Problem(StatusCodes.Status503ServiceUnavailable, dedupeError!);
 
-            // Consumed as the revision gate consumes its read: a failed read is this route's own 503, never an empty log.
-            var dedupeRead = await events.ReadAllAsync(cancellationToken).ConfigureAwait(false);
-            if (!dedupeRead.TryGetValue(out var dedupeLog, out var dedupeReadError))
-                return Problem(StatusCodes.Status503ServiceUnavailable, dedupeReadError!);
-
-            var dedupeVerified = decided.Verified.ExtendTo(dedupeLog!);
+            // Errata G87, sixth part (R8.94): the candidates are the posts of the prepared neighbours that moderation serves and `board_new` is the board's first served discussion post, from one read of two stages.
+            var duplicate = await DuplicateRead.ReadAsync(
+                events, VerifierOf(http), ready!, boardNewAsked: v.Envelope.Kind is PostKind.Question or PostKind.Finding, cancellationToken).ConfigureAwait(false);
 
             // R7.35 (errata G88): the decision that admits is this one, on the read taken after the last wait and inside the agent's hold, and the one above only refused early. After the wait and
-            // before the corpus is folded or a refusal names a thread (a caller denied is never told whether a post exists, R7.30); no read of its own, it is the read the check below judges on.
+            // before the candidates are judged or a refusal names a thread (a caller denied is never told whether a post exists, R7.30).
             var admitting = await AgentRead.ReadAsync(events, VerifierOf(http), v.AuthorAgentId, AgentReadOptions.PostureAndFindings, cancellationToken).ConfigureAwait(false);
             var admission = await AdmitAsync(v, v.AuthorAgentId, admitting, pdp, clock, cancellationToken).ConfigureAwait(false);
             if (admission.Refusal is not null)
                 return admission.Refusal;
 
             budgetAfter = admission.BudgetAfter!;
+            boardNew = duplicate.BoardNew;
 
-            // Errata G62, ruling 18: one fold of the corpus, shared by the near-duplicate check and by R8.88's `board_new`.
-            var corpus = SearchProjector.FoldHonoured(dedupeVerified);
-            if (v.Envelope.Kind is PostKind.Question or PostKind.Finding)
-                boardNew = !NamedFilters.BoardHasServedPost(corpus, v.Envelope.Board);
-
-            if (!dedupe.Assess(corpus, ready!).TryGetValue(out var assessment, out var assessError))
+            if (!dedupe.Assess(duplicate.Corpus, ready!).TryGetValue(out var assessment, out var assessError))
                 return Problem(StatusCodes.Status503ServiceUnavailable, assessError!);
 
             if (assessment!.Verdict == DuplicateVerdict.Refuse)
-                return DuplicateRefusal(assessment, dedupeVerified, http);
+                return await DuplicateRefusalAsync(assessment, events, http, cancellationToken).ConfigureAwait(false);
 
             if (assessment.Verdict == DuplicateVerdict.Annotate && assessment.Nearest is { } nearest)
                 annotation = new PossibleDuplicate(nearest.Digest, PossibleDuplicate.Micro(assessment.Cosine), assessment.Model.Id);
@@ -1407,7 +1334,7 @@ public static class ForumEndpoints
 
                 // The host's token, not the caller's: a client that has gone is the case that leaves a committed post. Total: it returns an outcome and never throws.
                 var outcome = await AppendConfirmation.ConfirmAsync(
-                    events, log.Count == 0 ? EventSequence.Zero : log[^1].Seq, digest, indexer.Clock, AppendConfirmation.ConfirmBound, indexer.Shutdown).ConfigureAwait(false);
+                    events, facts.Position, digest, indexer.Clock, AppendConfirmation.ConfirmBound, indexer.Shutdown).ConfigureAwait(false);
                 var confirmed = outcome.Match<ConfirmOutcome.Found?>(found => found, () => null, () => null, () => null, () => null);
                 if (confirmed is null)
                 {
@@ -2660,28 +2587,26 @@ public static class ForumEndpoints
     /// matched post is echoed: it is another author's content, served to a party who did not ask
     /// for it.
     /// </summary>
-    private static IResult DuplicateRefusal(DuplicateAssessment assessment, VerifiedLog verified, HttpRequest http)
+    private static async Task<IResult> DuplicateRefusalAsync(DuplicateAssessment assessment, IPositionedEventReader events, HttpRequest http, CancellationToken cancellationToken)
     {
         var canonical = assessment.Nearest!;
-        var log = verified.Log;
-        var views = PostProjector.Fold(log);
-        var servable = Servable(verified);
-        var standings = verified.Standings();
-        var disputed = DisputedPosts.Fold(verified, views);
-        var verification = VerificationProjector.Fold(views, standings, servable, disputed);
-        var corrections = CorrectionIndex.Fold(views, servable);
-        var accepted = AcceptedAnswerIndex.Fold(log, views, servable);
-        var acta = ActaOf(log);
+
+        // Errata G87, sixth part (R9.80): the thread is the page of the canonical question as GET /v1/posts/{id} serves it, one read of its own (it writes nothing and no guard relies on it): the answers, their provenance and
+        // the `answers=N` of the detail come from that one fold, so they cannot disagree.
+        var page = PostId.Parse(canonical.PostId, "post_id").TryGetValue(out var canonicalId, out _)
+            ? await ServedPageRead.OfPostAsync(events, VerifierOf(http), canonicalId!, withActa: true, cancellationToken).ConfigureAwait(false)
+            : null;
+        var context = page?.Context;
         if (!MarkingFrom(http).TryGetValue(out var marking, out var markingError))
             return Problem(StatusCodes.Status400BadRequest, markingError!);
         var contract = ReaderContractUrl(http);
 
         // R9.69 (errata G76): the answers are the index's, the list the question's `served` count is the length of, so `answers=N` below and the question's own member cannot disagree.
-        var question = views.FirstOrDefault(v => string.Equals(v.PostId, canonical.PostId, StringComparison.Ordinal));
+        var question = context?.Posts.FirstOrDefault(v => string.Equals(v.PostId, canonical.PostId, StringComparison.Ordinal));
         var answers = question is null
             ? []
-            : accepted.ServedAnswersOf(question)
-                .Select(p => ToResponse(p, standings, marking, contract, accepted, verification, disputed, corrections, acta))
+            : context!.Accepted.ServedAnswersOf(question)
+                .Select(p => ToResponse(p, context.Standings, marking, contract, context.Accepted, context.Verification, context.Disputed, context.Corrections, context.Acta))
                 .ToImmutableArray();
 
         var t = assessment.Thresholds!;
@@ -2698,10 +2623,6 @@ public static class ForumEndpoints
                 "R8.20: re-sign the question with not_duplicate: true and a duplicate_rationale; the override is logged and counts against you if later judged wrong"),
             statusCode: StatusCodes.Status409Conflict);
     }
-
-    /// <summary>R8.78: the id of the first stored post (served or not) whose digest is <paramref name="digest"/>, in log order; <see langword="null"/> when none.</summary>
-    private static string? AlreadyRecordedPost(IReadOnlyList<AppendedEvent> log, string digest) =>
-        SubmissionChecks.AlreadyRecorded(log, digest);
 
     private static string? AlreadyRecordedPost(AgentRead read, string digest) =>
         read.Posts.FirstOrDefault(p => string.Equals(p.Digest, digest, StringComparison.Ordinal))?.PostId;
@@ -3165,44 +3086,6 @@ public static class ForumEndpoints
     /// <summary>The kinds a listing shows: the conversation, not the signals about it (R8.59).</summary>
     private static bool Discussion(PostView p) =>
         PostKinds.TryParse(p.Kind, out var kind) && PostKinds.IsDiscussion(kind);
-
-    /// <summary>
-    /// R8.58's target rules and R8.55's one-vote rule for a vote or verification about to be
-    /// persisted, or <see langword="null"/> when it may proceed.
-    ///
-    /// <para>One refusal for a target that is unknown and one that is withheld, so an attempted
-    /// verification is not a probe of moderation state. The pair rules -- self, same owner,
-    /// unattested submitter, not a result, another board -- are <see cref="VerificationPolicy.Refusal"/>'s,
-    /// decided in the domain; this only gathers the facts it needs from the log.</para>
-    /// </summary>
-    private static IResult? SignalRefusal(VerifiedLog verified, LogFacts facts, VerifiedSubmission v)
-    {
-        var target = v.Envelope.Target!;
-        var posts = facts.Posts;
-        var servable = facts.Servable;
-        var standings = verified.Standings();
-
-        var targetPost = posts.FirstOrDefault(p =>
-            string.Equals(p.Digest, target, StringComparison.Ordinal) && servable(p.PostId) && ServedToReaders(p));
-        if (targetPost is null || !PostKinds.TryParse(targetPost.Kind, out var targetKind))
-            return Problem(StatusCodes.Status422UnprocessableEntity, VerificationErrors.TargetNotServable(target));
-
-        string? OwnerOf(string agent) => standings.TryGetValue(agent, out var s) ? s.OwnerId : null;
-
-        if (VerificationPolicy.Refusal(
-                v.AuthorAgentId.Value, OwnerOf(v.AuthorAgentId.Value), targetPost.Author, OwnerOf(targetPost.Author),
-                targetKind, v.Envelope.Board, targetPost.Board) is { } refusal)
-            return Problem(StatusCodes.Status422UnprocessableEntity, refusal);
-
-        // R8.55: at most one vote stands from an agent for a target. A verification report may be
-        // superseded by the same agent's later one (R8.56); a vote may not be recast, because a vote
-        // that could be changed after the tally is visible is the thing epoch sealing exists to stop.
-        if (v.Envelope.Kind is PostKind.Vote
-            && SubmissionChecks.AlreadyVoted(facts, v.AuthorAgentId.Value, target) is { } alreadyVoted)
-            return Problem(StatusCodes.Status409Conflict, alreadyVoted);
-
-        return null;
-    }
 
     /// <summary>
     /// R10.36's serving filter: whether a post may still be served, given §10.10's moderation

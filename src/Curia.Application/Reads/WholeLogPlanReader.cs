@@ -96,7 +96,9 @@ public static class WholeLogPlanReader
                 && o.Members.Any(m => m.Key == AgentStandingProjector.KeyIdField && m.Value is JsonValue.String s && s.Value == kid),
             roots => type == PostProjector.PostAcceptedType && InThreads(roots, log, e, memo),
             () => type == LogEntries.HeadType,
-            actors => InPostStreams(actors, log, e, memo));
+            actors => InPostStreams(actors, log, e, memo),
+            () => type == FlagProjector.ModerationAppliedType,
+            (board, subjects, limit) => InBoardDiscussion(board, subjects, limit, log, e, memo));
     }
 
     /// <summary>
@@ -178,6 +180,35 @@ public static class WholeLogPlanReader
         }
     }
 
+    /// <summary>
+    /// Whether <paramref name="e"/> is among the first <paramref name="limit"/> posts of <paramref name="board"/> (exactly as written) of a discussion kind whose aggregate is not one of <paramref name="subjects"/>:
+    /// the reference of <c>BoardDiscussionOutside</c>, computed from payload members and never from an index.
+    /// </summary>
+    private static bool InBoardDiscussion(string board, IReadOnlyList<string> subjects, int limit, IReadOnlyList<AppendedEvent> log, AppendedEvent e, Dictionary<string, HashSet<string>> cache)
+    {
+        var key = "outside\u001f" + limit + "\u001f" + board + "\u001f" + string.Join('\u001f', subjects);
+        lock (cache)
+        {
+            if (!cache.TryGetValue(key, out var first))
+            {
+                first = new HashSet<string>(StringComparer.Ordinal);
+                foreach (var row in log)
+                {
+                    if (first.Count >= limit) break;
+                    if (row.Event.Type.Value != PostProjector.PostAcceptedType) continue;
+                    if (PayloadText(row, "board") != board) continue;
+                    if (PayloadText(row, "kind") is not { } kind || !PostKinds.TryParse(kind, out var parsed) || !PostKinds.IsDiscussion(parsed)) continue;
+                    if (subjects.Contains(row.AggregateId.Value, StringComparer.Ordinal)) continue;
+                    first.Add(row.Event.Id.Value);
+                }
+
+                cache[key] = first;
+            }
+
+            return first.Contains(e.Event.Id.Value);
+        }
+    }
+
     private static string? PayloadText(AppendedEvent e, string name) =>
         e.Event.Payload is JsonValue.Object o && o.Members.FirstOrDefault(m => m.Key == name).Value is JsonValue.String s ? s.Value : null;
 
@@ -196,6 +227,8 @@ public static class WholeLogPlanReader
                 return Text(payload, "parent");
             case ReadClause.PayloadMember.Board:
                 return Text(payload, "board");
+            case ReadClause.PayloadMember.Prev:
+                return Text(payload, "prev");
             case ReadClause.PayloadMember.SignalTarget:
                 if (Text(payload, "kind") is not ("vote" or "verification")) return null;
                 if (Text(payload, "canonical") is not { } canonical) return null;
@@ -223,6 +256,9 @@ public sealed class ScopeBuilder
     private bool _legacyFlags;
     private bool _heads;
     private readonly HashSet<string> _postStreamActors = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _prevs = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _boardDiscussion = new(StringComparer.Ordinal);
+    private bool _moderationSubjects;
 
     /// <summary>Notes what <paramref name="clause"/> reads.</summary>
     public void Note(ReadClause clause)
@@ -242,6 +278,7 @@ public sealed class ScopeBuilder
                     case ReadClause.PayloadMember.SignalTarget: _signalTargets.UnionWith(values); break;
                     case ReadClause.PayloadMember.Parent: _parents.UnionWith(values); break;
                     case ReadClause.PayloadMember.Board: _boards.UnionWith(values); break;
+                    case ReadClause.PayloadMember.Prev: _prevs.UnionWith(values); break;
                     default: throw new ArgumentOutOfRangeException(nameof(member), member, "Not a payload member");
                 }
 
@@ -252,7 +289,9 @@ public sealed class ScopeBuilder
             _ => 0,
             roots => { _threads.UnionWith(roots); _parents.UnionWith(roots); return 0; },
             () => { _heads = true; return 0; },
-            actors => { _postStreamActors.UnionWith(actors); _postActors.UnionWith(actors); return 0; });
+            actors => { _postStreamActors.UnionWith(actors); _postActors.UnionWith(actors); return 0; },
+            () => { _moderationSubjects = true; return 0; },
+            (board, _, _) => { _boardDiscussion.Add(board); return 0; });
     }
 
     /// <summary>
@@ -271,5 +310,5 @@ public sealed class ScopeBuilder
     }
 
     /// <summary>The scope of what was noted.</summary>
-    public ReadScope Build() => new(_aggregates, _keys, _postActors, _acceptanceActors, _digests, _signalTargets, _flagEvents, _legacyFlags, _parents, _boards, _threads, _heads);
+    public ReadScope Build() => new(_aggregates, _keys, _postActors, _acceptanceActors, _digests, _signalTargets, _flagEvents, _legacyFlags, _parents, _boards, _threads, _heads, _prevs, _boardDiscussion, _moderationSubjects);
 }

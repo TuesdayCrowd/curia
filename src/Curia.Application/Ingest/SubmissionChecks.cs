@@ -18,6 +18,13 @@ public static class SubmissionChecks
     public static string? AlreadyRecorded(IReadOnlyList<AppendedEvent> events, string digest) =>
         PostProjector.FirstWithDigest(events, digest)?.PostId;
 
+    /// <summary>R8.78 over the facts a request decided on: the id of the first stored post of <paramref name="digest"/> (<see cref="LogFacts.RecordedDigest"/>); over a slice the read must have named the digest.</summary>
+    public static string? AlreadyRecorded(LogFacts facts, string digest)
+    {
+        ArgumentNullException.ThrowIfNull(facts);
+        return facts.RecordedDigest(digest)?.PostId;
+    }
+
     /// <summary>
     /// R8.77, R8.78: what a revision is refused with on <paramref name="facts"/>, or <see langword="null"/> to go on. The same bytes are
     /// <c>already-recorded</c> (stored, served or not); a revision of a post the Forum already serves a revision of is <c>already-revised</c>, naming the first
@@ -30,15 +37,15 @@ public static class SubmissionChecks
     {
         ArgumentNullException.ThrowIfNull(facts);
 
-        var posts = facts.Posts;
-        if (posts.FirstOrDefault(p => string.Equals(p.Digest, digest, StringComparison.Ordinal)) is { } recorded)
+        // Errata G87, sixth part (R11.118): each question is asked of an accessor that answers for the key it names and, over a read plan's slice, fails for a key the read was not made for.
+        if (facts.PostsWithDigest(digest).FirstOrDefault() is { } recorded)
             return IngestErrors.AlreadyRecorded(recorded.PostId);
 
-        var original = posts.FirstOrDefault(p => string.Equals(p.Digest, prevDigest, StringComparison.Ordinal));
+        var original = facts.PostsWithDigest(prevDigest).FirstOrDefault();
         if (original is null)
             return IngestErrors.RevisionCheckUnavailable();
 
-        return StandingSuccessor(posts, original, facts.Servable);
+        return StandingSuccessor(facts.PostsWithPrev(original.Digest), original, facts.Servable);
     }
 
     /// <summary>
@@ -52,7 +59,7 @@ public static class SubmissionChecks
     {
         ArgumentNullException.ThrowIfNull(facts);
 
-        var original = facts.Posts.FirstOrDefault(p => string.Equals(p.Digest, prevDigest, StringComparison.Ordinal));
+        var original = facts.PostsWithDigest(prevDigest).FirstOrDefault();
         return original is null
             ? IngestErrors.RevisionCheckUnavailable()
             : ParentPolicy.ReplyBoard(PostKind.Revision, board, original.PostId, original.Board);
@@ -86,7 +93,7 @@ public static class SubmissionChecks
         ArgumentNullException.ThrowIfNull(facts);
         ArgumentNullException.ThrowIfNull(original);
 
-        return [.. facts.Posts.Where(p => string.Equals(p.Prev, original.Digest, StringComparison.Ordinal))];
+        return facts.PostsWithPrev(original.Digest);
     }
 
     /// <summary>
@@ -97,7 +104,7 @@ public static class SubmissionChecks
     {
         ArgumentNullException.ThrowIfNull(facts);
 
-        return StandingVote(facts.Posts, facts.Servable, author, target);
+        return StandingVote(facts.VotesNaming(target), facts.Servable, author, target);
     }
 
     /// <summary>
@@ -123,7 +130,7 @@ public static class SubmissionChecks
     {
         ArgumentNullException.ThrowIfNull(facts);
 
-        return [.. facts.Posts.Where(p => IsVoteFor(p, author, target))];
+        return [.. facts.VotesNaming(target).Where(p => IsVoteFor(p, author, target))];
     }
 
     private static bool IsVoteFor(PostView post, string author, string target) =>

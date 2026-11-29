@@ -56,10 +56,31 @@ public static class SearchProjector
         return FoldWith(eventsInSeqOrder, FlagProjector.Fold(eventsInSeqOrder), AgentStandingProjector.Fold(eventsInSeqOrder));
     }
 
+    /// <summary>
+    /// The servable discussion posts among <paramref name="eventsInSeqOrder"/>, in ascending <c>seq</c> order, by the same loop <see cref="FoldHonoured"/> runs (errata G87, sixth part): <paramref name="servable"/> says which post ids moderation
+    /// serves, and no owner is set (the near-duplicate check reads neither it nor anything of a standing). The rows are those of a read plan's slice, and the caller supplies a <paramref name="servable"/> that answers for each post it holds.
+    /// </summary>
+    public static ImmutableArray<SearchablePost> FoldServable(IReadOnlyList<AppendedEvent> eventsInSeqOrder, Func<string, bool> servable)
+    {
+        ArgumentNullException.ThrowIfNull(eventsInSeqOrder);
+        ArgumentNullException.ThrowIfNull(servable);
+
+        return FoldCore(eventsInSeqOrder, servable, static _ => null);
+    }
+
     private static ImmutableArray<SearchablePost> FoldWith(
         IReadOnlyList<AppendedEvent> eventsInSeqOrder,
         ImmutableDictionary<string, PostModeration> servable,
-        ImmutableDictionary<string, AgentStanding> standings)
+        ImmutableDictionary<string, AgentStanding> standings) =>
+        FoldCore(
+            eventsInSeqOrder,
+            postId => !servable.TryGetValue(postId, out var moderation) || moderation.MayServe,
+            author => standings.TryGetValue(author, out var standing) ? standing.OwnerId : null);
+
+    private static ImmutableArray<SearchablePost> FoldCore(
+        IReadOnlyList<AppendedEvent> eventsInSeqOrder,
+        Func<string, bool> isServable,
+        Func<string, string?> ownerOf)
     {
         // R10.7's owner arm. The cap lives in HybridRanking.Diversify, but it can only group what
         // this fold supplies: with the owner unset every post is its own owner and the owner cap
@@ -84,7 +105,7 @@ public static class SearchProjector
             var post = TryRead(appended);
             if (post is null) continue;
 
-            if (servable.TryGetValue(post.PostId, out var moderation) && !moderation.MayServe) continue;
+            if (!isServable(post.PostId)) continue;
 
             // OwnerVerified is deliberately not consulted. Only an operator can append an
             // attestation (R4.30), so an owner id in the log is an operator's record that these
@@ -93,7 +114,7 @@ public static class SearchProjector
             // adversary avoid the cap by taking the weaker attestation.
             posts.Add(post with
             {
-                Owner = standings.TryGetValue(post.Author, out var standing) ? standing.OwnerId : null,
+                Owner = ownerOf(post.Author),
             });
         }
 

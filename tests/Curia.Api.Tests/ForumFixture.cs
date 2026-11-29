@@ -311,6 +311,9 @@ public class ForumFixture : WebApplicationFactory<Program>, IAsyncLifetime
             new("board", new JsonValue.String(Text("board"))),
             new("kind", new JsonValue.String(Text("kind"))),
             new("parent", envelope.Members.Any(m => m.Key == "parent") ? Member(envelope, "parent") : new JsonValue.Null()),
+
+            // Errata G87, sixth part: the append writes the signed `prev` beside `parent` (null but for a revision), and the successor clause reads that member; a stored post with none is the shape of a log written before the fifth part (non-property (c)).
+            new("prev", envelope.Members.Any(m => m.Key == "prev") ? Member(envelope, "prev") : new JsonValue.Null()),
             new("server_ts", new JsonValue.String(Now.ToUniversalTime().ToString("o", System.Globalization.CultureInfo.InvariantCulture))),
             new("risk_flags", new JsonValue.Array([])),
         ]);

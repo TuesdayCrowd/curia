@@ -125,6 +125,9 @@ public sealed class OperatorActsFenceTests
         ("Curia.Application.Credentials.AttestOwner", "the writer appends an attestation"),
         ("Curia.Application.Moderation.ApplyModeration", "the writer appends a moderation record"),
         ("Curia.Application.Ingest.LogFacts", "the delta trigger: a moderation row in an appended delta is what makes ServableAfter decide the delta's acts again"),
+        ("Curia.Application.Reads.DuplicateRead", "board_new reads the moderation records of the log as subjects (the posts a record names), and the verifier decides which are honoured (errata G87, sixth part)"),
+        ("Curia.Application.Reads.WholeLogPlanReader", "the reference of the ModerationSubjects clause: the rows of the moderation type"),
+        ("Curia.Infrastructure.PostgresPlanReader", "the statement of the ModerationSubjects clause: the rows of the moderation type, by (event_type, seq)"),
     ];
 
     private static (string Assembly, string Type, string Method, string Literal)[] ActLiterals() =>
