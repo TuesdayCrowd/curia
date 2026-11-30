@@ -104,26 +104,29 @@ public sealed class OperatorActsConsumersTests(ForumFixture forum) : IClassFixtu
         var agentAfter = await AgentConsumersAsync();
         for (var i = 0; i < agentNames.Length; i++) rows.Add((agentNames[i], agentBefore[i], agentAfter[i]));
 
-        // Search diversification: six authors on one board, a same-owner attestation for each, and a seventh author nobody attests, posted last. R9.68 defers by position: six posts that
-        // all share one owner only top their own window up and move nowhere, so the farm shows in `diversified` only where an independent post moves into the first window ahead of them.
+        // Search diversification: seven authors on one board. R9.68 defers by position, and a farm only shows in `diversified` where an independent post moves into the first window ahead of a farm
+        // post that ranked there; an independent that itself ranks in the first window moves nothing. The ranking of these posts is not ours to fix (the vectors of random text order them), so the
+        // farm is the first window's three posts as the Forum ranks them before any attestation, the same-owner attestation goes to those three, and the four posts after them are the independents.
         var term = "zdiv" + OperatorActsApi.Suffix();
         var divBoard = OperatorActsApi.Board();
-        var posters = new List<OperatorActsApi.Actor>();
-        for (var i = 0; i < 6; i++)
+        var byPostId = new Dictionary<string, OperatorActsApi.Actor>(StringComparer.Ordinal);
+        for (var i = 0; i < 7; i++)
         {
             var a = await api.GenuineAsync("div" + i, Ct);
-            posters.Add(a);
-            Assert.Equal(201, (await api.PostRawAsync(a, a.Agent.SignQuestion(divBoard, $"{term} behaviour number {i} {RevisionProbe.Unrelated()}", $"{term} {i}", forum.Now), Ct)).Status);
+            var reply = await api.PostRawAsync(a, a.Agent.SignQuestion(divBoard, $"{term} behaviour number {i} {RevisionProbe.Unrelated()}", $"{term} {i}", forum.Now), Ct);
+            Assert.Equal(201, reply.Status);
+            byPostId[reply.PostId] = a;
         }
-
-        var independent = await api.GenuineAsync("div-independent", Ct);
-        Assert.Equal(201, (await api.PostRawAsync(independent, independent.Agent.SignQuestion(divBoard, $"{term} behaviour number independent {RevisionProbe.Unrelated()}", $"{term} independent", forum.Now), Ct)).Status);
 
         async Task<string> DeferredAsync() =>
             $"diversified x{Regex.Match(await api.GetBodyAsync($"/v1/search?q={term}&board={divBoard}&limit=3", Ct), "\"diversified\":(\\d+)").Groups[1].Value}";
         var divBefore = await DeferredAsync();
+        var rankedBody = await api.GetBodyAsync($"/v1/search?q={term}&board={divBoard}&limit=10", Ct);
+        var ranked = JsonDocument.Parse(rankedBody[rankedBody.IndexOf('{', StringComparison.Ordinal)..]).RootElement.GetProperty("results").EnumerateArray()
+            .Select(r => r.GetProperty("post").GetProperty("post_id").GetString()!).ToList();
+        Assert.Equal(7, ranked.Count);
         var oneFarm = "owner:one-farm-" + OperatorActsApi.Suffix();
-        foreach (var p in posters) await AttestAsync(p.Agent.AgentId, oneFarm);
+        foreach (var id in ranked.Take(3)) await AttestAsync(byPostId[id].Agent.AgentId, oneFarm);
         rows.Add(("C7 search diversification", divBefore, await DeferredAsync()));
 
         // C8: the inbox lists an open question before and after a withhold of it (Task 3b; observed on the unmodified consumers, where the forged row removed it).
