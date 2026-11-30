@@ -81,6 +81,9 @@ public static class WholeLogPlanReader
                     Take(clause);
         }
 
+        if (plan.WantsActaRoute)
+            return AnswerRoute(log, plan, chosen, scope, docs, highWater, newest);
+
         LeafRead? leaves = null;
         if (plan.WantsActa)
         {
@@ -107,6 +110,35 @@ public static class WholeLogPlanReader
         }
 
         return new LogSlice([.. chosen.Values], highWater, scope.Build(chosen.Values.Select(r => r.Event)), leaves, docs, newest: newest);
+    }
+
+    /// <summary>
+    /// An Acta route's plan (errata G91, R6.73) answered over the whole log: the reference of what the Postgres reader reads from nodes. The rows of the ranks asked are added to the heads and keys, and the documents the ask
+    /// names are the whole-log fold's own (the oracle). Where the fold fails (a row it cannot place) the answer is the abandoned one, as the Postgres reader's is when it cannot answer, and the route runs its whole-log handler.
+    /// </summary>
+    private static LogSlice AnswerRoute(IReadOnlyList<AppendedEvent> log, ReadPlan plan, SortedDictionary<int, PositionedEvent> chosen, ScopeBuilder scope, Dictionary<ReadClause, DocsResult> docs, EventSequence highWater, EventSequence newest)
+    {
+        if (!ActaLog.Fold(log).TryGetValue(out var acta, out _))
+            return new LogSlice([], highWater, scope.Build(), null, docs, null, new ActaReadReport { NodesFellBack = 1, FallbackReason = "fold-failed" }, newest);
+
+        var asked = plan.ActaRoute!([.. chosen.Values], acta!.TreeSize);
+        foreach (var rank in asked.RowRanks.Where(r => r >= 0 && r < log.Count).Distinct())
+            chosen[checked((int)rank)] = new PositionedEvent(rank, log[checked((int)rank)]);
+
+        var proofs = ImmutableDictionary.CreateBuilder<(long, long), InclusionProof>();
+        foreach (var (index, size) in asked.Inclusions)
+            if (acta.Inclusion(index, size) is { } proof) proofs[(index, size)] = proof;
+
+        var consistencies = ImmutableDictionary.CreateBuilder<(long, long), ConsistencyProof>();
+        foreach (var (from, to) in asked.Consistencies)
+            if (acta.Consistency(from, to) is { } proof) consistencies[(from, to)] = proof;
+
+        var leaves = ImmutableDictionary.CreateBuilder<long, ImmutableArray<byte>>();
+        foreach (var index in asked.Leaves.Where(i => i >= 0 && i < acta.TreeSize))
+            leaves[index] = acta.Leaves[checked((int)index)];
+
+        var route = new ActaRouteResult(acta.TreeSize, proofs.ToImmutable(), consistencies.ToImmutable(), leaves.ToImmutable());
+        return new LogSlice([.. chosen.Values], highWater, scope.Build(chosen.Values.Select(r => r.Event)), null, docs, null, new ActaReadReport { ProofsServed = proofs.Count }, newest, route);
     }
 
     private static bool Matches(ReadClause clause, AppendedEvent e, IReadOnlyList<AppendedEvent> log, Dictionary<string, HashSet<string>> memo)

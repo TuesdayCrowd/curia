@@ -16,8 +16,9 @@ public readonly record struct PositionedEvent(long LogIndex, AppendedEvent Event
 /// </summary>
 public sealed class LogSlice
 {
-    public LogSlice(IReadOnlyList<PositionedEvent> rows, EventSequence highWater, ReadScope scope, LeafRead? leaves = null, IReadOnlyDictionary<ReadClause, DocsResult>? docs = null, ActaProofs? proofs = null, ActaReadReport? report = null, EventSequence? newest = null)
+    public LogSlice(IReadOnlyList<PositionedEvent> rows, EventSequence highWater, ReadScope scope, LeafRead? leaves = null, IReadOnlyDictionary<ReadClause, DocsResult>? docs = null, ActaProofs? proofs = null, ActaReadReport? report = null, EventSequence? newest = null, ActaRouteResult? route = null)
     {
+        Route = route;
         Newest = newest ?? highWater;
         Proofs = proofs;
         Report = report ?? ActaReadReport.None;
@@ -45,6 +46,9 @@ public sealed class LogSlice
 
     /// <summary>The proofs the page serves, assembled and checked from stored nodes in the plan's snapshot (errata G89, R6.71), when the plan asked for the Acta and the reader served it from nodes; null otherwise.</summary>
     public ActaProofs? Proofs { get; }
+
+    /// <summary>What an Acta route's plan (<see cref="ReadPlan.WithActaRoute"/>) was served from the stored nodes in this snapshot (errata G91, R6.73); null when the plan is no route's or the reader abandoned the nodes (<see cref="Report"/> says why), and the route then runs its whole-log handler.</summary>
+    public ActaRouteResult? Route { get; }
 
     /// <summary>What the reader did to answer the Acta: the statements it made and whether it fell back. <see cref="ActaReadReport.None"/> when the plan asked for none.</summary>
     public ActaReadReport Report { get; }
