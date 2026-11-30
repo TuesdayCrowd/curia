@@ -62,6 +62,33 @@ internal sealed class StageHookReader(IEventReader inner, IHttpContextAccessor r
 }
 
 /// <summary>
+/// Runs a hook once on a request to <paramref name="path"/>, just after the plan of <paramref name="stages"/> stages and no view stages has been read and before the next plan is: the point between the inbox's own read set
+/// (AgentRead's three stages) and the selection's plan (RL9c). <see cref="Fired"/> says whether it ran, and a probe asserts it (trap 309).
+/// </summary>
+internal sealed class AfterPlanHookReader(IEventReader inner, IHttpContextAccessor requests, string path, int stages, Func<Task> hook) : IEventReader
+{
+    private int _fired;
+
+    internal bool Fired => Volatile.Read(ref _fired) == 1;
+
+    public Task<Result<IReadOnlyList<AppendedEvent>>> ReadByAggregateAsync(AggregateId aggregateId, CancellationToken cancellationToken = default) =>
+        inner.ReadByAggregateAsync(aggregateId, cancellationToken);
+
+    public Task<Result<IReadOnlyList<AppendedEvent>>> ReadForwardAsync(EventSequence afterSeq, int? maxCount = null, CancellationToken cancellationToken = default) =>
+        inner.ReadForwardAsync(afterSeq, maxCount, cancellationToken);
+
+    public async Task<LogSlice> ReadAsync(ReadPlan plan, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(plan);
+
+        var slice = await inner.ReadAsync(plan, cancellationToken).ConfigureAwait(false);
+        var mine = requests.HttpContext is { } context && string.Equals(context.Request.Path.Value, path, StringComparison.Ordinal);
+        if (mine && plan.ViewStages.IsEmpty && plan.Stages.Count == stages && Interlocked.Exchange(ref _fired, 1) == 0) await hook().ConfigureAwait(false);
+        return slice;
+    }
+}
+
+/// <summary>
 /// RL3, RL4, RL9, RL10, RL12 (errata G87, seventh part, R9.83, R9.84, R11.122): the two class C read routes held at the route. <c>GET /v1/boards</c> and <c>GET /v1/inbox</c> read plans and no page of the whole log; what a second
 /// store handle appended is served by the very next request; a write that commits between two stages of a plan is in none of them; the published read sets name no whole read; and the second page of the board list is the log as of
 /// its cursor's bound, a withhold appended after the first page not reaching it.
@@ -235,6 +262,48 @@ public sealed partial class ClassCRoutesReadCostTests(ForumFixture forum) : ICla
 
         var after = await InboxAsync(client, reader, "?board=" + board);
         WholeText.Same("1", JsonDocument.Parse(after.Body).RootElement.GetProperty("results").GetArrayLength().ToString(CultureInfo.InvariantCulture));
+    }
+
+    /// <summary>
+    /// RL9c (errata G87, seventh part, non-property (i)): the inbox's two reads, the reader's own read set and then the selection's plan, are two snapshots, and this pins the order. The hook fires before the plan's first stage,
+    /// after the reader's own read: (i) the reader answers a question, which is not in `answered` (read before), so the question is listed and counted open and its hit states the answer, and the next request excludes it;
+    /// (ii) another open question is withheld and (iii) a question is accepted by its asker, both in the plan's snapshot, so the first is not served and the second is not open on this request. No scene helper declares a key
+    /// compromised (the one that does is private to the browse probes), so (iv), a declaration of the reader's key, is not held here. Pins the order; moving the reads together changes it on purpose.
+    /// </summary>
+    [Fact]
+    public async Task RL9c_AnAnswerTheReaderMakesBetweenTheInboxsTwoReadsIsListedOpenAndStatedAndTheNextRequestExcludesIt()
+    {
+        var scene = await AcceptedAnswerScene.BuildAsync(forum, Ct);
+        var board = scene.Board;
+        var reader = await AcceptedAnswerScene.T1Async(forum, board, Ct);
+        var answered = await AskAsync(board);
+        var withheld = await AskAsync(board);
+
+        AfterPlanHookReader? hook = null;
+        await using var host = forum.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+        {
+            services.AddHttpContextAccessor();
+            services.AddSingleton<IEventReader>(sp => hook = new AfterPlanHookReader(sp.GetRequiredService<IEventStore>(), sp.GetRequiredService<IHttpContextAccessor>(), "/v1/inbox", 3, async () =>
+            {
+                await AcceptedAnswerScene.PostAsync(forum, reader, reader.Agent.SignAnswer(board, "The reader's own answer, made between the two reads.", answered.PostId, forum.Now), Ct);
+                await forum.WithholdAsync(withheld.PostId, Ct);
+                await scene.AcceptAsync(forum, scene.Answer1, Ct);
+            }));
+        }));
+        using var client = host.CreateClient();
+
+        var during = await InboxAsync(client, reader, "?board=" + board);
+        Assert.True(hook is not null && hook.Fired, "NOT REACHED: the hook did not fire (the route reads no own plan of three stages)");
+        Assert.True(during.Status == 200, during.Body);
+        var listedDuring = JsonDocument.Parse(during.Body).RootElement.GetProperty("results").EnumerateArray().Select(r => r.GetProperty("post_id").GetString()!).ToArray();
+        Assert.Contains(answered.PostId, listedDuring);
+        Assert.DoesNotContain(withheld.PostId, listedDuring);
+        Assert.DoesNotContain(scene.Question.PostId, listedDuring);
+        WholeText.Same("1", JsonDocument.Parse(during.Body).RootElement.GetProperty("results").EnumerateArray().Single(r => r.GetProperty("post_id").GetString() == answered.PostId).GetProperty("provenance").GetProperty("answers").GetProperty("served").ToString());
+
+        var after = await InboxAsync(client, reader, "?board=" + board);
+        var listedAfter = JsonDocument.Parse(after.Body).RootElement.GetProperty("results").EnumerateArray().Select(r => r.GetProperty("post_id").GetString()!).ToArray();
+        Assert.DoesNotContain(answered.PostId, listedAfter);
     }
 
     /// <summary>

@@ -46,7 +46,7 @@ public sealed class ClassCReadFenceTests
         Assert.Contains("AgentRead.ReadAsync", inbox, StringComparison.Ordinal);
         Assert.Contains("InboxRead.ReadAsync", inbox, StringComparison.Ordinal);
 
-        // the reader's own read set comes first and the selection second: the order is the pair RL9b holds
+        // the reader's own read set comes first and the selection second: the order is the pair RL9c holds, between the two reads
         Assert.True(inbox.IndexOf("AgentRead.ReadAsync", StringComparison.Ordinal) < inbox.IndexOf("InboxRead.ReadAsync", StringComparison.Ordinal), "the inbox's selection precedes the reader's own read");
     }
 
