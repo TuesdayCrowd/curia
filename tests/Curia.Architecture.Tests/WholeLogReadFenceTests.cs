@@ -145,6 +145,20 @@ public sealed partial class WholeLogReadFenceTests
     }
 
     /// <summary>
+    /// AR23 (errata G91, R6.74, vacuity question 4): the facts an Acta route serves (the heads and the three key lists) are composed in <c>ActaRouteRead.cs</c> by code of their own. It names neither the fold nor the
+    /// published-keys reader that composes the whole-log answer (<c>ActaLog.Fold</c>, <c>FoldRecomputed</c>, <c>.OfLog(</c>), so the oracle and the route do not derive from one helper and agree whatever it does.
+    /// </summary>
+    [Fact]
+    public void AR23_TheRoutesFactsAreComposedWithoutTheFoldsOrThePublishedKeysWholeLogReader()
+    {
+        var text = File.ReadAllText(Path.Combine(RepositoryRoot(), "src", "Curia.Application", "Reads", "ActaRouteRead.cs"));
+        var code = string.Join('\n', text.Split('\n').Where(l => !l.TrimStart().StartsWith("//", StringComparison.Ordinal) && !l.TrimStart().StartsWith("///", StringComparison.Ordinal)));
+        Assert.Contains("PublishedKeys.Decide(", code, StringComparison.Ordinal);                      // the positive control: the file does compose the lists, from the one decision of which entry holds a position
+        foreach (var banned in new[] { "ActaLog.Fold(", "ActaLog.FoldRecomputed(", ".OfLog(", "FoldWith(" })
+            Assert.DoesNotContain(banned, code, StringComparison.Ordinal);
+    }
+
+    /// <summary>
     /// AR17 (errata G91, H9): nothing the operator's tool calls is built by the Acta routes' nodes path. The signer, the audit and the backfill never trust a stored node; a fence says that no operator source names the route's plans,
     /// its facts, its ask or the node request that checks them.
     /// </summary>

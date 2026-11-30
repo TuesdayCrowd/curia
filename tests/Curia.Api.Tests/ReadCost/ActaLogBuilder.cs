@@ -52,7 +52,7 @@ internal sealed class ActaLogBuilder(ForumFixture forum, CancellationToken ct)
     /// <summary>Appends one row of <paramref name="type"/> to the one aggregate <paramref name="aggregate"/>.</summary>
     internal async Task AppendAsync(string aggregate, string type, JsonValue payload)
     {
-        var version = _versions.GetValueOrDefault(aggregate);
+        var version = _versions.TryGetValue(aggregate, out var known) ? known : await OwnerScalarAsync($"SELECT count(*) FROM events WHERE aggregate_id = '{aggregate}'");
         _ = Req(await Store.AppendAsync(Req(AggregateId.Create(aggregate)), Req(AggregateVersion.From(version)), [Event(type, payload)], ct));
         _versions[aggregate] = version + 1;
     }
@@ -84,9 +84,15 @@ internal sealed class ActaLogBuilder(ForumFixture forum, CancellationToken ct)
     internal async Task PublishKeyAsync(string type, LogSigningKey key, string? kid = null, string validFrom = "2026-11-30T00:00:00.000000Z")
     {
         var aggregate = type switch { LogEntries.KeyType => LogEntries.KeysAggregate, LogEntries.DeclarationKeyType => LogEntries.DeclarationKeysAggregate, _ => LogEntries.OperatorKeysAggregate };
+        // The jwk carries the kid the entry lists (R6.62's closed form: an entry whose jwk names another kid does not read as a key and holds no position, which is a class of its own: PublishMismatchedKeyAsync).
         var jwk = key.PublicJwk();
+        if (kid is not null) jwk = new JsonValue.Object([.. jwk.Members.Where(m => m.Key != "kid"), new("kid", new JsonValue.String(kid))]);
         await AppendAsync(aggregate, type, KeyPayload(kid ?? key.Kid, jwk, validFrom));
     }
+
+    /// <summary>A key entry listing <paramref name="kid"/> whose jwk is <paramref name="key"/>'s own (so it carries another kid): structurally a key, and not one that reads as a key by R6.62, so it holds no position and publishes no key.</summary>
+    internal Task PublishMismatchedKeyAsync(string type, LogSigningKey key, string kid) =>
+        AppendAsync(type switch { LogEntries.KeyType => LogEntries.KeysAggregate, LogEntries.DeclarationKeyType => LogEntries.DeclarationKeysAggregate, _ => LogEntries.OperatorKeysAggregate }, type, KeyPayload(kid, key.PublicJwk(), "2026-11-30T00:00:00.000000Z"));
 
     /// <summary>A key entry whose jwk is any object at all (it passes <c>ReadKey</c> and is not R6.62's closed form).</summary>
     internal Task PublishLooseKeyAsync(string type, string kid, JsonValue.Object jwk) =>

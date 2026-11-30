@@ -106,7 +106,7 @@ public sealed class ActaRoutesReadCostTests(ForumFixture forum) : IClassFixture<
         {
             var large = await MeasureAsync(probe, path, 4);
             var s = small[name];
-            TestContext.Current.SendDiagnosticMessage($"AR8 {name}: events tuples {s.EventTuples} -> {large.EventTuples}, node entries {s.NodeEntries} -> {large.NodeEntries}, seq scans (events, nodes) at {bigRows}: {large.EventSeqScans}, {large.NodeSeqScans}");
+            TestContext.Current.TestOutputHelper?.WriteLine($"AR8 {name}: events tuples {s.EventTuples} -> {large.EventTuples}, node entries {s.NodeEntries} -> {large.NodeEntries}, seq scans (events, nodes) at {bigRows}: {large.EventSeqScans}, {large.NodeSeqScans}");
 
             Assert.Equal(200, large.Last.Status);
             Assert.True(large.Last.Whole == 0 && large.Last.Report is { NodesFellBack: 0, LeafPasses: 0 }, $"{name}: not served from the plan");

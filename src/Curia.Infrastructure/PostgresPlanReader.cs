@@ -290,6 +290,7 @@ internal static class PostgresPlanReader
                 // errata G91, R6.73: an Acta route. The heads and keys are chosen; the rows are ranked (and the log's last row, for the tree size); the route says what it needs of the nodes from them; the row of each rank asked is fetched
                 // here, in this snapshot, by the node table's rank and the row's primary key; the nodes are read in one statement and checked. Any reason to doubt abandons the read, counted, and the route serves today's answer.
                 await EnsureRanksAsync().ConfigureAwait(false);
+                if (diagnostics?.Between is { } afterPositions) await afterPositions("after-positions").ConfigureAwait(false);
                 ActaRouteResult? route = null;
                 var recomputedForRoute = 0;
                 if (!abandoned)
@@ -326,6 +327,8 @@ internal static class PostgresPlanReader
                         }
                     }
 
+                    if (diagnostics?.Between is { } afterRows) await afterRows("after-rows").ConfigureAwait(false);
+
                     if (!abandoned)
                     {
                         var request = ActaNodeRequest.ForAsk(Positions(), treeSize!.Value, asked);
@@ -339,6 +342,7 @@ internal static class PostgresPlanReader
                             var fetched = await ReadNodesAsync(connection, transaction, nodesTable, table, request.Keys, cancellationToken).ConfigureAwait(false);
                             nodeStatements++;
                             keysRead = request.Keys.Count;
+                            if (diagnostics?.Between is { } afterNodes) await afterNodes("after-nodes").ConfigureAwait(false);
                             var assembly = request.Assemble(fetched);
                             recomputedForRoute = assembly.LeavesRecomputed;
                             if (assembly.Route is { } assembledRoute) route = assembledRoute;

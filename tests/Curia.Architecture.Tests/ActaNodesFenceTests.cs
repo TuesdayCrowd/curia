@@ -47,6 +47,21 @@ public sealed partial class ActaNodesFenceTests
         Assert.True(outside.Length == 0, "a statement over acta_nodes outside Curia.Infrastructure: " + string.Join(", ", outside));
     }
 
+    /// <summary>
+    /// AR10 (errata G91): the snapshot seam of an Acta route's plan (<c>ActaNodeDiagnostics.Between</c>) is a probe's. No production source assigns it, and the only reader of it is the Postgres plan reader, which calls it between
+    /// two statements of one transaction; a Forum that set it would run a caller's code inside a read.
+    /// </summary>
+    [Fact]
+    public void AR10_NoProductionSourceSetsTheSnapshotSeamAndOnlyThePlanReaderCallsIt()
+    {
+        var sources = Sources("src").ToList();
+        var assigned = sources.Where(s => Regex.IsMatch(CodeOf(s.Text), @"\bBetween\s*=[^=>]", RegexOptions.CultureInvariant) && !s.Relative.EndsWith("ActaNodeDiagnostics.cs", StringComparison.Ordinal)).Select(s => s.Relative).ToArray();
+        Assert.True(assigned.Length == 0, "a production source assigns the snapshot seam: " + string.Join(", ", assigned));
+
+        var readers = sources.Where(s => CodeOf(s.Text).Contains(".Between", StringComparison.Ordinal) || CodeOf(s.Text).Contains("?.Between", StringComparison.Ordinal)).Select(s => s.Relative).ToArray();
+        Assert.Equal(["src/Curia.Infrastructure/PostgresPlanReader.cs"], readers);   // the positive control: the one reader exists, and no other
+    }
+
     [Fact]
     public void AN15_NoSourceFileDerivesNodesByBothTheWritersFunctionAndTheAuditors()
     {

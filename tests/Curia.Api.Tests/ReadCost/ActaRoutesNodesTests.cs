@@ -19,14 +19,14 @@ public sealed class ActaRoutesNodesTests(ForumFixture forum) : IClassFixture<For
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private static void AssertSameAsToday(string what, Outcome o)
+    internal static void AssertSameAsToday(string what, Outcome o)
     {
         Assert.True(o.Status == o.OracleStatus, $"{what}: the route answered {o.Status}, today's handler {o.OracleStatus}");
         Assert.True(o.Body == o.OracleBody, $"{what}: the bytes differ\nroute:  {o.Body}\ntoday:  {o.OracleBody}");
     }
 
     /// <summary>The counters of a request served from the plan: no whole-log read, one plan, one report, no leaf pass and no fall-back.</summary>
-    private static void AssertServedFromThePlan(string what, Outcome o, int nodeStatements, bool positioned)
+    internal static void AssertServedFromThePlan(string what, Outcome o, int nodeStatements, bool positioned)
     {
         Assert.True(o.Whole == 0, $"{what}: read the log whole {o.Whole} time(s)");
         Assert.True(o.Plans == 1 && o.Reports == 1, $"{what}: {o.Plans} plan(s) read, {o.Reports} report(s)");
@@ -147,5 +147,12 @@ public sealed class ActaRoutesNodesTests(ForumFixture forum) : IClassFixture<For
         Assert.True(manifest.Heads >= 6 && manifest.LogKeys >= 3 && manifest.DeclarationKeys >= 2 && manifest.OperatorKeys >= 3, $"a class of the log was never written: {manifest}");
         Assert.True(manifest.Nodes >= manifest.Rows, $"the table does not cover the log: {manifest}");
         Assert.Equal(0, manifest.RowsWithoutLeaf);
+
+        // The classes of the head and key rows, counted from the table's own rows (a generator that quietly stopped writing one leaves a count at zero and this red).
+        Assert.True(await log.OwnerScalarAsync($"SELECT count(DISTINCT payload->'head'->>'tree_size') FROM events WHERE event_type = '{LogEntries.HeadType}'") >= 6, "fewer than six distinct head sizes");
+        Assert.True(await log.OwnerScalarAsync($"SELECT count(*) FROM (SELECT 1 FROM events WHERE event_type = '{LogEntries.HeadType}' GROUP BY payload->'head'->>'tree_size' HAVING count(*) > 1) t") >= 1, "no two heads of one size");
+        Assert.True(await log.OwnerScalarAsync($"SELECT count(*) FROM (SELECT 1 FROM events WHERE event_type = '{LogEntries.KeyType}' GROUP BY payload->>'kid' HAVING count(*) > 1) t") >= 1, "no log.key kid listed twice");
+        Assert.True(await log.OwnerScalarAsync($"SELECT count(*) FROM events h WHERE h.event_type = '{LogEntries.HeadType}' AND NOT EXISTS (SELECT 1 FROM events k WHERE k.event_type = '{LogEntries.KeyType}' AND k.payload->>'kid' = h.payload->>'kid')") >= 1, "no head whose kid no log.key lists");
+        Assert.True(await log.OwnerScalarAsync($"SELECT count(*) FROM events WHERE event_type = '{LogEntries.HeadType}' AND (payload->'head'->>'tree_size')::bigint < seq - 1") >= 1, "no head below the tree size of the moment");
     }
 }

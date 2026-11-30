@@ -63,6 +63,30 @@ public sealed class ActaRoutesPlantedNodeTests(ForumFixture forum) : IClassFixtu
         Assert.Equal(1, entry.Report!.NodesFellBack);
         Assert.Equal("check-failed:leaf", entry.Report.FallbackReason);
 
+        // Check (f): a node of the consistency path that no root uses. The pair names no head's size, so the head-root check cannot see it and only VerifyConsistency can: at least one node of the path is seen by it alone.
+        var consistencyRequest = ActaNodeRequest.ForAsk([], headSize + 1, new ActaAsk([], [], [(10, 30)], []));
+        Assert.NotNull(consistencyRequest);
+        var seenByConsistency = 0;
+        foreach (var (level, index) in consistencyRequest.Keys)
+        {
+            var original = await NodeHashAsync(level, index);
+            Assert.NotNull(original);
+            await SetNodeHashAsync(level, index, Flipped(original));
+            try
+            {
+                var o = await probe.AskAsync("/v1/log/consistency?from=10&to=30", Ct);
+                // A node the roots and the path use alike (no check sees it, non-property (a)) is served; the ones a check sees fall back to today's bytes.
+                if (o.Report!.NodesFellBack == 1) Assert.Equal(o.OracleBody, o.Body);
+                if (o.Report.FallbackReason == "check-failed:consistency") seenByConsistency++;
+            }
+            finally
+            {
+                await SetNodeHashAsync(level, index, original);
+            }
+        }
+
+        Assert.True(seenByConsistency >= 1, "no node of the consistency path was seen by VerifyConsistency alone: check (f) is not held");
+
         // A node of a head's size changed to what a head does not say: the consistency route's roots are checked against the head's.
         var headNode = await NodeHashAsync(5, 0);   // the first 32 leaves: part of every root over 33 or more leaves
         Assert.NotNull(headNode);
