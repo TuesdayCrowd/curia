@@ -59,9 +59,13 @@ ROWS = [
     ("FRDY19", "R13", READINESS, kill("r13"), "ReadinessScriptTests.G86_RDY17|ReadinessScriptTests.G86_RDY18|ReadinessScriptTests.G86_RDY20"),
     ("FRDY20", "R13", READINESS, ('ENROL_SPELLINGS = ("/v1/agents", "/V1/AGENTS")', 'ENROL_SPELLINGS = ("/v1/agents",)'), "ReadinessScriptTests.G86_RDY17"),
     ("FRDY21", "R13", READINESS, ("            if status == 403 and kind == ENROLMENT_CLOSED:\n                continue\n", "            if 400 <= status < 500:\n                continue\n"), "ReadinessScriptTests.G86_RDY17"),
-    ("FRDY22", "default", READINESS, ('"--event-ceiling", type=int, default=1500', '"--event-ceiling", type=int, default=1501'), "ReadinessScriptTests.G86_RDY19"),
+    ("FRDY22", "default", READINESS, ('"--event-ceiling", type=int, default=13029', '"--event-ceiling", type=int, default=5006'), "ReadinessScriptTests.G86_RDY19"),
     ("FRDY23", "default", READINESS, ('"--expect-enrolment", choices=("closed", "open"), default="closed"', '"--expect-enrolment", choices=("closed", "open"), default="open"'), "ReadinessScriptTests.G86_RDY19"),
     ("FRDY24", "R6", READINESS, ("    return p.parse_args(join_kid_values(argv, p))", "    return p.parse_args(argv)"), "ReadinessScriptTests.G86_RDY21"),
+    # errata G88: R15 (the log's discussion posts against the keyword index's)
+    ("FRDY25", "R15", READINESS, ("payload->>'kind' NOT IN ('vote', 'verification')", "payload->>'kind' NOT IN ('verification')"), "ReadinessScriptTests.G88_RDY28"),
+    ("FRDY26", "R15", READINESS, kill("r15"), "ReadinessScriptTests.G88_RDY29|ReadinessScriptTests.G88_RDY30"),
+    ("FRDY27", "R15", READINESS, ('return NOT_CHECKED, f"psql could not count the discussion posts and the indexed posts (exit {run.returncode})"', 'return PASS, f"psql could not count the discussion posts and the indexed posts (exit {run.returncode})"'), "ReadinessScriptTests.G88_RDY31"),
     ("FBD1", "drill", DRILL, ('        add("D1", NOT_CHECKED, f"{\', \'.join(missing)} not found on PATH: the drill did not run")', '        add("D1", PASS, f"{\', \'.join(missing)} not found on PATH: the drill did not run")'), "python"),
 ]
 

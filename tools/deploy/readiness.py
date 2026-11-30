@@ -20,7 +20,7 @@ Checks (the runbook docs/runbooks/hosted-instance.md says what each is for):
   R9  with --probe-limits: the edge answers 429 on GET /v1/enroll/nonce and POST /oauth/token
   R10 lifecycle-audit exits 0 (needs CURIA_EVENTS_POSTGRES and the operator tool)
   R11 the app role's grants and the db/0002 tables, by psql (--db-admin-url)
-  R12 the log holds no more than --event-ceiling events (default 1,500, errata G86 (rev.); a warning above --event-warn, 1,125):
+  R12 the log holds no more than --event-ceiling events (default 13,029, errata G90 (R11.110 (rev. 2)); a warning above --event-warn, 9,772):
       counted by psql (--db-admin-url), else read from the latest head's tree_size, which understates and so certifies only a size
       at or below the warning figure; an unreadable size is NOT CHECKED, never PASS
   R13 enrolment at the edge is as --expect-enrolment says (default closed: POST /v1/agents answers 403 curia/edge/enrolment-closed
@@ -29,6 +29,8 @@ Checks (the runbook docs/runbooks/hosted-instance.md says what each is for):
   R14 the Acta's stored subtrees cover the log and agree with it (errata G89, R12.21): by psql (--db-admin-url) the count of
       acta_nodes equals the formula for the log's length (the sum over L of floor(n / 2^L)); and the operator's lifecycle-audit prints
       no stored node that differs or that the log's tree does not have. Anything less than both being read is NOT CHECKED, never PASS
+  R15 the number of discussion posts (a post that is not a vote or a verification) equals the number the keyword index holds (errata G88, R12.19), by psql
+      (--db-admin-url); without it, or without psql, NOT CHECKED: a count that was not made is never a count that matched
 
 Deliberately not checks: the lifecycle guard's state, the embedding model's identity (the Forum does not start
 without it) and the Forum's own body bound (an edge's 413 and the Forum's share a type, not the document's bytes).
@@ -48,7 +50,7 @@ import sys
 import urllib.parse
 
 PASS, FAIL, NOT_CHECKED = "PASS", "FAIL", "NOT CHECKED"
-ALL_CHECKS = ["R1", "R2", "R3", "R4", "R5", "R6", "R7", "R8", "R9", "R10", "R11", "R12", "R13", "R14"]
+ALL_CHECKS = ["R1", "R2", "R3", "R4", "R5", "R6", "R7", "R8", "R9", "R10", "R11", "R12", "R13", "R14", "R15"]
 FOREIGN_HOST = "not-this-forum.invalid"
 HOST_NOT_SERVED = "curia/request/host-not-served"
 ENROLMENT_CLOSED = "curia/edge/enrolment-closed"
@@ -65,6 +67,9 @@ ENROL_BODY = json.dumps({
 }).encode("utf-8")
 ENROL_SPELLINGS = ("/v1/agents", "/V1/AGENTS")
 COUNT_SQL = "SELECT count(*) FROM events"
+# A ceiling above the closed beta's 1,500 is a measured figure for a Forum whose db/0007 to db/0010 are applied and whose stored nodes cover the log (errata G90, R11.110 (rev. 2)): R11 and R14 are what hold that, so a PASS above the beta's figure says so.
+BETA_CEILING = 1500
+CERTIFIED_WITH = " (certified for a Forum with db/0007 to db/0010 applied and the stored nodes covering the log: read R11 and R14 beside this line)"
 
 # The restore post-check of docs/runbooks/backup-restore.md, with the role as the literal curia_app (one textual
 # substitution below). Column-level grants: has_table_privilege(..., 'INSERT') is false with and without db/0006,
@@ -93,6 +98,9 @@ READ_INDEXES = ("events_post_digest", "events_post_signal_target", "events_post_
 NODES_GRANT_SQL = """SELECT to_regclass('acta_nodes') IS NOT NULL
 AND has_table_privilege('curia_app', 'acta_nodes', 'SELECT') AND has_table_privilege('curia_app', 'acta_nodes', 'INSERT')
 AND NOT has_table_privilege('curia_app', 'acta_nodes', 'UPDATE') AND NOT has_table_privilege('curia_app', 'acta_nodes', 'DELETE') AND NOT has_table_privilege('curia_app', 'acta_nodes', 'TRUNCATE');"""
+# R15 (errata G88, R12.19): the discussion posts of the log (every accepted post that is not a vote or a verification: PostKinds.IsDiscussion) against the posts the keyword index holds under its newest version.
+INDEXED_SQL = """SELECT (SELECT count(*) FROM events WHERE seq > 0 AND event_type = 'post.accepted' AND payload->>'kind' NOT IN ('vote', 'verification')),
+(SELECT count(*) FROM search_docs WHERE index_version = (SELECT max(index_version) FROM search_index_versions));"""
 # R14: the log's length and the table's, in one row (R12.21: the figures are the errata's, the formula is the tree's).
 NODES_COUNT_SQL = "SELECT (SELECT count(*) FROM events WHERE seq > 0), (SELECT count(*) FROM acta_nodes);"
 INDEXES_SQL = "SELECT coalesce(string_agg(n, ',' ORDER BY n), '') FROM unnest(ARRAY[" + ",".join(f"'{name}'" for name in READ_INDEXES) + "]) AS n WHERE to_regclass(n) IS NULL;"
@@ -379,12 +387,13 @@ def check_r11(args):
 
 def size_verdict(count, args, source, certain):
     """R12's verdict for a count. `certain` is true for an exact count (psql) and false for a head's tree_size, which can only understate."""
+    depends = CERTIFIED_WITH if args.event_ceiling > BETA_CEILING else ""
     if count > args.event_ceiling:
         return FAIL, f"{count} events ({source}), above the {args.event_ceiling} the beta is sized for: close enrolment and read register item 278"
     if count <= args.event_warn:
-        return PASS, f"{count} events ({source}), within the ceiling of {args.event_ceiling}"
+        return PASS, f"{count} events ({source}), within the ceiling of {args.event_ceiling}{depends}"
     if certain:
-        return PASS, f"warning: {count} events ({source}), above {args.event_warn}; the ceiling is {args.event_ceiling}: stop inviting"
+        return PASS, f"warning: {count} events ({source}), above {args.event_warn}; the ceiling is {args.event_ceiling}: stop inviting{depends}"
     return NOT_CHECKED, f"the latest head counts {count} events, between {args.event_warn} and {args.event_ceiling}, and the head lags the log: use --db-admin-url"
 
 
@@ -407,6 +416,23 @@ def check_r12(t, args):
     if status != 200 or isinstance(size, bool) or not isinstance(size, int) or size < 0:
         return NOT_CHECKED, f"no event count: --db-admin-url was not given and GET /v1/log/head answered {status} with no readable tree_size"
     return size_verdict(size, args, "the latest head's tree_size, which understates", False)
+
+
+def check_r15(args):
+    """R15 (errata G88, R12.19): the discussion posts of the log against the posts the keyword index holds, counted by psql."""
+    if not args.db_admin_url:
+        return NOT_CHECKED, "--db-admin-url was not given: the two counts are read by psql"
+    psql = shutil.which("psql")
+    if psql is None:
+        return NOT_CHECKED, "psql was not found on PATH"
+    run = subprocess.run([psql, args.db_admin_url, "-X", "-A", "-t", "-F", "|", "-v", "ON_ERROR_STOP=1", "-c", INDEXED_SQL], capture_output=True, text=True, timeout=60, check=False)
+    fields = run.stdout.strip().split("|")
+    if run.returncode != 0 or len(fields) != 2 or not all(f.isdigit() for f in fields):
+        return NOT_CHECKED, f"psql could not count the discussion posts and the indexed posts (exit {run.returncode})"
+    posts, indexed = int(fields[0]), int(fields[1])
+    if posts != indexed:
+        return FAIL, f"the log holds {posts} discussion posts and the keyword index holds {indexed}: search answers from the index, so a post it lacks is a post search never finds; read curia-operator search-audit"
+    return PASS, f"the log holds {posts} discussion posts and the keyword index holds {indexed}"
 
 
 def check_r14(args):
@@ -500,8 +526,8 @@ def parse(argv):
     p.add_argument("--burst", type=int, default=20, help="the edge's burst (G83's table); R9 sends burst+10 requests per route")
     p.add_argument("--db-admin-url", default=os.environ.get("CURIA_READINESS_DB_URL"))
     p.add_argument("--app-role", default="curia_app")
-    p.add_argument("--event-ceiling", type=int, default=1500, help="R12 FAILs a log of more events than this (errata G86, R11.110 (add.))")
-    p.add_argument("--event-warn", type=int, default=1125, help="R12 PASSes with a warning above this many events")
+    p.add_argument("--event-ceiling", type=int, default=13029, help="R12 FAILs a log of more events than this (errata G86, R11.110 (add.))")
+    p.add_argument("--event-warn", type=int, default=9772, help="R12 PASSes with a warning above this many events")
     p.add_argument("--expect-enrolment", choices=("closed", "open"), default="closed", help="R13: closed (the default, edge refuses) or open (the Forum's own refusal of a proofless body)")
     p.add_argument("--max-head-age", type=int, default=7200)
     p.add_argument("--operator-cmd", default="curia-operator", help="R10 only: no operator verb counts events, so R12 does not use it")
@@ -526,6 +552,7 @@ def main(argv):
         "R5": lambda: check_r5(target), "R6": lambda: check_r6(target, args), "R7": lambda: check_r7(target, args),
         "R8": lambda: check_r8(target), "R9": lambda: check_r9(target, args), "R10": lambda: check_r10(args), "R11": lambda: check_r11(args),
         "R12": lambda: check_r12(target, args), "R13": lambda: check_r13(target, args), "R14": lambda: check_r14(args),
+        "R15": lambda: check_r15(args),
     }
     report = Report()
     for check in ALL_CHECKS:
