@@ -56,7 +56,8 @@ public sealed class ActaNodesStartTests(ForumFixture forum) : IClassFixture<Foru
     [Fact]
     public async Task AN9_ADatabaseAsWrittenSaysNothing()
     {
-        var (log, refused) = await StartAsync(Grant(), new FakeNodes(null));
+        // The fixture's database is shared with the other tests of this class, and AN9_ATableThatLacksNodes appends a row, so the log may hold events: the table is the one the appends wrote, not an empty fake.
+        var (log, refused) = await StartAsync(Grant(), forum.Services.GetRequiredService<IActaNodeStore>());
         Assert.Null(refused);
         Assert.DoesNotContain(log.All, e => e.EventId is >= 7023 and <= 7031);
     }
