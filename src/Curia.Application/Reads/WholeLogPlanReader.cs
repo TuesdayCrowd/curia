@@ -43,6 +43,7 @@ public static class WholeLogPlanReader
         var scope = new ScopeBuilder();
         var docs = new Dictionary<ReadClause, DocsResult>();
         var postures = new Dictionary<ReadClause, PostureResult>();
+        var outside = new Dictionary<ReadClause, OutsideResult>();
         var highWater = log.Count == 0 ? EventSequence.Zero : log[^1].Seq;
 
         // The closures one clause needs (a thread's members, the posts' streams of some authors), made once per call and dropped with it: nothing here outlives the plan.
@@ -67,16 +68,24 @@ public static class WholeLogPlanReader
                 return;
             }
 
+            string? firstOutside = null;
             for (var i = 0; i < log.Count; i++)
                 if (Matches(clause, log[i], log, memo))
+                {
                     chosen[i] = new PositionedEvent(i, log[i]);
+                    firstOutside ??= log[i].AggregateId.Value;
+                }
+
+            if (clause.AsBoardOutside() is not null) outside[clause] = new OutsideResult(firstOutside);
+            if (clause.AsPayload() is { Member: ReadClause.PayloadMember.BoardStreams })
+                scope.NoteStreams(chosen.Values.Where(r => Matches(clause, r.Event, log, memo)).Select(r => r.Event.AggregateId.Value));
         }
 
         if (!plan.ViewStages.IsEmpty)
         {
             foreach (var stage in plan.ViewStages)
             {
-                var partial = new LogSlice([.. chosen.Values], highWater, scope.Build(chosen.Values.Select(r => r.Event)), null, new Dictionary<ReadClause, DocsResult>(docs));
+                var partial = new LogSlice([.. chosen.Values], highWater, scope.Build(chosen.Values.Select(r => r.Event)), null, new Dictionary<ReadClause, DocsResult>(docs), outside: new Dictionary<ReadClause, OutsideResult>(outside));
                 foreach (var clause in stage(new StageView(partial)))
                     Take(clause);
             }
@@ -116,7 +125,7 @@ public static class WholeLogPlanReader
             leaves = unhashable is null ? new LeafRead(built.MoveToImmutable(), recomputed) : new LeafRead([], recomputed, unhashable);
         }
 
-        return new LogSlice([.. chosen.Values], highWater, scope.Build(chosen.Values.Select(r => r.Event)), leaves, docs, newest: newest, postures: postures);
+        return new LogSlice([.. chosen.Values], highWater, scope.Build(chosen.Values.Select(r => r.Event)), leaves, docs, newest: newest, postures: postures, outside: outside);
     }
 
     /// <summary>
@@ -158,9 +167,11 @@ public static class WholeLogPlanReader
             actor => type == AcceptanceProjector.AnswerAcceptedType && e.Event.Actor is { } a && a.Value == actor,
             (member, values) => ReadClause.IsPostureSide(member)
                 ? false
-                : member is ReadClause.PayloadMember.ModeratedAuthor or ReadClause.PayloadMember.QuestionAuthor or ReadClause.PayloadMember.FindingAuthor
-                    ? InPostureRows(member, values, log, e, memo)
-                    : type == PostProjector.PostAcceptedType && PayloadValue(member, e) is { } v && values.Contains(v, StringComparer.Ordinal),
+                : member is ReadClause.PayloadMember.BoardStreams
+                    ? InBoardStreams(values[0], log, e, memo)
+                    : member is ReadClause.PayloadMember.ModeratedAuthor or ReadClause.PayloadMember.QuestionAuthor or ReadClause.PayloadMember.FindingAuthor
+                        ? InPostureRows(member, values, log, e, memo)
+                        : type == PostProjector.PostAcceptedType && PayloadValue(member, e) is { } v && values.Contains(v, StringComparer.Ordinal),
             ids => ids.Contains(e.Event.Id.Value, StringComparer.Ordinal),
             () => type == FlagProjector.FlagRaisedType,
             kid => type is AgentStandingProjector.EnrolledType or AgentStandingProjector.KeyBoundType or LifecycleAppendGuard.KeyRetiredType
@@ -171,7 +182,7 @@ public static class WholeLogPlanReader
             ids => InCorrectionsOf(ids, log, e, memo),
             ids => InChainOf(ids, log, e, memo),
             () => type == FlagProjector.ModerationAppliedType,
-            (board, subjects, limit) => InBoardDiscussion(board, subjects, limit, log, e, memo),
+            (board, limit) => InBoardDiscussion(board, limit, log, e, memo),
             _ => false);
     }
 
@@ -298,13 +309,30 @@ public static class WholeLogPlanReader
         }
     }
 
+    /// <summary>The aggregate ids some <c>moderation.applied</c> row of <paramref name="log"/> names (made once per call).</summary>
+    private static HashSet<string> Moderated(IReadOnlyList<AppendedEvent> log, Dictionary<string, HashSet<string>> cache)
+    {
+        lock (cache)
+        {
+            if (!cache.TryGetValue("moderated", out var ids))
+                cache["moderated"] = ids = new HashSet<string>(log.Where(r => r.Event.Type.Value == FlagProjector.ModerationAppliedType).Select(r => r.AggregateId.Value), StringComparer.Ordinal);
+            return ids;
+        }
+    }
+
+    private static bool IsDiscussionPostOf(string board, AppendedEvent row) =>
+        row.Event.Type.Value == PostProjector.PostAcceptedType
+        && PayloadText(row, "board") == board
+        && PayloadText(row, "kind") is { } kind && PostKinds.TryParse(kind, out var parsed) && PostKinds.IsDiscussion(parsed);
+
     /// <summary>
-    /// Whether <paramref name="e"/> is among the first <paramref name="limit"/> posts of <paramref name="board"/> (exactly as written) of a discussion kind whose aggregate is not one of <paramref name="subjects"/>:
+    /// Whether <paramref name="e"/> is among the first <paramref name="limit"/> posts of <paramref name="board"/> (exactly as written) of a discussion kind that no <c>moderation.applied</c> row names:
     /// the reference of <c>BoardDiscussionOutside</c>, computed from payload members and never from an index.
     /// </summary>
-    private static bool InBoardDiscussion(string board, IReadOnlyList<string> subjects, int limit, IReadOnlyList<AppendedEvent> log, AppendedEvent e, Dictionary<string, HashSet<string>> cache)
+    private static bool InBoardDiscussion(string board, int limit, IReadOnlyList<AppendedEvent> log, AppendedEvent e, Dictionary<string, HashSet<string>> cache)
     {
-        var key = "outside\u001f" + limit + "\u001f" + board + "\u001f" + string.Join('\u001f', subjects);
+        var key = "outside\u001f" + limit + "\u001f" + board;
+        var moderated = Moderated(log, cache);
         lock (cache)
         {
             if (!cache.TryGetValue(key, out var first))
@@ -313,10 +341,8 @@ public static class WholeLogPlanReader
                 foreach (var row in log)
                 {
                     if (first.Count >= limit) break;
-                    if (row.Event.Type.Value != PostProjector.PostAcceptedType) continue;
-                    if (PayloadText(row, "board") != board) continue;
-                    if (PayloadText(row, "kind") is not { } kind || !PostKinds.TryParse(kind, out var parsed) || !PostKinds.IsDiscussion(parsed)) continue;
-                    if (subjects.Contains(row.AggregateId.Value, StringComparer.Ordinal)) continue;
+                    if (!IsDiscussionPostOf(board, row)) continue;
+                    if (moderated.Contains(row.AggregateId.Value)) continue;
                     first.Add(row.Event.Id.Value);
                 }
 
@@ -327,6 +353,26 @@ public static class WholeLogPlanReader
         }
     }
 
+    /// <summary>
+    /// Whether <paramref name="e"/> is a row of the stream of a discussion post of <paramref name="board"/>, when every discussion post of the board is one a record names (<c>BoardDiscussionStreams</c>): the reference,
+    /// computed from payload members. A board with an unmoderated discussion post (or none at all) reads nothing.
+    /// </summary>
+    private static bool InBoardStreams(string board, IReadOnlyList<AppendedEvent> log, AppendedEvent e, Dictionary<string, HashSet<string>> cache)
+    {
+        var key = "streams\u001f" + board;
+        var moderated = Moderated(log, cache);
+        lock (cache)
+        {
+            if (!cache.TryGetValue(key, out var ids))
+            {
+                var posts = log.Where(r => IsDiscussionPostOf(board, r)).Select(r => r.AggregateId.Value).ToArray();
+                ids = posts.Length > 0 && posts.All(moderated.Contains) ? new HashSet<string>(posts, StringComparer.Ordinal) : [];
+                cache[key] = ids;
+            }
+
+            return ids.Contains(e.AggregateId.Value);
+        }
+    }
 
     /// <summary>
     /// The reference of the counted-standing clauses that return event rows (errata G94): the moderation records keyed to the actor's posts or of a stream with no root, the actor's first <c>limit</c> questions, the actor's findings.
@@ -463,6 +509,16 @@ public sealed class ScopeBuilder
     private bool _moderationSubjects;
     private readonly HashSet<string> _posture = new(StringComparer.Ordinal);
 
+    /// <summary>
+    /// Notes that every row of each of <paramref name="aggregates"/> was read, because a clause returned their complete streams and said so (amendment 3, SB5: the clause returns streams only when its guard holds, so the scope
+    /// is the streams it actually returned and never a guess from the rows the slice happens to hold).
+    /// </summary>
+    public void NoteStreams(IEnumerable<string> aggregates)
+    {
+        ArgumentNullException.ThrowIfNull(aggregates);
+        _aggregates.UnionWith(aggregates);
+    }
+
     /// <summary>Notes what <paramref name="clause"/> reads.</summary>
     public void Note(ReadClause clause)
     {
@@ -482,6 +538,7 @@ public sealed class ScopeBuilder
                     case ReadClause.PayloadMember.Parent: _parents.UnionWith(values); break;
                     case ReadClause.PayloadMember.Board: _boards.UnionWith(values); break;
                     case ReadClause.PayloadMember.Prev: _prevs.UnionWith(values); break;
+                    case ReadClause.PayloadMember.BoardStreams: break;
                     case ReadClause.PayloadMember.Ledger:
                     case ReadClause.PayloadMember.PostWindow:
                     case ReadClause.PayloadMember.AcceptWindow:
@@ -503,7 +560,7 @@ public sealed class ScopeBuilder
             ids => { _correctionsOf.UnionWith(ids); return 0; },
             ids => { _chainOf.UnionWith(ids); return 0; },
             () => { _moderationSubjects = true; return 0; },
-            (board, _, _) => { _boardDiscussion.Add(board); return 0; },
+            (board, _) => { _boardDiscussion.Add(board); return 0; },
             _ => 0);
     }
 

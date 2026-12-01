@@ -53,7 +53,7 @@ public sealed class ServedPageClauseListsTests
         ids => $"CorrectionsOf:{ids.Count}",
         ids => $"ChainOf:{ids.Count}",
         () => "ModerationSubjects",
-        (board, subjects, limit) => $"BoardDiscussionOutside:{subjects.Count}:{limit}",
+        (board, limit) => $"BoardDiscussionOutside:{limit}",
         _ => "Docs");
 
     /// <summary>Every route's plan over the scene, as the text it recorded.</summary>

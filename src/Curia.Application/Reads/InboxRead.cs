@@ -145,7 +145,7 @@ public sealed class InboxRead
         var after = _cursor is { } c && c.AfterScore <= 0 ? c.AfterSequence : 0;
         var tagKeys = _tags.Select(t => SearchIndex.Key(_rules.Fold.Fold(t))).Distinct(StringComparer.Ordinal).ToImmutableArray();
         _docs = ReadClause.InboxDocs(_rules, _board, tagKeys, _reader.Value, after, _limit);
-        return [ReadClause.Keys(), ReadClause.Heads(), ReadClause.ModerationSubjects(), _docs];
+        return [ReadClause.Keys(), ReadClause.Heads(), _docs];
     }
 
     private IEnumerable<DocRow> Candidates(LogSlice partial)
@@ -158,19 +158,21 @@ public sealed class InboxRead
     {
         var partial = view.Partial;
         var docs = Candidates(partial).ToArray();
-        var subjects = SearchRead.SubjectsOf(partial.Rows);
+
+        // The streams of every named, unresolved question the filters select: the counts need each of them decided (R10.101: a count is over every question the filters select, whatever the cursor), so none is left out (amendment 3, F3).
+        var named = partial.DocsOf(_docs ?? throw new InvalidOperationException("The first stage did not run.")).Named.Select(d => d.Doc.PostId);
 
         return
         [
-            // The moderation streams of every post a record names: what decides the named side.
-            ReadClause.Aggregates(subjects),
+            // The moderation streams of the named docs: what decides the named side.
+            ReadClause.Aggregates(named),
 
             // The lifecycle (and so the standing and the dispute mark) of every candidate's author, and the votes and verifications on every candidate's digest (R8.57).
             ReadClause.Aggregates(docs.Select(d => d.Author)),
             ReadClause.SignalsOn(docs.Select(d => d.Digest)),
 
-            // R9.55, R9.58: a board is judged by the board the stored payload names: the first served discussion post of it outside the moderated posts (the clause of board_new).
-            .. _board is null ? Array.Empty<ReadClause>() : [ReadClause.BoardDiscussionOutside(_board, subjects.Distinct(StringComparer.Ordinal).ToArray(), 1)],
+            // R9.55, R9.58: a board is judged by the board the stored payload names: the first served discussion post of it that no record names (the clause of board_new) and, only when there is none, the streams of its posts.
+            .. _board is null ? Array.Empty<ReadClause>() : [ReadClause.BoardDiscussionOutside(_board, 1), ReadClause.BoardDiscussionStreams(_board)],
         ];
     }
 

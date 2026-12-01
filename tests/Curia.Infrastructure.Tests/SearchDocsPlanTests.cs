@@ -63,9 +63,9 @@ public sealed class SearchDocsPlanTests(PostgresDatabaseFixture fixture)
 
     private static ScoreTerms Terms(params string[] words) => new([.. words.Select(w => new TermWeight(w, 1))], [.. words.Select(w => new TermWeight(w, 1))]);
 
-    private async Task<string> PlanAsync(string schema, DocsRequest request, bool exact, bool seqScan, string[]? subjects = null, bool verbose = false)
+    private async Task<string> PlanAsync(string schema, DocsRequest request, bool exact, bool seqScan, long? planBound = null, bool verbose = false)
     {
-        var statement = PostgresDocsReader.Statement($"\"{schema}\".", request, subjects ?? [], exact)
+        var statement = PostgresDocsReader.Statement($"\"{schema}\".", request, planBound, exact)
             ?? throw new InvalidOperationException("the request names a value no doc can hold");
         await using var connection = await fixture.AdminDataSource.OpenConnectionAsync(Ct);
         if (!seqScan)
@@ -105,7 +105,7 @@ public sealed class SearchDocsPlanTests(PostgresDatabaseFixture fixture)
         var report = new List<string>();
         foreach (var (name, request, exact, indexes) in statements)
         {
-            var off = await PlanAsync(schema, request, exact, seqScan: false, subjects: ["f1"]);
+            var off = await PlanAsync(schema, request, exact, seqScan: false);
             foreach (var index in indexes)
                 if (!off.Contains(index, StringComparison.Ordinal)) report.Add($"{name}: with sequential scans off the plan names no {index}: " + string.Join(" | ", System.Text.RegularExpressions.Regex.Matches(off, "\"(Node Type|Index Name|Relation Name)\": \"([^\"]*)\"").Select(m => m.Groups[2].Value)));
 
@@ -113,7 +113,7 @@ public sealed class SearchDocsPlanTests(PostgresDatabaseFixture fixture)
             if (request.Terms is not null && !System.Text.RegularExpressions.Regex.IsMatch(off, "search_terms_pkey[^}]{0,600}index_version = "))
                 report.Add($"{name}: the postings' index condition does not name index_version");
 
-            var plan = await PlanAsync(schema, request, exact, seqScan: true, subjects: ["f1"]);
+            var plan = await PlanAsync(schema, request, exact, seqScan: true);
             foreach (var relation in new[] { "events", "search_terms" })
                 if (plan.Contains($"\"Relation Name\": \"{relation}\"", StringComparison.Ordinal) && plan.Contains("Seq Scan", StringComparison.Ordinal)
                     && System.Text.RegularExpressions.Regex.IsMatch(plan, "\"Node Type\": \"Seq Scan\"[^{}]*\"Relation Name\": \"" + relation + "\""))
@@ -123,17 +123,14 @@ public sealed class SearchDocsPlanTests(PostgresDatabaseFixture fixture)
         Assert.True(report.Count == 0, string.Join(Environment.NewLine, report));
     }
 
-    /// <summary>SS7: the named side is a hashed set and no per-row array filter (amendment 2, 4.3): the plan has no filter that compares each row to the subjects array.</summary>
+    /// <summary>SS7 (amendment 3, SB1): the named side asks the log. The plan names <c>events_moderation_subject</c> and carries no list of the posts a record names (no array comparison of a row's post id).</summary>
     [Fact]
-    public async Task SS7_TheNamedSideIsAHashedSetAndNotAPerRowArrayComparison()
+    public async Task SS7_TheNamedSideProbesTheLogAndCarriesNoSubjectList()
     {
         var (schema, _) = await SceneAsync();
-        var plan = await PlanAsync(schema, Request(None, Terms("hot"), true), exact: false, seqScan: true, subjects: [.. Enumerable.Range(0, 1000).Select(i => "f" + i)], verbose: true);
+        var plan = await PlanAsync(schema, Request(None, Terms("hot"), true), exact: false, seqScan: false, verbose: true);
+        Assert.Contains("events_moderation_subject", plan, StringComparison.Ordinal);
 
-        // the subjects are read once, by search_docs_post_id, into the digests they name
-        Assert.Contains("\"Index Name\": \"search_docs_post_id\"", plan, StringComparison.Ordinal);
-
-        // and no row's output compares the row's own post id to the array: the named test is a hashed set of digests
         using var json = System.Text.Json.JsonDocument.Parse(plan);
         var comparisons = new List<string>();
         void Walk(System.Text.Json.JsonElement node)
@@ -142,7 +139,7 @@ public sealed class SearchDocsPlanTests(PostgresDatabaseFixture fixture)
                 foreach (var property in node.EnumerateObject())
                 {
                     if (property.Name == "Output" && property.Value.ValueKind == System.Text.Json.JsonValueKind.Array)
-                        comparisons.AddRange(property.Value.EnumerateArray().Select(o => o.GetString() ?? string.Empty).Where(o => o.Contains("= ANY", StringComparison.Ordinal)));
+                        comparisons.AddRange(property.Value.EnumerateArray().Select(o => o.GetString() ?? string.Empty).Where(o => o.Contains("= ANY", StringComparison.Ordinal) && o.Contains("post_id", StringComparison.Ordinal)));
                     else
                         Walk(property.Value);
                 }
@@ -176,8 +173,8 @@ public sealed class SearchDocsPlanTests(PostgresDatabaseFixture fixture)
             Assert.Empty(slice.Docs.Values.Single().Unnamed);
         }
 
-        // a subject of this length is a parameter and never a key: the named side is read with it and nothing refuses
-        var statement = PostgresDocsReader.Statement($"\"{schema}\".", Request(None, Terms("hot"), true), [long1], exact: false)!.Value;
+        // the named side asks the log and takes no subject: a long value elsewhere in the request changes nothing
+        var statement = PostgresDocsReader.Statement($"\"{schema}\".", Request(None, Terms("hot"), true), null, exact: false)!.Value;
         await using var connection = await fixture.AdminDataSource.OpenConnectionAsync(Ct);
         await using var command = new NpgsqlCommand(statement.Sql, connection);
         foreach (var p in statement.Parameters) command.Parameters.Add(p);

@@ -32,7 +32,7 @@ internal static class PostgresPlanReader
         ArgumentNullException.ThrowIfNull(clause);
 
         // A plan read as of a bound (R11.122) adds `seq <= @bound` to every statement it makes. The thread closure's recursion has no bound in its edges, so a plan with one is refused: only the plans of the class C list are read as of a bound.
-        if (bounded && clause.Match(_ => false, () => false, _ => false, _ => false, (_, _) => false, _ => false, () => false, _ => false, roots => true, () => false, _ => true, _ => true, () => false, (_, _, _) => false, _ => false))
+        if (bounded && clause.Match(_ => false, () => false, _ => false, _ => false, (_, _) => false, _ => false, () => false, _ => false, roots => true, () => false, _ => true, _ => true, () => false, (_, _) => false, _ => false))
             throw new InvalidOperationException("A plan read as of a bound names no thread closure, no corrections and no chain.");
 
         string[] keyTypes = [LogEntries.KeyType, LogEntries.DeclarationKeyType, LogEntries.OperatorKeyType];
@@ -76,6 +76,14 @@ internal static class PostgresPlanReader
                 ReadClause.PayloadMember.QuestionAuthor => (
                     $"{select}event_type = '{PostProjector.PostAcceptedType}' AND payload->>'kind' = 'question' AND md5(actor_id) = md5((@p)[1]) AND actor_id = (@p)[1] ORDER BY seq LIMIT {int.Parse(values[1], System.Globalization.CultureInfo.InvariantCulture).ToString(System.Globalization.CultureInfo.InvariantCulture)};",
                     Array("p", Storable([values[0]]))),
+                // SB5 (amendment 3): the complete streams of every discussion post of the board, and only when the board holds no discussion post that no moderation record names (the guard is one uncorrelated probe, evaluated once).
+                // When it fails the statement returns nothing; when it holds every discussion post of the board is a post a record names, so the IN list is exactly the moderated posts.
+                ReadClause.PayloadMember.BoardStreams => (
+                    // A LATERAL join (one probe of the stream's key per post, a nested loop whatever the planner thinks the board holds; OFFSET 0 keeps the planner from pulling the subquery up into a hash join over the whole log) and not an IN list.
+                    $"SELECT x.* FROM {table} e CROSS JOIN LATERAL (SELECT {columns} FROM {table} s WHERE s.aggregate_id = e.aggregate_id AND s.seq > 0{(bounded ? " AND s.seq <= @bound" : string.Empty)} OFFSET 0) x "
+                    + $"WHERE e.seq > 0{(bounded ? " AND e.seq <= @bound" : string.Empty)} AND e.event_type = '{PostProjector.PostAcceptedType}' AND md5(e.payload->>'board') = md5((@p)[1]) AND e.payload->>'board' = (@p)[1] AND e.payload->>'kind' IN ({DiscussionKinds}) "
+                    + $"AND NOT EXISTS (SELECT 1 FROM {table} o WHERE o.seq > 0{(bounded ? " AND o.seq <= @bound" : string.Empty)} AND o.event_type = '{PostProjector.PostAcceptedType}' AND md5(o.payload->>'board') = md5((@p)[1]) AND o.payload->>'board' = (@p)[1] AND o.payload->>'kind' IN ({DiscussionKinds}) AND {NoRecordNames("o.aggregate_id", table, bounded)});",
+                    Array("p", Storable(values))),
                 ReadClause.PayloadMember.Ledger or ReadClause.PayloadMember.PostWindow or ReadClause.PayloadMember.AcceptWindow =>
                     throw new InvalidOperationException("The ledger and the windows are answered by their own statements, not by a row statement."),
                 _ => throw new ArgumentOutOfRangeException(nameof(member), member, "Not a payload member"),
@@ -115,13 +123,17 @@ internal static class PostgresPlanReader
                 + $"SELECT {columns} FROM {table} WHERE seq > 0 AND aggregate_id = ANY(ARRAY(SELECT aid FROM chain));",
                 Array("p", Storable(ids))),
             () => ($"{select}event_type = '{FlagProjector.ModerationAppliedType}';", null),
-            (board, subjects, limit) => (
-                // The first `limit` discussion posts of the board that no moderation record names, in seq order, by events_post_board (md5 of the board, then seq) with an equality recheck: one array holds the board
-                // (element 1) and the subjects (the rest), so the clause is one parameter like every other, and the limit and the kinds are constants of this text.
-                $"{select}event_type = '{PostProjector.PostAcceptedType}' AND md5(payload->>'board') = md5((@p)[1]) AND payload->>'board' = (@p)[1] AND payload->>'kind' IN ({DiscussionKinds}) AND NOT (aggregate_id = ANY((@p)[2:])) ORDER BY seq LIMIT {limit.ToString(System.Globalization.CultureInfo.InvariantCulture)};",
-                Array("p", Storable([board, .. subjects]))),
+            (board, limit) => (
+                // The first `limit` discussion posts of the board that no moderation record names, in seq order, by events_post_board (md5 of the board, then seq) with an equality recheck, and for each candidate one probe of
+                // events_moderation_subject (SB4): no list of the posts a record names is read or sent, so the cost is the board's moderated posts that precede the first unmoderated one and not the number of records. The kinds and the limit are constants of this text.
+                $"{select}event_type = '{PostProjector.PostAcceptedType}' AND md5(payload->>'board') = md5((@p)[1]) AND payload->>'board' = (@p)[1] AND payload->>'kind' IN ({DiscussionKinds}) AND {NoRecordNames($"{table}.aggregate_id", table, bounded)} ORDER BY seq LIMIT {limit.ToString(System.Globalization.CultureInfo.InvariantCulture)};",
+                Array("p", Storable([board]))),
             _ => throw new InvalidOperationException("A docs clause is run by PostgresDocsReader, not by a statement of this table."));
     }
+
+    /// <summary>No <c>moderation.applied</c> row of the log (at or before the plan's bound, when it has one) names the aggregate <paramref name="aggregate"/>: one probe of <c>events_moderation_subject</c>.</summary>
+    private static string NoRecordNames(string aggregate, string table, bool bounded) =>
+        $"NOT EXISTS (SELECT 1 FROM {table} m WHERE m.aggregate_id = {aggregate} AND m.event_type = '{FlagProjector.ModerationAppliedType}' AND m.seq > 0{(bounded ? " AND m.seq <= @bound" : string.Empty)})";
 
     /// <summary>The wire names of the discussion kinds, as the quoted list a statement filters <c>payload-&gt;&gt;'kind'</c> by.</summary>
     private static readonly string DiscussionKinds = string.Join(", ", Enum.GetValues<PostKind>().Where(PostKinds.IsDiscussion).Select(k => "'" + PostKinds.Wire(k) + "'"));
@@ -182,17 +194,18 @@ internal static class PostgresPlanReader
             var docs = new Dictionary<ReadClause, DocsResult>();
             var postures = new Dictionary<ReadClause, PostureResult>();
             var prefix = table[..^".events".Length] + ".";
-            string[]? subjects = null;
+            var outside = new Dictionary<ReadClause, OutsideResult>();
 
             async Task TakeAsync(ReadClause clause)
             {
                 scope.Note(clause);
                 if (clause.AsDocs() is { } request)
                 {
-                    // R11.119: the docs and the event rows they name are one snapshot, and the statement never decides moderation: it is handed the ids moderation names, read here in the same transaction.
-                    subjects ??= await PostgresDocsReader.SubjectsAsync(connection, transaction, table, bound, cancellationToken).ConfigureAwait(false);
-                    if (bound is { } planBound) request = request with { Bound = Math.Min(request.Bound ?? long.MaxValue, planBound) };
-                    var result = await PostgresDocsReader.RunAsync(connection, transaction, prefix, request, subjects, cancellationToken).ConfigureAwait(false);
+                    // R11.119: the docs and the event rows they name are one snapshot, and the statement never decides moderation: it partitions the docs by asking the log in the same transaction (amendment 3, SB1), and is given the plan's bound
+                    // for the moderation records it asks about, never the request's.
+                    var planBound = bound;
+                    if (bound is { } limit) request = request with { Bound = Math.Min(request.Bound ?? long.MaxValue, limit) };
+                    var result = await PostgresDocsReader.RunAsync(connection, transaction, prefix, request, planBound, cancellationToken).ConfigureAwait(false);
                     docs[clause] = result;
                     var seqs = result.Unnamed.Concat(result.Named).Select(d => d.Doc.Seq).Distinct().ToArray();
                     if (seqs.Length == 0) return;
@@ -215,7 +228,11 @@ internal static class PostgresPlanReader
                     return;
                 }
 
-                if (IsEmpty(clause)) return;
+                if (IsEmpty(clause))
+                {
+                    if (clause.AsBoardOutside() is not null) outside[clause] = new OutsideResult(null);
+                    return;
+                }
 
                 var (sql, parameter) = Statement(clause, table, PostgresEventStore.SelectColumns, bound is not null);
                 await using var command = new NpgsqlCommand(sql, connection, transaction);
@@ -224,11 +241,20 @@ internal static class PostgresPlanReader
                 if (sql.Contains("@types", StringComparison.Ordinal)) command.Parameters.Add(Array("types", LifecycleTypes));
 
                 await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+                string? firstOutside = null;
+                var streams = clause.AsPayload() is { Member: ReadClause.PayloadMember.BoardStreams } ? new HashSet<string>(StringComparer.Ordinal) : null;
                 while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
                 {
                     var row = PostgresEventStore.MapRow(reader);
                     chosen[row.Seq.Value] = row;
+                    firstOutside ??= row.AggregateId.Value;
+                    streams?.Add(row.AggregateId.Value);
                 }
+
+                if (streams is not null) scope.NoteStreams(streams);
+
+                // The board probe's own answer (SB3): the post no record names that the statement found, or none. It is the only fact a post of that board is served by construction.
+                if (clause.AsBoardOutside() is not null) outside[clause] = new OutsideResult(firstOutside);
             }
 
             // Errata G89: the Acta of a page is read from the stored nodes of the plan's own snapshot. A log index (a rank) is looked up in acta_nodes one statement per call, for the rows not yet ranked; the nodes the
@@ -308,7 +334,7 @@ internal static class PostgresPlanReader
                 foreach (var stage in plan.ViewStages)
                 {
                     await EnsureRanksAsync().ConfigureAwait(false);
-                    var partial = new LogSlice(Positions(), snapshotEnd, scope.Build(chosen.Values), null, new Dictionary<ReadClause, DocsResult>(docs));
+                    var partial = new LogSlice(Positions(), snapshotEnd, scope.Build(chosen.Values), null, new Dictionary<ReadClause, DocsResult>(docs), outside: new Dictionary<ReadClause, OutsideResult>(outside));
                     foreach (var clause in stage(new StageView(partial)))
                         await TakeAsync(clause).ConfigureAwait(false);
                 }
@@ -404,14 +430,14 @@ internal static class PostgresPlanReader
                     KeysRead = keysRead,
                     ProofsServed = route?.Proofs.Count ?? 0,
                     LeavesRecomputed = recomputedForRoute,
-                }, route: abandoned ? null : route);
+                }, route: abandoned ? null : route, outside: outside);
             }
 
             if (!plan.WantsActa)
             {
                 var plain = await Positioned(chosen.Values, connection, transaction, table, cancellationToken).ConfigureAwait(false);
                 await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
-                return new LogSlice(plain, snapshotEnd, scope.Build(chosen.Values), null, docs, newest: EventSequence.From(newestSeq).Match(v => v, e => throw new InvalidOperationException($"Corrupt events.seq: {e.Title}")), postures: postures);
+                return new LogSlice(plain, snapshotEnd, scope.Build(chosen.Values), null, docs, newest: EventSequence.From(newestSeq).Match(v => v, e => throw new InvalidOperationException($"Corrupt events.seq: {e.Title}")), postures: postures, outside: outside);
             }
 
             await EnsureRanksAsync().ConfigureAwait(false);
@@ -420,7 +446,7 @@ internal static class PostgresPlanReader
             if (leafRanks is null)
             {
                 var positioned = Positions();
-                var partial = new LogSlice(positioned, snapshotEnd, scope.Build(chosen.Values), null, docs);
+                var partial = new LogSlice(positioned, snapshotEnd, scope.Build(chosen.Values), null, docs, outside: outside);
                 var request = ActaNodeRequest.For(positioned, treeSize!.Value, plan.ActaRendered!(partial));
                 if (request is null || request.Keys.Count == 0)
                 {
@@ -459,7 +485,7 @@ internal static class PostgresPlanReader
                     FallbackReason = fellBack,
                     KeysRead = keysRead,
                     LeavesRecomputed = leafRead?.Recomputed ?? 0,
-                });
+                }, outside: outside);
             }
 
             var final = Positions();
@@ -474,7 +500,7 @@ internal static class PostgresPlanReader
                 KeysRead = keysRead,
                 ProofsServed = proofs!.Proofs.Count,
                 LeavesRecomputed = recomputed,
-            });
+            }, outside: outside);
         }
         catch (Exception e) when (PostgresStoreFaults.IsStoreFault(e, cancellationToken))
         {
@@ -660,7 +686,7 @@ internal static class PostgresPlanReader
         () => false,
         actors => actors.Count == 0,
         _ => false,
-        (member, values) => member is ReadClause.PayloadMember.Parent or ReadClause.PayloadMember.Board or ReadClause.PayloadMember.Prev or ReadClause.PayloadMember.ModeratedAuthor or ReadClause.PayloadMember.QuestionAuthor or ReadClause.PayloadMember.FindingAuthor ? Storable(values.Take(1)).Length == 0 : values.Count == 0,
+        (member, values) => member is ReadClause.PayloadMember.Parent or ReadClause.PayloadMember.Board or ReadClause.PayloadMember.Prev or ReadClause.PayloadMember.ModeratedAuthor or ReadClause.PayloadMember.QuestionAuthor or ReadClause.PayloadMember.FindingAuthor or ReadClause.PayloadMember.BoardStreams ? Storable(values.Take(1)).Length == 0 : values.Count == 0,
         ids => ids.Count == 0,
         () => false,
         _ => false,
@@ -669,7 +695,7 @@ internal static class PostgresPlanReader
         ids => Storable(ids).Length == 0,
         ids => Storable(ids).Length == 0,
         () => false,
-        (board, _, _) => Storable([board]).Length == 0,
+        (board, _) => Storable([board]).Length == 0,
         _ => false);
 
     private static NpgsqlParameter Text(string name, string value) => new(name, NpgsqlDbType.Text) { Value = value };

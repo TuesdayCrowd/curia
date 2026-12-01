@@ -12,6 +12,10 @@
 --   3. events.moderated_author_md5: on a moderation.applied row only, md5 of the actor_id of the ROOT ROW of the stream the record lands in (the post it moderates), written by the append in the same
 --      transaction from the database's own md5, never from the payload or from a process. A record is honoured only in the stream of the post it names (R10.60), so the stream is the key and the payload's
 --      post_id is never read. It lets a decision for X read X's moderated posts and no other agent's: O(X's moderated posts) and not O(every moderation record in the log).
+--   4. events_moderation_subject: the probe "does a moderation record name this post" by the post's own key, (aggregate_id, seq) over the moderation rows only. Search, the inbox and the duplicate refusal ask
+--      it of the posts a request is about (a semi-join driven by the candidates, and a NOT EXISTS over a board's posts) and never read every record to learn which posts are named: what they read does not
+--      grow with the number of records. It is db/0001's own key over a subset, so it holds no new bound, it answers the probe from the index alone (a seq bound included), and the length of a post's stream
+--      (a post with hundreds of flags) does not enter it.
 --
 -- EVERY KEY IS TOTAL AND BOUNDED (R11.6 (add.)). agent_id is the Forum's own identifier for an enrolled key, at most 1,024 UTF-8 bytes (AgentId.MaxUtf8Bytes), held by a CHECK that repeats it: exact text, so
 -- that two agents' totals can never merge by a collision, and a btree row (about 2,700 bytes at most) holds it. seq and the counts are bigint and integer held non-negative or positive. moderated_author_md5
@@ -53,6 +57,7 @@ GRANT INSERT (moderated_author_md5) ON events TO __CURIA_APP_ROLE__;
 -- 3. the lookups
 CREATE INDEX IF NOT EXISTS events_moderation_author   ON events (moderated_author_md5, seq) WHERE event_type = 'moderation.applied' AND moderated_author_md5 IS NOT NULL;
 CREATE INDEX IF NOT EXISTS events_moderation_unkeyed  ON events (seq)                       WHERE event_type = 'moderation.applied' AND moderated_author_md5 IS NULL;
+CREATE INDEX IF NOT EXISTS events_moderation_subject  ON events (aggregate_id, seq)         WHERE event_type = 'moderation.applied';
 CREATE INDEX IF NOT EXISTS events_post_actor_at       ON events (md5(actor_id), server_ts)  WHERE event_type = 'post.accepted';
 CREATE INDEX IF NOT EXISTS events_accept_actor_at     ON events (md5(actor_id), server_ts)  WHERE event_type = 'answer.accepted';
 CREATE INDEX IF NOT EXISTS events_post_question_actor ON events (md5(actor_id), seq)        WHERE event_type = 'post.accepted' AND payload->>'kind' = 'question';

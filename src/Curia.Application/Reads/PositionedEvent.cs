@@ -16,8 +16,9 @@ public readonly record struct PositionedEvent(long LogIndex, AppendedEvent Event
 /// </summary>
 public sealed class LogSlice
 {
-    public LogSlice(IReadOnlyList<PositionedEvent> rows, EventSequence highWater, ReadScope scope, LeafRead? leaves = null, IReadOnlyDictionary<ReadClause, DocsResult>? docs = null, ActaProofs? proofs = null, ActaReadReport? report = null, EventSequence? newest = null, ActaRouteResult? route = null, IReadOnlyDictionary<ReadClause, PostureResult>? postures = null)
+    public LogSlice(IReadOnlyList<PositionedEvent> rows, EventSequence highWater, ReadScope scope, LeafRead? leaves = null, IReadOnlyDictionary<ReadClause, DocsResult>? docs = null, ActaProofs? proofs = null, ActaReadReport? report = null, EventSequence? newest = null, ActaRouteResult? route = null, IReadOnlyDictionary<ReadClause, PostureResult>? postures = null, IReadOnlyDictionary<ReadClause, OutsideResult>? outside = null)
     {
+        _outside = outside ?? new Dictionary<ReadClause, OutsideResult>();
         _postures = postures ?? new Dictionary<ReadClause, PostureResult>();
         Route = route;
         Newest = newest ?? highWater;
@@ -35,6 +36,36 @@ public sealed class LogSlice
 
     private readonly IReadOnlyDictionary<ReadClause, DocsResult> _docs;
     private readonly IReadOnlyDictionary<ReadClause, PostureResult> _postures;
+    private readonly IReadOnlyDictionary<ReadClause, OutsideResult> _outside;
+    private HashSet<string>? _servedByConstruction;
+
+    /// <summary>What the board probe <paramref name="clause"/> (<see cref="ReadClause.BoardDiscussionOutside"/>) found; a probe this read did not run throws <see cref="OutOfScopeException"/>, never an empty answer.</summary>
+    public OutsideResult OutsideOf(ReadClause clause) =>
+        _outside.TryGetValue(clause, out var result) ? result : throw new OutOfScopeException("a board probe this read did not run");
+
+    /// <summary>The results of the board probes of this read, by clause.</summary>
+    public IReadOnlyDictionary<ReadClause, OutsideResult> Outside => _outside;
+
+    /// <summary>
+    /// Whether <paramref name="postId"/> is served <b>by the guarantee of a clause</b> (amendment 3, SB3): it is on the unnamed side of a docs clause of this read (no moderation record names it or a twin) or it is the post a board probe
+    /// found with no record naming it. This is the only way a post whose stream was not read is known to be served, and it is never inferred from "no record in the rows".
+    /// </summary>
+    public bool IsServedByConstruction(string postId)
+    {
+        if (_servedByConstruction is null)
+        {
+            var set = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var result in _docs.Values)
+                foreach (var doc in result.Unnamed) set.Add(doc.Doc.PostId);
+
+            foreach (var found in _outside.Values)
+                if (found.PostId is { } id) set.Add(id);
+
+            _servedByConstruction = set;
+        }
+
+        return _servedByConstruction.Contains(postId);
+    }
 
     /// <summary>What the counted-standing clause <paramref name="clause"/> (the ledger or a window) returned in this read; a clause this read did not run throws <see cref="OutOfScopeException"/>, never an empty answer.</summary>
     public PostureResult PostureOf(ReadClause clause) =>
@@ -77,6 +108,9 @@ public sealed class LogSlice
     /// <summary>What this slice was read for.</summary>
     public ReadScope Scope { get; }
 }
+
+/// <summary>What a board probe (<see cref="ReadClause.BoardDiscussionOutside"/>) found: the first discussion post of the board that no moderation record names, or none (every discussion post of the board is named, or it has none).</summary>
+public sealed record OutsideResult(string? PostId);
 
 /// <summary>
 /// What a counted-standing clause returned that is not an event row (errata G94, R11.125): the ledger's latest row, or the stored instants of a window. <paramref name="Covered"/> is false when the ledger does not cover

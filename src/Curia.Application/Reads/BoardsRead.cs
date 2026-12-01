@@ -48,17 +48,18 @@ public sealed class BoardsRead
 
         var tally = ReadClause.BoardTally(rules, board);
 
-        // Stage 1: the published keys (the operator-acts key a moderation record is verified under), the moderation records, and the index's counts with the docs a record names. Stage 2: the streams of the posts the records name.
+        // Stage 1: the published keys (the operator-acts key a moderation record is verified under) and the index's counts with the docs a record names (the statement asks the log which docs those are, amendment 3: no list of every
+        // record is read). Stage 2: the streams of the named docs, whose rows are the only post rows stage 1 returned (the unnamed docs are counted, never returned): what decides each.
         var plan = ReadPlan.Staged(
-            _ => [ReadClause.Keys(), ReadClause.ModerationSubjects(), tally],
-            rows => [ReadClause.Aggregates(SearchRead.SubjectsOfEvents(rows))]);
+            _ => [ReadClause.Keys(), tally],
+            rows => [ReadClause.Aggregates(rows.Where(r => r.Event.Type.Value == PostProjector.PostAcceptedType).Select(r => r.AggregateId.Value))]);
         if (bound is { } asOf) plan = plan.AsOf(asOf);
 
         var slice = await reader.ReadAsync(plan, cancellationToken).ConfigureAwait(false);
         var result = slice.DocsOf(tally).Aggregate as BoardTallyResult ?? throw new InvalidOperationException("The docs clause of the list of boards did not answer a tally.");
 
         var verified = verifier.OfSlice(slice);
-        var servable = SearchRead.ServableOf(verified, SearchRead.SubjectsOf(slice.Rows));
+        var servable = SearchRead.ServableOf(verified, slice);
         var instants = slice.Rows.ToDictionary(r => r.Event.Seq.Value, r => r.Event.ServerTimestamp);
 
         var byBoard = new Dictionary<string, (int Posts, int Authors, ServerTimestamp Latest)>(StringComparer.Ordinal);

@@ -217,7 +217,7 @@ public sealed class ClassCReadsPostgresTests(PostgresDatabaseFixture fixture)
 
         foreach (var (name, request, indexes, readsLog) in statements)
         {
-            var statements2 = PostgresDocsReader.AggregateStatements(prefix, request, ["f1", "f2"]) ?? throw new InvalidOperationException(name);
+            var statements2 = PostgresDocsReader.AggregateStatements(prefix, request, null) ?? throw new InvalidOperationException(name);
             if (name == "board page" && !statements2.Counts.Contains("ORDER BY d.seq LIMIT @lim", StringComparison.Ordinal))
                 report.Add("board page: the page statement is not ordered by seq and limited to limit + 1 in the statement itself (an order the planner happens to give is not an order)");
 

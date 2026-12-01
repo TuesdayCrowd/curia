@@ -22,7 +22,7 @@ public sealed partial class ReadinessScriptTests
     /// A log of <paramref name="posts"/> posts by one author, each followed by <paramref name="keyed"/> keyed and <paramref name="unkeyed"/> unkeyed moderation records (on the first posts), and one moderation record on a stream with no root post
     /// (never counted as unkeyed); a ledger cursor at <paramref name="cursor"/> (a seq) or none.
     /// </summary>
-    private async Task<Report> PostureAsync(long? cursor, int keyed, int unkeyed, string? audit, int auditExit = 0, string[]? extra = null, int posts = 4, bool operatorEnvironment = true)
+    private async Task<Report> PostureAsync(long? cursor, int keyed, int unkeyed, string? audit, int auditExit = 0, string[]? extra = null, int posts = 4, bool operatorEnvironment = true, bool searchTables = true)
     {
         forumConnection = forum.ConnectionString;
         var name = $"curia_rdy_p_{Guid.NewGuid():N}"[..28];
@@ -34,8 +34,10 @@ public sealed partial class ReadinessScriptTests
             await using (var create = source.CreateCommand($"CREATE DATABASE \"{name}\"")) await create.ExecuteNonQueryAsync(Ct);
             await using var target = new NpgsqlDataSourceBuilder(new NpgsqlConnectionStringBuilder(admin) { Database = name }.ConnectionString).Build();
             var sql = new System.Text.StringBuilder(
-                "CREATE TABLE events (seq bigint GENERATED ALWAYS AS IDENTITY, event_type text NOT NULL, aggregate_id text NOT NULL, actor_id text, moderated_author_md5 text); CREATE TABLE agent_posture_cursor (seq bigint PRIMARY KEY); ");
+                "CREATE TABLE events (seq bigint GENERATED ALWAYS AS IDENTITY, event_type text NOT NULL, aggregate_id text NOT NULL, actor_id text, moderated_author_md5 text, payload jsonb); CREATE TABLE agent_posture_cursor (seq bigint PRIMARY KEY); ");
+            if (searchTables) sql.Append("CREATE TABLE search_index_versions (index_version smallint); INSERT INTO search_index_versions VALUES (1); CREATE TABLE search_docs (index_version smallint, post_id text, kind text, board text, author text); ");
             for (var i = 0; i < posts; i++) sql.Append(System.Globalization.CultureInfo.InvariantCulture, $"INSERT INTO events (event_type, aggregate_id, actor_id) VALUES ('post.accepted', 'p{i}', 'a'); ");
+            if (searchTables) for (var i = 0; i < posts; i++) sql.Append(System.Globalization.CultureInfo.InvariantCulture, $"INSERT INTO search_docs VALUES (1, 'p{i}', 'question', 'b', 'a'); ");
             for (var i = 0; i < keyed; i++) sql.Append(System.Globalization.CultureInfo.InvariantCulture, $"INSERT INTO events (event_type, aggregate_id, actor_id, moderated_author_md5) VALUES ('moderation.applied', 'p{i % posts}', 'operator:t', md5('a')); ");
             for (var i = 0; i < unkeyed; i++) sql.Append(System.Globalization.CultureInfo.InvariantCulture, $"INSERT INTO events (event_type, aggregate_id, actor_id) VALUES ('moderation.applied', 'p{i % posts}', 'operator:t'); ");
             sql.Append("INSERT INTO events (event_type, aggregate_id, actor_id) VALUES ('moderation.applied', 'rootless', 'operator:t'); ");
@@ -147,6 +149,28 @@ public sealed partial class ReadinessScriptTests
         var body = script[script.IndexOf("def check_r16", StringComparison.Ordinal)..script.IndexOf("def enrol_answer", StringComparison.Ordinal)];
         Assert.DoesNotMatch(new Regex(@"\b" + m + @"\b", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(2)), body);
         Assert.Contains("R16", script[script.IndexOf("ALL_CHECKS", StringComparison.Ordinal)..][..140], StringComparison.Ordinal);
+    }
+
+    /// <summary>Amendment 3: the cost that is left is per named doc a request decides, so R16 warns (and still passes) when the moderation is concentrated, and is NOT CHECKED when it could not count where.</summary>
+    [Fact]
+    public async Task G94_RDY10_ConcentratedModerationWarnsAndAFailedCountIsNotChecked()
+    {
+        var spread = await PostureAsync(LogLast(3, 0), 3, 0, CleanAudit);
+        var concentrated = await PostureAsync(LogLast(60, 0, 60), 60, 0, CleanAudit, posts: 60);
+        var unread = await PostureAsync(LogLast(3, 0), 3, 0, CleanAudit, searchTables: false);
+        Assert.True(spread.Status("R16") == "PASS" && !spread.Checks["R16"].Reason.Contains("warning", StringComparison.Ordinal), $"spread: R16 was {spread.Status("R16")}: {spread.Raw}");
+        Assert.True(concentrated.Status("R16") == "PASS" && concentrated.Checks["R16"].Reason.Contains("warning: 60 moderated open question(s)", StringComparison.Ordinal), $"concentrated: R16 was {concentrated.Status("R16")}: {concentrated.Raw}");
+        Assert.True(unread.Status("R16") == "NOT CHECKED" && unread.Checks["R16"].Reason.Contains("where the moderation is concentrated", StringComparison.Ordinal), $"no index tables: R16 was {unread.Status("R16")}: {unread.Raw}");
+    }
+
+    [Fact]
+    public void G94_RDY11_TheConcentrationWarningIsOneConstantTheErrataStates()
+    {
+        var script = File.ReadAllText(Path.Combine(PublishedEdge.RepoRoot(), "tools", "deploy", "readiness.py"));
+        var errata = File.ReadAllText(Path.Combine(PublishedEdge.RepoRoot(), "curia-whitepaper-ERRATA-AND-ADDENDUM.md"));
+        var constant = Regex.Matches(script, @"^N_CONCENTRATION_WARNING = (\d+)$", RegexOptions.Multiline | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(2));
+        Assert.Single(constant);
+        Assert.Contains($"warns above **{constant[0].Groups[1].Value}** named docs", errata, StringComparison.Ordinal);
     }
 
     [Fact]

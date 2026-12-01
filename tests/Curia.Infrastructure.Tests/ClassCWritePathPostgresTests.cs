@@ -70,8 +70,9 @@ public sealed class ClassCWritePathPostgresTests(PostgresDatabaseFixture fixture
         (ReadClause Clause, string Index)[] clauses =
         [
             (ReadClause.PostsWithPrev([prev]), "events_post_prev"),
-            (ReadClause.ModerationSubjects(), "event_type"),
-            (ReadClause.BoardDiscussionOutside(board, [posts[0].Id, posts[1].Id], 1), "events_post_board"),
+            (ReadClause.ModerationSubjects(), "events_moderation_subject"),
+            (ReadClause.BoardDiscussionOutside(board, 1), "events_post_board"),
+            (ReadClause.BoardDiscussionStreams(board), "events_post_board"),
         ];
 
         var report = new List<string>();
@@ -142,14 +143,19 @@ public sealed class ClassCWritePathPostgresTests(PostgresDatabaseFixture fixture
         Assert.Equal(["rs8-prev"], (await store.ReadAsync(ReadPlan.Of(ReadClause.PostsWithPrev([prev])), Ct)).Rows.Select(r => r.Event.Event.Id.Value).ToArray());
         Assert.Empty((await store.ReadAsync(ReadPlan.Of(ReadClause.PostsWithPrev([prev + "x"])), Ct)).Rows);
 
-        // The first discussion post of a board outside the subjects, with a subject as long as the clause's other keys.
-        Assert.Equal(["rs8-board"], (await store.ReadAsync(ReadPlan.Of(ReadClause.BoardDiscussionOutside(board, [subject], 1)), Ct)).Rows.Select(r => r.Event.Event.Id.Value).ToArray());
-        Assert.Equal(["rs8-boardb"], (await store.ReadAsync(ReadPlan.Of(ReadClause.BoardDiscussionOutside(board, ["rs8-board", subject], 1)), Ct)).Rows.Select(r => r.Event.Event.Id.Value).ToArray());
-        Assert.Empty((await store.ReadAsync(ReadPlan.Of(ReadClause.BoardDiscussionOutside(board, ["rs8-board", "rs8-boardb"], 1)), Ct)).Rows);
-        Assert.Empty((await store.ReadAsync(ReadPlan.Of(ReadClause.BoardDiscussionOutside(board + "x", [], 1)), Ct)).Rows);
+        // The first discussion post of a board that no moderation record names (the clause takes no list of subjects: it asks the log, amendment 3, SB4).
+        async Task<string[]> Outside(string b) => (await store.ReadAsync(ReadPlan.Of(ReadClause.BoardDiscussionOutside(b, 1)), Ct)).Rows.Select(r => r.Event.Event.Id.Value).ToArray();
+        async Task Moderate(string id) => Require(await store.AppendAsync(Require(AggregateId.Create(id)), Require(AggregateVersion.From(1)), [new DomainEvent(Require(EventId.Create("m-" + id)), Require(EventType.Create("moderation.applied")), Require(ActorId.Create("operator:test")), new JsonValue.Object([]))], Ct));
+        Assert.Equal(["rs8-board"], await Outside(board));
+        await Moderate("rs8-board");
+        Assert.Equal(["rs8-boardb"], await Outside(board));
+        await Moderate("rs8-boardb");
+        Assert.Empty(await Outside(board));
+        Assert.Empty(await Outside(board + "x"));
+        _ = subject;
 
         var table = $"\"{schema}\".events";
-        var (sql, parameter) = PostgresPlanReader.Statement(ReadClause.BoardDiscussionOutside(board, [subject], 1), table, "seq");
+        var (sql, parameter) = PostgresPlanReader.Statement(ReadClause.BoardDiscussionOutside(board, 1), table, "seq");
         Assert.Contains("events_post_board", await PlanOfAsync(sql, parameter), StringComparison.Ordinal);
         var (prevSql, prevParameter) = PostgresPlanReader.Statement(ReadClause.PostsWithPrev([prev]), table, "seq");
         Assert.Contains("events_post_prev", await PlanOfAsync(prevSql, prevParameter), StringComparison.Ordinal);
@@ -177,17 +183,18 @@ public sealed class ClassCWritePathPostgresTests(PostgresDatabaseFixture fixture
             INSERT INTO "{{schema}}".events (event_id, event_type, aggregate_id, actor_id, payload)
             SELECT 'm' || g, 'moderation.applied', 'p' || (g * 5), 'operator:test', jsonb_build_object('post_id', 'p' || (g * 5))
             FROM generate_series(1, 20) g;
+            CREATE INDEX ON "{{schema}}".events (aggregate_id, seq);
             ANALYZE "{{schema}}".events;
             """, connection))
             await fill.ExecuteNonQueryAsync(Ct);
 
         var table = $"\"{schema}\".events";
-        var subjects = Enumerable.Range(1, 20).Select(g => "p" + (g * 5)).ToArray();
         (string Name, ReadClause Clause)[] clauses =
         [
             ("PostsWithPrev", ReadClause.PostsWithPrev(["sha256:" + 39960])),
             ("ModerationSubjects", ReadClause.ModerationSubjects()),
-            ("BoardDiscussionOutside(limit 1)", ReadClause.BoardDiscussionOutside("board3", subjects, 1)),
+            ("BoardDiscussionOutside(limit 1)", ReadClause.BoardDiscussionOutside("board3", 1)),
+            ("BoardDiscussionStreams", ReadClause.BoardDiscussionStreams("board3")),
         ];
 
         var report = new List<string>();
