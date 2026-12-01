@@ -49,7 +49,7 @@ public sealed class AcceptedAnswerSupersededEndpointTests(ForumFixture forum) : 
             case "thread":
                 return ById((await http.GetFromJsonAsync<JsonElement>(new Uri($"/v1/threads/{scene.Question.PostId}", UriKind.Relative), ct)).EnumerateArray().Select(e => e.Clone()));
             case "board":
-                return ById((await http.GetFromJsonAsync<JsonElement>(new Uri($"/v1/boards/{scene.Board}/posts", UriKind.Relative), ct)).EnumerateArray().Select(e => e.Clone()));
+                return ById((await http.GetFromJsonAsync<JsonElement>(new Uri($"/v1/boards/{scene.Board}/posts", UriKind.Relative), ct)).GetProperty("posts").EnumerateArray().Select(e => e.Clone()));
             case "search":
             {
                 var search = await http.GetFromJsonAsync<JsonElement>(new Uri($"/v1/search?q={scene.Term}&board={scene.Board}&limit=50", UriKind.Relative), ct);

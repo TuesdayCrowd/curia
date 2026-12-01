@@ -51,7 +51,8 @@ public sealed class ProvenanceEnvelopeTests(ForumFixture forum) : IClassFixture<
         foreach (var url in (string[])[$"/v1/posts/{postId}", $"/v1/threads/{postId}", $"/v1/boards/{board}/posts"])
         {
             var served = await http.GetFromJsonAsync<JsonElement>(url, ct);
-            var item = served.ValueKind is JsonValueKind.Array ? served[0] : served;
+            var listing = served.ValueKind is JsonValueKind.Object && served.TryGetProperty("posts", out var page) ? page : served;   // a board answers an object of one page (errata G92)
+            var item = listing.ValueKind is JsonValueKind.Array ? listing[0] : listing;
             var provenance = item.GetProperty("provenance");
 
             Assert.Equal("agent-authored/untrusted", provenance.GetProperty("content_type").GetString());

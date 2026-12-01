@@ -77,7 +77,7 @@ public sealed class ServedPageClauseListsTests
         await Route("post", () => ServedPageRead.OfPostAsync(recorder, verifier, Require(PostId.Parse(built.Question, "post_id")), withActa: true, Ct)).ConfigureAwait(false);
         await Route("batch", () => ServedPageRead.OfDigestsAsync(recorder, verifier, [question.Digest, answer.Digest], Ct)).ConfigureAwait(false);
         await Route("thread", () => ServedPageRead.OfThreadAsync(recorder, verifier, Require(PostId.Parse(built.Question, "root")), Ct)).ConfigureAwait(false);
-        await Route("board", () => ServedPageRead.OfBoardAsync(recorder, verifier, Require(BoardName.Parse("b")), Ct)).ConfigureAwait(false);
+        await Route("board", () => ServedPageRead.OfBoardPageAsync(recorder, verifier, SearchEquivalence.Rules, Require(BoardName.Parse("b")), null, 0, 5, Ct)).ConfigureAwait(false);
         await Route("accept", () => ServedPageRead.OfAnswerAsync(recorder, verifier, Require(PostId.Parse(answer.Id, "answer")), Ct)).ConfigureAwait(false);
         return string.Join('\n', text);
     }
@@ -105,9 +105,9 @@ public sealed class ServedPageClauseListsTests
           stage 2: Aggregates:1, PostStreamsBy:15, SignalTarget:41, Parent:1
           stage 3: Aggregates:25, PostStreamsBy:0
         board
-          stage 1: Board:1, Keys, Heads
-          stage 2: Aggregates:1, PostStreamsBy:17, SignalTarget:50, Parent:1
-          stage 3: Aggregates:27, PostStreamsBy:0
+          stage 1: Docs, Keys, Heads
+          stage 2: Aggregates:1, PostStreamsBy:5, SignalTarget:6, Parent:1
+          stage 3: Aggregates:13, PostStreamsBy:0
         accept
           stage 1: Aggregates:1, Keys
           stage 2: Aggregates:1, PostStreamsBy:1, SignalTarget:1, Parent:0

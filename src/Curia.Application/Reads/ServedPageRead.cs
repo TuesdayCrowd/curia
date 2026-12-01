@@ -3,6 +3,7 @@ using Curia.Application.Credentials;
 using Curia.Application.Moderation;
 using Curia.Application.Ports;
 using Curia.Application.Projections;
+using Curia.Application.Retrieval;
 using Curia.Domain;
 using Curia.Domain.Content;
 using Curia.Domain.Primitives;
@@ -102,6 +103,20 @@ public sealed class ServedPageRead
     /// <summary>The log index of a post's row (R6.47), from the snapshot it was read in; null for a post the read does not hold.</summary>
     public long? PositionOf(string postId) => Verified.PositionOf(postId);
 
+    /// <summary>Whether a served candidate remains beyond the last post rendered: a board's page names a next page (errata G92); false for every other route.</summary>
+    public bool More => _rendered.Value.More;
+
+    /// <summary>The <c>seq</c> of the <c>post.accepted</c> row of a post the read holds: what a board's cursor continues after. A post the read does not hold is a fault of the Forum (<see cref="OutOfScopeException"/>), never a cursor at the wrong place.</summary>
+    public long SeqOf(PostView post)
+    {
+        ArgumentNullException.ThrowIfNull(post);
+        foreach (var row in Slice.Rows)
+            if (row.Event.Event.Type.Value == PostProjector.PostAcceptedType && string.Equals(row.Event.AggregateId.Value, post.PostId, StringComparison.Ordinal))
+                return row.Event.Seq.Value;
+
+        throw new OutOfScopeException("the event row of a post the page rendered");
+    }
+
     /// <summary>The page for the post <paramref name="postId"/>: its row and stream, its author's lifecycle and posts, its signals, its answers when it is a question, and what each names. It renders the post when it is served.</summary>
     public static Task<ServedPageRead> OfPostAsync(IPositionedEventReader reader, LifecycleVerifier verifier, PostId postId, bool withActa, CancellationToken cancellationToken = default)
     {
@@ -134,11 +149,24 @@ public sealed class ServedPageRead
         return ReadAsync(reader, verifier, _ => [ReadClause.Aggregates([root.Value]), ReadClause.Keys(), ReadClause.ThreadOf([root.Value])], withActa: true, ctx => RenderedSet.Of(Rendering.Thread(ctx, root)), cancellationToken);
     }
 
-    /// <summary>The page for the posts of the board <paramref name="board"/>, exactly as written (a name no post can bear, R11.34's rule, is no <see cref="BoardName"/> and names no page). It renders every served discussion post of the board.</summary>
-    public static Task<ServedPageRead> OfBoardAsync(IPositionedEventReader reader, LifecycleVerifier verifier, BoardName board, CancellationToken cancellationToken = default)
+    /// <summary>
+    /// A page of the board <paramref name="board"/>, exactly as written (errata G92, R9.85, R11.113 (rev. 6); a name no post can bear, R11.34's rule, is no <see cref="BoardName"/> and names no page): the first
+    /// <paramref name="limit"/> served discussion posts of the board with <c>after &lt; seq &lt;= bound</c>, in <c>seq</c> order. The docs index chooses the candidates in stage 1 (the first <paramref name="limit"/> + 1 it
+    /// does not name for moderation, and every one it does); stage 2 reads the candidates' authors' posts with their streams, the signals and the answers; stage 3 what those named. <paramref name="bound"/> null is a first
+    /// page (the log as it stands). The bound fixes which posts are candidates and nothing else: moderation, key lifecycle, standing and acceptance are the log as it stands at this read (a cursor is stateless and can be kept, so a
+    /// continuation pinned to the first page's moderation would serve a withheld post to whoever holds it).
+    /// </summary>
+    public static Task<ServedPageRead> OfBoardPageAsync(
+        IPositionedEventReader reader, LifecycleVerifier verifier, SearchIndexRules rules, BoardName board, long? bound, long after, int limit, CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(rules);
         ArgumentNullException.ThrowIfNull(board);
-        return ReadAsync(reader, verifier, _ => [ReadClause.OnBoard(board.Value), ReadClause.Keys()], withActa: true, ctx => RenderedSet.Of(Rendering.Board(ctx, board.Value)), cancellationToken);
+        ArgumentOutOfRangeException.ThrowIfLessThan(limit, 1);
+
+        // The posts this page is made for, named by stage 2 from the rows stage 1's docs clause returned (the only post rows the read holds then): the candidates after the cursor's position.
+        var candidates = new HashSet<string>(StringComparer.Ordinal);
+        return ReadAsync(
+            reader, verifier, _ => [ReadClause.BoardPageDocs(rules, board.Value, bound, after, limit), ReadClause.Keys()], withActa: true, ctx => Rendering.BoardPage(ctx, board.Value, candidates, limit), cancellationToken, candidates, after);
     }
 
     /// <summary>The target resolution of an acceptance (the answer, its correction chain, its thread's root and the acceptance that stands): no Acta is read, the response carries no proof, and nothing is rendered.</summary>
@@ -154,7 +182,9 @@ public sealed class ServedPageRead
         Func<IReadOnlyList<AppendedEvent>, IReadOnlyList<ReadClause>> first,
         bool withActa,
         Func<ServedContext, RenderedSet> render,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        HashSet<string>? candidates = null,
+        long after = 0)
     {
         ArgumentNullException.ThrowIfNull(reader);
         ArgumentNullException.ThrowIfNull(verifier);
@@ -162,7 +192,26 @@ public sealed class ServedPageRead
         // The authors whose posts stage 2 reads with their streams, remembered for stage 3: this plan is made for this one request and its stages run once, in order.
         var streamed = new HashSet<string>(StringComparer.Ordinal);
         var mayServe = new HashSet<string>(StringComparer.Ordinal);
-        var plan = ReadPlan.Staged(rows => [.. first(rows), .. (withActa ? [ReadClause.Heads()] : Array.Empty<ReadClause>())], rows => Second(rows, streamed), rows => Third(rows, streamed, mayServe));
+        // A page of a board (errata G92) is made for its candidates alone: stage 2 reads the candidates' authors, signals and answers. Stage 3 also decides the answers a candidate question lists (the question states how many it
+        // serves, R9.69), so its seed holds the answers to a candidate question as well: their own streams and their authors' posts are read, as the whole board's read read them. Every other route is made for every post
+        // the first stage read.
+        var questions = new HashSet<string>(StringComparer.Ordinal);
+        Func<PostView, bool>? secondSeed = candidates is null ? null : p => candidates.Contains(p.PostId);
+        Func<PostView, bool>? thirdSeed = candidates is null ? null : p => candidates.Contains(p.PostId) || (p.Parent is not null && questions.Contains(p.Parent));
+        IReadOnlyList<ReadClause> SecondStage(IReadOnlyList<AppendedEvent> rows)
+        {
+            if (candidates is not null)
+            {
+                var afterSeq = rows.Where(r => r.Seq.Value > after).Select(r => r.AggregateId.Value).ToHashSet(StringComparer.Ordinal);
+                var named = PostsOf(rows).Where(p => afterSeq.Contains(p.PostId)).ToArray();
+                candidates.UnionWith(named.Select(p => p.PostId));
+                questions.UnionWith(named.Where(p => IsKind(p, PostKind.Question)).Select(p => p.PostId));
+            }
+
+            return Second(rows, streamed, secondSeed);
+        }
+
+        var plan = ReadPlan.Staged(rows => [.. first(rows), .. (withActa ? [ReadClause.Heads()] : Array.Empty<ReadClause>())], SecondStage, rows => Third(rows, streamed, mayServe, thirdSeed, coverContextAuthors: candidates is not null));
 
         // The acta stage (errata G89, ruling 1): the reader hands the rows of every stage, each with its log index, to this function inside the plan's transaction; it folds them as the page will and names the posts the
         // response renders, so the proofs read are exactly the proofs served. The folds are kept and reused for the final slice (the rows are the same), so a page does not verify its rows twice.
@@ -213,7 +262,7 @@ public sealed class ServedPageRead
     /// Stage 3. For the search route (errata G88, amendment 2, c1), <paramref name="seed"/> limits what the stage names to the posts the page was read for, and <paramref name="readAnswerAuthors"/> false leaves out the
     /// authors of the answers a question's page lists: a search hit states how many answers a question has and never lists them, so their corrections are no part of it. Every other route passes neither.
     /// </summary>
-    internal static IReadOnlyList<ReadClause> Third(IReadOnlyList<AppendedEvent> rows, HashSet<string> streamed, HashSet<string> mayServe, Func<PostView, bool>? seed = null, bool readAnswerAuthors = true)
+    internal static IReadOnlyList<ReadClause> Third(IReadOnlyList<AppendedEvent> rows, HashSet<string> streamed, HashSet<string> mayServe, Func<PostView, bool>? seed = null, bool readAnswerAuthors = true, bool coverContextAuthors = false)
     {
         var everything = PostsOf(rows);
         var posts = seed is null ? everything : [.. everything.Where(seed)];
@@ -247,11 +296,15 @@ public sealed class ServedPageRead
         // duplicate refusal's thread is this page (errata G87, sixth part, R9.80). Read here, in the stage that learned who they are.
         var answerAuthors = readAnswerAuthors ? posts.Where(p => IsKind(p, PostKind.Answer)).Select(p => p.Author) : [];
 
-        var authors = posts.Select(p => p.Author).Distinct(StringComparer.Ordinal).ToArray();
+        // A page of a board (errata G92) is made for a few of the board's posts, so the question an answer is attached to, and the actor of an acceptance, may be by an author none of the page's seeds is: their lifecycle
+        // is read too, or their posts (the question's revisions, R9.71) would be left out of the folds as uncovered and "not revised" said of a question that was.
+        // The same for the votes and verifications on the page's digests (R8.57): each caster's standing, and the signal's own moderation, decide the level the page states.
+        var signals = coverContextAuthors ? everything.Where(p => PostKinds.TryParse(p.Kind, out var k) && !PostKinds.IsDiscussion(k)).ToArray() : [];
+        var authors = posts.Select(p => p.Author).Concat(coverContextAuthors ? questionAuthors.Concat(acceptanceActors).Concat(signals.Select(p => p.Author)) : []).Distinct(StringComparer.Ordinal).ToArray();
         return
         [
             // Every post and author the read holds only in part, whole: the stream of each post an author's own reads did not bring in, and each author's lifecycle.
-            ReadClause.Aggregates(posts.Where(p => !streamed.Contains(p.Author)).Select(p => p.PostId).Concat(authors).Concat(threadRoots).Concat(acceptedAnswers.Values.Select(a => a.AnswerId))),
+            ReadClause.Aggregates(posts.Where(p => !streamed.Contains(p.Author)).Select(p => p.PostId).Concat(signals.Select(p => p.PostId)).Concat(authors).Concat(threadRoots).Concat(acceptedAnswers.Values.Select(a => a.AnswerId))),
             ReadClause.PostStreamsBy(acceptanceActors.Concat(questionAuthors).Concat(answerAuthors).Where(a => !streamed.Contains(a))),
         ];
     }
@@ -297,7 +350,10 @@ public sealed class ServedPageRead
 }
 
 /// <summary>What a page renders: the posts, in render order, and for the batch route the state of each digest asked.</summary>
-public sealed record RenderedSet(ImmutableArray<PostView> Posts, ImmutableArray<CitationState> Citations)
+/// <param name="Posts">The posts rendered, in order.</param>
+/// <param name="Citations">The batch route's states.</param>
+/// <param name="More">Whether a served candidate remains beyond the last post rendered (a board's page, errata G92); false for every other page.</param>
+public sealed record RenderedSet(ImmutableArray<PostView> Posts, ImmutableArray<CitationState> Citations, bool More = false)
 {
     public static RenderedSet Empty { get; } = new([], []);
 
@@ -345,11 +401,18 @@ public static class Rendering
         return PostProjector.Thread(ctx.Posts, root, ctx.Corrections).Where(p => ctx.Servable(p.PostId) && Discussion(p));
     }
 
-    /// <summary>Every served discussion post of the board <paramref name="board"/> (R9.37: the listing is whole and does not page).</summary>
-    public static IEnumerable<PostView> Board(ServedContext ctx, string board)
+    /// <summary>
+    /// The first <paramref name="limit"/> served discussion posts of the board <paramref name="board"/> among <paramref name="candidates"/> (errata G92, R9.85), in <c>seq</c> order, and whether another served candidate follows.
+    /// The candidates are the first <c>limit + 1</c> posts the index does not name for moderation and every one it does, after the cursor's position, so a candidate that moderation withholds vanishes from the merge and the
+    /// page is topped up from the rest. It is the one function the acta stage and the route both use.
+    /// </summary>
+    public static RenderedSet BoardPage(ServedContext ctx, string board, IReadOnlySet<string> candidates, int limit)
     {
         ArgumentNullException.ThrowIfNull(ctx);
-        return ctx.Posts.Where(p => p.Board == board && ctx.Servable(p.PostId) && Discussion(p));
+        ArgumentNullException.ThrowIfNull(candidates);
+
+        var served = ctx.Posts.Where(p => candidates.Contains(p.PostId) && p.Board == board && ctx.Servable(p.PostId) && Discussion(p)).Take(limit + 1).ToArray();
+        return new RenderedSet([.. served.Take(limit)], [], served.Length > limit);
     }
 }
 

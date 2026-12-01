@@ -50,13 +50,13 @@ internal static partial class PublishedRouteParameters
         return names;
     }
 
-    /// <summary>The one name the board listing reads.</summary>
-    public static string[] BoardListing() => NamesAfter(Text(), BoardListingAnchor, 1);
+    /// <summary>The three names the board listing reads (errata G92: <c>marking</c>, <c>limit</c> and <c>cursor</c>).</summary>
+    public static string[] BoardListing() => NamesAfter(Text(), BoardListingAnchor, 3);
 
     /// <summary>The five names the inbox reads.</summary>
     public static string[] Inbox() => NamesAfter(Text(), InboxAnchor, 5);
 
-    /// <summary>What R9.37 says the board listing's refusal SHALL say the route is: "lists the whole board and does not page, filter or search".</summary>
+    /// <summary>What R9.37 says the board listing's refusal SHALL say the route is: "lists a board's posts one page at a time, oldest first, and does not filter or search".</summary>
     public static string BoardListingRefusalPhrase()
     {
         var text = Text();
@@ -71,7 +71,7 @@ internal static partial class PublishedRouteParameters
             throw new InvalidOperationException($"{Errata}'s R9.37 phrase after \"{PhraseStart}\" has no \"{PhraseEnd}\"");
 
         var phrase = text[start..end];
-        if (!phrase.StartsWith("lists the whole board", StringComparison.Ordinal) || !phrase.EndsWith("search", StringComparison.Ordinal))
+        if (!phrase.StartsWith("lists a board's posts one page at a time", StringComparison.Ordinal) || !phrase.EndsWith("search", StringComparison.Ordinal))
             throw new InvalidOperationException($"{Errata}'s R9.37 refusal phrase reads \"{phrase}\"; the parse read something else");
 
         return phrase;

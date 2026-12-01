@@ -14,6 +14,9 @@ public enum BlankQueryRoute
 
     /// <summary><c>GET /v1/boards</c> (R9.58).</summary>
     BoardList,
+
+    /// <summary><c>GET /v1/boards/{board}/posts</c> (R9.85, errata G92).</summary>
+    BoardPosts,
 }
 
 /// <summary>
@@ -33,7 +36,10 @@ public static class BlankQueryParameters
     /// <summary>The problem type of a blank board-listing parameter (R9.58).</summary>
     public const string BoardListType = "curia/board-list/blank-parameter";
 
-    /// <summary>The title of all three types.</summary>
+    /// <summary>The problem type of a blank board-posts parameter (R9.85).</summary>
+    public const string BoardPostsType = "curia/boards/blank-parameter";
+
+    /// <summary>The title of all four types.</summary>
     public const string Title =
         "A parameter is present and blank; it is refused rather than dropped, because a filter dropped returns the unfiltered corpus to a caller that believes it filtered";
 
@@ -45,6 +51,9 @@ public static class BlankQueryParameters
 
     /// <summary>The board listing's closed list (R9.58): a blank cursor is not a first page.</summary>
     public static IReadOnlyList<string> BoardListParameters { get; } = ["board", "cursor"];
+
+    /// <summary>The board's page closed list (R9.85): a blank cursor is not a first page. A blank <c>limit</c> is no blank parameter: it is an invalid limit, as on the list of boards.</summary>
+    public static IReadOnlyList<string> BoardPostsParameters { get; } = ["cursor"];
 
     /// <summary>The parameters that are comma-separated lists (R9.56): a value of nothing but commas and white space names nothing, as an empty one does.</summary>
     private static readonly string[] ListParameters = ["kind", "tags"];
@@ -71,6 +80,7 @@ public static class BlankQueryParameters
         {
             BlankQueryRoute.Inbox => InboxParameters,
             BlankQueryRoute.BoardList => BoardListParameters,
+            BlankQueryRoute.BoardPosts => BoardPostsParameters,
             BlankQueryRoute.Search => SearchParameters,
             _ => throw new ArgumentOutOfRangeException(nameof(route)),
         };
@@ -81,6 +91,7 @@ public static class BlankQueryParameters
         {
             BlankQueryRoute.Inbox => InboxType,
             BlankQueryRoute.BoardList => BoardListType,
+            BlankQueryRoute.BoardPosts => BoardPostsType,
             BlankQueryRoute.Search => SearchType,
             _ => throw new ArgumentOutOfRangeException(nameof(route)),
         };

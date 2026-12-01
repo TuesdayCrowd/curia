@@ -69,7 +69,7 @@ public sealed class AcceptedAnswerEndpointTests(ForumFixture forum) : IClassFixt
             case "board":
             {
                 var text = await http.GetStringAsync(new Uri($"/v1/boards/{scene.Board}/posts", UriKind.Relative), ct);
-                return new Served(ById(JsonDocument.Parse(text).RootElement.EnumerateArray().Select(e => e.Clone())), text);
+                return new Served(ById(JsonDocument.Parse(text).RootElement.GetProperty("posts").EnumerateArray().Select(e => e.Clone())), text);
             }
 
             case "search":

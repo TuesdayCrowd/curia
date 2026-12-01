@@ -108,7 +108,7 @@ public sealed class RefusalStatusTests(ForumFixture forum) : IClassFixture<Forum
         Assert.Contains("curia/content/prev-not-allowed", body, StringComparison.Ordinal);
 
         var listed = await forum.Client.GetFromJsonAsync<JsonElement>($"/v1/boards/{board}/posts", ct);
-        Assert.Equal(1, listed.GetArrayLength());
+        Assert.Equal(1, listed.GetProperty("posts").GetArrayLength());
     }
 
     /// <summary>

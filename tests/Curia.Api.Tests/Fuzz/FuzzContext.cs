@@ -84,6 +84,12 @@ internal sealed class FuzzContext : IDisposable
     /// <summary>R9.58: a cursor of the board listing, minted from the two boards the seed makes, at the page size <see cref="BoardsCursorLimit"/> the exemplar presents it with (it binds no query member; the pairing is the bound and the offset being valid).</summary>
     internal string BoardsCursor { get; private set; } = new Curia.Domain.Search.BoardListCursor(1, 1).Encode();
 
+    /// <summary>R9.86 (errata G92): a cursor of the seed board's page, minted at <see cref="BoardPageCursorLimit"/> from the seed's own posts; it binds the board and not the limit.</summary>
+    internal string BoardPageCursor { get; private set; } = new Curia.Domain.Search.BoardPageCursor(1, 1, Curia.Domain.Search.BoardPageCursor.BindingOf("board")).Encode();
+
+    /// <summary>The <c>limit</c> the seed board's cursor was minted under and is presented with.</summary>
+    internal const int BoardPageCursorLimit = 1;
+
     /// <summary>The <c>limit</c> the board listing's cursor was minted under and is presented with.</summary>
     internal const int BoardsCursorLimit = 1;
 
@@ -180,6 +186,9 @@ internal sealed class FuzzContext : IDisposable
 
         using (var boards = await context.GetJsonAsync(null, $"/v1/boards?limit={BoardsCursorLimit}", ct))
             context.BoardsCursor = boards.RootElement.GetProperty("next_cursor").GetString()!;
+
+        using (var page = await context.GetJsonAsync(null, $"/v1/boards/{SeedBoard}/posts?limit={BoardPageCursorLimit}", ct))
+            context.BoardPageCursor = page.RootElement.GetProperty("next_cursor").GetString()!;
 
         return context;
     }

@@ -39,16 +39,16 @@ public sealed class BoardListProofsEqualTheTreesOwnTests(PassThroughGateForumFix
 
         var first = await GetAsync(forum.Client, "/v1/boards/" + Uri.EscapeDataString(board) + "/posts", ct: Ct);
         var second = await GetAsync(forum.Client, "/v1/boards/" + Uri.EscapeDataString(board) + "/posts", ct: Ct);
-        Assert.True(first.Status == HttpStatusCode.OK && first.Json.ValueKind == JsonValueKind.Array, first.Says);
+        Assert.True(first.Status == HttpStatusCode.OK && first.Json.ValueKind == JsonValueKind.Object, first.Says);
         Assert.True(first.Body == second.Body, "two reads of an unmoved log served different bodies");
-        Assert.Equal(11, first.Json.GetArrayLength());
+        Assert.Equal(11, first.Json.GetProperty("posts").GetArrayLength());
 
         var log = (await forum.Services.GetRequiredService<IEventReader>().ReadAllAsync(Ct)).Match(r => r, e => throw new InvalidOperationException(e.Type));
         var leaves = ActaLog.FoldRecomputed(log).Match(a => a, e => throw new InvalidOperationException(e.Type)).Leaves;   // the oracle hashes every leaf from its row (R6.69), never reading the column the route served from
 
         var wrong = new List<string>();
         var sizes = new HashSet<long>();
-        foreach (var post in first.Json.EnumerateArray())
+        foreach (var post in first.Json.GetProperty("posts").EnumerateArray())
         {
             var proof = post.GetProperty("inclusion_proof");
             var index = (int)proof.GetProperty("log_index").GetInt64();

@@ -480,10 +480,10 @@ public sealed class BoardListEndToEndTests(PassThroughGateForumFixture forum) : 
             // Errata G87, seventh part, non-property (h) (an H7 row, FRL24): the list counts a post by the board its index doc names, which is the canonical form, so for a payload that differs from its canonical form (a post stored
             // before R6.55 (errata G16), or planted, which alpha carries no reader for; today's ADMIT cannot produce one, NAM8's K companion; ruled: accepted for alpha, 2026-11-29) it lists the composed spelling and says nothing of the decomposed one, where the per-board listing and search answer for the payload's. Reading the payload's board
             // for every doc is a read of every payload (measured: 106 ms at 13,000 docs, against 5 ms for the instants alone); the exact read is a `db/` change (lead 6b-1) and is the owner's. This line states the divergence
-            // as it is. This test pins today's behaviour for a planted or pre-G16 row; fixing the list flips it on purpose. The whole-log reference listed the decomposed spelling and agreed with the other two.
+            // as it is. This test pins today's behaviour for a planted or pre-G16 row; fixing the list flips it on purpose. The whole-log reference listed the decomposed spelling and agreed with the other two. Errata G92: the board's page now chooses its posts from the same docs index, so the per-board listing says nothing of the decomposed spelling either (it listed it when it read every payload): the same divergence, now in the page's own words.
             expected.Add(label == "composed"
                 ? "composed: they disagree (list listed, per-board empty, search unmatched, SQL count 0)"
-                : "decomposed: they disagree (list not listed, per-board non-empty, search matched, SQL count 1)");
+                : "decomposed: they disagree (list not listed, per-board empty, search matched, SQL count 1)");
             actual.Add($"{label}: {(listed == perBoard && listed == searched ? "the list, the per-board listing and search agree" : $"they disagree (list {Truth(listed)}, per-board {(perBoard ? "non-empty" : "empty")}, search {(searched ? "matched" : "unmatched")}, SQL count {sql})")}");
         }
 

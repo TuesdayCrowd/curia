@@ -112,7 +112,7 @@ public static class ServedPageScene
             members.Add(new("kind", new JsonValue.String(kind)));
             members.Add(new("author", new JsonValue.String(author)));
             members.Add(new("board", new JsonValue.String(board)));
-            if (kind == "question") members.Add(new("title", new JsonValue.String("a question")));
+            if (kind is "question" or "finding") members.Add(new("title", new JsonValue.String("a " + kind)));
             if (parent is not null) members.Add(new("parent", new JsonValue.String(parent)));
             if (prev is not null) members.Add(new("prev", new JsonValue.String(prev)));
             if (kind != "vote") members.Add(new("body", new JsonValue.String(body)));
@@ -370,16 +370,34 @@ public static class ServedPageScene
                 continue;
             }
 
-            var page = await ServedPageRead.OfBoardAsync(reader, verifier, boardName!, ct).ConfigureAwait(false);
-            var context = page.Context;
-            var mine = context.Posts.Where(p => p.Board == board && context.Servable(p.PostId) && PostKinds.TryParse(p.Kind, out var k) && PostKinds.IsDiscussion(k)).ToArray();
+            // The walk of the board, page by page at several sizes, against the whole log's folds (errata G92): the old whole-board fold is the oracle, kept here and not in src.
             var theirs = wholePosts.Where(p => p.Board == board && Servable(p.PostId) && PostKinds.TryParse(p.Kind, out var k) && PostKinds.IsDiscussion(k)).ToArray();
-            if (!mine.Select(p => p.PostId).SequenceEqual(theirs.Select(p => p.PostId))) { found.Add($"board {board}: page {mine.Length} posts, whole {theirs.Length}"); continue; }
-            foreach (var (m, t) in mine.Zip(theirs))
+            foreach (var size in new[] { 1, 3, 100 })
             {
-                var a = DescribeWhole(t);
-                var b = Describe(m, context.Servable, context.Standings, context.Disputed, context.Verification, context.Corrections, context.Accepted, context.Acta, null);
-                if (a != b) found.Add($"board {board} post {m.PostId}:\n  whole {a}\n  page  {b}");
+                var walked = new List<string>();
+                long? bound = null;
+                long after = 0;
+                for (var turn = 0; turn < 10_000; turn++)
+                {
+                    var page = await ServedPageRead.OfBoardPageAsync(reader, verifier, SearchEquivalence.Rules, boardName!, bound, after, size, ct).ConfigureAwait(false);
+                    var context = page.Context;
+                    bound ??= page.Slice.HighWater.Value;
+                    foreach (var m in page.Rendered)
+                    {
+                        if (walked.Count >= theirs.Length) { found.Add($"board {board} size {size}: the walk holds more than the whole board's {theirs.Length}"); break; }
+                        var t = theirs[walked.Count];
+                        walked.Add(m.PostId);
+                        if (t.PostId != m.PostId) { found.Add($"board {board} size {size}: position {walked.Count - 1} page {m.PostId} whole {t.PostId}"); continue; }
+                        var wholeText = DescribeWhole(t);
+                        var pageText = Describe(m, context.Servable, context.Standings, context.Disputed, context.Verification, context.Corrections, context.Accepted, context.Acta, null);
+                        if (wholeText != pageText) found.Add($"board {board} size {size} post {m.PostId}:\n  whole {wholeText}\n  page  {pageText}");
+                    }
+
+                    if (!page.More) break;
+                    after = page.SeqOf(page.Rendered[^1]);
+                }
+
+                if (walked.Count != theirs.Length) found.Add($"board {board} size {size}: walked {walked.Count} posts, whole {theirs.Length}");
             }
         }
 

@@ -33,7 +33,7 @@ public sealed class ForumUserinfoTests
         using var http = new HttpClient(handler) { BaseAddress = forum };
         var client = new ForumClient(http, forum);
 
-        var board = await client.GetBoardAsync("b", MarkingMode.Datamark, TestContext.Current.CancellationToken);
+        var board = await client.GetBoardAsync("b", MarkingMode.Datamark, null, null, TestContext.Current.CancellationToken);
 
         Assert.False(board.TryGetValue(out _, out var refusal));
         Assert.Equal(RefusalKind.Transport, refusal!.Kind);

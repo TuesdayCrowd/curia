@@ -58,6 +58,8 @@ internal static class SurfaceInventory
         ("POST", "/v1/posts/batch", "marking"),
         ("GET", "/v1/threads/{rootPostId}", "marking"),
         ("GET", "/v1/boards/{board}/posts", "marking"),
+        ("GET", "/v1/boards/{board}/posts", "limit"),
+        ("GET", "/v1/boards/{board}/posts", "cursor"),
     ];
 
     /// <summary>

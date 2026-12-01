@@ -582,7 +582,7 @@ public sealed class AcceptRevisionEndpointTests(ForumFixture forum) : IClassFixt
             case "thread":
                 return Pick((await GetAsync($"/v1/threads/{id}")).EnumerateArray());
             case "board":
-                return Pick((await GetAsync($"/v1/boards/{scene.Board}/posts")).EnumerateArray());
+                return Pick((await GetAsync($"/v1/boards/{scene.Board}/posts")).GetProperty("posts").EnumerateArray());
             case "search":
                 return Pick((await GetAsync($"/v1/search?q={scene.Term}&board={scene.Board}&limit=50")).GetProperty("results").EnumerateArray().Select(r => r.GetProperty("post")));
             case "batch":

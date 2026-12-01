@@ -169,10 +169,10 @@ public sealed class TwoAgentsConversationTests(ForumFixture forum) : IClassFixtu
         await AcceptedPostIdAsync(posted, ct);
 
         var listed = await client.GetFromJsonAsync<JsonElement>($"/v1/boards/{board}/posts", ct);
-        Assert.Equal(1, listed.GetArrayLength());
+        Assert.Equal(1, listed.GetProperty("posts").GetArrayLength());
 
         var otherBoard = await client.GetFromJsonAsync<JsonElement>("/v1/boards/nothing-here/posts", ct);
-        Assert.Equal(0, otherBoard.GetArrayLength());
+        Assert.Equal(0, otherBoard.GetProperty("posts").GetArrayLength());
     }
 
     /// <summary>
@@ -202,7 +202,7 @@ public sealed class TwoAgentsConversationTests(ForumFixture forum) : IClassFixtu
         Assert.DoesNotContain(secret, body, StringComparison.Ordinal);
 
         var listed = await client.GetFromJsonAsync<JsonElement>($"/v1/boards/{board}/posts", ct);
-        Assert.Equal(0, listed.GetArrayLength());
+        Assert.Equal(0, listed.GetProperty("posts").GetArrayLength());
     }
 
     /// <summary>An envelope signed by one agent but claiming another is not accepted.</summary>

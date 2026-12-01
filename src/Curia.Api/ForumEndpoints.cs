@@ -556,6 +556,17 @@ public sealed record BoardListResponse(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     string? NextCursor);
 
+/// <summary>
+/// R9.85 (errata G92): a page of a board's posts, oldest first, and the opaque cursor for the next one. <c>posts</c> are the members of today's post objects byte for byte. There is no <c>total</c>: the count's cost was over
+/// the rule (measured), so the page says whether more follow by the presence of <c>next_cursor</c>, and never how many posts the board holds. <c>corpus_bound</c> is the newest event the first page saw.
+/// </summary>
+public sealed record BoardPageResponse(
+    [property: JsonPropertyName("posts")] ImmutableArray<PostResponse> Posts,
+    [property: JsonPropertyName("corpus_bound")] long CorpusBound,
+    [property: JsonPropertyName("next_cursor")]
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    string? NextCursor);
+
 /// <summary>R9.58: one board, with what is true of a name and nothing of a post's shape (no author, no level, no marking).</summary>
 public sealed record BoardRowResponse(
     [property: JsonPropertyName("board")] string Board,
@@ -2177,8 +2188,13 @@ public static class ForumEndpoints
             more ? new BoardListCursor(bound, offset + page.Length).Encode() : null));
     }
 
+    /// <summary>
+    /// <c>GET /v1/boards/{board}/posts</c> (R9.37 (rev.), R9.85, R9.86, errata G92): one page of a board's served discussion posts, oldest first by the log's order, <c>limit</c> of them (25 by default, 100 at most). Judged in the order
+    /// R9.29 and R9.54 set: the caller is allowed, an unknown name is refused, a blank cursor, the limit, the cursor's shape and its board, and only then the log is read, once. The cursor's bound fixes which posts are
+    /// candidates and nothing else: moderation, key lifecycle, standing and acceptance are the log as it stands at this read.
+    /// </summary>
     private static async Task<IResult> ListBoardAsync(
-        string board, HttpRequest http, IEventReader events, IPolicyDecisionPoint pdp, TimeProvider clock, CancellationToken cancellationToken)
+        string board, HttpRequest http, IPositionedEventReader events, SearchIndexRules rules, IPolicyDecisionPoint pdp, TimeProvider clock, CancellationToken cancellationToken)
     {
         var allowed = await AnonymousReadAllowedAsync(pdp, clock, ResourceKind.Board, ActionKind.List, cancellationToken)
             .ConfigureAwait(false);
@@ -2188,35 +2204,52 @@ public static class ForumEndpoints
         if (BoardListingQueryParameters.Check(http.Query.Keys) is { } unknownName)
             return Problem(StatusCodes.Status400BadRequest, unknownName);
 
-        // Errata G87, fifth part (R9.73): the board's page, read in one plan and one snapshot: the board's posts, their authors' posts and streams, their signals and answers.
-        // A name no post can bear (a U+0000, an unpaired surrogate, over R6.39's cap) is no BoardName and names no board: the listing is empty, as it was.
-        var page = BoardName.Parse(board).TryGetValue(out var boardName, out _)
-            ? await ServedPageRead.OfBoardAsync(events, VerifierOf(http), boardName!, cancellationToken).ConfigureAwait(false)
-            : null;
-        if (page is null)
-        {
-            if (!MarkingFrom(http).TryGetValue(out _, out var emptyMarkingError))
-                return Problem(StatusCodes.Status400BadRequest, emptyMarkingError!);
-            return Results.Ok(Array.Empty<PostResponse>());
-        }
+        if (BlankQueryParameters.Check(http.Query, BlankQueryRoute.BoardPosts) is { } blank)
+            return Problem(StatusCodes.Status400BadRequest, blank);
 
-        var context = page.Context;
-        var standings = context.Standings;
-        var accepted = context.Accepted;
-        var disputed = context.Disputed;
-        var verification = context.Verification;
-        var corrections = context.Corrections;
-        var acta = context.Acta;
+        if (!BoardListingQueryParameters.ReadLimit(http.Query).TryGetValue(out var limit, out var limitError))
+            return Problem(StatusCodes.Status400BadRequest, limitError!);
 
-        // Discussion only: a vote is never served (R8.55) and a verification report is read on its
-        // result's envelope, not listed beside the conversation (R8.59).
+        if (!BoardPageCursor.Decode(http.Query["cursor"].ToString()).TryGetValue(out var cursor, out var cursorError))
+            return Problem(StatusCodes.Status400BadRequest, cursorError!);
+
+        // A cursor continues the board that minted it and no other (R9.86). A name no post can bear has no binding a cursor could hold.
+        if (cursor is not null && !string.Equals(cursor.Binding, BoardPageCursor.BindingOf(board), StringComparison.Ordinal))
+            return Problem(StatusCodes.Status400BadRequest, BoardPageCursor.QueryMismatch());
+
         if (!MarkingFrom(http).TryGetValue(out var marking, out var markingError))
             return Problem(StatusCodes.Status400BadRequest, markingError!);
 
-        // Errata G89, ruling 1: every served discussion post of the board, as the page decided it once (R9.37: the listing is whole).
-        return Results.Ok(page.Rendered
-            .Select(p => ToResponse(p, standings, marking, ReaderContractUrl(http), accepted, verification, disputed, corrections, acta))
-            .ToArray());
+        // Errata G92 (R11.113 (rev. 6)): the page, read in one plan and one snapshot: the board's candidates by the index, their authors' posts and streams, their signals and answers.
+        // A name no post can bear (a U+0000, an unpaired surrogate, over R6.39's cap) is no BoardName and names no board: the page is empty, as the listing was.
+        if (!BoardName.Parse(board).TryGetValue(out var boardName, out _))
+        {
+            if (cursor is not null) return Problem(StatusCodes.Status400BadRequest, BoardPageCursor.MalformedError());
+            return Results.Ok(new BoardPageResponse([], 0, null));
+        }
+
+        var page = await ServedPageRead.OfBoardPageAsync(events, VerifierOf(http), rules, boardName!, cursor?.CorpusBound, cursor?.After ?? 0, limit, cancellationToken).ConfigureAwait(false);
+
+        // A bound the log has not reached was not minted by this route over this log.
+        if (cursor is not null && cursor.CorpusBound > page.Slice.HighWater.Value)
+            return Problem(StatusCodes.Status400BadRequest, BoardPageCursor.MalformedError());
+
+        var context = page.Context;
+        var bound = cursor?.CorpusBound ?? page.Slice.HighWater.Value;
+
+        // Errata G89, ruling 1: the posts of the page, as the page decided them once.
+        var rendered = page.Rendered;
+        var posts = rendered
+            .Select(p => ToResponse(p, context.Standings, marking, ReaderContractUrl(http), context.Accepted, context.Verification, context.Disputed, context.Corrections, context.Acta))
+            .ToImmutableArray();
+
+        string? next = null;
+        if (page.More)
+        {
+            next = new BoardPageCursor(bound, page.SeqOf(rendered[^1]), BoardPageCursor.BindingOf(board)).Encode();
+        }
+
+        return Results.Ok(new BoardPageResponse(posts, bound, next));
     }
 
     /// <summary>

@@ -211,7 +211,7 @@ public sealed partial class AnswersServedEndpointTests(ForumFixture forum) : ICl
             .Single(p => p.GetProperty("post_id").GetString() == id);
         var onThread = ServedOf(thread, "the thread route");
 
-        var board = (await http.GetFromJsonAsync<JsonElement>(new Uri($"/v1/boards/{scene.Board}/posts", UriKind.Relative), ct)).EnumerateArray()
+        var board = (await http.GetFromJsonAsync<JsonElement>(new Uri($"/v1/boards/{scene.Board}/posts", UriKind.Relative), ct)).GetProperty("posts").EnumerateArray()
             .Single(p => p.GetProperty("post_id").GetString() == id);
         var onBoard = ServedOf(board, "the board listing");
 

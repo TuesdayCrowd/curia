@@ -37,7 +37,9 @@ public sealed class StoredLeafForumTests(RoleForumFixture forum) : IClassFixture
     {
         var reply = await GetAsync(forum.Client, "/v1/boards/" + Uri.EscapeDataString(board) + "/posts", ct: Ct);
         Assert.True(reply.Status == HttpStatusCode.OK, reply.Says);
-        return reply.Body;
+
+        // The page's posts as the array the facts below read (errata G92: the route answers an object of one page).
+        return reply.Json.GetProperty("posts").GetRawText();
     }
 
     private async Task<(int Exit, string Out, string Err)> OperatorAsync(string[] args, string? logPem = null)

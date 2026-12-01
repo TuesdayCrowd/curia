@@ -48,7 +48,7 @@ public sealed class ReplyBoardEndToEndTests(ForumFixture forum) : IClassFixture<
     private async Task<string[]> ListedAsync(string board)
     {
         var listed = await forum.Client.GetFromJsonAsync<JsonElement>(new Uri($"/v1/boards/{Uri.EscapeDataString(board)}/posts", UriKind.Relative), Ct);
-        return [.. listed.EnumerateArray().Select(p => p.GetProperty("post_id").GetString()!)];
+        return [.. listed.GetProperty("posts").EnumerateArray().Select(p => p.GetProperty("post_id").GetString()!)];
     }
 
     private static string Other(string which) => which == "before" ? "a-" + Suffix() : "z-" + Suffix();

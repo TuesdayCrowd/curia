@@ -6,7 +6,7 @@ using Curia.Domain.Search;
 namespace Curia.Application.Reads;
 
 /// <summary>
-/// What an aggregate docs clause asks beyond the docs' own filters (errata G87, seventh part, R9.83, R9.84, R11.122): a closed list of two shapes, so a route cannot name a third and a third breaks every reader (CS-11 by type).
+/// What an aggregate docs clause asks beyond the docs' own filters (errata G87, seventh part, R9.83, R9.84, R11.122; errata G92, R11.113 (rev. 6)): a closed list of three shapes, so a route cannot name a third and a third breaks every reader (CS-11 by type).
 /// An aggregate is read from the same <c>search_docs</c> rows, in the same plan snapshot, under the same partition as every docs clause: the docs no moderation record names (nor any twin of one) are <b>unnamed</b>, served by
 /// construction, and come back as a count; the docs one does name come back whole, <b>named</b>, and the application decides each from the plan's own moderation rows. A statement never decides moderation (R11.119).
 /// </summary>
@@ -24,6 +24,13 @@ public sealed record BoardTallyRequest : DocsAggregateRequest;
 /// </summary>
 public sealed record InboxTallyRequest(string Reader, ImmutableArray<string> Answered, long After, int Limit) : DocsAggregateRequest;
 
+/// <summary>
+/// A board's page (<c>GET /v1/boards/{board}/posts</c>, errata G92, R9.85): the discussion docs of the board named by the docs' filter, under the docs' <c>Bound</c>. The unnamed ones come back as the first <paramref name="Limit"/> + 1
+/// with <c>seq</c> after <paramref name="After"/>, in <c>seq</c> order (the one more is only to know that another follows); the named ones come back whole, whatever <paramref name="After"/> says, because the application
+/// decides each from the plan's own moderation rows and merges those that are served by <c>seq</c>. There is no count: the page does not state how many posts the board holds (the count's cost, measured, was over the rule).
+/// </summary>
+public sealed record BoardPageRequest(long After, int Limit) : DocsAggregateRequest;
+
 /// <summary>What an aggregate docs clause returned; the shape matches the request.</summary>
 public abstract record DocsAggregateResult;
 
@@ -35,6 +42,9 @@ public sealed record BoardCount(string Board, int Posts, int Authors, DateTimeOf
 /// adds its author to the board's authors only when no unnamed doc already did.
 /// </summary>
 public sealed record BoardTallyResult(ImmutableArray<BoardCount> Unnamed, ImmutableHashSet<long> AuthorSeen) : DocsAggregateResult;
+
+/// <summary>A board's page: the page is <see cref="DocsResult.Unnamed"/> and the named docs are <see cref="DocsResult.Named"/>; the aggregate carries nothing more.</summary>
+public sealed record BoardPageResult : DocsAggregateResult;
 
 /// <summary>The inbox's counts of the unnamed docs; the page is <see cref="DocsResult.Unnamed"/> and the named docs are <see cref="DocsResult.Named"/> (every one that no acceptance resolves).</summary>
 public sealed record InboxTallyResult(int Own, int Answered, int Open) : DocsAggregateResult;
@@ -83,6 +93,13 @@ internal static class DocsAggregate
                     .ToImmutableArray();
                 var openCount = open.Count - own - answeredCount;
                 return new DocsResult(page, [.. named.Where(p => !resolved.Contains(p.PostId)).Select(Plain)], false, new InboxTallyResult(own, answeredCount, openCount));
+            }
+
+            case BoardPageRequest paged:
+            {
+                // The board's discussion docs under the bound (the filter and the bound are the matching list's): the first Limit + 1 unnamed after the cursor's position, and every named one.
+                var page = unnamed.Where(p => p.Seq > paged.After).OrderBy(p => p.Seq).Take(paged.Limit + 1).Select(Plain).ToImmutableArray();
+                return new DocsResult(page, [.. named.Select(Plain)], false, new BoardPageResult());
             }
 
             default:

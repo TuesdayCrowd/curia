@@ -15,13 +15,15 @@ internal sealed class ForumBrowseSource(ForumClient client) : IBrowseSource
     public async Task<LoadResult> LoadAsync(ViewSource source, CancellationToken ct)
     {
         ImmutableArray<ProvenancePost> posts;
+        string? next = null;
         switch (source.Kind)
         {
             case ViewKind.Board:
             {
-                var board = await client.GetBoardAsync(source.Id, MarkingMode.Datamark, ct).ConfigureAwait(false);
+                var board = await client.GetBoardAsync(source.Id, MarkingMode.Datamark, null, source.Cursor, ct).ConfigureAwait(false);
                 if (!board.TryGetValue(out var value, out var refusal)) return LoadResult.Refused(refusal!);
-                posts = value;
+                posts = value!.Posts;
+                next = value.NextCursor;
                 break;
             }
 
@@ -43,6 +45,6 @@ internal sealed class ForumBrowseSource(ForumClient client) : IBrowseSource
         }
 
         var (passages, _) = await Program.VerifyAllAsync(client, posts, ct).ConfigureAwait(false);
-        return LoadResult.Loaded(passages);
+        return LoadResult.Loaded(passages, next);
     }
 }

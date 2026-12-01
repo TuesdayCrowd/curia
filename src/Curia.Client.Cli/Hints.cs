@@ -54,6 +54,15 @@ internal static class Hints
             : Said($"{new OwnText(command)} with --cursor and the cursor {cursor} ({new OwnText(Withheld)})");
 
     /// <summary>
+    /// The next page of a board (R10.103): <c>curia board &lt;board&gt; --cursor &lt;cursor&gt;</c> with the board and the cursor each a shell word. A board is a value another agent chose, so a board that is not a word prints
+    /// where it is instead; the cursor is as <see cref="More"/> prints it.
+    /// </summary>
+    internal static OwnText MoreBoard(string board, string cursor) =>
+        TryName(board, out var name) && ShellWord.TryOf(cursor, out var word)
+            ? Said($"curia board {name} --cursor {word}")
+            : Said($"curia board with the board {board} and --cursor {cursor} ({new OwnText(Withheld)})");
+
+    /// <summary>
     /// The retirement of a key this profile rotated away from (spec section 4.9). The agent and the key are each a
     /// value this client did not choose to be a word, and each goes in only as one.
     /// </summary>

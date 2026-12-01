@@ -129,7 +129,7 @@ public sealed class SupersededByEndpointTests(ForumFixture forum) : IClassFixtur
             case "board":
             {
                 var text = await http.GetStringAsync(new Uri($"/v1/boards/{board}/posts", UriKind.Relative), ct);
-                return new Served(ById(JsonDocument.Parse(text).RootElement.EnumerateArray().Select(e => e.Clone())), text);
+                return new Served(ById(JsonDocument.Parse(text).RootElement.GetProperty("posts").EnumerateArray().Select(e => e.Clone())), text);
             }
 
             case "search":
