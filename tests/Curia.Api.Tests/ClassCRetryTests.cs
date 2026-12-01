@@ -25,6 +25,7 @@ public sealed class ClassCRetryTests(ContendedForumFixture forum) : IClassFixtur
     public async Task RS17_ALostRaceDecidesAgainOnAReadOfItsOwn()
     {
         var ct = TestContext.Current.CancellationToken;
+        await forum.CoverLedgerAsync(ct);
         PlanCountingReader? counting = null;
         await using var host = forum.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
         {

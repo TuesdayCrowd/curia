@@ -185,7 +185,7 @@ public sealed class ClassCEquivalenceTests
     {
         var (store, built, _) = await SceneAsync(3);
         var agent = Require(AgentId.Parse(built.Reader));
-        var read = await InboxRead.ReadAsync(store, ReadScene.Verifier, SearchEquivalence.Rules, agent, [], "ib", [], null, 3, Ct);
+        var read = await InboxRead.ReadAsync(store, ReadScene.Verifier, SearchEquivalence.Rules, agent, "ib", [], null, 3, Ct);
         Assert.NotEmpty(read.Hits);
 
         Assert.Throws<OutOfScopeException>(() => read.ViewOf("01NOSUCHPOST0000000000000A"));
@@ -203,7 +203,7 @@ public sealed class ClassCEquivalenceTests
         Assert.Empty(boards.Rows);
         Assert.Equal(0, boards.HighWater);
 
-        var inbox = await InboxRead.ReadAsync(store, ReadScene.Verifier, SearchEquivalence.Rules, Require(AgentId.Parse("https://agents.example/nobody")), [], null, [], null, 25, Ct);
+        var inbox = await InboxRead.ReadAsync(store, ReadScene.Verifier, SearchEquivalence.Rules, Require(AgentId.Parse("https://agents.example/nobody")), null, [], null, 25, Ct);
         Assert.Empty(inbox.Hits);
         Assert.Equal(0, inbox.Matching);
         Assert.Null(inbox.Next);

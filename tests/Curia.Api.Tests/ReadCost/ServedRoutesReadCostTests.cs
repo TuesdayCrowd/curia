@@ -75,6 +75,7 @@ public sealed class ServedRoutesReadCostTests(ForumFixture forum) : IClassFixtur
 
         async Task<string> Measure(Func<Task<string>> request)
         {
+            await forum.CoverLedgerAsync(Ct);
             counter.Count = 0; counter.Plans = 0; counter.Whole = 0;
             var said = await request();
             return $"{said} | {counter.Whole} whole, {counter.Plans} plan(s)";

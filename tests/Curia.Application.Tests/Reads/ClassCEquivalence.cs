@@ -159,9 +159,7 @@ public static class ClassCEquivalence
                     LexicalSearch.NextCursor(oracleHits, spec.Limit)?.Encode(), matching.Length, oracleMine, oracleAnswered, NamedFilters.Unmatched(w.Views, w.Servable, spec.Board, null));
 
                 // The plan: the reader's own read set first (class A), then the selection.
-                var own = await AgentRead.ReadAsync(reader, verifier, agent, AgentReadOptions.PostureAndFindings, ct).ConfigureAwait(false);
-                var answered = own.Posts.Where(p => p.Author == spec.Reader && p.Kind == "answer" && p.Parent is not null).Select(p => p.Parent!);
-                var read = await InboxRead.ReadAsync(reader, verifier, SearchEquivalence.Rules, agent, answered, spec.Board, tags, readCursor, spec.Limit, ct).ConfigureAwait(false);
+                var read = await InboxRead.ReadAsync(reader, verifier, SearchEquivalence.Rules, agent, spec.Board, tags, readCursor, spec.Limit, ct).ConfigureAwait(false);
                 var readText = DescribePage(
                     read.Hits.Select(h => ServedPageScene.Describe(read.ViewOf(h.Post.PostId), read.Servable, read.Standings, read.Disputed, read.Verification, read.Corrections, read.Accepted, read.Acta, null)),
                     read.Next?.Encode(), read.Matching, read.Mine, read.AnsweredCount, read.Unmatched());

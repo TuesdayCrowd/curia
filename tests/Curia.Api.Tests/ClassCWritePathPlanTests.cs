@@ -148,6 +148,7 @@ public sealed class ClassCWritePathPlanTests(PassThroughGateForumFixture forum) 
     [Fact]
     public async Task RS9d_AParentWithheldAfterTheChecksReadIsAdmittedAsOnTheBase()
     {
+        await forum.CoverLedgerAsync(Ct);
         var board = Board();
         var asker = await AcceptedAnswerScene.EnrolAsync(forum, "rs9d-parent", Ct);
         var helper = await AcceptedAnswerScene.T1Async(forum, board, Ct);

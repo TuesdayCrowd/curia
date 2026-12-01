@@ -220,18 +220,17 @@ internal static class PostgresDocsReader
             {
                 if (!IsStorable(inbox.Reader)) return null;
                 parameters.Add(Param("reader", NpgsqlDbType.Text, inbox.Reader));
-                parameters.Add(Array("answered", inbox.Answered.Where(IsStorable)));
                 parameters.Add(Param("after", NpgsqlDbType.Bigint, inbox.After));
                 parameters.Add(Param("lim", NpgsqlDbType.Integer, inbox.Limit));
                 var common =
                     $"{preface}, res AS MATERIALIZED (SELECT DISTINCT payload->>'thread_root' AS root FROM {events} WHERE seq > 0 AND event_type = '{AcceptanceEventType}' AND jsonb_typeof(payload->'thread_root') = 'string' AND jsonb_typeof(payload->'answer_id') = 'string'), "
                     + $"q AS MATERIALIZED (SELECT {columns} FROM {docs} d WHERE d.index_version = @v AND d.kind = '{QuestionKind}'{filter} AND NOT EXISTS (SELECT 1 FROM res WHERE res.root = d.post_id)), "
-                    + "u AS MATERIALIZED (SELECT * FROM q d WHERE NOT (d.digest IN (SELECT digest FROM nd)))";
+                    + $"u AS MATERIALIZED (SELECT d.*, {Answered(events, "d")} AS ans FROM q d WHERE NOT (d.digest IN (SELECT digest FROM nd)))";
                 var counts =
-                    $"{common} SELECT count(*) FILTER (WHERE author = @reader)::bigint, count(*) FILTER (WHERE author <> @reader AND post_id = ANY(@answered))::bigint, count(*) FILTER (WHERE author <> @reader AND NOT (post_id = ANY(@answered)))::bigint, "
+                    $"{common} SELECT count(*) FILTER (WHERE author = @reader)::bigint, count(*) FILTER (WHERE author <> @reader AND ans)::bigint, count(*) FILTER (WHERE author <> @reader AND NOT ans)::bigint, "
                     + "NULL::bigint, NULL::text, NULL::text, NULL::text, NULL::text, NULL::text, NULL::text[] FROM u "
-                    + $"UNION ALL (SELECT NULL, NULL, NULL, seq, post_id, digest, board, kind, author, tags_folded FROM u WHERE author <> @reader AND NOT (post_id = ANY(@answered)) AND seq > @after ORDER BY seq LIMIT @lim);";
-                var named = $"{common} SELECT seq, post_id, digest, board, kind, author, tags_folded, false FROM q d WHERE {isNamed} ORDER BY seq;";
+                    + $"UNION ALL (SELECT NULL, NULL, NULL, seq, post_id, digest, board, kind, author, tags_folded FROM u WHERE author <> @reader AND NOT ans AND seq > @after ORDER BY seq LIMIT @lim);";
+                var named = $"{common} SELECT seq, post_id, digest, board, kind, author, tags_folded, {Answered(events, "d")} FROM q d WHERE {isNamed} ORDER BY seq;";
                 return (counts, named, parameters);
             }
 
@@ -249,6 +248,13 @@ internal static class PostgresDocsReader
                 throw new ArgumentOutOfRangeException(nameof(request), request.Aggregate, "Not an aggregate docs request this build names");
         }
     }
+
+    /// <summary>
+    /// Whether the reader has an answer to the question the row <paramref name="q"/> is (errata G94, B5.3): an anti-join over the reader's own answers by their parent, by <c>events_post_answer_parent</c> (md5 of the answer's author and of its
+    /// parent, db/0011) with both equalities as the recheck. A revision of an answer is not an answer; a withheld answer is still an answer. What it reads is the answers to this one question, and nothing grows with the reader's answers.
+    /// </summary>
+    private static string Answered(string events, string q) =>
+        $"EXISTS (SELECT 1 FROM {events} a WHERE a.seq > 0 AND a.event_type = 'post.accepted' AND a.payload->>'kind' = 'answer' AND a.payload->>'parent' IS NOT NULL AND md5(a.actor_id) = md5(@reader) AND md5(a.payload->>'parent') = md5({q}.post_id) AND a.actor_id = @reader AND a.payload->>'parent' = {q}.post_id)";
 
     private const string AcceptanceEventType = "answer.accepted";
     private const string QuestionKind = "question";
@@ -332,7 +338,7 @@ internal static class PostgresDocsReader
         }
 
         page.Sort((a, b) => a.Doc.Seq.CompareTo(b.Doc.Seq));
-        return new DocsResult([.. page], [.. named], false, new InboxTallyResult(own, answered, open));
+        return new DocsResult([.. page], [.. named], false, new InboxTallyResult(own, answered, open, seen.ToImmutable()));
     }
 
     private static NpgsqlParameter Clone(NpgsqlParameter parameter) => new(parameter.ParameterName, parameter.NpgsqlDbType) { Value = parameter.Value };

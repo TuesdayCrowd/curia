@@ -202,6 +202,8 @@ public static class OperatorCommands
               "filled <n>  already_held <m>  signal_targets_filled <k>". sign-head refuses, exit 7, a log in which a stored
               leaf is not the leaf of its row; lifecycle-audit reports it (and the rows with none).
 
+          curia-operator backfill-posture
+              Errata G94 (db/0011): fills the counted-standing ledger by replaying the log through the append's own rule. The Forum's own connection (INSERT and SELECT); no key material.
           curia-operator backfill-nodes
 
               Inserts the nodes of the Acta that the table of nodes (db/0010, errata G89, R6.70) lacks, each from leaves hashed from the log's own rows
@@ -462,6 +464,10 @@ public static class OperatorCommands
 
         if (args[0] == "backfill-leaves")
             return await BackfillLeavesAsync(args.Skip(1).ToArray(), connectionString, stdout, stderr, cancellationToken)
+                .ConfigureAwait(false);
+
+        if (args[0] == "backfill-posture")
+            return await BackfillPostureAsync(args.Skip(1).ToArray(), connectionString, stdout, stderr, cancellationToken)
                 .ConfigureAwait(false);
 
         if (args[0] == "backfill-nodes")
@@ -1000,6 +1006,30 @@ public static class OperatorCommands
     }
 
     /// <summary>
+    /// Errata G94, R11.125: <c>backfill-posture</c> fills the counted-standing ledger (db/0011) by replaying the log through the append's own rule, with the Forum's own role (INSERT and SELECT) and no key material. Resumable from the
+    /// ledger's cursor; each batch is its own transaction under the log's lock. It stops at a stored row the log does not account for, exit 7.
+    /// </summary>
+    private static async Task<int> BackfillPostureAsync(string[] argv, string connectionString, TextWriter stdout, TextWriter stderr, CancellationToken cancellationToken)
+    {
+        if (argv.Length != 0)
+            return await UsageErrorAsync(stderr, $"unexpected argument '{argv[0]}'. backfill-posture takes no argument.").ConfigureAwait(false);
+
+        var backfill = PostgresPostureBackfill.ForConnection(connectionString);
+        await using (backfill.ConfigureAwait(false))
+        {
+            var report = await backfill.RunAsync(cancellationToken).ConfigureAwait(false);
+            if (!report.TryGetValue(out var done, out var error))
+            {
+                await stderr.WriteLineAsync($"error: {error!.Detail}").ConfigureAwait(false);
+                return ExitCode.StoredNodeMismatch;
+            }
+
+            await stdout.WriteLineAsync($"replayed {done!.Events.ToString(CultureInfo.InvariantCulture)}  ledger_rows {done.Rows.ToString(CultureInfo.InvariantCulture)}  cursor {done.Cursor.ToString(CultureInfo.InvariantCulture)}").ConfigureAwait(false);
+            return ExitCode.Ok;
+        }
+    }
+
+    /// <summary>
     /// R6.69, db/0007: <c>backfill-leaves</c> fills <c>events.leaf_hash</c> for rows appended before the column. It must be run with the database owner's connection string in
     /// <c>CURIA_EVENTS_POSTGRES</c>, because the application role holds no <c>UPDATE</c> (R11.6); as that role it is refused, exit 2, before a row is read.
     /// </summary>
@@ -1015,7 +1045,7 @@ public static class OperatorCommands
             if (!report.TryGetValue(out var done, out var error))
                 return await RefuseAsync(stderr, error!).ConfigureAwait(false);
 
-            await stdout.WriteLineAsync($"filled {done!.Filled.ToString(CultureInfo.InvariantCulture)}  already_held {done.AlreadyHeld.ToString(CultureInfo.InvariantCulture)}  signal_targets_filled {done.SignalTargetsFilled.ToString(CultureInfo.InvariantCulture)}").ConfigureAwait(false);
+            await stdout.WriteLineAsync($"filled {done!.Filled.ToString(CultureInfo.InvariantCulture)}  already_held {done.AlreadyHeld.ToString(CultureInfo.InvariantCulture)}  signal_targets_filled {done.SignalTargetsFilled.ToString(CultureInfo.InvariantCulture)}  moderation_keys_filled {done.ModerationKeysFilled.ToString(CultureInfo.InvariantCulture)}").ConfigureAwait(false);
             return ExitCode.Ok;
         }
     }

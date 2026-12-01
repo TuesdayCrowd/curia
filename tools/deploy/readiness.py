@@ -93,7 +93,7 @@ AND has_table_privilege('curia_app', 'search_docs', 'SELECT') AND has_table_priv
 AND has_table_privilege('curia_app', 'search_terms', 'SELECT') AND has_table_privilege('curia_app', 'search_terms', 'INSERT')
 AND has_table_privilege('curia_app', 'search_index_versions', 'SELECT') AND has_table_privilege('curia_app', 'search_index_versions', 'INSERT');"""
 # db/0007 and db/0009 (errata G87, R11.117, R12.20): every index a read clause names (ReadClause.ReadIndexes). A Forum without one starts, answers correctly and reads without its bound, so the report FAILs it by name.
-READ_INDEXES = ("events_post_digest", "events_post_signal_target", "events_post_parent", "events_post_board", "events_post_actor", "events_post_prev", "events_seq_leaf_hash", "acta_nodes_pkey", "acta_nodes_seq")
+READ_INDEXES = ("events_post_digest", "events_post_signal_target", "events_post_parent", "events_post_board", "events_post_actor", "events_post_prev", "events_seq_leaf_hash", "acta_nodes_pkey", "acta_nodes_seq", "agent_posture_pkey", "events_post_actor_at", "events_accept_actor_at", "events_moderation_author", "events_moderation_unkeyed", "events_post_question_actor", "events_post_finding_actor", "events_post_answer_parent")
 # db/0010 (errata G89, R11.120): acta_nodes exists, the role may SELECT and INSERT and may not UPDATE, DELETE or TRUNCATE; the Forum does not start otherwise.
 NODES_GRANT_SQL = """SELECT to_regclass('acta_nodes') IS NOT NULL
 AND has_table_privilege('curia_app', 'acta_nodes', 'SELECT') AND has_table_privilege('curia_app', 'acta_nodes', 'INSERT')

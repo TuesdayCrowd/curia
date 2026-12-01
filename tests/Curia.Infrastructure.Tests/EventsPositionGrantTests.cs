@@ -113,7 +113,8 @@ public sealed class EventsPositionGrantTests(PostgresDatabaseFixture fixture)
         var path = Path.Combine(RepoRoot(), "db", MigrationFile);
         Assert.True(File.Exists(path), $"db/{MigrationFile} does not exist");
         var rendered = (await File.ReadAllTextAsync(path, Ct)).Replace(RolePlaceholder, fixture.RoleName, StringComparison.Ordinal)
-            + "\n" + (await File.ReadAllTextAsync(Path.Combine(RepoRoot(), "db", "0007_store_leaf_hashes.sql"), Ct)).Replace(RolePlaceholder, fixture.RoleName, StringComparison.Ordinal);
+            + "\n" + (await File.ReadAllTextAsync(Path.Combine(RepoRoot(), "db", "0007_store_leaf_hashes.sql"), Ct)).Replace(RolePlaceholder, fixture.RoleName, StringComparison.Ordinal)
+            + "\n" + (await File.ReadAllTextAsync(Path.Combine(RepoRoot(), "db", "0011_count_standing.sql"), Ct)).Replace(RolePlaceholder, fixture.RoleName, StringComparison.Ordinal);
         var before = await ReadGrantsAsync("public.events");
 
         for (var i = 0; i < 2; i++)
@@ -276,7 +277,7 @@ public sealed class EventsPositionGrantTests(PostgresDatabaseFixture fixture)
     }
 
     /// <summary>The columns of db/0006's grant and the two db/0007 adds (R6.69, R11.6 (add.)), in the catalogue's order.</summary>
-    private static string[] WithTheLeafColumn(string[] errataColumns) => [.. errataColumns.Append("leaf_hash").Append("signal_target").Order(StringComparer.Ordinal)];
+    private static string[] WithTheLeafColumn(string[] errataColumns) => [.. errataColumns.Append("leaf_hash").Append("signal_target").Append("moderated_author_md5").Order(StringComparer.Ordinal)];
 
     /// <summary>The SQL of the fenced block between <c>&lt;!-- name --&gt;</c> and <c>&lt;!-- /name --&gt;</c>, with the fence and any shell prompt removed.</summary>
     private static string ReadmeBlock(string readme, string name)

@@ -57,6 +57,9 @@ public static class SchemaMigrations
     /// <summary>db/0010: the Acta's complete subtrees, one row each, written by the append in its own transaction (<c>acta_nodes</c>; errata G89, R6.70, R11.120).</summary>
     public const string StoredActaNodesFile = "0010_store_acta_nodes.sql";
 
+    /// <summary>db/0011: an agent's standing counted (<c>agent_posture</c> and its cursor, <c>events.moderated_author_md5</c> and the lookups the decision reads by; errata G94, R11.125).</summary>
+    public const string CountedStandingFile = "0011_count_standing.sql";
+
     /// <summary>
     /// Every migration file in <c>db/</c>, in the order it must be applied. The names are the
     /// checked-in file names, so a reader comparing this list against a directory listing can
@@ -74,6 +77,7 @@ public static class SchemaMigrations
         SearchIndexFile,
         PostIndexesFile,
         StoredActaNodesFile,
+        CountedStandingFile,
     ];
 
     /// <summary>

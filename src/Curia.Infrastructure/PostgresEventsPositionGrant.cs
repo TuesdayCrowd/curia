@@ -52,7 +52,7 @@ public sealed class PostgresEventsPositionGrant : IEventsPositionGrant
             // Each column is looked up first and its privilege asked only where it exists: has_column_privilege raises on a column that is not there, and "not there" is the answer.
             // Both columns db/0007 adds are written by every append (the leaf, and the signal target of a vote or verification, R11.6 (add.)).
             await using var command = new NpgsqlCommand(
-                "SELECT " + Writable("leaf_hash") + " AND " + Writable("signal_target") + ";",
+                "SELECT " + Writable("leaf_hash") + " AND " + Writable("signal_target") + " AND " + Writable("moderated_author_md5") + ";",
                 connection);
             command.Parameters.AddWithValue("table", _qualifiedTable);
             return Result<bool>.Ok((bool)(await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false))!);

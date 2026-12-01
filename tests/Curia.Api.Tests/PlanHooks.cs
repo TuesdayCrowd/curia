@@ -28,6 +28,11 @@ internal static class PlanKinds
     internal static PlanKind Of(ReadPlan plan)
     {
         var clauses = plan.Stages[0]([]);
+
+        // Errata G94 (B5.1, B5.2): an agent's own read (its posture) now carries the digest clause of the submission, so that "already recorded" and "revises its own post" are answered by key. It is the author's read and
+        // not the checks' (SubmitRead's) or the near-duplicate check's, and it is told by the ledger clause only that read has.
+        if (clauses.Any(c => c.AsPayload() is { Member: ReadClause.PayloadMember.Ledger })) return PlanKind.Other;
+
         var digest = clauses.Any(c => c.Match(_ => false, () => false, _ => false, _ => false, (member, _) => member == ReadClause.PayloadMember.Digest, _ => false, () => false, _ => false, _ => false, () => false, _ => false, _ => false, () => false, (_, _, _) => false, _ => false));
         if (!digest) return PlanKind.Other;
 

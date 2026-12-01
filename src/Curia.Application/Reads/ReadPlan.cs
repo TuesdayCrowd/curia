@@ -82,6 +82,35 @@ public abstract class ReadClause
     public static ReadClause PostsWithPrev(IEnumerable<string> digests) => new PayloadClause(PayloadMember.Prev, [.. digests.Distinct(StringComparer.Ordinal)]);
 
     /// <summary>
+    /// The counted standing of <paramref name="actor"/> (errata G94, R11.125): the latest row of <c>agent_posture</c> (<c>(agent_id, seq)</c> descending, index-only), or the fact that the ledger does not cover the log
+    /// (<see cref="PostureResult.Covered"/>), in which case the read is made by the whole-log fold's own clauses. No event row is returned: the counts are of unsigned facts only, and nothing a moderation record decides is stored.
+    /// </summary>
+    public static ReadClause PostureLedger(string actor) => new PayloadClause(PayloadMember.Ledger, [actor]);
+
+    /// <summary>
+    /// The stored instants of the posts <paramref name="actor"/> authored later than <paramref name="since"/> (R7.15; <c>events_post_actor_at</c>, md5 of the actor with an equality recheck): the instants only, no payload is read.
+    /// <paramref name="since"/> is the read's own <c>now - Window</c>; the count the budget makes over the result stays strict (<see cref="Curia.Application.Budget.BudgetReadout.CountIn"/>).
+    /// </summary>
+    public static ReadClause PostsSince(string actor, DateTimeOffset since) => new PayloadClause(PayloadMember.PostWindow, [actor, since.UtcTicks.ToString(System.Globalization.CultureInfo.InvariantCulture)]);
+
+    /// <summary>The stored instants of the acceptances <paramref name="actor"/> recorded later than <paramref name="since"/> (R7.26; <c>events_accept_actor_at</c>): the instants only.</summary>
+    public static ReadClause AcceptsSince(string actor, DateTimeOffset since) => new PayloadClause(PayloadMember.AcceptWindow, [actor, since.UtcTicks.ToString(System.Globalization.CultureInfo.InvariantCulture)]);
+
+    /// <summary>
+    /// The moderation records of the posts <paramref name="actor"/> authored, and the records no key was written for: <c>moderation.applied</c> rows whose <c>moderated_author_md5</c> is the database's md5 of the actor, or is NULL
+    /// (<c>events_moderation_author</c> and <c>events_moderation_unkeyed</c>; errata G94, Q-E). The key is derived at append from the root row of the stream the record lands in, never from the record's own words, so the clause reads
+    /// O(the actor's moderated posts) and no other keyed author's record. A NULL is read and decided by its stream (a record from before db/0011 or of a stream with no root), so the read is exact whether or not the column was backfilled.
+    /// The caller decides only the streams whose root row is the actor's.
+    /// </summary>
+    public static ReadClause ModeratedPostsBy(string actor) => new PayloadClause(PayloadMember.ModeratedAuthor, [actor]);
+
+    /// <summary>The first <paramref name="limit"/> questions <paramref name="actor"/> asked, in <c>seq</c> order (<c>events_post_question_actor</c>): what the first three clean questions are walked from.</summary>
+    public static ReadClause QuestionsBy(string actor, int limit) => new PayloadClause(PayloadMember.QuestionAuthor, [actor, limit.ToString(System.Globalization.CultureInfo.InvariantCulture)]);
+
+    /// <summary>The findings <paramref name="actor"/> authored (<c>events_post_finding_actor</c>): the arm R7.19's verified-findings count reads from.</summary>
+    public static ReadClause FindingsBy(string actor) => new PayloadClause(PayloadMember.FindingAuthor, [actor]);
+
+    /// <summary>
     /// Every <c>moderation.applied</c> row (<c>(event_type, seq)</c>): the moderation records of the log, whose aggregate ids are the posts a moderation record names, honoured or not (the verifier decides which; the clause
     /// does not). <b>Its cost is the number of moderation records, human-bounded until item 294 gives an automated arm a key (errata G87, sixth part, non-property (d)).</b>
     /// </summary>
@@ -120,8 +149,8 @@ public abstract class ReadClause
     /// The inbox's questions (errata G87, seventh part, R9.84, R11.122): the docs of kind <c>question</c> under <paramref name="board"/> and <paramref name="tagKeys"/> that no acceptance resolves, counted as the reader's own, the ones it answered and
     /// the open ones, with the first <paramref name="limit"/> open ones after <paramref name="after"/> (unnamed) and every named one. See <see cref="InboxTallyRequest"/>.
     /// </summary>
-    public static ReadClause InboxDocs(SearchIndexRules rules, string? board, ImmutableArray<string> tagKeys, string reader, ImmutableArray<string> answered, long after, int limit) =>
-        new DocsClause(new DocsRequest(new DocFilter(board, [], tagKeys, null), null, Ranked: false, Digests: null, Bound: null, PlainLimit: null, rules, new InboxTallyRequest(reader, answered, after, limit)));
+    public static ReadClause InboxDocs(SearchIndexRules rules, string? board, ImmutableArray<string> tagKeys, string reader, long after, int limit) =>
+        new DocsClause(new DocsRequest(new DocFilter(board, [], tagKeys, null), null, Ranked: false, Digests: null, Bound: null, PlainLimit: null, rules, new InboxTallyRequest(reader, after, limit)));
 
     /// <summary>
     /// A board's page (errata G92, R9.85, R11.113 (rev. 6)): the discussion docs of <paramref name="board"/>, exactly as written, with <c>seq</c> at most <paramref name="bound"/>: the first <paramref name="limit"/> + 1 unnamed docs after
@@ -132,6 +161,19 @@ public abstract class ReadClause
 
     /// <summary>The request of a docs clause (<see cref="ScoredDocs"/>, <see cref="IndexedDocs"/>), or null for any other clause.</summary>
     public DocsRequest? AsDocs() => Match<DocsRequest?>(_ => null, () => null, _ => null, _ => null, (_, _) => null, _ => null, () => null, _ => null, _ => null, () => null, _ => null, _ => null, () => null, (_, _, _) => null, request => request);
+
+    /// <summary>The member and values of a payload clause, or null for any other clause.</summary>
+    public (PayloadMember Member, IReadOnlyList<string> Values)? AsPayload() => Match<(PayloadMember, IReadOnlyList<string>)?>(_ => null, () => null, _ => null, _ => null, (member, values) => (member, values), _ => null, () => null, _ => null, _ => null, () => null, _ => null, _ => null, () => null, (_, _, _) => null, _ => null);
+
+    /// <summary>True for the members whose answer is not (only) event rows: the ledger and the two windows (<see cref="PostureResult"/>).</summary>
+    public static bool IsPostureSide(PayloadMember member) => member is PayloadMember.Ledger or PayloadMember.PostWindow or PayloadMember.AcceptWindow;
+
+    /// <summary>The bound a window clause's second value names.</summary>
+    public static DateTimeOffset SinceOf(IReadOnlyList<string> values)
+    {
+        ArgumentNullException.ThrowIfNull(values);
+        return new DateTimeOffset(long.Parse(values[1], System.Globalization.CultureInfo.InvariantCulture), TimeSpan.Zero);
+    }
 
     /// <summary>The one way to read a clause: every case, so a new one breaks every caller.</summary>
     public abstract T Match<T>(
@@ -166,6 +208,24 @@ public abstract class ReadClause
 
         /// <summary><c>md5(payload-&gt;&gt;'prev')</c> of a <c>post.accepted</c> row, rechecked by equality: <c>events_post_prev</c> (db/0009).</summary>
         Prev,
+
+        /// <summary>The latest <c>agent_posture</c> row of an actor (db/0011): <see cref="PostureLedger"/>.</summary>
+        Ledger,
+
+        /// <summary>The instants of an actor's posts after a bound: <c>events_post_actor_at</c> (db/0011).</summary>
+        PostWindow,
+
+        /// <summary>The instants of an actor's acceptances after a bound: <c>events_accept_actor_at</c> (db/0011).</summary>
+        AcceptWindow,
+
+        /// <summary>The moderation records keyed to an actor's posts and the unkeyed ones: <c>events_moderation_author</c>, <c>events_moderation_unkeyed</c> (db/0011).</summary>
+        ModeratedAuthor,
+
+        /// <summary>The first questions of an actor: <c>events_post_question_actor</c> (db/0011).</summary>
+        QuestionAuthor,
+
+        /// <summary>The findings of an actor: <c>events_post_finding_actor</c> (db/0011).</summary>
+        FindingAuthor,
     }
 
     /// <summary>The index each payload member is served by, by name.</summary>
@@ -176,6 +236,12 @@ public abstract class ReadClause
         PayloadMember.Parent => "events_post_parent",
         PayloadMember.Board => "events_post_board",
         PayloadMember.Prev => PrevIndex,
+        PayloadMember.Ledger => LedgerIndex,
+        PayloadMember.PostWindow => "events_post_actor_at",
+        PayloadMember.AcceptWindow => "events_accept_actor_at",
+        PayloadMember.ModeratedAuthor => "events_moderation_author",
+        PayloadMember.QuestionAuthor => "events_post_question_actor",
+        PayloadMember.FindingAuthor => "events_post_finding_actor",
         _ => throw new ArgumentOutOfRangeException(nameof(member), member, "Not a payload member"),
     };
 
@@ -194,10 +260,21 @@ public abstract class ReadClause
     /// <summary>The index that serves the <c>prev</c> edge of <see cref="ThreadOf"/> (db/0009): over <c>md5(payload-&gt;&gt;'prev')</c> of a <c>post.accepted</c> row, which the append writes beside <c>parent</c> from the signed envelope; the query rechecks equality.</summary>
     public const string PrevIndex = "events_post_prev";
 
+    /// <summary>The primary key of <c>agent_posture</c> (db/0011), which serves the latest row of an agent index-only (errata G94, R11.125).</summary>
+    public const string LedgerIndex = "agent_posture_pkey";
+
+    /// <summary>The partial index of the moderation records no author key was written for (db/0011): normally empty, read by every decision about an agent so that a decision is exact before the backfill.</summary>
+    public const string ModerationUnkeyedIndex = "events_moderation_unkeyed";
+
+    /// <summary>The index of the inbox's anti-join (db/0011): an agent's answers by their parent (errata G94).</summary>
+    public const string AnswerParentIndex = "events_post_answer_parent";
+
     /// <summary>Every index a read clause names, by name: what the Forum says at start it does not find (R11.117) and readiness fails (R12.20).</summary>
     public static IReadOnlyList<string> ReadIndexes { get; } =
     [
         IndexOf(PayloadMember.Digest), IndexOf(PayloadMember.SignalTarget), IndexOf(PayloadMember.Parent), IndexOf(PayloadMember.Board), ActorIndex, PrevIndex, LeafIndex, NodeIndex, NodeSeqIndex,
+        IndexOf(PayloadMember.Ledger), IndexOf(PayloadMember.PostWindow), IndexOf(PayloadMember.AcceptWindow), IndexOf(PayloadMember.ModeratedAuthor), ModerationUnkeyedIndex,
+        IndexOf(PayloadMember.QuestionAuthor), IndexOf(PayloadMember.FindingAuthor), AnswerParentIndex,
     ];
 
     private sealed class AggregatesClause(ImmutableArray<string> ids) : ReadClause

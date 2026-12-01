@@ -64,6 +64,20 @@ internal static class PostgresPlanReader
                     // R11.6 (add.): the column the append wrote from the signed envelope, never SQL over the canonical text; the partial index's predicate is implied by the equality.
                     $"{select}event_type = '{PostProjector.PostAcceptedType}' AND signal_target = ANY(@p);",
                     Array("p", values)),
+
+                // db/0011 (errata G94): the moderation records keyed to the actor's posts by the database's own md5 of the stream root's author (written at append), and the ones no key was written for.
+                // The key is md5 text of 32 bytes, so no equality recheck exists to make here: the caller decides only the streams whose root row is the actor's, and a collision costs a stream read and never a decision.
+                ReadClause.PayloadMember.ModeratedAuthor => (
+                    $"{select}event_type = '{FlagProjector.ModerationAppliedType}' AND (moderated_author_md5 = md5((@p)[1]) OR moderated_author_md5 IS NULL);",
+                    Array("p", Storable(values))),
+                ReadClause.PayloadMember.FindingAuthor => (
+                    $"{select}event_type = '{PostProjector.PostAcceptedType}' AND payload->>'kind' = 'finding' AND md5(actor_id) = md5((@p)[1]) AND actor_id = (@p)[1];",
+                    Array("p", Storable(values))),
+                ReadClause.PayloadMember.QuestionAuthor => (
+                    $"{select}event_type = '{PostProjector.PostAcceptedType}' AND payload->>'kind' = 'question' AND md5(actor_id) = md5((@p)[1]) AND actor_id = (@p)[1] ORDER BY seq LIMIT {int.Parse(values[1], System.Globalization.CultureInfo.InvariantCulture).ToString(System.Globalization.CultureInfo.InvariantCulture)};",
+                    Array("p", Storable([values[0]]))),
+                ReadClause.PayloadMember.Ledger or ReadClause.PayloadMember.PostWindow or ReadClause.PayloadMember.AcceptWindow =>
+                    throw new InvalidOperationException("The ledger and the windows are answered by their own statements, not by a row statement."),
                 _ => throw new ArgumentOutOfRangeException(nameof(member), member, "Not a payload member"),
             },
             ids => ($"{select}event_id = ANY(@p);", Array("p", ids)),
@@ -166,6 +180,7 @@ internal static class PostgresPlanReader
             var chosen = new SortedDictionary<long, AppendedEvent>();
             var scope = new ScopeBuilder();
             var docs = new Dictionary<ReadClause, DocsResult>();
+            var postures = new Dictionary<ReadClause, PostureResult>();
             var prefix = table[..^".events".Length] + ".";
             string[]? subjects = null;
 
@@ -191,6 +206,12 @@ internal static class PostgresPlanReader
                         chosen[docRow.Seq.Value] = docRow;
                     }
 
+                    return;
+                }
+
+                if (clause.AsPayload() is { } side && ReadClause.IsPostureSide(side.Member))
+                {
+                    postures[clause] = await RunPostureSideAsync(connection, transaction, table, prefix, side.Member, side.Values, highWater, cancellationToken).ConfigureAwait(false);
                     return;
                 }
 
@@ -390,7 +411,7 @@ internal static class PostgresPlanReader
             {
                 var plain = await Positioned(chosen.Values, connection, transaction, table, cancellationToken).ConfigureAwait(false);
                 await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
-                return new LogSlice(plain, snapshotEnd, scope.Build(chosen.Values), null, docs, newest: EventSequence.From(newestSeq).Match(v => v, e => throw new InvalidOperationException($"Corrupt events.seq: {e.Title}")));
+                return new LogSlice(plain, snapshotEnd, scope.Build(chosen.Values), null, docs, newest: EventSequence.From(newestSeq).Match(v => v, e => throw new InvalidOperationException($"Corrupt events.seq: {e.Title}")), postures: postures);
             }
 
             await EnsureRanksAsync().ConfigureAwait(false);
@@ -581,12 +602,59 @@ internal static class PostgresPlanReader
         return [.. rows.Select(r => new PositionedEvent(index[r.Seq.Value], r))];
     }
 
+
+    /// <summary>
+    /// The ledger and the windows (errata G94, R11.125), each by one statement in the plan's own transaction. The ledger covers the log when the greatest cursor seq is the snapshot's greatest <c>seq</c> (both empty also covers); it is
+    /// then the agent's latest row by the primary key (index-only). A window is the stored instants of the actor's rows after the bound, by the actor-and-instant index, with md5 of the actor and an equality recheck; no payload is read.
+    /// </summary>
+    [SuppressMessage("Security", "CA2100:Review SQL queries for security vulnerabilities", Justification = "The only interpolated text is the schema prefix computed once from the store's constructor and constants of this file; every value is a bound parameter.")]
+    [SuppressMessage("Reliability", "CA2007:Consider calling ConfigureAwait on the awaited task", Justification = "`await using`'s compiler-generated DisposeAsync awaits have no call site to attach one to.")]
+    private static async Task<PostureResult> RunPostureSideAsync(
+        NpgsqlConnection connection, NpgsqlTransaction transaction, string table, string prefix, ReadClause.PayloadMember member, IReadOnlyList<string> values, long highWater, CancellationToken cancellationToken)
+    {
+        var actor = values[0];
+        if (Storable([actor]).Length == 0)
+        {
+            // An identifier no row can hold has no row: the answer is the empty one, and the ledger (which covers the log for it) says so.
+            return member == ReadClause.PayloadMember.Ledger ? new PostureResult(true) : new PostureResult(true, Instants: []);
+        }
+
+        if (member == ReadClause.PayloadMember.Ledger)
+        {
+            long? cursor;
+            await using (var cursorCommand = new NpgsqlCommand($"SELECT max(seq) FROM {prefix}agent_posture_cursor;", connection, transaction))
+            {
+                var scalar = await cursorCommand.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false);
+                cursor = scalar is long value ? value : null;
+            }
+
+            if ((cursor ?? 0) != highWater) return new PostureResult(false);
+
+            await using var latest = new NpgsqlCommand($"SELECT questions_asked, accepted_answers FROM {prefix}agent_posture WHERE agent_id = @a ORDER BY seq DESC LIMIT 1;", connection, transaction);
+            latest.Parameters.Add(new NpgsqlParameter("a", NpgsqlDbType.Text) { Value = actor });
+            await using var row = await latest.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+            return await row.ReadAsync(cancellationToken).ConfigureAwait(false) ? new PostureResult(true, row.GetInt32(0), row.GetInt32(1)) : new PostureResult(true);
+        }
+
+        var type = member == ReadClause.PayloadMember.PostWindow ? PostProjector.PostAcceptedType : AcceptanceProjector.AnswerAcceptedType;
+        await using var window = new NpgsqlCommand(
+            $"SELECT server_ts FROM {table} WHERE seq > 0 AND event_type = '{type}' AND md5(actor_id) = md5(@a) AND actor_id = @a AND server_ts > @since ORDER BY server_ts;", connection, transaction);
+        window.Parameters.Add(new NpgsqlParameter("a", NpgsqlDbType.Text) { Value = actor });
+        window.Parameters.Add(new NpgsqlParameter("since", NpgsqlDbType.TimestampTz) { Value = ReadClause.SinceOf(values) });
+        var instants = ImmutableArray.CreateBuilder<DateTimeOffset>();
+        await using var instantsRead = await window.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        while (await instantsRead.ReadAsync(cancellationToken).ConfigureAwait(false))
+            instants.Add(await instantsRead.GetFieldValueAsync<DateTimeOffset>(0, cancellationToken).ConfigureAwait(false));
+
+        return new PostureResult(true, Instants: instants.ToImmutable());
+    }
+
     private static bool IsEmpty(ReadClause clause) => clause.Match(
         ids => ids.Count == 0,
         () => false,
         actors => actors.Count == 0,
         _ => false,
-        (member, values) => member is ReadClause.PayloadMember.Parent or ReadClause.PayloadMember.Board or ReadClause.PayloadMember.Prev ? Storable(values).Length == 0 : values.Count == 0,
+        (member, values) => member is ReadClause.PayloadMember.Parent or ReadClause.PayloadMember.Board or ReadClause.PayloadMember.Prev or ReadClause.PayloadMember.ModeratedAuthor or ReadClause.PayloadMember.QuestionAuthor or ReadClause.PayloadMember.FindingAuthor ? Storable(values.Take(1)).Length == 0 : values.Count == 0,
         ids => ids.Count == 0,
         () => false,
         _ => false,

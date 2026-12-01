@@ -16,8 +16,9 @@ public readonly record struct PositionedEvent(long LogIndex, AppendedEvent Event
 /// </summary>
 public sealed class LogSlice
 {
-    public LogSlice(IReadOnlyList<PositionedEvent> rows, EventSequence highWater, ReadScope scope, LeafRead? leaves = null, IReadOnlyDictionary<ReadClause, DocsResult>? docs = null, ActaProofs? proofs = null, ActaReadReport? report = null, EventSequence? newest = null, ActaRouteResult? route = null)
+    public LogSlice(IReadOnlyList<PositionedEvent> rows, EventSequence highWater, ReadScope scope, LeafRead? leaves = null, IReadOnlyDictionary<ReadClause, DocsResult>? docs = null, ActaProofs? proofs = null, ActaReadReport? report = null, EventSequence? newest = null, ActaRouteResult? route = null, IReadOnlyDictionary<ReadClause, PostureResult>? postures = null)
     {
+        _postures = postures ?? new Dictionary<ReadClause, PostureResult>();
         Route = route;
         Newest = newest ?? highWater;
         Proofs = proofs;
@@ -33,6 +34,14 @@ public sealed class LogSlice
     }
 
     private readonly IReadOnlyDictionary<ReadClause, DocsResult> _docs;
+    private readonly IReadOnlyDictionary<ReadClause, PostureResult> _postures;
+
+    /// <summary>What the counted-standing clause <paramref name="clause"/> (the ledger or a window) returned in this read; a clause this read did not run throws <see cref="OutOfScopeException"/>, never an empty answer.</summary>
+    public PostureResult PostureOf(ReadClause clause) =>
+        _postures.TryGetValue(clause, out var result) ? result : throw new OutOfScopeException("a posture clause this read did not run");
+
+    /// <summary>The results of the counted-standing clauses of this read, by clause.</summary>
+    public IReadOnlyDictionary<ReadClause, PostureResult> Postures => _postures;
 
     /// <summary>What the docs clause <paramref name="clause"/> returned in this read; a clause this read did not run throws <see cref="OutOfScopeException"/>, never an empty answer.</summary>
     public DocsResult DocsOf(ReadClause clause) =>
@@ -70,6 +79,20 @@ public sealed class LogSlice
 }
 
 /// <summary>
+/// What a counted-standing clause returned that is not an event row (errata G94, R11.125): the ledger's latest row, or the stored instants of a window. <paramref name="Covered"/> is false when the ledger does not cover
+/// the log (the cursor is not the greatest <c>seq</c>): the counts are then not stated, and the read is made by the whole-log fold's clauses. A window's instants are read from the events themselves, so they are always stated.
+/// </summary>
+/// <param name="Covered">The ledger covers the log in the read's snapshot; always true for a window.</param>
+/// <param name="QuestionsAsked">The agent's questions asked, from the ledger's latest row (0 for an agent with no row).</param>
+/// <param name="AcceptedAnswers">The agent's accepted answers, from the ledger's latest row.</param>
+/// <param name="Instants">The stored instants of a window, ascending.</param>
+public sealed record PostureResult(bool Covered, int QuestionsAsked = 0, int AcceptedAnswers = 0, ImmutableArray<DateTimeOffset> Instants = default)
+{
+    /// <summary>The instants of a window (empty when the result is a ledger row).</summary>
+    public ImmutableArray<DateTimeOffset> WindowInstants => Instants.IsDefault ? [] : Instants;
+}
+
+/// <summary>
 /// The leaf hash of every row of the log in one snapshot (errata G87, fifth part, R6.69 (rev.)), in <c>seq</c> order, so leaf <i>i</i> is the leaf of the row whose R6.47 index is <i>i</i>.
 /// <paramref name="Recomputed"/> counts the leaves hashed from a row because the column held none (a row from before db/0007) or held a value that is not the wire form; <paramref name="Unhashable"/> names the refusal
 /// when a row's leaf could not be computed (the whole-log fold fails the same way, and the tree is then served with no proof, never a short one).
@@ -95,6 +118,7 @@ public sealed class ReadScope : Curia.Application.Projections.ICorrectionCoverag
     private readonly HashSet<string> _boardDiscussion;
     private readonly HashSet<string> _correctionsOf;
     private readonly HashSet<string> _chainOf;
+    private readonly HashSet<string> _posture;
 
     internal ReadScope(
         HashSet<string> aggregates,
@@ -113,8 +137,10 @@ public sealed class ReadScope : Curia.Application.Projections.ICorrectionCoverag
         HashSet<string>? boardDiscussion = null,
         bool moderationSubjects = false,
         HashSet<string>? correctionsOf = null,
-        HashSet<string>? chainOf = null)
+        HashSet<string>? chainOf = null,
+        HashSet<string>? posture = null)
     {
+        _posture = posture ?? [];
         _correctionsOf = correctionsOf ?? [];
         _chainOf = chainOf ?? [];
         _prevs = prevs ?? [];
@@ -141,7 +167,7 @@ public sealed class ReadScope : Curia.Application.Projections.ICorrectionCoverag
 
         var added = new HashSet<string>(_aggregates, StringComparer.Ordinal);
         added.UnionWith(aggregates);
-        return new ReadScope(added, PublishedKeys, _postActors, _acceptanceActors, _digests, _signalTargets, _flagEvents, LegacyFlags, _parents, _boards, _threads, HeadsRead, _prevs, _boardDiscussion, ModerationSubjectsRead, _correctionsOf, _chainOf) { IsWhole = IsWhole };
+        return new ReadScope(added, PublishedKeys, _postActors, _acceptanceActors, _digests, _signalTargets, _flagEvents, LegacyFlags, _parents, _boards, _threads, HeadsRead, _prevs, _boardDiscussion, ModerationSubjectsRead, _correctionsOf, _chainOf, _posture) { IsWhole = IsWhole };
     }
 
     /// <summary>The scope of a whole read: everything.</summary>
@@ -202,6 +228,12 @@ public sealed class ReadScope : Curia.Application.Projections.ICorrectionCoverag
 
     /// <summary>Whether the correction chain of the post <paramref name="postId"/> back to its root (<see cref="ReadClause.ChainOf"/>) and its streams were read: a post named, and every hop the walk reached from one (a hop's chain is the rest of the walk).</summary>
     public bool CoversChainOf(string postId) => IsWhole || _chainOf.Contains(postId);
+
+    /// <summary>Whether the counted-standing clause <paramref name="member"/> was read for <paramref name="actor"/> (the moderation records keyed to the actor's posts, the questions walk, the findings).</summary>
+    public bool CoversPosture(ReadClause.PayloadMember member, string actor) => IsWhole || _posture.Contains(PostureKey(member, actor));
+
+    /// <summary>The key a posture clause is noted under.</summary>
+    internal static string PostureKey(ReadClause.PayloadMember member, string actor) => member.ToString() + "\u001f" + actor;
 
     /// <summary>Whether every <c>log.head</c> row was read.</summary>
     public bool CoversHeads => IsWhole || HeadsRead;

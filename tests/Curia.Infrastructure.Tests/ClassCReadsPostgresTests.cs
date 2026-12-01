@@ -128,7 +128,9 @@ public sealed class ClassCReadsPostgresTests(PostgresDatabaseFixture fixture)
                     Assert.Equal(t.AuthorSeen.Order(), u.AuthorSeen.Order());
                     break;
                 case InboxTallyResult i:
-                    Assert.Equal(i, a.Aggregate);
+                    var inbox = (InboxTallyResult)a.Aggregate!;
+                    Assert.Equal((i.Own, i.Answered, i.Open), (inbox.Own, inbox.Answered, inbox.Open));
+                    Assert.Equal(i.AnsweredNamedSeqs.Order(), inbox.AnsweredNamedSeqs.Order());
                     break;
                 case BoardPageResult:
                     Assert.IsType<BoardPageResult>(a.Aggregate);
@@ -149,13 +151,12 @@ public sealed class ClassCReadsPostgresTests(PostgresDatabaseFixture fixture)
                 await SameAsync(bound is { } b ? plan.AsOf(b) : plan, clause, $"boards {board} as of {bound}");
             }
 
-        var answered = ImmutableArray.Create(built.Roles["ib-answered-open"].Id, built.Roles["ib-answered-resolved"].Id);
         foreach (var board in new string?[] { null, "ib", "ibmany", "ibnamed", "ibtags", "nosuch" })
             foreach (var tag in new[] { Array.Empty<string>(), ["rust"], ["go"] })
                 foreach (var (after, limit) in new[] { (0L, 25), (0L, 3), (all[all.Count / 2].Seq.Value, 7) })
                 {
                     var tagKeys = tag.Select(t => SearchIndex.Key(rules.Fold.Fold(t))).ToImmutableArray();
-                    var clause = ReadClause.InboxDocs(rules, board, tagKeys, built.Reader, answered, after, limit);
+                    var clause = ReadClause.InboxDocs(rules, board, tagKeys, built.Reader, after, limit);
                     await SameAsync(ReadPlan.Of(ReadClause.Keys(), ReadClause.ModerationSubjects(), clause), clause, $"inbox {board} {string.Join('+', tag)} after {after} limit {limit}");
                 }
 
@@ -202,7 +203,7 @@ public sealed class ClassCReadsPostgresTests(PostgresDatabaseFixture fixture)
         var report = new List<string>();
 
         DocsRequest Boards(string? board) => ((DocsRequest)ReadClause.BoardTally(rules, board).AsDocs()!);
-        DocsRequest Inbox(string? board, ImmutableArray<string> tags) => ReadClause.InboxDocs(rules, board, tags, built.Reader, [built.Roles["ib-answered-open"].Id], 0, 25).AsDocs()!;
+        DocsRequest Inbox(string? board, ImmutableArray<string> tags) => ReadClause.InboxDocs(rules, board, tags, built.Reader, 0, 25).AsDocs()!;
 
         (string Name, DocsRequest Request, string[] Indexes, bool Log)[] statements =
         [
@@ -258,7 +259,7 @@ public sealed class ClassCReadsPostgresTests(PostgresDatabaseFixture fixture)
         var agent = Curia.Domain.Primitives.Boundary.AgentId.Parse(built.Reader).Match(v => v, e => throw new InvalidOperationException(e.Type));
         foreach (var (board, tags) in new (string?, string[])[] { (@long, []), (null, [@long]), ("ib", [@long]) })
         {
-            var read = await InboxRead.ReadAsync(store, ReadScene.Verifier, rules, agent, [@long], board, [.. tags], null, 25, Ct);
+            var read = await InboxRead.ReadAsync(store, ReadScene.Verifier, rules, agent, board, [.. tags], null, 25, Ct);
             Assert.Empty(read.Hits);
             Assert.Equal(0, read.Matching);
             Assert.Equal(board == @long ? ["board"] : [], read.Unmatched());

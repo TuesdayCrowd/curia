@@ -13,6 +13,7 @@ using Curia.Domain.Credentials;
 using Curia.Domain.Moderation;
 using Curia.Domain.Primitives;
 using Curia.Domain.Primitives.Boundary;
+using Curia.Infrastructure;
 using Curia.Infrastructure.Migrations;
 using Curia.Tests.Shared;
 using Microsoft.AspNetCore.Hosting;
@@ -164,6 +165,18 @@ public class ForumFixture : WebApplicationFactory<Program>, IAsyncLifetime
 
     /// <summary>The provisioned database, so a test can drive the operator tool against the same log the host serves from.</summary>
     internal string ConnectionString => _connectionString;
+
+    /// <summary>
+    /// Fills the counted-standing ledger over the shared database (errata G94): several tests of this suite insert rows by hand as the administrator, which the append never saw, and a ledger that does not cover the log is read by the
+    /// fold (exact, and one more plan a decision). A test that counts a request's plans covers it first, as the owner runs <c>backfill-posture</c> before a Forum is certified.
+    /// </summary>
+    internal async Task CoverLedgerAsync(CancellationToken cancellationToken)
+    {
+        await using var source = new NpgsqlDataSourceBuilder(_connectionString).Build();
+        await using var backfill = new PostgresPostureBackfill(source);
+        var report = await backfill.RunAsync(cancellationToken);
+        Assert.True(report.TryGetValue(out _, out var error), error?.Detail);
+    }
 
     /// <summary>
     /// The connection string the host itself connects with. Today's is the administrator's (<see cref="ConnectionString"/>), so the Api suite's hosts run as the

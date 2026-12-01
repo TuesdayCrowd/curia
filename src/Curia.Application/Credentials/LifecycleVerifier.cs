@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using Curia.Application.Ports;
 using Curia.Application.Projections;
 using Curia.Application.Reads;
 using Curia.Canon.Json;
@@ -236,6 +237,69 @@ public sealed class VerifiedLog
 
         return AgentStandingProjector.Fold(_honoured.Value.Events.ToArray()).GetValueOrDefault(agent.Value);
     }
+
+    /// <summary>
+    /// The standing Table 11's facts are folded from, for <paramref name="agent"/>, from the counted standing (errata G94, R11.125): the ledger's two counts of unsigned facts and the live pass over the agent's moderated posts.
+    /// <para><b>What is live.</b> The read holds the moderation records keyed to the agent's posts (and the unkeyed ones, normally none), the streams they land in and the agent's first questions. The streams whose root row is a post the
+    /// agent authored are decided whole, <b>signature included</b>, by the same function the whole-log fold calls (<see cref="ModerationOf"/>), so an unhonoured record, an automated moderator's, a restore that names the flag and a record that
+    /// names none are all decided as the fold decides them, on every decision (R4.43, R7.4: nothing is cached). <see cref="AgentStanding.UpheldFlags"/> is the number of those posts that are upheld; the clean questions are the
+    /// ledger's questions asked less the upheld questions among them; <see cref="AgentStanding.AcceptedAnswers"/> is the ledger's. <see cref="AgentStanding.ReachedT1At"/> is the fold's own loop (<see cref="AgentStandingProjector"/>),
+    /// fed the agent's honoured stream and its first three clean questions, whose counts it discards.</para>
+    /// <para>The ledger is cross-checked against the rows (a ledger that says three clean questions and a walk that finds fewer fails the read closed, never grants).</para>
+    /// </summary>
+    public AgentStanding? CountedStandingOf(AgentId agent, int questionsAsked, int acceptedAnswers)
+    {
+        ArgumentNullException.ThrowIfNull(agent);
+
+        var scope = SliceScope();
+        RequireAggregate(agent.Value);
+        if (!scope.CoversPosture(ReadClause.PayloadMember.ModeratedAuthor, agent.Value)) throw new OutOfScopeException("the moderation records of the agent's posts");
+        if (!scope.CoversPosture(ReadClause.PayloadMember.QuestionAuthor, agent.Value)) throw new OutOfScopeException("the agent's first questions");
+
+        // The posts the agent authored that a moderation record names: a record is honoured only in the stream of the post it names, so the stream's root row says whose the post is, never the record's own words.
+        var upheld = new HashSet<string>(StringComparer.Ordinal);
+        var upheldQuestions = 0;
+        var firstOfStream = new Dictionary<string, PositionedEvent>(StringComparer.Ordinal);
+        foreach (var row in _rows)
+            firstOfStream.TryAdd(row.Event.AggregateId.Value, row);
+
+        foreach (var aggregate in _rows.Where(r => r.Event.Event.Type.Value == FlagProjector.ModerationAppliedType).Select(r => r.Event.AggregateId.Value).Distinct(StringComparer.Ordinal))
+        {
+            RequireAggregate(aggregate);
+            var root = firstOfStream[aggregate].Event;
+            if (root.Event.Type.Value != PostProjector.PostAcceptedType || !string.Equals(PayloadText(root, "author"), agent.Value, StringComparison.Ordinal)) continue;
+            if (ModerationOf(aggregate) is not { HasUpheldFlag: true }) continue;
+
+            upheld.Add(aggregate);
+            if (string.Equals(PayloadText(root, "kind"), "question", StringComparison.Ordinal)) upheldQuestions++;
+        }
+
+        var clean = questionsAsked - upheldQuestions;
+        if (clean < 0) throw new LogUnreadableException(PostureLedgerDisagrees);
+
+        // The first three clean questions, by seq, from the rows the walk read; the ledger says whether there are three.
+        var firstClean = _rows
+            .Select(r => r.Event)
+            .Where(e => e.Event.Type.Value == PostProjector.PostAcceptedType
+                && string.Equals(PayloadText(e, "kind"), "question", StringComparison.Ordinal)
+                && string.Equals(PayloadText(e, "author"), agent.Value, StringComparison.Ordinal)
+                && PayloadText(e, "post_id") is { } postId && !upheld.Contains(postId))
+            .OrderBy(e => e.Seq.Value)
+            .Take(Curia.Domain.Authorization.TierPolicy.T1MinimumCleanQuestions)
+            .ToArray();
+        if (clean >= Curia.Domain.Authorization.TierPolicy.T1MinimumCleanQuestions && firstClean.Length < Curia.Domain.Authorization.TierPolicy.T1MinimumCleanQuestions) throw new LogUnreadableException(PostureLedgerDisagrees);
+
+        var fed = _honouredByAggregate.Value[agent.Value].Concat(firstClean).DistinctBy(e => e.Seq.Value).OrderBy(e => e.Seq.Value).ToArray();
+        if (AgentStandingProjector.FoldWith(fed, upheld, []).GetValueOrDefault(agent.Value) is not { } folded) return null;
+
+        return folded with { QuestionsWithoutUpheldFlags = clean, AcceptedAnswers = acceptedAnswers, UpheldFlags = upheld.Count };
+    }
+
+    /// <summary>The cause a read fails closed with when the ledger and the rows it was read with disagree (R7.31, R11.71's family): the ledger is wrong, not the log.</summary>
+    public const string PostureLedgerDisagrees = "curia/posture/ledger-disagrees";
+
+    private static string? PayloadText(AppendedEvent e, string name) =>
+        e.Event.Payload is JsonValue.Object o && o.Members.FirstOrDefault(m => m.Key == name).Value is JsonValue.String s ? s.Value : null;
 
     /// <summary>
     /// The moderation history of the post <paramref name="postId"/>, folded from the honoured events of its own stream (R10.60: a record is honoured only in the stream of the post it names); null when the stream

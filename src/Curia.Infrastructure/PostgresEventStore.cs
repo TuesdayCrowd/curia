@@ -279,6 +279,14 @@ public sealed class PostgresEventStore : IEventStore
         var frontier = await ActaNodeWriter.ReadFrontierAsync(connection, transaction, SqlIdentifier.Quote(_schema), cancellationToken).ConfigureAwait(false);
         if (!frontier.Covers) _diagnostics?.Report(ActaNodeNoticeKind.WriteSkipped, "not-covered");
 
+        // Errata G94, R11.125: whether the counted-standing ledger covers the log, read under the lock before the INSERT, and the key a moderation record is written with (the database's md5 of the root row's author). An uncovered log is appended to
+        // as it always was: a ledger row over a gap is a wrong total, and only `curia-operator backfill-posture` fills the table.
+        var quotedSchema = SqlIdentifier.Quote(_schema);
+        var ledgerCovers = await PostgresPostureLedger.CoversAsync(connection, transaction, quotedSchema, cancellationToken).ConfigureAwait(false);
+        var moderatedKey = events.Any(ev => ev.Type.Value == FlagProjector.ModerationAppliedType)
+            ? await PostgresPostureLedger.ModerationKeyAsync(connection, transaction, _qualifiedTable, aggregateId, events, cancellationToken).ConfigureAwait(false)
+            : null;
+
         // R6.69: the column holds microseconds, so the instant is cut to them here and the leaf below is of the value the column will hold; a leaf of a seventh digit the row cannot keep
         // would be a leaf no recomputation from the row reproduces.
         var serverTimestamp = ServerTimestamp.At(TruncatedToMicroseconds(_clock.GetUtcNow()));
@@ -297,7 +305,7 @@ public sealed class PostgresEventStore : IEventStore
         }
 
         var appended = new List<AppendedEvent>(events.Count);
-        await using (var insertCommand = BuildInsertCommand(_qualifiedTable, connection, transaction, aggregateId, serverTimestamp, events, payloads, leaves))
+        await using (var insertCommand = BuildInsertCommand(_qualifiedTable, connection, transaction, aggregateId, serverTimestamp, events, payloads, leaves, moderatedKey))
         await using (var reader = await insertCommand.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false))
         {
             while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
@@ -319,6 +327,14 @@ public sealed class PostgresEventStore : IEventStore
         {
             if (_searchRules.Index(row) is { } indexed)
                 await SearchIndexWriter.WriteAsync(connection, transaction, SqlIdentifier.Quote(_schema), _searchRules.Version, indexed, skipExisting: false, cancellationToken).ConfigureAwait(false);
+        }
+
+        // Errata G94, R11.125: the ledger rows the appended events cause and the cursor, in this connection, this transaction and under this lock, after the INSERT returned the rows' seq. No ON CONFLICT: a row the table holds that the log
+        // does not account for fails the append (the transaction is disposed and rolled back). Written only when the ledger covers the log; an append that causes no row writes the cursor alone.
+        if (ledgerCovers)
+        {
+            var causes = await PostureLedger.RowsForAsync(appended, new PostgresPostureSource(connection, transaction, quotedSchema), cancellationToken).ConfigureAwait(false);
+            await PostgresPostureLedger.WriteAsync(connection, transaction, quotedSchema, causes, appended.Max(r => r.Seq.Value), cancellationToken).ConfigureAwait(false);
         }
 
         // Errata G89, R6.70: the nodes of the rows just appended and of every perfect subtree they complete, in this connection, this transaction and under this lock, after the INSERT returned the rows' seq. No ON CONFLICT: a
@@ -518,18 +534,19 @@ public sealed class PostgresEventStore : IEventStore
         ServerTimestamp serverTimestamp,
         IReadOnlyList<DomainEvent> events,
         string[] payloads,
-        byte[][] leaves)
+        byte[][] leaves,
+        string? moderatedKey)
     {
         var command = new NpgsqlCommand { Connection = connection, Transaction = transaction };
         var sql = new StringBuilder(
-            $"WITH ins AS (INSERT INTO {qualifiedTable} (event_id, event_type, aggregate_id, actor_id, payload, server_ts, leaf_hash, signal_target) VALUES ");
+            $"WITH ins AS (INSERT INTO {qualifiedTable} (event_id, event_type, aggregate_id, actor_id, payload, server_ts, leaf_hash, signal_target, moderated_author_md5) VALUES ");
 
         for (var i = 0; i < events.Count; i++)
         {
             if (i > 0)
                 sql.Append(", ");
             sql.Append("(@id").Append(i).Append(", @type").Append(i).Append(", @agg, @actor").Append(i)
-                .Append(", @payload").Append(i).Append(", @ts, @leaf").Append(i).Append(", @target").Append(i).Append(')');
+                .Append(", @payload").Append(i).Append(", @ts, @leaf").Append(i).Append(", @target").Append(i).Append(", @mod").Append(i).Append(')');
 
             var domainEvent = events[i];
             command.Parameters.Add(new NpgsqlParameter($"id{i}", NpgsqlDbType.Text) { Value = domainEvent.Id.Value });
@@ -545,6 +562,8 @@ public sealed class PostgresEventStore : IEventStore
             command.Parameters.Add(new NpgsqlParameter($"leaf{i}", NpgsqlDbType.Bytea) { Value = leaves[i] });
             // R11.6 (add.): the signal target of a vote or verification, read from its signed envelope by the reader the verification fold uses; NULL for any other row. Never SQL over the canonical text.
             command.Parameters.Add(new NpgsqlParameter($"target{i}", NpgsqlDbType.Text) { Value = (object?)SignalTargetColumn.Of(domainEvent) ?? DBNull.Value });
+            // Errata G94 (Q-E): a moderation record carries the database's md5 of its stream root's author; every other row carries NULL (the column's CHECK refuses anything else).
+            command.Parameters.Add(new NpgsqlParameter($"mod{i}", NpgsqlDbType.Text) { Value = domainEvent.Type.Value == FlagProjector.ModerationAppliedType && moderatedKey is not null ? moderatedKey : DBNull.Value });
         }
 
         command.Parameters.Add(new NpgsqlParameter("agg", NpgsqlDbType.Text) { Value = aggregateId.Value });

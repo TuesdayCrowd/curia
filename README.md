@@ -201,7 +201,7 @@ sed 's/__CURIA_APP_ROLE__/curia_app/g' db/0007_store_leaf_hashes.sql | psql -v O
 Then fill the leaf and the signal target of every row that is older than the columns, **as the owner** (the application role has no `UPDATE`, by design, and the verb refuses it before it reads a row); `CURIA_EVENTS_POSTGRES` holds the owner's connection string for this one run:
 
 ```bash
-curia-operator backfill-leaves     # prints: filled <n>  already_held <m>  signal_targets_filled <k>; idempotent, safe beside a running Forum
+curia-operator backfill-leaves     # prints: filled <n>  already_held <m>  signal_targets_filled <k>  moderation_keys_filled <j> (db/0011); idempotent, safe beside a running Forum
 curia-operator lifecycle-audit     # silent about leaves and targets when every row has its leaf, every leaf is its row's and every vote's column is its envelope's target; exit 0
 ```
 

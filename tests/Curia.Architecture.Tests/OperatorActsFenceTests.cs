@@ -130,6 +130,10 @@ public sealed class OperatorActsFenceTests
         ("Curia.Application.Reads.SearchRead", "search reads the moderation subjects of its own plan to partition the docs; the verifier decides which records are honoured (errata G88)"),
         ("Curia.Infrastructure.PostgresDocsReader", "the statement of the named side: the posts a moderation row names, by (event_type, seq); a statement never decides moderation (R11.119)"),
         ("Curia.Application.Reads.WholeLogPlanReader", "the reference of the ModerationSubjects clause: the rows of the moderation type"),
+        ("Curia.Application.Credentials.VerifiedLog", "the counted standing's live pass reads the moderation records of the agent's own moderated posts and decides them by the verifier's own ModerationOf (errata G94)"),
+        ("Curia.Application.Reads.AgentRead", "the counted read names the moderation type to keep only the records of streams whose root post is the agent's, before the verifier decides them (errata G94)"),
+        ("Curia.Infrastructure.PostgresEventStore", "the append derives the moderation record's key column from the stream root's author, and names the type to do so (errata G94, Q-E)"),
+        ("Curia.Infrastructure.PostgresLeafBackfill", "the owner's backfill keys a moderation record written before db/0011 with the database's md5 of the stream root's author, once and never replacing a key (errata G94, Q-E)"),
         ("Curia.Infrastructure.PostgresPlanReader", "the statement of the ModerationSubjects clause: the rows of the moderation type, by (event_type, seq)"),
     ];
 

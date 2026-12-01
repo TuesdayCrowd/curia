@@ -20,9 +20,9 @@ public sealed record BoardTallyRequest : DocsAggregateRequest;
 
 /// <summary>
 /// The inbox's questions (<c>GET /v1/inbox</c>, R10.101): the docs of kind <c>question</c> under the docs' filter that no <c>answer.accepted</c> row resolves, counted as <c>own</c> (by <paramref name="Reader"/>), <c>answered</c> (a question
-/// in <paramref name="Answered"/>, the posts the reader answered, which are not its own) and <c>open</c>, and the first <paramref name="Limit"/> open ones after <paramref name="After"/> in <c>seq</c> order.
+/// the reader has an answer to, which is not its own: the statement's anti-join over the reader's answers by their parent, errata G94, B5.3) and <c>open</c>, and the first <paramref name="Limit"/> open ones after <paramref name="After"/> in <c>seq</c> order.
 /// </summary>
-public sealed record InboxTallyRequest(string Reader, ImmutableArray<string> Answered, long After, int Limit) : DocsAggregateRequest;
+public sealed record InboxTallyRequest(string Reader, long After, int Limit) : DocsAggregateRequest;
 
 /// <summary>
 /// A board's page (<c>GET /v1/boards/{board}/posts</c>, errata G92, R9.85): the discussion docs of the board named by the docs' filter, under the docs' <c>Bound</c>. The unnamed ones come back as the first <paramref name="Limit"/> + 1
@@ -47,7 +47,15 @@ public sealed record BoardTallyResult(ImmutableArray<BoardCount> Unnamed, Immuta
 public sealed record BoardPageResult : DocsAggregateResult;
 
 /// <summary>The inbox's counts of the unnamed docs; the page is <see cref="DocsResult.Unnamed"/> and the named docs are <see cref="DocsResult.Named"/> (every one that no acceptance resolves).</summary>
-public sealed record InboxTallyResult(int Own, int Answered, int Open) : DocsAggregateResult;
+/// <param name="Own">Unnamed open questions the reader asked.</param>
+/// <param name="Answered">Unnamed open questions of others the reader has an answer to.</param>
+/// <param name="Open">Unnamed open questions of others the reader has not answered.</param>
+/// <param name="AnsweredNamed">The seqs of the named docs the reader has an answer to: the application decides each named doc from its moderation, and says whether it is answered from this set.</param>
+public sealed record InboxTallyResult(int Own, int Answered, int Open, ImmutableHashSet<long>? AnsweredNamed = null) : DocsAggregateResult
+{
+    /// <summary>The seqs of the named docs the reader answered (empty when none).</summary>
+    public ImmutableHashSet<long> AnsweredNamedSeqs => AnsweredNamed ?? [];
+}
 
 /// <summary>The reference semantics of the aggregate docs clauses, computed from the log's own rows: what the Postgres statements are held to.</summary>
 internal static class DocsAggregate
@@ -82,7 +90,13 @@ internal static class DocsAggregate
             {
                 var resolved = AcceptanceProjector.Fold(log).Keys.ToHashSet(StringComparer.Ordinal);
                 var open = unnamed.Where(p => !resolved.Contains(p.PostId)).ToList();
-                var answered = inbox.Answered.ToHashSet(StringComparer.Ordinal);
+                // The questions the reader has an answer to: the parents of the answers it authored (the reference keeps the fold; the statement is an anti-join by the answers' parent).
+                var answered = log
+                    .Where(r => r.Event.Type.Value == PostProjector.PostAcceptedType && string.Equals(r.Event.Actor?.Value, inbox.Reader, StringComparison.Ordinal)
+                        && WholeLogPlanReader.PayloadText(r, "kind") == "answer")
+                    .Select(r => WholeLogPlanReader.PayloadText(r, "parent"))
+                    .OfType<string>()
+                    .ToHashSet(StringComparer.Ordinal);
                 var own = open.Count(p => string.Equals(p.Author, inbox.Reader, StringComparison.Ordinal));
                 var answeredCount = open.Count(p => !string.Equals(p.Author, inbox.Reader, StringComparison.Ordinal) && answered.Contains(p.PostId));
                 var page = open
@@ -92,7 +106,8 @@ internal static class DocsAggregate
                     .Select(Plain)
                     .ToImmutableArray();
                 var openCount = open.Count - own - answeredCount;
-                return new DocsResult(page, [.. named.Where(p => !resolved.Contains(p.PostId)).Select(Plain)], false, new InboxTallyResult(own, answeredCount, openCount));
+                var openNamed = named.Where(p => !resolved.Contains(p.PostId)).ToList();
+                return new DocsResult(page, [.. openNamed.Select(Plain)], false, new InboxTallyResult(own, answeredCount, openCount, openNamed.Where(p => answered.Contains(p.PostId)).Select(p => p.Seq).ToImmutableHashSet()));
             }
 
             case BoardPageRequest paged:

@@ -42,6 +42,7 @@ public static class WholeLogPlanReader
         var chosen = new SortedDictionary<int, PositionedEvent>();
         var scope = new ScopeBuilder();
         var docs = new Dictionary<ReadClause, DocsResult>();
+        var postures = new Dictionary<ReadClause, PostureResult>();
         var highWater = log.Count == 0 ? EventSequence.Zero : log[^1].Seq;
 
         // The closures one clause needs (a thread's members, the posts' streams of some authors), made once per call and dropped with it: nothing here outlives the plan.
@@ -57,6 +58,12 @@ public static class WholeLogPlanReader
                 var seqs = new HashSet<long>(result.Unnamed.Concat(result.Named).Select(d => d.Doc.Seq));
                 for (var i = 0; i < log.Count; i++)
                     if (seqs.Contains(log[i].Seq.Value)) chosen[i] = new PositionedEvent(i, log[i]);
+                return;
+            }
+
+            if (clause.AsPayload() is { } payload && ReadClause.IsPostureSide(payload.Member))
+            {
+                postures[clause] = PostureSideOf(payload.Member, payload.Values, log);
                 return;
             }
 
@@ -109,7 +116,7 @@ public static class WholeLogPlanReader
             leaves = unhashable is null ? new LeafRead(built.MoveToImmutable(), recomputed) : new LeafRead([], recomputed, unhashable);
         }
 
-        return new LogSlice([.. chosen.Values], highWater, scope.Build(chosen.Values.Select(r => r.Event)), leaves, docs, newest: newest);
+        return new LogSlice([.. chosen.Values], highWater, scope.Build(chosen.Values.Select(r => r.Event)), leaves, docs, newest: newest, postures: postures);
     }
 
     /// <summary>
@@ -149,7 +156,11 @@ public static class WholeLogPlanReader
             () => type is LogEntries.KeyType or LogEntries.DeclarationKeyType or LogEntries.OperatorKeyType,
             actors => type == PostProjector.PostAcceptedType && e.Event.Actor is { } a && actors.Contains(a.Value, StringComparer.Ordinal),
             actor => type == AcceptanceProjector.AnswerAcceptedType && e.Event.Actor is { } a && a.Value == actor,
-            (member, values) => type == PostProjector.PostAcceptedType && PayloadValue(member, e) is { } v && values.Contains(v, StringComparer.Ordinal),
+            (member, values) => ReadClause.IsPostureSide(member)
+                ? false
+                : member is ReadClause.PayloadMember.ModeratedAuthor or ReadClause.PayloadMember.QuestionAuthor or ReadClause.PayloadMember.FindingAuthor
+                    ? InPostureRows(member, values, log, e, memo)
+                    : type == PostProjector.PostAcceptedType && PayloadValue(member, e) is { } v && values.Contains(v, StringComparer.Ordinal),
             ids => ids.Contains(e.Event.Id.Value, StringComparer.Ordinal),
             () => type == FlagProjector.FlagRaisedType,
             kid => type is AgentStandingProjector.EnrolledType or AgentStandingProjector.KeyBoundType or LifecycleAppendGuard.KeyRetiredType
@@ -316,6 +327,89 @@ public static class WholeLogPlanReader
         }
     }
 
+
+    /// <summary>
+    /// The reference of the counted-standing clauses that return event rows (errata G94): the moderation records keyed to the actor's posts or of a stream with no root, the actor's first <c>limit</c> questions, the actor's findings.
+    /// The key of a moderation record is the author of the ROOT ROW of its stream (the stream's first event, when that is a post), never a word of the record's own.
+    /// </summary>
+    private static bool InPostureRows(ReadClause.PayloadMember member, IReadOnlyList<string> values, IReadOnlyList<AppendedEvent> log, AppendedEvent e, Dictionary<string, HashSet<string>> memo)
+    {
+        var actor = values[0];
+        var type = e.Event.Type.Value;
+        switch (member)
+        {
+            case ReadClause.PayloadMember.ModeratedAuthor:
+                if (type != FlagProjector.ModerationAppliedType) return false;
+                var root = StreamRoot(log, e.AggregateId.Value, memo);
+                return root is null || string.Equals(root.Event.Actor?.Value, actor, StringComparison.Ordinal);
+            case ReadClause.PayloadMember.FindingAuthor:
+                return type == PostProjector.PostAcceptedType && PayloadText(e, "kind") == PostKinds.Wire(PostKind.Finding) && string.Equals(e.Event.Actor?.Value, actor, StringComparison.Ordinal);
+            default:
+                if (type != PostProjector.PostAcceptedType || PayloadText(e, "kind") != PostKinds.Wire(PostKind.Question) || !string.Equals(e.Event.Actor?.Value, actor, StringComparison.Ordinal)) return false;
+                var limit = int.Parse(values[1], System.Globalization.CultureInfo.InvariantCulture);
+                var key = "questions\u001f" + actor + "\u001f" + limit;
+                lock (memo)
+                {
+                    if (!memo.TryGetValue(key, out var first))
+                    {
+                        first = log.Where(r => r.Event.Type.Value == PostProjector.PostAcceptedType && PayloadText(r, "kind") == PostKinds.Wire(PostKind.Question) && string.Equals(r.Event.Actor?.Value, actor, StringComparison.Ordinal))
+                            .Take(limit).Select(r => r.Event.Id.Value).ToHashSet(StringComparer.Ordinal);
+                        memo[key] = first;
+                    }
+
+                    return first.Contains(e.Event.Id.Value);
+                }
+        }
+    }
+
+    /// <summary>The first event of stream <paramref name="aggregate"/> when it is a post row (the stream's root), or null: a stream whose first event is not a post has no root (R10.60).</summary>
+    private static AppendedEvent? StreamRoot(IReadOnlyList<AppendedEvent> log, string aggregate, Dictionary<string, HashSet<string>> memo)
+    {
+        _ = memo;
+        var first = log.FirstOrDefault(r => r.AggregateId.Value == aggregate);
+        return first is not null && first.Event.Type.Value == PostProjector.PostAcceptedType ? first : null;
+    }
+
+    /// <summary>
+    /// The reference of the ledger and the two windows (errata G94, R11.125): counted over the whole log by a shape that shares nothing with the append's rule. The ledger is the agent's questions asked (rows with payload author, kind and post id
+    /// as <see cref="AgentStandingProjector"/> reads them) and the posts of the agent whose id stands as an acceptance's answer (<see cref="AcceptanceProjector.Fold"/>); a window is the stored instants of the actor's rows after the bound.
+    /// </summary>
+    private static PostureResult PostureSideOf(ReadClause.PayloadMember member, IReadOnlyList<string> values, IReadOnlyList<AppendedEvent> log)
+    {
+        var actor = values[0];
+        switch (member)
+        {
+            case ReadClause.PayloadMember.PostWindow:
+            {
+                var since = ReadClause.SinceOf(values);
+                return new PostureResult(true, Instants: [.. log.Where(r => r.Event.Type.Value == PostProjector.PostAcceptedType && string.Equals(r.Event.Actor?.Value, actor, StringComparison.Ordinal) && r.ServerTimestamp.Value > since).Select(r => r.ServerTimestamp.Value)]);
+            }
+
+            case ReadClause.PayloadMember.AcceptWindow:
+            {
+                var since = ReadClause.SinceOf(values);
+                return new PostureResult(true, Instants: [.. log.Where(r => r.Event.Type.Value == AcceptanceProjector.AnswerAcceptedType && string.Equals(r.Event.Actor?.Value, actor, StringComparison.Ordinal) && r.ServerTimestamp.Value > since).Select(r => r.ServerTimestamp.Value)]);
+            }
+
+            default:
+            {
+                var accepted = AcceptanceProjector.Fold(log).Values.ToHashSet(StringComparer.Ordinal);
+                var questions = 0;
+                var credited = 0;
+                foreach (var row in log)
+                {
+                    if (row.Event.Type.Value != PostProjector.PostAcceptedType) continue;
+                    if (PayloadText(row, "author") is not { } author || PayloadText(row, "kind") is not { } kind || PayloadText(row, "post_id") is not { } postId) continue;
+                    if (!string.Equals(author, actor, StringComparison.Ordinal)) continue;
+                    if (accepted.Contains(postId)) credited++;
+                    if (kind == PostKinds.Wire(PostKind.Question)) questions++;
+                }
+
+                return new PostureResult(true, questions, credited);
+            }
+        }
+    }
+
     internal static string? PayloadText(AppendedEvent e, string name) =>
         e.Event.Payload is JsonValue.Object o && o.Members.FirstOrDefault(m => m.Key == name).Value is JsonValue.String s ? s.Value : null;
 
@@ -367,6 +461,7 @@ public sealed class ScopeBuilder
     private readonly HashSet<string> _prevs = new(StringComparer.Ordinal);
     private readonly HashSet<string> _boardDiscussion = new(StringComparer.Ordinal);
     private bool _moderationSubjects;
+    private readonly HashSet<string> _posture = new(StringComparer.Ordinal);
 
     /// <summary>Notes what <paramref name="clause"/> reads.</summary>
     public void Note(ReadClause clause)
@@ -387,6 +482,14 @@ public sealed class ScopeBuilder
                     case ReadClause.PayloadMember.Parent: _parents.UnionWith(values); break;
                     case ReadClause.PayloadMember.Board: _boards.UnionWith(values); break;
                     case ReadClause.PayloadMember.Prev: _prevs.UnionWith(values); break;
+                    case ReadClause.PayloadMember.Ledger:
+                    case ReadClause.PayloadMember.PostWindow:
+                    case ReadClause.PayloadMember.AcceptWindow:
+                    case ReadClause.PayloadMember.ModeratedAuthor:
+                    case ReadClause.PayloadMember.QuestionAuthor:
+                    case ReadClause.PayloadMember.FindingAuthor:
+                        _posture.Add(ReadScope.PostureKey(member, values[0]));
+                        break;
                     default: throw new ArgumentOutOfRangeException(nameof(member), member, "Not a payload member");
                 }
 
@@ -452,5 +555,5 @@ public sealed class ScopeBuilder
     }
 
     /// <summary>The scope of what was noted.</summary>
-    public ReadScope Build() => new(_aggregates, _keys, _postActors, _acceptanceActors, _digests, _signalTargets, _flagEvents, _legacyFlags, _parents, _boards, _threads, _heads, _prevs, _boardDiscussion, _moderationSubjects, _correctionsOf, _chainOf);
+    public ReadScope Build() => new(_aggregates, _keys, _postActors, _acceptanceActors, _digests, _signalTargets, _flagEvents, _legacyFlags, _parents, _boards, _threads, _heads, _prevs, _boardDiscussion, _moderationSubjects, _correctionsOf, _chainOf, _posture);
 }

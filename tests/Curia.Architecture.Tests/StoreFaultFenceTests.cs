@@ -135,6 +135,7 @@ public sealed partial class StoreFaultFenceTests
     private static readonly (string File, string Reason)[] PostgresCatchesWithReasons =
     [
         ("PostgresEventStore.cs", "a unique violation of acta_nodes during the append is counted as a node write conflict (errata G89, R6.70, EventId 7028) and rethrown unchanged: the append fails as for any store fault, and the one predicate classifies it when it leaves the store"),
+        ("PostgresPostureBackfill.cs", "a unique violation of agent_posture is the backfill's own refusal (a ledger row the log does not account for, errata G94): reported as curia/backfill/ledger-conflict and never healed; every other fault leaves the verb unchanged"),
         ("PostgresFlagDetailStore.cs", "a unique violation is the domain refusal FlagDetailRules.Exists; its Unavailable arms are moved onto the one predicate by the same PR"),
         ("PostgresVectorIndex.cs", "a vector's SQLSTATE is the index's own refusal, and D92 made the step total"),
     ];

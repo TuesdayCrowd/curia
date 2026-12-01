@@ -252,6 +252,20 @@ public static class AgentStandingProjector
             .Values
             .ToHashSet(StringComparer.Ordinal);
 
+        return FoldWith(eventsInSeqOrder, upheld, acceptedAnswerIds);
+    }
+
+    /// <summary>
+    /// The fold's one loop over events and the two sets it reads up front (errata G94, R11.125): the posts whose flag is upheld and the answers that stand as accepted. <see cref="Fold(IReadOnlyList{AppendedEvent})"/> derives both from
+    /// the events; the counted read (<see cref="Curia.Application.Credentials.VerifiedLog.CountedStandingOf"/>) is handed the upheld set its own verified pass decided and an empty accepted set, and feeds the loop an agent's own honoured
+    /// stream and the rows of its first clean questions, so that <see cref="AgentStanding.ReachedT1At"/> is the fold's own answer from the same code and the counts, which it replaces, are the ledger's and the live pass's. One code path.
+    /// </summary>
+    internal static ImmutableDictionary<string, AgentStanding> FoldWith(IReadOnlyList<AppendedEvent> eventsInSeqOrder, HashSet<string> upheld, HashSet<string> acceptedAnswerIds)
+    {
+        ArgumentNullException.ThrowIfNull(eventsInSeqOrder);
+        ArgumentNullException.ThrowIfNull(upheld);
+        ArgumentNullException.ThrowIfNull(acceptedAnswerIds);
+
         var builders = new Dictionary<string, Builder>(StringComparer.Ordinal);
         var lastSeq = EventSequence.Zero;
 
