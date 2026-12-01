@@ -50,7 +50,8 @@ public sealed class ServedPageClauseListsTests
         _ => "LifecycleNaming",
         roots => $"ThreadOf:{roots.Count}",
         () => "Heads",
-        actors => $"PostStreamsBy:{actors.Count}",
+        ids => $"CorrectionsOf:{ids.Count}",
+        ids => $"ChainOf:{ids.Count}",
         () => "ModerationSubjects",
         (board, subjects, limit) => $"BoardDiscussionOutside:{subjects.Count}:{limit}",
         _ => "Docs");
@@ -85,32 +86,39 @@ public sealed class ServedPageClauseListsTests
     private static T Require<T>(Result<T> result) => result.Match(v => v, e => throw new InvalidOperationException(e.Type));
 
     [Fact]
-    public async Task SA5_TheFiveServingRoutesPlansHaveTheBasesClauseLists()
+    public async Task SA5_TheFiveServingRoutesPlansHaveTheClauseListsTheBriefDerivesFromWhatEachMemberNeeds()
     {
-        Assert.Equal(Expected.TrimEnd(), (await RecordAsync()).TrimEnd());
+        // Each expected line carries the reason it is what it is, after " # ": the text compared is the recorded list, so a reason is a claim about a line and not a restatement of it (vacuity question 4).
+        var expected = string.Join('\n', Expected.TrimEnd().Split('\n').Select(l => l.Contains(" # ", StringComparison.Ordinal) ? l[..l.IndexOf(" # ", StringComparison.Ordinal)] : l));
+        Assert.Equal(expected, (await RecordAsync()).TrimEnd());
     }
 
+    /// <summary>
+    /// The lists of errata G93 (brief "a page reads what it renders", section 1.3), recorded on the tree that has them and then justified line by line from the table of what each served member needs (1.1).
+    /// Stage 2 is the same shape for every route: the seeds' own streams; the thread roots of the answers among them; the signals on their digests; the answers to their questions; the corrections of the seeds and of the
+    /// questions the answers are attached to; the chain of each revision among them. Stage 3 reads what those named. The counts are those of the page scene of seed 1 (the rows themselves are held by the equivalence suites).
+    /// </summary>
     private const string Expected =
         """
         post
-          stage 1: Aggregates:1, Keys, Heads
-          stage 2: Aggregates:0, PostStreamsBy:1, SignalTarget:1, Parent:1
-          stage 3: Aggregates:16, PostStreamsBy:2
+          stage 1: Aggregates:1, Keys, Heads # an id names the post; the published keys decide each author's key status; the heads decide the page's proofs
+          stage 2: Aggregates:1, Aggregates:0, SignalTarget:1, Parent:1, CorrectionsOf:1, ChainOf:0 # the seed's stream (moderation, acceptances); no answer, so no thread root; its signals (R8.57); its answers (R9.69); its corrections (superseded_by); it is no revision, so no chain
+          stage 3: Aggregates:15, CorrectionsOf:1, ChainOf:1 # the streams of the answers and signal posts (not of the corrections and chain stage 2 read whole), the authors' lifecycles, the accepted answer; the accepted answer's corrections (R9.41); the accepted answer's chain (it is a revision)
         batch
-          stage 1: Digest:2, Keys, Heads
-          stage 2: Aggregates:1, PostStreamsBy:2, SignalTarget:2, Parent:1
-          stage 3: Aggregates:14, PostStreamsBy:1
+          stage 1: Digest:2, Keys, Heads # the digests name the posts, whether served or not
+          stage 2: Aggregates:2, Aggregates:1, SignalTarget:2, Parent:1, CorrectionsOf:2, ChainOf:0 # every seed's stream and corrections, served or not, because successors are decided before the serving checks (R9.10)
+          stage 3: Aggregates:13, CorrectionsOf:1, ChainOf:1 # as the post route; no seed is a revision, so no original whose successors decide a fork
         thread
-          stage 1: Aggregates:1, Keys, ThreadOf:1, Heads
-          stage 2: Aggregates:1, PostStreamsBy:15, SignalTarget:41, Parent:1
-          stage 3: Aggregates:25, PostStreamsBy:0
+          stage 1: Aggregates:1, Keys, ThreadOf:1, Heads # the root and its closure by parent and by correction (R9.48)
+          stage 2: Aggregates:41, Aggregates:1, SignalTarget:41, Parent:1, CorrectionsOf:41, ChainOf:14 # a stream, a signal lookup and a corrections lookup for each of the 41 members; the chain of each of the 14 revisions among them (placement, R8.75)
+          stage 3: Aggregates:19, CorrectionsOf:1, ChainOf:1 # the accepted answer's corrections and chain; no member's original lies outside the closure
         board
-          stage 1: Docs, Keys, Heads
-          stage 2: Aggregates:1, PostStreamsBy:5, SignalTarget:6, Parent:1
-          stage 3: Aggregates:13, PostStreamsBy:0
+          stage 1: Docs, Keys, Heads # the docs index chooses the candidates
+          stage 2: Aggregates:6, Aggregates:1, SignalTarget:6, Parent:1, CorrectionsOf:6, ChainOf:0 # the six candidates of the page, and no other post of any author
+          stage 3: Aggregates:12, CorrectionsOf:1, ChainOf:1 # the context authors' lifecycles (errata G92), the accepted answer's corrections and chain
         accept
-          stage 1: Aggregates:1, Keys
-          stage 2: Aggregates:1, PostStreamsBy:1, SignalTarget:1, Parent:0
-          stage 3: Aggregates:5, PostStreamsBy:1
+          stage 1: Aggregates:1, Keys # the answer's stream and the keys; no proofs are served
+          stage 2: Aggregates:1, Aggregates:1, SignalTarget:1, Parent:0, CorrectionsOf:2, ChainOf:0 # the answer and the question it is attached to, with their corrections (R9.71's order of the question's first revision)
+          stage 3: Aggregates:4, CorrectionsOf:1, ChainOf:1 # the thread root's acceptance, the accepted answer's corrections and chain
         """;
 }

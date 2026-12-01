@@ -18,6 +18,7 @@ public sealed class AcceptedAnswerIndex
     private readonly ImmutableDictionary<string, PostView> _postsById;
     private readonly Func<string, bool> _servable;
     private readonly CorrectionIndex _corrections;
+    private readonly ICorrectionCoverage? _coverage;
 
     // Errata G76: three folds over what the request already holds, each made at the first question that needs it and once per index, so a response of N posts is not N scans.
     private readonly Lazy<IReadOnlyDictionary<string, EventSequence>> _postPositions;
@@ -29,8 +30,10 @@ public sealed class AcceptedAnswerIndex
         Func<string, bool> servable,
         CorrectionIndex corrections,
         IReadOnlyList<AppendedEvent> log,
-        ImmutableArray<PostView> posts)
+        ImmutableArray<PostView> posts,
+        ICorrectionCoverage? coverage = null)
     {
+        _coverage = coverage;
         _acceptedByThread = acceptedByThread;
         _postsById = postsById;
         _servable = servable;
@@ -52,7 +55,7 @@ public sealed class AcceptedAnswerIndex
     /// <param name="log">The event log, in seq order.</param>
     /// <param name="posts">The post read model, in seq order.</param>
     /// <param name="servable">R10.36's serving filter, by post id.</param>
-    public static AcceptedAnswerIndex Fold(IReadOnlyList<AppendedEvent> log, ImmutableArray<PostView> posts, Func<string, bool> servable)
+    public static AcceptedAnswerIndex Fold(IReadOnlyList<AppendedEvent> log, ImmutableArray<PostView> posts, Func<string, bool> servable, ICorrectionCoverage? coverage = null)
     {
         ArgumentNullException.ThrowIfNull(log);
         ArgumentNullException.ThrowIfNull(servable);
@@ -66,9 +69,10 @@ public sealed class AcceptedAnswerIndex
             AcceptanceProjector.FoldWithInstants(log),
             byId.ToImmutableDictionary(StringComparer.Ordinal),
             servable,
-            CorrectionIndex.Fold(posts, servable),
+            CorrectionIndex.Fold(posts, servable, coverage),
             log,
-            posts);
+            posts,
+            coverage);
     }
 
     /// <summary>
@@ -163,7 +167,14 @@ public sealed class AcceptedAnswerIndex
     {
         ArgumentNullException.ThrowIfNull(answer);
 
-        if (QuestionIdOfAnswer(answer) is not { } questionId || !_postsById.TryGetValue(questionId, out var question)) return QuestionRevisedFact.NotRevised;
+        if (QuestionIdOfAnswer(answer) is not { } questionId) return QuestionRevisedFact.NotRevised;
+        if (!_postsById.TryGetValue(questionId, out var question))
+        {
+            // "Not revised" is said of a question the read holds and found no correction of, or of a question that is no post; never of a question whose stream the read did not take.
+            if (_coverage is { } coverage && !coverage.CoversStreamOf(questionId)) throw new Reads.OutOfScopeException("the question an answer is attached to");
+            return QuestionRevisedFact.NotRevised;
+        }
+
         if (_corrections.FirstCorrectionOf(question) is not { } first) return QuestionRevisedFact.NotRevised;
 
         var positions = _postPositions.Value;

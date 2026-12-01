@@ -65,7 +65,11 @@ public static class ServedPageScene
 
     private static string Hex(int n) => n.ToString("x64", CultureInfo.InvariantCulture);
 
-    public static async Task<ServedSceneBuilt> BuildAsync(IEventStore store, int seed, Func<Task>? burn, CancellationToken ct, int alternationDepth = AlternationDepth)
+    public static async Task<ServedSceneBuilt> BuildAsync(IEventStore store, int seed, Func<Task>? burn, CancellationToken ct, int alternationDepth = AlternationDepth) =>
+        (await BuildCoreAsync(store, seed, burn, ct, alternationDepth).ConfigureAwait(false)).Built;
+
+    /// <summary>The scene and the writer that made it, so a generator that extends the scene (<see cref="ServedPageProlific"/>) writes with the same counter, ids and clock.</summary>
+    public static async Task<(ServedSceneBuilt Built, SceneWriter Writer)> BuildCoreAsync(IEventStore store, int seed, Func<Task>? burn, CancellationToken ct, int alternationDepth = AlternationDepth)
     {
         ArgumentNullException.ThrowIfNull(store);
 
@@ -73,102 +77,25 @@ public static class ServedPageScene
         var clock = TimeProvider.System;
         var details = new InMemoryFlagDetailStore();
         var agents = AgentsOf(seed, alternationDepth);
-        var posts = new List<ServedSceneMade>();
-        var counter = seed * 1000;
-
-        async Task Burn()
-        {
-            if (burn is not null && random.Next(3) == 0) await burn().ConfigureAwait(false);
-        }
+        var writer = new SceneWriter(store, random, burn, seed * 1000, ct);
 
         for (var i = 0; i < agents.Count; i++)
         {
             Require(await new EnrollAgent(store, TestVerifier.Es256, clock).RecordAsync(Typed.Agent(agents[i]), TestKeys.Es256($"p{seed}-k{i}"), ct).ConfigureAwait(false));
-            await Burn().ConfigureAwait(false);
+            await writer.Burn().ConfigureAwait(false);
 
             // Agent 5 is never attested (a caster with no owner); a1 and a2 share an owner (R8.40).
             if (i == 5) continue;
             Require(await SignedActWriters.Attest(store, clock).RecordAsync(
                 AgentId.Parse(agents[i]), Require(OwnerId.Create(i == 2 ? "owner:1" : $"owner:{i}")), verified: true, OwnerVerificationMethod.Manual, "reviewed",
                 Require(ActorId.Create("operator:test")), ct).ConfigureAwait(false));
-            await Burn().ConfigureAwait(false);
+            await writer.Burn().ConfigureAwait(false);
         }
 
-        async Task Append(string aggregate, string id, string type, string actor, JsonValue.Object payload)
-        {
-            var version = Require(AggregateVersion.From(Require(await store.ReadByAggregateAsync(Require(AggregateId.Create(aggregate)), ct).ConfigureAwait(false)).Count));
-            Require(await store.AppendAsync(
-                Require(AggregateId.Create(aggregate)), version, [new DomainEvent(Require(EventId.Create(id)), Require(EventType.Create(type)), Require(ActorId.Create(actor)), payload)], ct).ConfigureAwait(false));
-            await Burn().ConfigureAwait(false);
-        }
+        Task<ServedSceneMade> Submit(string kind, string author, string? parent, string board = "b", string? target = null, string? result = null, string? prev = null, string body = "a body") =>
+            writer.Submit(kind, author, parent, board, target, result, prev, body);
 
-        async Task<ServedSceneMade> Submit(string kind, string author, string? parent, string board = "b", string? target = null, string? result = null, string? prev = null, string body = "a body")
-        {
-            var n = ++counter;
-            var id = "01RS" + n.ToString("D22", CultureInfo.InvariantCulture);
-            var digest = "sha256:" + Hex(n);
-            var members = ImmutableArray.CreateBuilder<KeyValuePair<string, JsonValue>>();
-            members.Add(new("v", new JsonValue.Number(PostEnvelope.CurrentVersion)));
-            members.Add(new("kind", new JsonValue.String(kind)));
-            members.Add(new("author", new JsonValue.String(author)));
-            members.Add(new("board", new JsonValue.String(board)));
-            if (kind is "question" or "finding") members.Add(new("title", new JsonValue.String("a " + kind)));
-            if (parent is not null) members.Add(new("parent", new JsonValue.String(parent)));
-            if (prev is not null) members.Add(new("prev", new JsonValue.String(prev)));
-            if (kind != "vote") members.Add(new("body", new JsonValue.String(body)));
-            members.Add(new("code_blocks", new JsonValue.Array([])));
-            members.Add(new("refs", kind == "verification"
-                ? new JsonValue.Array([new JsonValue.Object([new("kind", new JsonValue.String("url")), new("target", new JsonValue.String("https://example.test/" + n.ToString(CultureInfo.InvariantCulture)))])])
-                : new JsonValue.Array([])));
-            members.Add(new("tags", new JsonValue.Array([])));
-            members.Add(new("content_type", new JsonValue.String(PostEnvelope.RequiredContentType)));
-            members.Add(new("created_at", new JsonValue.String("2026-11-28T12:00:00Z")));
-            members.Add(new("nonce", new JsonValue.String("n" + n.ToString(CultureInfo.InvariantCulture))));
-            if (target is not null) members.Add(new("target", new JsonValue.String(target)));
-            if (kind == "vote")
-            {
-                members.Add(new("endorse", new JsonValue.Bool(true)));
-                members.Add(new("predicted_endorsement_bp", new JsonValue.Number(5000)));
-                members.Add(new("epoch", new JsonValue.Number(1)));
-            }
-
-            if (kind == "verification")
-            {
-                members.Add(new("method", new JsonValue.String("ran it")));
-                members.Add(new("result", new JsonValue.String(result ?? "reproduced")));
-            }
-
-            var canonical = Require(CanonicalJson.CanonicalizeWithNfc(new JsonValue.Object(members.ToImmutable())));
-            var payload = new List<KeyValuePair<string, JsonValue>>
-            {
-                new("post_id", new JsonValue.String(id)),
-                new("canonical", new JsonValue.String(Encoding.UTF8.GetString(canonical.Span))),
-                new("signature", new JsonValue.String("sig")),
-                new("digest", new JsonValue.String(digest)),
-                new("author", new JsonValue.String(author)),
-                new("board", new JsonValue.String(board)),
-                new("kind", new JsonValue.String(kind)),
-            };
-            if (parent is not null) payload.Add(new("parent", new JsonValue.String(parent)));
-            if (prev is not null) payload.Add(new("prev", new JsonValue.String(prev)));
-            await Append(id, id, PostProjector.PostAcceptedType, author, new JsonValue.Object([.. payload])).ConfigureAwait(false);
-
-            var made = new ServedSceneMade(id, digest, kind, author, parent);
-            posts.Add(made);
-            return made;
-        }
-
-        async Task Accept(ServedSceneMade root, ServedSceneMade answer)
-        {
-            await Append(
-                root.Id, "01AC" + (++counter).ToString("D22", CultureInfo.InvariantCulture), AcceptanceProjector.AnswerAcceptedType, root.Author,
-                new JsonValue.Object(
-                [
-                    new(AcceptanceProjector.ThreadRootField, new JsonValue.String(root.Id)),
-                    new(AcceptanceProjector.AnswerIdField, new JsonValue.String(answer.Id)),
-                    new(AcceptanceProjector.AcceptedByField, new JsonValue.String(root.Author)),
-                ])).ConfigureAwait(false);
-        }
+        Task Accept(ServedSceneMade root, ServedSceneMade answer) => writer.Accept(root, answer);
 
         string A(int i) => agents[i];
 
@@ -255,7 +182,7 @@ public static class ServedPageScene
             await Submit("answer", A(random.Next(6)), other.Id, board: "noise" + i.ToString(CultureInfo.InvariantCulture)).ConfigureAwait(false);
         }
 
-        return new ServedSceneBuilt(posts, q1.Id, r2.Id, a1r2.Id, deepest.Id, withheld.Id, unrelated.Id, closure);
+        return (new ServedSceneBuilt(writer.Posts, q1.Id, r2.Id, a1r2.Id, deepest.Id, withheld.Id, unrelated.Id, closure), writer);
     }
 
     /// <summary>
@@ -301,7 +228,7 @@ public static class ServedPageScene
     /// <summary>
     /// What differs between a page's own read (<paramref name="reader"/>) and the whole log's folds (<paramref name="wholeReader"/>) of the same log, for every post, thread, board and digest. Empty when they agree.
     /// </summary>
-    public static async Task<IReadOnlyList<string>> DifferencesAsync(IPositionedEventReader reader, IEventReader wholeReader, CancellationToken ct, ServedSceneBuilt? built = null)
+    public static async Task<IReadOnlyList<string>> DifferencesAsync(IPositionedEventReader reader, IEventReader wholeReader, CancellationToken ct, ServedSceneBuilt? built = null, Func<string, bool>? includePost = null, Func<string, bool>? includeBoard = null)
     {
         ArgumentNullException.ThrowIfNull(reader);
         ArgumentNullException.ThrowIfNull(wholeReader);
@@ -324,8 +251,11 @@ public static class ServedPageScene
 
         string DescribeWhole(PostView p, PostId? root = null) => Describe(p, Servable, standings, disputed, verification, corrections, accepted, wholeActa, root);
 
+        // The posts and boards the comparison is made for: all, or (a padded log, RBW1) the ones a page is about: the padding is held by BW1 to BW3 and is no page's subject.
+        var subjects = wholePosts.Where(p => includePost?.Invoke(p.PostId) ?? true).ToArray();
+
         // Every post, by id.
-        foreach (var post in wholePosts)
+        foreach (var post in subjects)
         {
             var id = Require(PostId.Parse(post.PostId, "post_id"));
             var page = await ServedPageRead.OfPostAsync(reader, verifier, id, withActa: true, ct).ConfigureAwait(false);
@@ -340,7 +270,7 @@ public static class ServedPageScene
         }
 
         // Every thread, of every kind of post the route accepts as a root (a post that has descendants, a post that has none, and a revision, whose own parent nobody reads): the root is any post id.
-        foreach (var post in wholePosts)
+        foreach (var post in subjects)
         {
             var root = Require(PostId.Parse(post.PostId, "root_post_id"));
             var page = await ServedPageRead.OfThreadAsync(reader, verifier, root, ct).ConfigureAwait(false);
@@ -362,7 +292,7 @@ public static class ServedPageScene
         }
 
         // Every board, and boards that are not.
-        foreach (var board in wholePosts.Select(p => p.Board).Distinct(StringComparer.Ordinal).Concat(["nothing", "b ", string.Empty]))
+        foreach (var board in subjects.Select(p => p.Board).Distinct(StringComparer.Ordinal).Where(b => includeBoard?.Invoke(b) ?? true).Concat(["nothing", "b ", string.Empty]))
         {
             if (!BoardName.Parse(board).TryGetValue(out var boardName, out _))
             {
@@ -402,8 +332,8 @@ public static class ServedPageScene
         }
 
         // Digests: every post's, an unknown one and a malformed one, in one batch and one by one.
-        var digests = wholePosts.Select(p => p.Digest).Concat(["sha256:" + new string('0', 64), "not a digest", string.Empty]).ToArray();
-        foreach (var batch in new[] { digests, [.. digests.Take(5)], [wholePosts[0].Digest] })
+        var digests = subjects.Select(p => p.Digest).Concat(["sha256:" + new string('0', 64), "not a digest", string.Empty]).ToArray();
+        foreach (var batch in new[] { digests, [.. digests.Take(5)], [subjects[0].Digest] })
         {
             var page = await ServedPageRead.OfDigestsAsync(reader, verifier, batch, ct).ConfigureAwait(false);
             var context = page.Context;

@@ -17,6 +17,7 @@ namespace Curia.Application.Projections;
 /// </summary>
 public sealed class CorrectionIndex
 {
+    private readonly ICorrectionCoverage? _coverage;
     private readonly ILookup<string, PostView> _revisionsByPrev;
     private readonly IReadOnlyDictionary<string, PostView> _byDigest;
     private readonly Func<string, bool> _servable;
@@ -24,8 +25,10 @@ public sealed class CorrectionIndex
     private CorrectionIndex(
         ILookup<string, PostView> revisionsByPrev,
         IReadOnlyDictionary<string, PostView> byDigest,
-        Func<string, bool> servable)
+        Func<string, bool> servable,
+        ICorrectionCoverage? coverage = null)
     {
+        _coverage = coverage;
         _revisionsByPrev = revisionsByPrev;
         _byDigest = byDigest;
         _servable = servable;
@@ -61,7 +64,11 @@ public sealed class CorrectionIndex
     /// <summary>The index of a request's posts.</summary>
     /// <param name="posts">The post read model, in seq order.</param>
     /// <param name="servable">R10.36's serving filter, by post id.</param>
-    public static CorrectionIndex Fold(ImmutableArray<PostView> posts, Func<string, bool> servable)
+    /// <param name="coverage">
+    /// What the read behind the posts was made for (errata G93): where given, a question about the corrections or the chain of a post the read did not ask for throws, and never answers "none" (the new RB2). A fold over
+    /// the whole log passes none.
+    /// </param>
+    public static CorrectionIndex Fold(ImmutableArray<PostView> posts, Func<string, bool> servable, ICorrectionCoverage? coverage = null)
     {
         ArgumentNullException.ThrowIfNull(servable);
 
@@ -75,7 +82,7 @@ public sealed class CorrectionIndex
             byDigest.TryAdd(post.Digest, post);
         }
 
-        return new CorrectionIndex(byPrev, byDigest, servable);
+        return new CorrectionIndex(byPrev, byDigest, servable, coverage);
     }
 
     /// <summary>
@@ -86,6 +93,7 @@ public sealed class CorrectionIndex
     public ImmutableArray<Successor> For(PostView original)
     {
         ArgumentNullException.ThrowIfNull(original);
+        RequireCorrections(original);
 
         return [.. _revisionsByPrev[original.Digest]
             .Where(p => IsCorrection(p, original))
@@ -99,6 +107,7 @@ public sealed class CorrectionIndex
     public PostView? FirstCorrectionOf(PostView original)
     {
         ArgumentNullException.ThrowIfNull(original);
+        RequireCorrections(original);
 
         return _revisionsByPrev[original.Digest].FirstOrDefault(p => IsCorrection(p, original));
     }
@@ -139,11 +148,18 @@ public sealed class CorrectionIndex
 
         var seen = new HashSet<string>(StringComparer.Ordinal) { post.PostId };
         var current = post;
-        while (current.Prev is { } prev
-            && _byDigest.TryGetValue(prev, out var original)
-            && IsCorrection(current, original)
-            && seen.Add(original.PostId))
+        while (current.Prev is { } prev)
         {
+            if (!_byDigest.TryGetValue(prev, out var original))
+            {
+                // The post its prev names is not among the posts the read holds. For a revision that says "the chain ends here" only when the read took the chain (the clause, or a walk that reached this post): a chain whose
+                // next hop was never asked for is a fault of the read, never a root (errata G93).
+                if (PostKinds.TryParse(current.Kind, out var kind) && kind is PostKind.Revision && _coverage is { } coverage && !coverage.CoversChainOf(current.PostId))
+                    throw new Reads.OutOfScopeException("the correction chain of post " + current.PostId);
+                break;
+            }
+
+            if (!IsCorrection(current, original) || !seen.Add(original.PostId)) break;
             current = original;
         }
 
@@ -171,8 +187,29 @@ public sealed class CorrectionIndex
         return successors.ToImmutable();
     }
 
+    private void RequireCorrections(PostView original)
+    {
+        if (_coverage is { } coverage && !coverage.CoversCorrectionsOf(original.PostId)) throw new Reads.OutOfScopeException("the corrections of a post");
+    }
+
     private bool IsServed(PostView post) => IsServed(post, _servable);
 
     private static bool IsServed(PostView post, Func<string, bool> servable) =>
         PostKinds.TryParse(post.Kind, out var kind) && PostKinds.IsServedToReaders(kind) && servable(post.PostId);
+}
+
+/// <summary>
+/// What a read was made for, as a correction index and an accepted-answer index ask it (errata G93): the corrections (one hop) and the correction chain of a post, and whether a post's own stream was read. The scope of a
+/// read implements it; a fold over the whole log has none, because it was made for everything.
+/// </summary>
+public interface ICorrectionCoverage
+{
+    /// <summary>Whether every correction of the post <paramref name="postId"/> (one hop) was read.</summary>
+    bool CoversCorrectionsOf(string postId);
+
+    /// <summary>Whether the correction chain of the post <paramref name="postId"/> back to its root was read.</summary>
+    bool CoversChainOf(string postId);
+
+    /// <summary>Whether every row of the stream of the post <paramref name="postId"/> was read.</summary>
+    bool CoversStreamOf(string postId);
 }

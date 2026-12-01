@@ -32,8 +32,8 @@ internal static class PostgresPlanReader
         ArgumentNullException.ThrowIfNull(clause);
 
         // A plan read as of a bound (R11.122) adds `seq <= @bound` to every statement it makes. The thread closure's recursion has no bound in its edges, so a plan with one is refused: only the plans of the class C list are read as of a bound.
-        if (bounded && clause.Match(_ => false, () => false, _ => false, _ => false, (_, _) => false, _ => false, () => false, _ => false, roots => true, () => false, _ => false, () => false, (_, _, _) => false, _ => false))
-            throw new InvalidOperationException("A plan read as of a bound names no thread closure.");
+        if (bounded && clause.Match(_ => false, () => false, _ => false, _ => false, (_, _) => false, _ => false, () => false, _ => false, roots => true, () => false, _ => true, _ => true, () => false, (_, _, _) => false, _ => false))
+            throw new InvalidOperationException("A plan read as of a bound names no thread closure, no corrections and no chain.");
 
         string[] keyTypes = [LogEntries.KeyType, LogEntries.DeclarationKeyType, LogEntries.OperatorKeyType];
         var select = $"SELECT {columns} FROM {table} WHERE seq > 0{(bounded ? " AND seq <= @bound" : string.Empty)} AND ";
@@ -83,9 +83,23 @@ internal static class PostgresPlanReader
                 + $"SELECT {columns} FROM {table} WHERE seq > 0 AND seq = ANY(ARRAY(SELECT seq FROM thread));",
                 Array("p", Storable(roots))),
             () => ($"{select}event_type = '{LogEntries.HeadType}';", null),
-            actors => (
-                $"{select}aggregate_id IN (SELECT aggregate_id FROM {table} WHERE seq > 0 AND event_type = '{PostProjector.PostAcceptedType}' AND {ActorIn});",
-                Array("p", Storable(actors))),
+            ids => (
+                // The corrections of the named posts (errata G93): the posts of kind revision, by the named post's actor, whose prev is the named post's digest, one hop, and the whole stream of each, with the named posts' own rows (not their streams: those are the seeds' own, read by Aggregates).
+                // The digests are made by the database as the md5 key of events_post_prev and compared by equality after it (a collision costs a row fetched and discarded). The key list is an initplan of unknown length, as the
+                // md5 arms above: written as a join on the two values, the planner's estimate chose a sequential scan of the log (3,174 buffers against 146, measured on 13,000 events with 3,500 revisions).
+                $"WITH o AS MATERIALIZED (SELECT payload->>'digest' AS d, actor_id AS a, aggregate_id AS aid FROM {table} WHERE seq > 0 AND event_type = '{PostProjector.PostAcceptedType}' AND aggregate_id = ANY(@p)), "
+                + $"c AS MATERIALIZED (SELECT y.aggregate_id AS aid FROM {table} y WHERE y.seq > 0 AND y.event_type = '{PostProjector.PostAcceptedType}' AND y.payload->>'prev' IS NOT NULL "
+                + $"AND md5(y.payload->>'prev') = ANY(ARRAY(SELECT md5(d) FROM o WHERE d IS NOT NULL)) AND y.payload->>'kind' = '{PostKinds.Wire(PostKind.Revision)}' AND EXISTS (SELECT 1 FROM o WHERE o.d = y.payload->>'prev' AND o.a = y.actor_id)) "
+                + $"SELECT {columns} FROM {table} WHERE seq > 0 AND (aggregate_id = ANY(ARRAY(SELECT aid FROM c)) OR (event_type = '{PostProjector.PostAcceptedType}' AND aggregate_id = ANY(@p)));",
+                Array("p", Storable(ids))),
+            ids => (
+                // The correction chain of the named posts (errata G93): one recursive statement, a UNION so that a prev cycle ends, over events_post_digest (the digest is server-made and 71 bytes: total and bounded, no md5 key).
+                // From each post reached whose kind is revision, the posts whose digest is its prev and whose actor is its actor; then every stream of every post reached.
+                $"WITH RECURSIVE chain(aid, prev, author, kind) AS (SELECT r.aggregate_id, r.payload->>'prev', r.actor_id, r.payload->>'kind' FROM {table} r WHERE r.seq > 0 AND r.event_type = '{PostProjector.PostAcceptedType}' AND r.aggregate_id = ANY(@p) "
+                + $"UNION SELECT x.aggregate_id, x.payload->>'prev', x.actor_id, x.payload->>'kind' FROM chain c JOIN {table} x ON x.seq > 0 AND x.event_type = '{PostProjector.PostAcceptedType}' AND (x.payload->>'digest') = c.prev AND x.actor_id = c.author "
+                + $"WHERE c.kind = '{PostKinds.Wire(PostKind.Revision)}' AND c.prev IS NOT NULL) "
+                + $"SELECT {columns} FROM {table} WHERE seq > 0 AND aggregate_id = ANY(ARRAY(SELECT aid FROM chain));",
+                Array("p", Storable(ids))),
             () => ($"{select}event_type = '{FlagProjector.ModerationAppliedType}';", null),
             (board, subjects, limit) => (
                 // The first `limit` discussion posts of the board that no moderation record names, in seq order, by events_post_board (md5 of the board, then seq) with an equality recheck: one array holds the board
@@ -578,7 +592,8 @@ internal static class PostgresPlanReader
         _ => false,
         roots => Storable(roots).Length == 0,
         () => false,
-        actors => actors.Count == 0,
+        ids => Storable(ids).Length == 0,
+        ids => Storable(ids).Length == 0,
         () => false,
         (board, _, _) => Storable([board]).Length == 0,
         _ => false);

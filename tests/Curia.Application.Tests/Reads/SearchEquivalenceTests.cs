@@ -228,7 +228,7 @@ public sealed class SearchEquivalenceTests
                 var clauses = stage(view);
                 Stages.Add([.. clauses.Select(c => c.Match<(string, IReadOnlyList<string>)>(
                     ids => ("Aggregates", ids), () => ("Keys", []), actors => ("PostsBy", actors), _ => ("AcceptancesBy", []), (m, v) => (m.ToString(), v), ids => ("Entries", ids), () => ("LegacyFlags", []),
-                    _ => ("LifecycleNaming", []), roots => ("ThreadOf", roots), () => ("Heads", []), actors => ("PostStreamsBy", actors), () => ("ModerationSubjects", []), (b, s, l) => ("BoardDiscussionOutside", []), _ => ("Docs", [])))]);
+                    _ => ("LifecycleNaming", []), roots => ("ThreadOf", roots), () => ("Heads", []), ids => ("CorrectionsOf", ids), ids => ("ChainOf", ids), () => ("ModerationSubjects", []), (b, s, l) => ("BoardDiscussionOutside", []), _ => ("Docs", [])))]);
                 return clauses;
             })).ToArray();
             return ((IPositionedEventReader)inner).ReadAsync(ReadPlan.StagedWithView(wrapped).WithActa(plan.ActaRendered!), cancellationToken);
@@ -236,8 +236,8 @@ public sealed class SearchEquivalenceTests
     }
 
     /// <summary>
-    /// SA4 (amendment 1, 2 and 3; FSA6, FSA7, FSA16): the page's render context is read for the page only. On a continuation page the actors of stage 4's and stage 5's <c>PostStreamsBy</c> are the page's authors, the question
-    /// authors its answers attach to and the acceptance actors, and never an author who is a candidate only; the control is that stage 2 does name the candidate-only authors (a recorder that could not see stage 2 would pass trivially).
+    /// SA4 (amendment 1, 2 and 3; FSA6, FSA7, FSA16): the page's render context is read for the page only. On a continuation page the corrections and chains stage 4 and stage 5 name (<c>CorrectionsOf</c>, <c>ChainOf</c>; errata G93) are those of the page's posts, the questions its answers attach to and the accepted answers, and never a post only a
+    /// candidate wrote, and no clause names an actor; the control is that stage 2 does name the candidate-only authors (a recorder that could not see stage 2 would pass trivially).
     /// </summary>
     [Theory]
     [InlineData("zeta", 7)]
@@ -274,9 +274,13 @@ public sealed class SearchEquivalenceTests
         var candidateOnly = stage2Authors.Where(a => a.StartsWith("https://agents.example/", StringComparison.Ordinal) && !allowed.Contains(a)).ToArray();
         Assert.NotEmpty(candidateOnly);   // the control: the candidates have authors the page does not, and stage 2 names them
 
-        var rendered = recorder.Stages.Skip(3).SelectMany(s => s).Where(c => c.Kind == "PostStreamsBy").SelectMany(c => c.Values).ToHashSet(StringComparer.Ordinal);
-        Assert.All(rendered, a => Assert.Contains(a, allowed));
-        Assert.All(candidateOnly, a => Assert.DoesNotContain(a, rendered));
+        // Errata G93: no clause names an author's posts, so the render stages (4 and 5) name posts: the corrections and chains of the page's posts, never of a post only a candidate wrote (the control above holds that such posts exist).
+        var rendered = recorder.Stages.Skip(3).SelectMany(s => s).Where(c => c.Kind is "CorrectionsOf" or "ChainOf").SelectMany(c => c.Values).ToHashSet(StringComparer.Ordinal);
+        Assert.NotEmpty(rendered);
+        var candidateOnlyPosts = log.Where(e => e.Event.Type.Value == "post.accepted" && e.Event.Actor is { } by && candidateOnly.Contains(by.Value)).Select(e => e.AggregateId.Value).ToArray();
+        Assert.NotEmpty(candidateOnlyPosts);
+        Assert.All(candidateOnlyPosts, id => Assert.DoesNotContain(id, rendered));
+        Assert.DoesNotContain(recorder.Stages.Skip(3).SelectMany(s => s), c => c.Kind is "PostsBy" or "AcceptancesBy");
 
         // stage 5 names the streams of what the page was read for, not of every candidate's posts: a handful of ids, where an unfiltered stage names the id of every post of every candidate
         var stage5Aggregates = recorder.Stages[4].Where(c => c.Kind == "Aggregates").SelectMany(c => c.Values).Count();

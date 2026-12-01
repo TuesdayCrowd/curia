@@ -312,28 +312,15 @@ public sealed class SearchRead
         var rows = view.Rows.Select(r => r.Event).ToArray();
         var posts = PostsOf(view.Rows);
         var onPage = posts.Where(p => pageIds.Contains(p.PostId)).ToArray();
-        var pageAuthors = onPage.Select(p => p.Author).ToHashSet(StringComparer.Ordinal);
         var pageQuestions = onPage.Where(p => IsKind(p, PostKind.Question)).Select(p => p.PostId).ToHashSet(StringComparer.Ordinal);
 
-        // What the page's hits are rendered from, and nothing more: the hits themselves, the correction chain each belongs to (a revision is a correction by the original's author, so the chain is among the hit's author's
-        // posts, read in stage 4), and the answers of the questions among them. An answer of a page author that is no hit's chain and no answer to a hit is read by no hit, so what it names is not read.
-        var authorPosts = posts.Where(p => pageAuthors.Contains(p.Author)).ToArray();
+        // What the page's hits are rendered from, and nothing more: the hits themselves, the correction chain and the corrections each has (read in stage 4 by key, with their streams: errata G93, the clauses name posts and
+        // never an author's), and the answers of the questions among them. The chain and the successors of a hit are context the read holds whole, so they need no further reading of their own and are not seeds.
         var members = new HashSet<string>(onPage.Select(p => p.PostId), StringComparer.Ordinal);
-        for (var changed = true; changed;)
-        {
-            changed = false;
-            foreach (var p in authorPosts)
-            {
-                if (members.Contains(p.PostId)) continue;
-                var linked = authorPosts.Any(m => members.Contains(m.PostId) && string.Equals(m.Author, p.Author, StringComparison.Ordinal)
-                    && ((p.Prev is not null && string.Equals(p.Prev, m.Digest, StringComparison.Ordinal)) || (m.Prev is not null && string.Equals(m.Prev, p.Digest, StringComparison.Ordinal))));
-                if (linked) changed |= members.Add(p.PostId);
-            }
-        }
 
         // The question an answer hit is attached to is read for what the answer states of it (R9.71: whether its author revised it before or after the answer was posted), so its author's lifecycle and posts are read too.
         var answerQuestions = onPage.Where(p => IsKind(p, PostKind.Answer) && p.Parent is not null).Select(p => p.Parent!).ToHashSet(StringComparer.Ordinal);
-        return ServedPageRead.Third(rows, streamed, mayServe, p => members.Contains(p.PostId) || answerQuestions.Contains(p.PostId) || (p.Parent is not null && pageQuestions.Contains(p.Parent)), readAnswerAuthors: false);
+        return ServedPageRead.Third(rows, streamed, mayServe, p => members.Contains(p.PostId) || answerQuestions.Contains(p.PostId) || (p.Parent is not null && pageQuestions.Contains(p.Parent)));
     }
 
     /// <summary>R10.36's serving filter by post id, decided by the partition: a post no moderation record names is served, and a named one as the verifier says.</summary>
@@ -464,8 +451,8 @@ public sealed class SearchRead
             verified,
             servable,
             posts,
-            CorrectionIndex.Fold(covered, servable),
-            AcceptedAnswerIndex.Fold([.. slice.Rows.Select(r => r.Event)], covered, servable),
+            CorrectionIndex.Fold(covered, servable, slice.Scope),
+            AcceptedAnswerIndex.Fold([.. slice.Rows.Select(r => r.Event)], covered, servable, slice.Scope),
             PageActa.Of(slice));
     }
 
