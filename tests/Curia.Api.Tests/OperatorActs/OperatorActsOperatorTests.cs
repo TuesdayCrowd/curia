@@ -153,6 +153,7 @@ public sealed class OperatorActsOperatorTests(ForumFixture forum) : IClassFixtur
 
         // Errata G89 (an edited probe, H7): the planted rows have no stored nodes either, and the audit says so; with the table filled it prints these bytes and nothing about nodes.
         await VerifiedStopSupport.OperatorAsync(counted, Ct, ["backfill-nodes"]);
+        await VerifiedStopSupport.OperatorAsync(counted, Ct, ["backfill-posture"]);   // errata G94: the planted rows have no ledger rows until this, and the audit says a ledger that lags
         var both = await VerifiedStopSupport.OperatorAsync(counted, Ct, ["lifecycle-audit"]);
         var lines = both.Out.Split((char)10, StringSplitOptions.RemoveEmptyEntries);
         OperatorActsApi.Log($"OAS21 count leg: exit {both.Exit}; stdout[{both.Out.Replace("\n", "|")}]");
@@ -182,6 +183,7 @@ public sealed class OperatorActsOperatorTests(ForumFixture forum) : IClassFixtur
         // R6.69: the planted rows have no stored leaf until the owner's backfill; with every leaf present the audit prints the golden bytes and nothing about leaves.
         await VerifiedStopSupport.OperatorAsync(own, Ct, ["backfill-leaves"]);
         await VerifiedStopSupport.OperatorAsync(own, Ct, ["backfill-nodes"]);   // errata G89: the planted rows have no stored nodes until this
+        await VerifiedStopSupport.OperatorAsync(own, Ct, ["backfill-posture"]);   // errata G94: and no ledger rows until this
         var run = await VerifiedStopSupport.OperatorAsync(own, Ct, ["lifecycle-audit"]);
         OperatorActsApi.Log($"OAS21g golden: exit {run.Exit}; stdout[{run.Out.Replace("\n", "|")}]; stderr[{run.Err.Replace("\n", "|")}]");
 

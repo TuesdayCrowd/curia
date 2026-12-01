@@ -135,11 +135,15 @@ public sealed class CountedStandingPostgresTests(PostgresDatabaseFixture fixture
         Require(await store.AppendAsync(Require(AggregateId.Create(post)), Require(AggregateVersion.From(1)),
             [new DomainEvent(Require(EventId.Create(Id())), Require(EventType.Create("moderation.applied")), Require(ActorId.Create("operator:t")), Obj(("post_id", "some-other-post")))], Ct));
 
+        // A second record on the same stream: the root is still the post, not the latest row (a record), so the key is the same.
+        Require(await store.AppendAsync(Require(AggregateId.Create(post)), Require(AggregateVersion.From(2)),
+            [new DomainEvent(Require(EventId.Create(Id())), Require(EventType.Create("moderation.applied")), Require(ActorId.Create("operator:t")), Obj(("post_id", post)))], Ct));
+
         var rootless = Id();
         Require(await store.AppendAsync(Require(AggregateId.Create(rootless)), AggregateVersion.New,
             [new DomainEvent(Require(EventId.Create(Id())), Require(EventType.Create("moderation.applied")), Require(ActorId.Create("operator:t")), Obj(("post_id", post)))], Ct));
 
-        Assert.Equal(1, await ScalarAsync($"SELECT count(*) FROM \"{schema}\".events m WHERE m.aggregate_id = '{post}' AND m.event_type = 'moderation.applied' AND m.moderated_author_md5 = md5('{A}')"));
+        Assert.Equal(2, await ScalarAsync($"SELECT count(*) FROM \"{schema}\".events m WHERE m.aggregate_id = '{post}' AND m.event_type = 'moderation.applied' AND m.moderated_author_md5 = md5('{A}')"));
         Assert.Equal(1, await ScalarAsync($"SELECT count(*) FROM \"{schema}\".events m WHERE m.aggregate_id = '{rootless}' AND m.moderated_author_md5 IS NULL"));
         Assert.Equal(0, await ScalarAsync($"SELECT count(*) FROM \"{schema}\".events WHERE event_type <> 'moderation.applied' AND moderated_author_md5 IS NOT NULL"));
 
@@ -294,5 +298,240 @@ public sealed class CountedStandingPostgresTests(PostgresDatabaseFixture fixture
         Assert.Equal(1, done.ModerationKeysFilled);
         Assert.Equal(1, await ScalarAsync($"SELECT count(*) FROM \"{schema}\".events WHERE moderated_author_md5 = md5('{A}')"));
         Assert.Equal(0, Require(await asOwner.RunAsync(Ct)).ModerationKeysFilled);
+
+        // A record whose stream has no root post is never keyed, by the append or by the backfill.
+        var rootless = Id();
+        Require(await store.AppendAsync(Require(AggregateId.Create(rootless)), AggregateVersion.New,
+            [new DomainEvent(Require(EventId.Create(Id())), Require(EventType.Create("moderation.applied")), Require(ActorId.Create("operator:t")), Obj(("post_id", rootless)))], Ct));
+        Assert.Equal(0, Require(await asOwner.RunAsync(Ct)).ModerationKeysFilled);
+        Assert.Equal(1, await ScalarAsync($"SELECT count(*) FROM \"{schema}\".events WHERE aggregate_id = '{rootless}' AND moderated_author_md5 IS NULL"));
+    }
+
+    /// <summary>
+    /// PL2 (the combined arm), PL9 and PL14 over the real ledger: at every prefix of a seeded run at which an act occurred, the counted read over Postgres (the ledger table, the live moderation pass, the window indexes) decides Table 11's facts
+    /// and the instant T1 was reached as the whole-log fold decides them, and no read was served by the fold (the ledger covered the log at every prefix). The classes are asserted nonzero before the equality means anything.
+    /// </summary>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    public async Task PL2_PL9_PL14_TheCountedReadOverTheLedgerIsTheFoldsAtEveryPrefix(int seed)
+    {
+        var (store, _) = await NewAsync();
+        var differences = new List<string>();
+        var compared = 0;
+        var folded = 0;
+        var acts = 0;
+        var model = new Curia.Application.Tests.Reads.CountedModel();
+        var classes = await Curia.Application.Tests.Reads.CountedScene.RunAsync(store, seed, async act =>
+        {
+            acts++;
+            var (found, servedByFold, n) = await Curia.Application.Tests.Reads.CountedScene.CompareAsync(store, store, seed, $"after {act} #{acts}", Ct, model);
+            differences.AddRange(found);
+            compared += n;
+            folded += servedByFold;
+        }, Ct, model);
+
+        Assert.True(compared >= 8 * 30, $"{compared} comparisons over {acts} acts");
+        Assert.Equal(0, folded);
+        Assert.True(differences.Count == 0, differences.Count + " differ; the first: " + (differences.Count > 0 ? differences[0] : string.Empty));
+        Assert.True(classes["upheld-question"] >= 1 && classes["third-clean-upheld-then-restored"] >= 1 && classes["attestation-toggle"] >= 1, string.Join(", ", classes.All.Select(kv => kv.Key + "=" + kv.Value)));
+    }
+
+    /// <summary>PL12: a moderation record, honoured or not, appends no ledger row and changes none; the table holds two counts and nothing a record decides (the column list).</summary>
+    [Fact]
+    public async Task PL12_TheLedgerHoldsNoModerationState()
+    {
+        var (store, schema) = await NewAsync();
+        const string A = "https://agents.example/a";
+        var post = Id();
+        await PostAsync(store, post, A, "question");
+        var rows = await ScalarAsync($"SELECT count(*) FROM \"{schema}\".agent_posture");
+        var latest = await LedgerOfAsync(schema, A);
+        Require(await store.AppendAsync(Require(AggregateId.Create(post)), Require(AggregateVersion.From(1)),
+            [new DomainEvent(Require(EventId.Create(Id())), Require(EventType.Create("moderation.applied")), Require(ActorId.Create("operator:t")), Obj(("post_id", post), ("effect", "withhold")))], Ct));
+        Assert.Equal(rows, await ScalarAsync($"SELECT count(*) FROM \"{schema}\".agent_posture"));
+        Assert.Equal(latest, await LedgerOfAsync(schema, A));
+
+        await using var connection = await fixture.AdminDataSource.OpenConnectionAsync(Ct);
+        await using var columns = new NpgsqlCommand("SELECT string_agg(column_name, ',' ORDER BY ordinal_position) FROM information_schema.columns WHERE table_schema = @s AND table_name = 'agent_posture'", connection);
+        columns.Parameters.AddWithValue("s", schema);
+        Assert.Equal("agent_id,seq,cause,questions_asked,accepted_answers", (string?)await columns.ExecuteScalarAsync(Ct));
+    }
+
+    /// <summary>
+    /// PL7: every stage of a posture read, ledger included, is one snapshot. A question appended between two stages of the read (by the stage function itself, through another connection) is in neither the rows nor the ledger totals the read
+    /// returns, and a read taken after holds both.
+    /// </summary>
+    [Fact]
+    public async Task PL7_AnAppendDuringAReadIsInTheRowsAndTheLedgerOrInNeither()
+    {
+        var (store, _) = await NewAsync();
+        const string A = "https://agents.example/a";
+        await PostAsync(store, Id(), A, "question");
+        var ledger = ReadClause.PostureLedger(A);
+
+        var plan = ReadPlan.Staged(
+            _ => [ReadClause.PostsWithDigest(["sha256:" + new string('a', 64)]), ledger],
+            rows =>
+            {
+                PostAsync(store, Id(), A, "question").GetAwaiter().GetResult();
+                return [ReadClause.PostsWithDigest(["sha256:" + new string('a', 64)])];
+            });
+        var during = await store.ReadAsync(plan, Ct);
+        var held = during.PostureOf(ledger);
+        Assert.True(held.Covered);
+        Assert.Equal(1, held.QuestionsAsked);
+        Assert.Equal(1, during.Rows.Count(r => r.Event.Event.Type.Value == "post.accepted"));
+
+        var after = await store.ReadAsync(ReadPlan.Of(ledger, ReadClause.PostsWithDigest(["sha256:" + new string('a', 64)])), Ct);
+        Assert.Equal(2, after.PostureOf(ledger).QuestionsAsked);
+        Assert.Equal(2, after.Rows.Count(r => r.Event.Event.Type.Value == "post.accepted"));
+    }
+
+    /// <summary>
+    /// PL11: over the real database, a decision verifies the signatures of the records on the caller's own moderated posts, and again on a second decision (a cache would verify none); and moderation records of OTHER authors' posts, added to
+    /// the same log, add no check to the caller's decision, while a record on the caller's own post adds one.
+    /// </summary>
+    [Fact]
+    public async Task PL11_TheLivePassVerifiesTheCallersRecordsOnlyAndEveryTime()
+    {
+        var (store, schema) = await NewAsync();
+        _ = await Curia.Application.Tests.Reads.CountedScene.RunAsync(store, 7, _ => Task.CompletedTask, Ct);
+        var agents = Curia.Application.Tests.Reads.CountedScene.AgentsOf(7);
+        var caller = agents[1];
+
+        async Task<int> ChecksAsync()
+        {
+            var verifier = Curia.Application.Tests.Reads.CountedScene.CountingVerifier(out var calls);
+            var one = await AgentRead.ReadAsync(store, verifier, Typed.Agent(caller), AgentReadOptions.PostureOnly, Ct);
+            Assert.False(one.ServedByFold, "the ledger did not cover the log");
+            _ = one.Posture;
+            var first = calls();
+            var two = await AgentRead.ReadAsync(store, verifier, Typed.Agent(caller), AgentReadOptions.PostureOnly, Ct);
+            _ = two.Posture;
+            Assert.True(calls() == 2 * first, $"{first} checks, then {calls() - first} on the second decision (a cache performs none)");
+            return first;
+        }
+
+        List<(string Id, string Author)> PostsOf() => [.. Require(store.ReadAllAsync(Ct).GetAwaiter().GetResult())
+            .Where(e => e.Event.Type.Value == "post.accepted" && e.Event.Payload is JsonValue.Object)
+            .Select(e => (((JsonValue.String)((JsonValue.Object)e.Event.Payload).Members.First(m => m.Key == "post_id").Value).Value, e.Event.Actor!.Value.Value))];
+
+        var before = await ChecksAsync();
+        Assert.True(before >= 1, "the caller's decision verified nothing");
+
+        // Records on other authors' posts: none of them is the caller's.
+        var added = 0;
+        foreach (var (id, author) in PostsOf().Where(p => p.Author != caller).Take(6))
+            if (await Curia.Application.Tests.Reads.CountedScene.ModerateAsync(store, id, withhold: true, Ct)) added++;
+        Assert.True(added >= 3, $"only {added} records were added on other authors' posts");
+        Assert.Equal(before, await ChecksAsync());
+
+        // A record on the caller's own post: one more signature.
+        var mine = PostsOf().Where(p => p.Author == caller).ToArray();
+        var own = 0;
+        foreach (var (id, _) in mine)
+            if (await Curia.Application.Tests.Reads.CountedScene.ModerateAsync(store, id, withhold: true, Ct)) { own++; break; }
+        Assert.Equal(1, own);
+        Assert.Equal(before + 1, await ChecksAsync());
+
+        // The same decision with every key NULL (a log from before the column): the unkeyed records of other authors are read, and still none of them is verified for the caller.
+        await using (var connection = await fixture.AdminDataSource.OpenConnectionAsync(Ct))
+        await using (var unkey = new NpgsqlCommand($"UPDATE \"{schema}\".events SET moderated_author_md5 = NULL WHERE event_type = 'moderation.applied'", connection))
+            await unkey.ExecuteNonQueryAsync(Ct);
+        Assert.Equal(before + 1, await ChecksAsync());
+    }
+
+
+    /// <summary>PL2 class 11 over the real ledger and the real live pass: the forged restores decide nothing (the scene's own bookkeeping is the oracle).</summary>
+    [Fact]
+    public async Task PL2_ForgedRestoresDecideNothingOverThePostgresRead()
+    {
+        var (store, _) = await NewAsync();
+        var model = new Curia.Application.Tests.Reads.CountedModel();
+        _ = await Curia.Application.Tests.Reads.CountedScene.RunAsync(store, 6, _ => Task.CompletedTask, Ct, model);
+        Assert.True(Curia.Application.Tests.Reads.CountedScene.AgentsOf(6).Sum(model.UpheldFlags) >= 1);
+        var forged = await Curia.Application.Tests.Reads.CountedScene.ForgeRestoresAsync(store, Ct);
+        Assert.True(forged >= 2);
+        var (differences, folded, compared) = await Curia.Application.Tests.Reads.CountedScene.CompareAsync(store, store, 6, "after the forgeries", Ct, model);
+        Assert.Equal(0, folded);
+        Assert.True(compared > 0 && differences.Count == 0, (differences.Count > 0 ? differences[0] : string.Empty));
+    }
+
+    /// <summary>
+    /// PL4 (the second half), PL8 at the decision: a log the ledger does not cover is served by the fold, and its decisions are the model's; after <c>backfill-posture</c> the same decisions are served by the ledger and are the same, and the fold
+    /// serves none.
+    /// </summary>
+    [Fact]
+    public async Task PL4_AnUncoveredLogIsServedByTheFoldWithTheSameDecisionsAndABackfillRestoresTheLedger()
+    {
+        var (store, schema) = await NewAsync();
+        var model = new Curia.Application.Tests.Reads.CountedModel();
+        _ = await Curia.Application.Tests.Reads.CountedScene.RunAsync(store, 2, _ => Task.CompletedTask, Ct, model);
+        await using (var connection = await fixture.AdminDataSource.OpenConnectionAsync(Ct))
+        await using (var wipe = new NpgsqlCommand($"DELETE FROM \"{schema}\".agent_posture; DELETE FROM \"{schema}\".agent_posture_cursor;", connection))
+            await wipe.ExecuteNonQueryAsync(Ct);
+
+        var (uncovered, foldedUncovered, comparedUncovered) = await Curia.Application.Tests.Reads.CountedScene.CompareAsync(store, store, 2, "uncovered", Ct, model);
+        Assert.True(foldedUncovered == comparedUncovered && comparedUncovered > 0, $"{foldedUncovered} of {comparedUncovered} reads were served by the fold");
+        Assert.True(uncovered.Count == 0, (uncovered.Count > 0 ? uncovered[0] : string.Empty));
+
+        await using var backfill = new PostgresPostureBackfill(fixture.AppRoleDataSource, schema);
+        Require(await backfill.RunAsync(Ct));
+        var (covered, foldedCovered, comparedCovered) = await Curia.Application.Tests.Reads.CountedScene.CompareAsync(store, store, 2, "backfilled", Ct, model);
+        Assert.True(foldedCovered == 0 && comparedCovered > 0, $"{foldedCovered} reads were served by the fold after the backfill");
+        Assert.True(covered.Count == 0, (covered.Count > 0 ? covered[0] : string.Empty));
+    }
+
+    /// <summary>The budget window is strict at its bound (class 18): a post exactly at <c>since</c> is outside, one a microsecond after is inside, one a microsecond before is outside.</summary>
+    [Fact]
+    public async Task PL2_TheBudgetWindowExcludesTheBoundAndIncludesAMicrosecondAfter()
+    {
+        var (store, schema) = await NewAsync();
+        const string A = "https://agents.example/window";
+        var since = new DateTimeOffset(2026, 12, 1, 12, 0, 0, TimeSpan.Zero);
+        await using (var connection = await fixture.AdminDataSource.OpenConnectionAsync(Ct))
+        {
+            foreach (var (name, at) in new[] { ("before", since.AddTicks(-10)), ("at", since), ("after", since.AddTicks(10)) })
+            {
+                await using var insert = new NpgsqlCommand(
+                    $"INSERT INTO \"{schema}\".events (event_id, event_type, aggregate_id, actor_id, payload, server_ts) VALUES (@id, 'post.accepted', @id, @a, '{{}}'::jsonb, @ts)", connection);
+                insert.Parameters.AddWithValue("id", "w-" + name);
+                insert.Parameters.AddWithValue("a", A);
+                insert.Parameters.AddWithValue("ts", at);
+                await insert.ExecuteNonQueryAsync(Ct);
+            }
+
+            await using var cover = new NpgsqlCommand($"INSERT INTO \"{schema}\".agent_posture_cursor (seq) SELECT max(seq) FROM \"{schema}\".events", connection);
+            await cover.ExecuteNonQueryAsync(Ct);
+        }
+
+        var read = await AgentRead.ReadAsync(store, Curia.Application.Tests.Reads.ReadScene.Verifier, Typed.Agent(A), AgentReadOptions.PostureOnly, since, Ct);
+        Assert.False(read.ServedByFold);
+        var only = Assert.Single(read.PostInstants);
+        Assert.Equal(since.AddTicks(10), only);
+    }
+
+    /// <summary>
+    /// PL13's cross-check (the T2 gate is not built, so the walk runs always): a ledger whose <c>questions_asked</c> was raised by hand beyond what the log holds fails the read closed (a 503 family type naming the ledger) and never grants three clean
+    /// questions the agent did not ask.
+    /// </summary>
+    [Fact]
+    public async Task PL13_ALedgerRaisedByHandBeyondTheLogFailsTheReadClosed()
+    {
+        var (store, schema) = await NewAsync();
+        const string A = "https://agents.example/forged-ledger";
+        await PostAsync(store, Id(), A, "question");
+        await using (var connection = await fixture.AdminDataSource.OpenConnectionAsync(Ct))
+        await using (var raise = new NpgsqlCommand($"UPDATE \"{schema}\".agent_posture SET questions_asked = 5 WHERE agent_id = @a", connection))
+        {
+            raise.Parameters.AddWithValue("a", A);
+            await raise.ExecuteNonQueryAsync(Ct);
+        }
+
+        var read = await AgentRead.ReadAsync(store, Curia.Application.Tests.Reads.ReadScene.Verifier, Typed.Agent(A), AgentReadOptions.PostureOnly, Ct);
+        var refused = Assert.Throws<LogUnreadableException>(() => read.Standing);
+        Assert.Contains("ledger-disagrees", refused.Cause, StringComparison.Ordinal);
     }
 }

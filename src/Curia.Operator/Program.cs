@@ -77,6 +77,12 @@ public static class ExitCode
     /// as the other audits: a finding in the database that a person reads before anything relies on it.
     /// </summary>
     public const int SearchIndexFindings = 7;
+
+    /// <summary>
+    /// Errata G94, R11.126: <c>lifecycle-audit</c> found the counted standing's ledger disagreeing with the log (a total, a row no log row accounts for, a cursor beyond the log) or a moderation row's key that is not the database's md5 of its
+    /// stream root's author. The audit only reads and never heals. The same number as the other audits.
+    /// </summary>
+    public const int StoredPostureFindings = 7;
 }
 
 /// <summary>
@@ -169,7 +175,8 @@ public static class OperatorCommands
               and nothing written, when a lifecycle row or an operator-act row the Forum does not
               honour (R6.64, R6.67: one that verifies under no published key) follows that head,
               because a head over such a row cannot be taken back; a row the Forum honours does
-              not stop it. Each withheld row is
+              not stop it. It withholds the head, exit 6, too, while a lifecycle-audit line of the counted standing (errata G94: "stored-posture" or
+              "moderated-author", below) is a finding; the "moderated-posts" warning stops nothing. Each withheld row is
               named on stderr with its log index, its type and the predicate that failed. A first
               run after a log-key rotation has no such head and measures from the start of the log.
               A person reads the rows, and signs by hand without --if-grown (which prints "covers"
@@ -189,7 +196,16 @@ public static class OperatorCommands
               check's. It also holds events.signal_target (R11.6 (add.)) to each vote's and
               verification's own signed envelope: a column that is NULL or is not that target is
               named ("signal-targets", then "mismatched" and "missing" rows) and exits 7; run
-              backfill-leaves for a NULL.
+              backfill-leaves for a NULL. It holds the counted standing (errata G94, db/0011) to the log: "stored-posture" says
+              whether the ledger covers the log (its cursor is the log's last seq), and, when it does, names every agent whose
+              latest ledger totals are not the log's ("posture-mismatch  agent=  field=  ledger=  log=") and every ledger row
+              no row of the log causes ("posture-unaccounted"), and a cursor beyond the log; "moderated-author" holds every
+              moderation record's key column to the database's md5 of its stream root's author ("moderation-key-mismatch",
+              "moderation-key-rootless") and counts the records still unkeyed ("unbackfilled": not a finding, run
+              backfill-leaves as the database owner); "moderated-posts" names the agent with the most moderated posts and warns
+              above 25 (each of that agent's decisions checks one signature per moderated post). A mismatch, an
+              unaccounted row, a cursor beyond the log and a key finding exit 7; a ledger that merely lags the log, an
+              unkeyed record and the warning do not. Nothing is repaired.
 
           curia-operator backfill-leaves
 
@@ -204,6 +220,8 @@ public static class OperatorCommands
 
           curia-operator backfill-posture
               Errata G94 (db/0011): fills the counted-standing ledger by replaying the log through the append's own rule. The Forum's own connection (INSERT and SELECT); no key material.
+              Resumable from the ledger's cursor, each batch its own transaction under the log's lock, safe beside a running Forum. Prints "replayed <n>  ledger_rows <m>  cursor <seq>";
+              the log is covered when the cursor is its last seq. Stops, exit 7, at a ledger row the log does not account for.
           curia-operator backfill-nodes
 
               Inserts the nodes of the Acta that the table of nodes (db/0010, errata G89, R6.70) lacks, each from leaves hashed from the log's own rows
@@ -329,11 +347,11 @@ public static class OperatorCommands
              appended, if anything, is not known: read the log before running it again; sign-head
              re-reads and re-signs, so it is safe to run again
           6  sign-head --if-grown withheld the head: a lifecycle or operator-act row the Forum does not honour follows the
-             latest head this tool signed -- nothing was written; stderr names the log indices, types
-             and predicates
+             latest head this tool signed, or the counted standing disagrees with the log (errata G94) -- nothing was written; stderr names the log indices, types
+             and predicates, or counts the findings
           7  sign-head found a stored leaf hash that is not the leaf of its row (R6.69), or a stored node of the Acta that differs from its recomputation (R6.72) -- nothing was
              written; stderr names the log indices or the nodes. Or backfill-nodes stopped at a node that differs. Or lifecycle-audit found a lifecycle or operator-act
-             row the Forum does not honour, or such a stored leaf --
+             row the Forum does not honour, or such a stored leaf, or a ledger or moderation key that disagrees with the log (errata G94) --
              nothing was written; stdout names the rows; compromise appended a declaration, and
              attest-owner or moderate appended an act, that the Forum then skips -- the row is in
              the log, stderr names its index and the predicate, nothing is marked or changed
@@ -654,6 +672,13 @@ public static class OperatorCommands
                     // The stop: this tool does not check a lifecycle row's signature, and a head signed over a forged row cannot be taken back. Nothing is written.
                     if (!measured.Tail.IsEmpty)
                         return await WithheldAsync(stderr, measured.Tail).ConfigureAwait(false);
+
+                    // Errata G94, R11.126: the counted standing's ledger or a moderation row's key disagrees with the log. A forged ledger row is in no leaf and no proof, so the unattended signer stops and the owner hears, as for a forged row.
+                    var counted = await PostureAuditAsync(adapters, cancellationToken).ConfigureAwait(false);
+                    if (!counted.TryGetValue(out var countedFindings, out var countedError))
+                        return await RefuseAsync(stderr, countedError!).ConfigureAwait(false);
+                    if (countedFindings!.WithholdsAHead)
+                        return await PostureWithheldAsync(stderr, countedFindings).ConfigureAwait(false);
                 }
 
                 // First use of this key: publish it before anything is signed with it, so the key
@@ -790,6 +815,20 @@ public static class OperatorCommands
         return ExitCode.HeadWithheld;
     }
 
+    /// <summary>
+    /// Errata G94, R11.126: <c>sign-head --if-grown</c> found the counted standing's ledger or a moderation row's key disagreeing with the log and signed nothing. Stdout is empty; stderr says why and counts what disagrees (never a
+    /// payload member). Exit 6.
+    /// </summary>
+    private static async Task<int> PostureWithheldAsync(TextWriter stderr, PostureAuditFindings found)
+    {
+        var n = CultureInfo.InvariantCulture;
+        await stderr.WriteLineAsync(
+            $"error: curia/head/withheld: the counted standing disagrees with the log (stored-posture: {(found.Mismatched.Count + found.Unaccounted.Count + (found.CursorAhead ? 1 : 0)).ToString(n)} finding(s); moderated-author: {(found.Moderation.Mismatched.Count + found.Moderation.KeyedRootless.Count).ToString(n)} finding(s)), so no head was signed. " +
+            "The ledger and the moderation key are in no leaf and no proof, so a forged row is visible only to this audit. Read them (lifecycle-audit lists them); the Forum never repairs them. " +
+            "If they are known and may stay, sign by hand with 'sign-head --by <name>' (without --if-grown).").ConfigureAwait(false);
+        return ExitCode.HeadWithheld;
+    }
+
     /// <summary>How many skipped rows <c>lifecycle-audit</c> lists before it says how many more there are.</summary>
     private const int AuditListed = 100;
 
@@ -885,7 +924,70 @@ public static class OperatorCommands
                     await stdout.WriteLineAsync("missing  pages are served from the leaves for what the table lacks; run curia-operator backfill-nodes with the Forum's connection").ConfigureAwait(false);
             }
 
-            return skipped.IsEmpty && leaves.Mismatched.Count == 0 && targets.Mismatched.Count == 0 && targets.Missing.Count == 0 && !nodes.HasFindings ? ExitCode.Ok : ExitCode.LifecycleRowsSkipped;
+            // Errata G94, R11.126: the counted standing's ledger held to the log, and the moderation rows' key held to its recomputation. Said when there is something to say; never healed.
+            var posture = await PostureAuditAsync(adapters, cancellationToken).ConfigureAwait(false);
+            if (!posture.TryGetValue(out var counted, out var postureError))
+                return await RefuseAsync(stderr, postureError!).ConfigureAwait(false);
+            await WritePostureAuditAsync(stdout, counted!).ConfigureAwait(false);
+
+            return skipped.IsEmpty && leaves.Mismatched.Count == 0 && targets.Mismatched.Count == 0 && targets.Missing.Count == 0 && !nodes.HasFindings && !counted!.WithholdsAHead ? ExitCode.Ok : ExitCode.LifecycleRowsSkipped;
+        }
+    }
+
+    /// <summary>
+    /// Errata G94, R11.126: the counted standing's audit, over what the database holds (read first, in one snapshot) and the log (read after it, so an append between the two reads makes the ledger lag the log and never run ahead of it).
+    /// </summary>
+    private static async Task<Result<PostureAuditFindings>> PostureAuditAsync(PostgresAdapters adapters, CancellationToken cancellationToken)
+    {
+        var stored = await adapters.PostureAuditStore.ReadAsync(cancellationToken).ConfigureAwait(false);
+        if (!stored.TryGetValue(out var held, out var storedError))
+            return Result<PostureAuditFindings>.Fail(storedError!);
+
+        var read = await adapters.EventStore.ReadAllAsync(cancellationToken).ConfigureAwait(false);
+        if (!read.TryGetValue(out var log, out var readError))
+            return Result<PostureAuditFindings>.Fail(readError!);
+
+        return Result<PostureAuditFindings>.Ok(PostureAudit.Check(log!, held!));
+    }
+
+    private static async Task WritePostureAuditAsync(TextWriter stdout, PostureAuditFindings found)
+    {
+        var n = CultureInfo.InvariantCulture;
+        if (found.StoredPostureHasFindings || !found.Covered)
+        {
+            await stdout.WriteLineAsync(
+                $"stored-posture  covered {(found.Covered ? "yes" : "no")}  cursor {found.CursorMax.ToString(n)}  log_max {found.LogMax.ToString(n)}  mismatched {found.Mismatched.Count.ToString(n)}  unaccounted {found.Unaccounted.Count.ToString(n)}  cursor_ahead {(found.CursorAhead ? "yes" : "no")}").ConfigureAwait(false);
+            foreach (var m in found.Mismatched.Take(AuditListed))
+                await stdout.WriteLineAsync($"posture-mismatch  agent={DisplayLiteral.Of(m.AgentId)}  field={m.Field}  ledger={m.Ledger.ToString(n)}  log={m.Log.ToString(n)}").ConfigureAwait(false);
+            if (found.Mismatched.Count > AuditListed)
+                await stdout.WriteLineAsync($"and {(found.Mismatched.Count - AuditListed).ToString(n)} more mismatched").ConfigureAwait(false);
+            foreach (var seq in found.Unaccounted.Take(AuditListed))
+                await stdout.WriteLineAsync($"posture-unaccounted  seq={seq.ToString(n)}  no row of the log is the cause this ledger row names").ConfigureAwait(false);
+            if (found.Unaccounted.Count > AuditListed)
+                await stdout.WriteLineAsync($"and {(found.Unaccounted.Count - AuditListed).ToString(n)} more unaccounted").ConfigureAwait(false);
+            if (!found.Covered && !found.CursorAhead)
+                await stdout.WriteLineAsync("uncovered  the ledger's cursor is behind the log: the Forum serves a decision by the fold meanwhile; run curia-operator backfill-posture").ConfigureAwait(false);
+        }
+
+        var moderation = found.Moderation;
+        if (found.ModeratedAuthorHasFindings || moderation.Unbackfilled > 0)
+        {
+            await stdout.WriteLineAsync(
+                $"moderated-author  mismatched {moderation.Mismatched.Count.ToString(n)}  keyed_rootless {moderation.KeyedRootless.Count.ToString(n)}  unbackfilled {moderation.Unbackfilled.ToString(n)}").ConfigureAwait(false);
+            foreach (var seq in moderation.Mismatched.Take(AuditListed))
+                await stdout.WriteLineAsync($"moderation-key-mismatch  seq={seq.ToString(n)}  the key is not the md5 of the author of the post's own stream root").ConfigureAwait(false);
+            foreach (var seq in moderation.KeyedRootless.Take(AuditListed))
+                await stdout.WriteLineAsync($"moderation-key-rootless  seq={seq.ToString(n)}  a key on a record whose stream has no root post").ConfigureAwait(false);
+            if (moderation.Mismatched.Count + moderation.KeyedRootless.Count > 2 * AuditListed)
+                await stdout.WriteLineAsync("and more rows than are listed").ConfigureAwait(false);
+            if (moderation.Unbackfilled > 0)
+                await stdout.WriteLineAsync("unbackfilled  records written before db/0011 have no key; they are decided by their streams until curia-operator backfill-leaves is run with the database owner's connection").ConfigureAwait(false);
+        }
+
+        if (moderation.MaxModeratedPosts > 0)
+        {
+            var warn = found.ModeratedPostsAboveWarning ? $"  WARNING above {PostureAuditFindings.ModeratedPostsWarning.ToString(n)}: each decision for this agent checks one signature per moderated post" : string.Empty;
+            await stdout.WriteLineAsync($"moderated-posts  max {moderation.MaxModeratedPosts.ToString(n)}  agent={DisplayLiteral.Of(moderation.MaxModeratedAgent!)}{warn}").ConfigureAwait(false);
         }
     }
 

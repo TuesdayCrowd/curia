@@ -34,6 +34,11 @@ Checks (the runbook docs/runbooks/hosted-instance.md says what each is for):
 
 Deliberately not checks: the lifecycle guard's state, the embedding model's identity (the Forum does not start
 without it) and the Forum's own body bound (an edge's 413 and the Forum's share a type, not the document's bytes).
+  R16 the counted standing (db/0011, errata G94, R11.126) is whole: by psql (--db-admin-url) the ledger's cursor is the log's last seq (FAIL otherwise: a decision is then served by the fold, which grows with an
+      agent's posts), no moderation record on a rooted stream holds no key (FAIL: backfill-leaves), and the log holds at most --moderation-ceiling moderation records (M*, default 80, errata G94: the
+      searches and the duplicate refusal still read every record); and the operator's lifecycle-audit prints no non-empty stored-posture or moderated-author finding (FAIL). A PASS says the largest number of
+      moderated posts of one agent when it is above 25 (a warning, not a failure). Anything less than both readings is NOT CHECKED, never PASS
+
 R6 compares the Forum with the kids it is given; it does not compare the announcement with the key's material.
 R9 is a request flood against the origin and is opt-in.
 """
@@ -50,7 +55,7 @@ import sys
 import urllib.parse
 
 PASS, FAIL, NOT_CHECKED = "PASS", "FAIL", "NOT CHECKED"
-ALL_CHECKS = ["R1", "R2", "R3", "R4", "R5", "R6", "R7", "R8", "R9", "R10", "R11", "R12", "R13", "R14", "R15"]
+ALL_CHECKS = ["R1", "R2", "R3", "R4", "R5", "R6", "R7", "R8", "R9", "R10", "R11", "R12", "R13", "R14", "R15", "R16"]
 FOREIGN_HOST = "not-this-forum.invalid"
 HOST_NOT_SERVED = "curia/request/host-not-served"
 ENROLMENT_CLOSED = "curia/edge/enrolment-closed"
@@ -101,6 +106,14 @@ AND NOT has_table_privilege('curia_app', 'acta_nodes', 'UPDATE') AND NOT has_tab
 # R15 (errata G88, R12.19): the discussion posts of the log (every accepted post that is not a vote or a verification: PostKinds.IsDiscussion) against the posts the keyword index holds under its newest version.
 INDEXED_SQL = """SELECT (SELECT count(*) FROM events WHERE seq > 0 AND event_type = 'post.accepted' AND payload->>'kind' NOT IN ('vote', 'verification')),
 (SELECT count(*) FROM search_docs WHERE index_version = (SELECT max(index_version) FROM search_index_versions));"""
+# R16 (errata G94, R11.126): the ledger's cursor and the log's last seq; the moderation records, and those on a rooted stream (the stream's first row is a post) that hold no key; the count of records is M.
+# MODERATION_CEILING is M*: the number of moderation records above which the searches and the duplicate refusal cost more than 25 ms over their baseline (errata G94, Q-D: about 750 for a search, about 80 for the duplicate
+# refusal, so 80) until their remedies are built; the errata states it and a probe reads it from there.
+MODERATION_CEILING = 80
+POSTURE_SQL = """SELECT COALESCE((SELECT max(seq) FROM agent_posture_cursor), 0), COALESCE((SELECT max(seq) FROM events WHERE seq > 0), 0),
+(SELECT count(*) FROM events WHERE event_type = 'moderation.applied' AND seq > 0),
+(SELECT count(*) FROM events m WHERE m.event_type = 'moderation.applied' AND m.seq > 0 AND m.moderated_author_md5 IS NULL
+ AND COALESCE((SELECT r.event_type = 'post.accepted' AND r.actor_id IS NOT NULL FROM events r WHERE r.aggregate_id = m.aggregate_id AND r.seq > 0 ORDER BY r.seq LIMIT 1), false));"""
 # R14: the log's length and the table's, in one row (R12.21: the figures are the errata's, the formula is the tree's).
 NODES_COUNT_SQL = "SELECT (SELECT count(*) FROM events WHERE seq > 0), (SELECT count(*) FROM acta_nodes);"
 INDEXES_SQL = "SELECT coalesce(string_agg(n, ',' ORDER BY n), '') FROM unnest(ARRAY[" + ",".join(f"'{name}'" for name in READ_INDEXES) + "]) AS n WHERE to_regclass(n) IS NULL;"
@@ -469,6 +482,56 @@ def check_r14(args):
     return PASS, f"acta_nodes holds the {expected} nodes of {events} events and none differs from its recomputation"
 
 
+def audit_fields(line):
+    return dict(part.split(" ", 1) for part in line.split("  ")[1:] if " " in part)
+
+
+def check_r16(args):
+    """R16 (errata G94, R11.126): the counted standing is whole. Two readings, both required for a PASS: psql's counts and the operator's lifecycle-audit."""
+    if not args.db_admin_url:
+        return NOT_CHECKED, "--db-admin-url was not given: the ledger's cursor and the moderation records are counted by psql"
+    psql = shutil.which("psql")
+    if psql is None:
+        return NOT_CHECKED, "psql was not found on PATH"
+    run = subprocess.run([psql, args.db_admin_url, "-X", "-A", "-t", "-F", "|", "-v", "ON_ERROR_STOP=1", "-c", POSTURE_SQL], capture_output=True, text=True, timeout=60, check=False)
+    fields = run.stdout.strip().split("|")
+    if run.returncode != 0 or len(fields) != 4 or not all(f.isdigit() for f in fields):
+        return NOT_CHECKED, f"psql could not count the ledger and the moderation records (exit {run.returncode})"
+    cursor, last, moderation, unkeyed = (int(f) for f in fields)
+    if cursor < last:
+        return FAIL, f"the posture ledger's cursor is {cursor} and the log's last seq is {last}: a decision is served by the fold, which grows with an agent's posts; run curia-operator backfill-posture until it reports cursor {last}"
+    if cursor > last:
+        return FAIL, f"the posture ledger's cursor ({cursor}) is beyond the log's last seq ({last}): a row the log does not account for; read curia-operator lifecycle-audit"
+    if unkeyed > 0:
+        return FAIL, f"{unkeyed} moderation record(s) on a rooted stream hold no key: run curia-operator backfill-leaves with the database owner's connection"
+    if moderation > args.moderation_ceiling:
+        return FAIL, f"the log holds {moderation} moderation records, above the {args.moderation_ceiling} (M*) at which search and the duplicate refusal stay within their certified cost: read errata G94 (Q-D) before inviting"
+    if not os.environ.get("CURIA_EVENTS_POSTGRES"):
+        return NOT_CHECKED, f"the ledger covers the log and {moderation} moderation records are keyed; CURIA_EVENTS_POSTGRES is not set, so the ledger was not compared with the log"
+    try:
+        audit = subprocess.run(shlex.split(args.operator_cmd) + ["lifecycle-audit"], capture_output=True, text=True, timeout=300, check=False)
+    except FileNotFoundError:
+        return NOT_CHECKED, f"the ledger covers the log and {moderation} moderation records are keyed; the operator tool ({args.operator_cmd}) was not found, so the ledger was not compared with the log"
+    warning = ""
+    for line in audit.stdout.splitlines():
+        if line.startswith("stored-posture"):
+            f = audit_fields(line)
+            mismatched, unaccounted, ahead = int(f.get("mismatched", "0")), int(f.get("unaccounted", "0")), f.get("cursor_ahead", "no") == "yes"
+            if mismatched or unaccounted or ahead:
+                return FAIL, f"the posture ledger disagrees with the log ({mismatched} total(s) differ, {unaccounted} row(s) no log row causes, cursor beyond the log: {'yes' if ahead else 'no'}): curia-operator lifecycle-audit lists them; the ledger is never repaired"
+        elif line.startswith("moderated-author"):
+            f = audit_fields(line)
+            mismatched, rootless = int(f.get("mismatched", "0")), int(f.get("keyed_rootless", "0"))
+            if mismatched or rootless:
+                return FAIL, f"{mismatched} moderation record(s) carry a key that is not the md5 of their stream root's author and {rootless} rootless record(s) carry one: curia-operator lifecycle-audit lists them; a key is never repaired"
+        elif line.startswith("moderated-posts") and "WARNING" in line:
+            f = audit_fields(line)
+            warning = f"warning: one agent holds {f.get('max', '?')} moderated posts, above 25; each of its decisions checks one signature per post; "
+    if audit.returncode not in (0, 7):
+        return NOT_CHECKED, f"lifecycle-audit exit {audit.returncode}: the ledger was not compared with the log"
+    return PASS, f"{warning}the posture ledger covers the log ({last} events), agrees with it, {moderation} moderation records are keyed and within the {args.moderation_ceiling} (M*) the searches are certified at"
+
+
 def enrol_answer(t, path):
     status, _, text = t.request("POST", path, headers={"Content-Type": "application/json"}, body=ENROL_BODY)
     doc = as_json(text)
@@ -529,6 +592,7 @@ def parse(argv):
     p.add_argument("--event-ceiling", type=int, default=13029, help="R12 FAILs a log of more events than this (errata G86, R11.110 (add.))")
     p.add_argument("--event-warn", type=int, default=9772, help="R12 PASSes with a warning above this many events")
     p.add_argument("--expect-enrolment", choices=("closed", "open"), default="closed", help="R13: closed (the default, edge refuses) or open (the Forum's own refusal of a proofless body)")
+    p.add_argument("--moderation-ceiling", type=int, default=MODERATION_CEILING, help="R16 FAILs a log of more moderation records than this (M*, errata G94)")
     p.add_argument("--max-head-age", type=int, default=7200)
     p.add_argument("--operator-cmd", default="curia-operator", help="R10 only: no operator verb counts events, so R12 does not use it")
     p.add_argument("--only", help="comma list of check ids; every other check reports NOT CHECKED")
@@ -552,7 +616,7 @@ def main(argv):
         "R5": lambda: check_r5(target), "R6": lambda: check_r6(target, args), "R7": lambda: check_r7(target, args),
         "R8": lambda: check_r8(target), "R9": lambda: check_r9(target, args), "R10": lambda: check_r10(args), "R11": lambda: check_r11(args),
         "R12": lambda: check_r12(target, args), "R13": lambda: check_r13(target, args), "R14": lambda: check_r14(args),
-        "R15": lambda: check_r15(args),
+        "R15": lambda: check_r15(args), "R16": lambda: check_r16(args),
     }
     report = Report()
     for check in ALL_CHECKS:

@@ -32,6 +32,21 @@ public interface IEventsPositionGrant
     /// </summary>
     Task<Result<ActaNodesGrant>> ActaNodesGrantAsync(CancellationToken cancellationToken = default) =>
         Task.FromResult(Result<ActaNodesGrant>.Ok(new ActaNodesGrant(Exists: true, CanSelectAndInsert: true, ExtraPrivileges: [])));
+
+    /// <summary>
+    /// Errata G94, R11.126: how the connected role stands to the counted standing (db/0011): whether <c>agent_posture</c> and <c>agent_posture_cursor</c> exist and the role holds SELECT and INSERT on both, which of UPDATE, DELETE and TRUNCATE it
+    /// also holds on either (and UPDATE on <c>events.moderated_author_md5</c>), how many events the ledger's cursor is behind the log, and how many moderation records on a rooted stream hold no key. The default (a fake with no such tables) says
+    /// every property holds and nothing lags. A failed result is a store that could not be asked.
+    /// </summary>
+    Task<Result<PostureStanding>> PostureStandingAsync(CancellationToken cancellationToken = default) =>
+        Task.FromResult(Result<PostureStanding>.Ok(new PostureStanding(TablesExist: true, CanSelectAndInsert: true, ExtraPrivileges: [], EventsBehind: 0, UnkeyedRooted: 0)));
+}
+
+/// <summary>What the role may do with the counted standing's tables and column, and how far the ledger and the key column lag the log (each lag is a notice, never a refusal: the Forum serves exactly meanwhile).</summary>
+public sealed record PostureStanding(bool TablesExist, bool CanSelectAndInsert, IReadOnlyList<string> ExtraPrivileges, long EventsBehind, long UnkeyedRooted)
+{
+    /// <summary>True when the tables are there, are read and inserted into, and nothing more is granted.</summary>
+    public bool Holds => TablesExist && CanSelectAndInsert && ExtraPrivileges.Count == 0;
 }
 
 /// <summary>What the role may do with <c>acta_nodes</c>: the table is there, it can be read and inserted into, and which of UPDATE, DELETE and TRUNCATE it can also do (each is a finding).</summary>

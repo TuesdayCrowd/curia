@@ -630,15 +630,14 @@ internal static class PostgresPlanReader
 
             if ((cursor ?? 0) != highWater) return new PostureResult(false);
 
-            await using var latest = new NpgsqlCommand($"SELECT questions_asked, accepted_answers FROM {prefix}agent_posture WHERE agent_id = @a ORDER BY seq DESC LIMIT 1;", connection, transaction);
+            await using var latest = new NpgsqlCommand(LedgerStatement(prefix), connection, transaction);
             latest.Parameters.Add(new NpgsqlParameter("a", NpgsqlDbType.Text) { Value = actor });
             await using var row = await latest.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
             return await row.ReadAsync(cancellationToken).ConfigureAwait(false) ? new PostureResult(true, row.GetInt32(0), row.GetInt32(1)) : new PostureResult(true);
         }
 
         var type = member == ReadClause.PayloadMember.PostWindow ? PostProjector.PostAcceptedType : AcceptanceProjector.AnswerAcceptedType;
-        await using var window = new NpgsqlCommand(
-            $"SELECT server_ts FROM {table} WHERE seq > 0 AND event_type = '{type}' AND md5(actor_id) = md5(@a) AND actor_id = @a AND server_ts > @since ORDER BY server_ts;", connection, transaction);
+        await using var window = new NpgsqlCommand(WindowStatement(table, type), connection, transaction);
         window.Parameters.Add(new NpgsqlParameter("a", NpgsqlDbType.Text) { Value = actor });
         window.Parameters.Add(new NpgsqlParameter("since", NpgsqlDbType.TimestampTz) { Value = ReadClause.SinceOf(values) });
         var instants = ImmutableArray.CreateBuilder<DateTimeOffset>();
@@ -648,6 +647,13 @@ internal static class PostgresPlanReader
 
         return new PostureResult(true, Instants: instants.ToImmutable());
     }
+
+    /// <summary>The agent's latest ledger row, by the ledger's primary key (errata G94): the statement <see cref="RunPostureSideAsync"/> runs, named so a plan probe reads the text the Forum runs.</summary>
+    internal static string LedgerStatement(string prefix) => $"SELECT questions_asked, accepted_answers FROM {prefix}agent_posture WHERE agent_id = @a ORDER BY seq DESC LIMIT 1;";
+
+    /// <summary>The stored instants of an actor's rows of one type after a bound (errata G94): the statement <see cref="RunPostureSideAsync"/> runs, named for the same reason.</summary>
+    internal static string WindowStatement(string table, string type) =>
+        $"SELECT server_ts FROM {table} WHERE seq > 0 AND event_type = '{type}' AND md5(actor_id) = md5(@a) AND actor_id = @a AND server_ts > @since ORDER BY server_ts;";
 
     private static bool IsEmpty(ReadClause clause) => clause.Match(
         ids => ids.Count == 0,

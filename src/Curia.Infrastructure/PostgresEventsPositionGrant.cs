@@ -116,4 +116,53 @@ public sealed class PostgresEventsPositionGrant : IEventsPositionGrant
             return Result<ActaNodesGrant>.Fail(new Error("curia/store/unavailable", "The store could not be asked", PostgresStoreFaults.Cause(e)));
         }
     }
+
+    /// <summary>Errata G94, R11.126: the connected role's standing on the counted standing's tables and column, asked of the catalogue, and the two lags, counted by the two partial indexes' own predicates.</summary>
+    [SuppressMessage("Reliability", "CA2007:Consider calling ConfigureAwait on the awaited task", Justification = "Every awaited call carries ConfigureAwait(false); the analyzer flags the `await using` disposal.")]
+    [SuppressMessage("Security", "CA2100:Review SQL queries for security vulnerabilities", Justification = "The only interpolated text is the quoted schema, built once from a quoted identifier; every other value is a literal of this file.")]
+    public async Task<Result<PostureStanding>> PostureStandingAsync(CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            await using var connection = await _dataSource.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+            await using var command = new NpgsqlCommand(
+                "SELECT to_regclass(@ledger) IS NOT NULL AND to_regclass(@cursor) IS NOT NULL, " +
+                "COALESCE(has_table_privilege(current_user, to_regclass(@ledger), 'SELECT') AND has_table_privilege(current_user, to_regclass(@ledger), 'INSERT') " +
+                "AND has_table_privilege(current_user, to_regclass(@cursor), 'SELECT') AND has_table_privilege(current_user, to_regclass(@cursor), 'INSERT'), false), " +
+                "COALESCE(has_table_privilege(current_user, to_regclass(@ledger), 'UPDATE') OR has_table_privilege(current_user, to_regclass(@cursor), 'UPDATE'), false), " +
+                "COALESCE(has_table_privilege(current_user, to_regclass(@ledger), 'DELETE') OR has_table_privilege(current_user, to_regclass(@cursor), 'DELETE'), false), " +
+                "COALESCE(has_table_privilege(current_user, to_regclass(@ledger), 'TRUNCATE') OR has_table_privilege(current_user, to_regclass(@cursor), 'TRUNCATE'), false), " +
+                "(CASE WHEN EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = @table::regclass AND attname = 'moderated_author_md5' AND NOT attisdropped) " +
+                "THEN has_column_privilege(current_user, @table::regclass, 'moderated_author_md5', 'UPDATE') ELSE false END);", connection);
+            command.Parameters.AddWithValue("ledger", _quotedSchema + ".agent_posture");
+            command.Parameters.AddWithValue("cursor", _quotedSchema + ".agent_posture_cursor");
+            command.Parameters.AddWithValue("table", _qualifiedTable);
+            bool exists, canUse;
+            var extra = new List<string>(4);
+            await using (var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false))
+            {
+                await reader.ReadAsync(cancellationToken).ConfigureAwait(false);
+                exists = reader.GetBoolean(0);
+                canUse = reader.GetBoolean(1);
+                if (reader.GetBoolean(2)) extra.Add("UPDATE");
+                if (reader.GetBoolean(3)) extra.Add("DELETE");
+                if (reader.GetBoolean(4)) extra.Add("TRUNCATE");
+                if (reader.GetBoolean(5)) extra.Add("UPDATE on events.moderated_author_md5");
+            }
+
+            if (!exists || !canUse) return Result<PostureStanding>.Ok(new PostureStanding(exists, canUse, extra, 0, 0));
+
+            await using var lag = new NpgsqlCommand(
+                $"SELECT (SELECT count(*) FROM {_qualifiedTable} WHERE seq > (SELECT COALESCE(max(seq), 0) FROM {_quotedSchema}.agent_posture_cursor)), " +
+                $"(SELECT count(*) FROM {_qualifiedTable} m WHERE m.event_type = 'moderation.applied' AND m.moderated_author_md5 IS NULL AND m.seq > 0 " +
+                $"AND (SELECT r.event_type = 'post.accepted' AND r.actor_id IS NOT NULL FROM {_qualifiedTable} r WHERE r.aggregate_id = m.aggregate_id AND r.seq > 0 ORDER BY r.seq LIMIT 1));", connection);
+            await using var counted = await lag.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+            await counted.ReadAsync(cancellationToken).ConfigureAwait(false);
+            return Result<PostureStanding>.Ok(new PostureStanding(true, true, extra, counted.GetInt64(0), counted.GetInt64(1)));
+        }
+        catch (Exception e) when (e is not OperationCanceledException && PostgresStoreFaults.Is(e))
+        {
+            return Result<PostureStanding>.Fail(new Error("curia/store/unavailable", "The store could not be asked", PostgresStoreFaults.Cause(e)));
+        }
+    }
 }

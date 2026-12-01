@@ -253,7 +253,7 @@ internal static class PostgresDocsReader
     /// Whether the reader has an answer to the question the row <paramref name="q"/> is (errata G94, B5.3): an anti-join over the reader's own answers by their parent, by <c>events_post_answer_parent</c> (md5 of the answer's author and of its
     /// parent, db/0011) with both equalities as the recheck. A revision of an answer is not an answer; a withheld answer is still an answer. What it reads is the answers to this one question, and nothing grows with the reader's answers.
     /// </summary>
-    private static string Answered(string events, string q) =>
+    internal static string Answered(string events, string q) =>
         $"EXISTS (SELECT 1 FROM {events} a WHERE a.seq > 0 AND a.event_type = 'post.accepted' AND a.payload->>'kind' = 'answer' AND a.payload->>'parent' IS NOT NULL AND md5(a.actor_id) = md5(@reader) AND md5(a.payload->>'parent') = md5({q}.post_id) AND a.actor_id = @reader AND a.payload->>'parent' = {q}.post_id)";
 
     private const string AcceptanceEventType = "answer.accepted";

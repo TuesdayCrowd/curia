@@ -96,6 +96,9 @@ public sealed class PostgresAdapters : IAsyncDisposable
     /// <summary>Errata G89: the Acta's stored subtrees, read whole, for the audit, <c>lifecycle-audit</c> and <c>sign-head</c>.</summary>
     public Curia.Application.Ports.IActaNodeStore ActaNodeStore => new PostgresActaNodeStore(_dataSource);
 
+    /// <summary>Errata G94: the counted standing's ledger, its cursor and the moderation key column, read whole for <c>lifecycle-audit</c> and <c>sign-head</c>.</summary>
+    public Curia.Application.Ports.IPostureAuditStore PostureAuditStore => new PostgresPostureAuditStore(_dataSource);
+
     /// <summary>Errata G88: the keyword channel's index, insert-only, for the start-up check, the reconcile and the audit. The append writes its rows through the event store.</summary>
     public ISearchIndex SearchIndex => new PostgresSearchIndex(_dataSource);
 
