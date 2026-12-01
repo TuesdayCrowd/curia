@@ -254,7 +254,7 @@ public static class BoardPageScene
         Task LateAppend() => Late(nameof(LateAppend), async () => { await Submit("comment", A(1), "pg-main", null, "lands between two pages", parent: roles["main-q"].Id, role: "late-append").ConfigureAwait(false); });
         Task LateAppendShort() => Late(nameof(LateAppendShort), async () => { await Submit("comment", A(1), "pg-4", null, "lands on the board of limit plus one", parent: roles["pg-4-question"].Id, role: "late-append-short").ConfigureAwait(false); });
         Task LateOtherBoard() => Late(nameof(LateOtherBoard), async () => { await Submit("question", A(1), "pg-elsewhere", "elsewhere", "another board").ConfigureAwait(false); });
-        Task LateWithholdLater() => Late(nameof(LateWithholdLater), () => Withhold(roles["main-c3"]));
+        Task LateWithholdLater() => Late(nameof(LateWithholdLater), () => Withhold(roles["main-c2"]));
         Task LateWithholdReturned() => Late(nameof(LateWithholdReturned), () => Withhold(roles["main-c1"]));
         Task LateRestoreAhead() => Late(nameof(LateRestoreAhead), () => Restore(roles["main-a2"]));
         Task LateRevision() => Late(nameof(LateRevision), async () => { await Submit("revision", A(0), "pg-main", null, "revised after page one", parent: roles["main-q"].Id, prev: roles["main-r2"].Digest, role: "late-revision").ConfigureAwait(false); });

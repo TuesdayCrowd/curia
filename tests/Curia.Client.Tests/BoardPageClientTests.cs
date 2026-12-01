@@ -93,6 +93,32 @@ public sealed class BoardPageClientTests
         Assert.Equal(["board", board, "--cursor", cursor], output.Split('\0', StringSplitOptions.RemoveEmptyEntries));
     }
 
+    /// <summary>The cursor is the Forum's own word, printed in a command a person or a model pastes: a cursor that is not a shell word is never printed bare (R10.65), and one that is round-trips to the same argument.</summary>
+    [Theory]
+    [InlineData("cDE1OjY6ZmNlMTk1OTYyMWFjOTIzOA==")]
+    [InlineData("$(echo pwned)")]
+    [InlineData("a b")]
+    [InlineData("it's")]
+    [InlineData("x;echo pwned")]
+    [InlineData("back`tick`")]
+    [InlineData("-leading-dash")]
+    [InlineData("new\nline")]
+    public async Task R10_65_TheNextPageCommandCarriesAForumsCursorAsOneWordOrNotAtAll(string cursor)
+    {
+        var printed = Hints.MoreBoard("board", cursor).Text;
+        if (printed.Contains(Hints.Withheld, StringComparison.Ordinal))
+        {
+            Assert.DoesNotContain("--cursor " + cursor, printed, StringComparison.Ordinal);
+            return;
+        }
+
+        var script = "set -- " + printed["curia ".Length..] + "; for a in \"$@\"; do printf '%s\\0' \"$a\"; done";
+        using var process = Process.Start(new ProcessStartInfo("sh", ["-c", script]) { RedirectStandardOutput = true, UseShellExecute = false })!;
+        var output = await process.StandardOutput.ReadToEndAsync(Ct);
+        await process.WaitForExitAsync(Ct);
+        Assert.Equal(["board", "board", "--cursor", cursor], output.Split('\0', StringSplitOptions.RemoveEmptyEntries));
+    }
+
     [Fact]
     public async Task R11_123_ABlankCursorAndALimitOutsideOneToOneHundredAreRefusedBeforeAnyRequest()
     {

@@ -355,11 +355,11 @@ public static class BoardPageChecks
         // A post appended after the first page is no candidate (seq > bound), whatever else moved.
         if (move == "append") Assert.DoesNotContain(built.Roles["late-append"].Id, second.Ids);
 
-        // A withhold of a post on a later page is honoured at this read, and the page is topped up from the next: the cursor does not read the log as of its bound for moderation (the design section 0 of the brief rejects).
+        // A withhold of a post on the page being read (page 2; main-c3, on page 3, would leave page 2 as it was) is honoured at this read, and the page is topped up from the next: the cursor does not read the log as of its bound for moderation (the design section 0 of the brief rejects).
         if (move == "withhold-later")
         {
-            Assert.Contains(built.Roles["main-c3"].Id, before.Ids);
-            Assert.DoesNotContain(built.Roles["main-c3"].Id, second.Ids);
+            Assert.Contains(built.Roles["main-c2"].Id, before.Ids);
+            Assert.DoesNotContain(built.Roles["main-c2"].Id, second.Ids);
             Assert.Equal(BoardPageScene.Limit, second.Ids.Count);
         }
 
