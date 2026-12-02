@@ -61,7 +61,7 @@ token and its posts do not pass through this route. The first match decides and 
 
 **What this is not.** The address is the connection's (`$remote_addr`): behind a second proxy it is the proxy's, so set `real_ip` from a trusted, named range first (never from
 `X-Forwarded-For`), and a listed invitee whose egress address changes is refused until the line is changed. A listed address is a **cost and admission bound and not an abuse control**: a fleet
-behind one listed address enrols as many identities as the `curia_enrol` zone lets through (1 r/s, burst 10, G86's table row; about two events an enrolment, so about 109 minutes to the log's 13,029-event ceiling (errata G90, R11.110 (rev. 2): certified at 2 KB posts to keep every served route within 25 ms; 30 KB posts certify 1,019; it rises only as the routes that bind it are built down)
+behind one listed address enrols as many identities as the `curia_enrol` zone lets through (1 r/s, burst 10, G86's table row; about two events an enrolment, so about 109 minutes to the log's 13,029-event ceiling (errata G90, R11.110 (rev. 4): certified at 2 KB posts to keep every served route within 25 ms; 30 KB posts certify 1,338; it rises only as the routes that bind it are built down)
 from one address, computed and not run). A listed address gains no tier and no exemption from any refusal: the proof of possession (R4.46) still decides. The zone limits the closed route too
 (`limit_req` runs before the access check and counts a denied request), so an operator probing it quickly sees `429` and not `403`.
 

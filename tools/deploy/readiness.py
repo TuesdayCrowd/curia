@@ -20,7 +20,7 @@ Checks (the runbook docs/runbooks/hosted-instance.md says what each is for):
   R9  with --probe-limits: the edge answers 429 on GET /v1/enroll/nonce and POST /oauth/token
   R10 lifecycle-audit exits 0 (needs CURIA_EVENTS_POSTGRES and the operator tool)
   R11 the app role's grants and the db/0002 tables, by psql (--db-admin-url)
-  R12 the log holds no more than --event-ceiling events (default 13,029, errata G90 (R11.110 (rev. 2)); a warning above --event-warn, 9,772):
+  R12 the log holds no more than --event-ceiling events (default 13,029, errata G90 (R11.110 (rev. 4)); a warning above --event-warn, 9,772):
       counted by psql (--db-admin-url), else read from the latest head's tree_size, which understates and so certifies only a size
       at or below the warning figure; an unreadable size is NOT CHECKED, never PASS
   R13 enrolment at the edge is as --expect-enrolment says (default closed: POST /v1/agents answers 403 curia/edge/enrolment-closed
@@ -73,7 +73,7 @@ ENROL_BODY = json.dumps({
 }).encode("utf-8")
 ENROL_SPELLINGS = ("/v1/agents", "/V1/AGENTS")
 COUNT_SQL = "SELECT count(*) FROM events"
-# A ceiling above the closed beta's 1,500 is a measured figure for a Forum whose db/0007 to db/0010 are applied and whose stored nodes cover the log (errata G90, R11.110 (rev. 2)): R11 and R14 are what hold that, so a PASS above the beta's figure says so.
+# A ceiling above the closed beta's 1,500 is a measured figure for a Forum whose db/0007 to db/0010 are applied and whose stored nodes cover the log (errata G90, R11.110 (rev. 4)): R11 and R14 are what hold that, so a PASS above the beta's figure says so.
 BETA_CEILING = 1500
 CERTIFIED_WITH = " (certified for a Forum with db/0007 to db/0010 applied and the stored nodes covering the log: read R11 and R14 beside this line)"
 

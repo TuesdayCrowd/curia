@@ -57,8 +57,8 @@ internal static partial class PublishedEdge
         return m[0].Groups[1].Value;
     }
 
-    /// <summary>The paragraph that states the log's event ceiling and warning figure: R11.110 (rev. 2) once the ceiling is certified (errata G90), else R11.110 (add.) as G86 revised it.</summary>
-    private static readonly string[] EventBandAnchors = ["**R11.110 (rev. 2)**", "**R11.110 (add.)**"];
+    /// <summary>The paragraph that states the log's event ceiling and warning figure: R11.110 (rev. 4) (errata G90 re-run through G94), else (rev. 2), else R11.110 (add.) as G86 revised it.</summary>
+    private static readonly string[] EventBandAnchors = ["**R11.110 (rev. 4)**", "**R11.110 (rev. 2)**", "**R11.110 (add.)**"];
 
     /// <summary>R11.110's ceiling (a log above it FAILs) and warning figure, read from the errata: the (rev. 2) paragraph when the errata has one, else (add.).</summary>
     internal static (int Ceiling, int Warn) EventBand() => EventBandOf(Read("curia-whitepaper-ERRATA-AND-ADDENDUM.md"));
@@ -71,7 +71,7 @@ internal static partial class PublishedEdge
     {
         ArgumentNullException.ThrowIfNull(errata);
         var anchor = EventBandAnchors.FirstOrDefault(a => errata.Contains(a, StringComparison.Ordinal))
-            ?? throw new InvalidOperationException("the errata has neither R11.110 (rev. 2) nor R11.110 (add.)");
+            ?? throw new InvalidOperationException("the errata has none of R11.110 (rev. 4), (rev. 2) and (add.)");
         var start = errata.IndexOf(anchor, StringComparison.Ordinal);
         var end = errata.IndexOf("\n\n", start, StringComparison.Ordinal);
         var text = end < 0 ? errata[start..] : errata[start..end];
@@ -94,7 +94,23 @@ internal static partial class PublishedEdge
         return matches.Count == 0 ? null : int.Parse(matches[0].Groups[1].Value.Replace(",", "", StringComparison.Ordinal), CultureInfo.InvariantCulture);
     }
 
-    internal static bool HasRevisionTwo() => Read("curia-whitepaper-ERRATA-AND-ADDENDUM.md").Contains(EventBandAnchors[0], StringComparison.Ordinal);
+    internal static bool HasRevisionTwo() => EventBandAnchors[..2].Any(a => Read("curia-whitepaper-ERRATA-AND-ADDENDUM.md").Contains(a, StringComparison.Ordinal));
+
+    /// <summary>True when the errata's figure paragraph is R11.110 (rev. 4): the owner's figure is restated and may be below what the grid certifies.</summary>
+    internal static bool HasRevisionFour() => Read("curia-whitepaper-ERRATA-AND-ADDENDUM.md").Contains(EventBandAnchors[0], StringComparison.Ordinal);
+
+    /// <summary>The size the figure paragraph says the committed grid certifies for shape (b): the phrase "certifies **N** events for 2 KB posts" once; null when it says none.</summary>
+    internal static int? GridCertifiesOf(string errata)
+    {
+        ArgumentNullException.ThrowIfNull(errata);
+        var anchor = EventBandAnchors.FirstOrDefault(a => errata.Contains(a, StringComparison.Ordinal));
+        if (anchor is null) return null;
+        var start = errata.IndexOf(anchor, StringComparison.Ordinal);
+        var end = errata.IndexOf("\n\n", start, StringComparison.Ordinal);
+        var matches = GridCertifies().Matches(end < 0 ? errata[start..] : errata[start..end]);
+        if (matches.Count > 1) throw new InvalidOperationException($"{anchor} states what the grid certifies {matches.Count} times");
+        return matches.Count == 0 ? null : int.Parse(matches[0].Groups[1].Value.Replace(",", "", StringComparison.Ordinal), CultureInfo.InvariantCulture);
+    }
 
     /// <summary>R6.39's submission size in bytes, as the white paper states it (1 MiB, 1,048,576 bytes).</summary>
     internal static long SubmissionCapBytes()
@@ -116,6 +132,9 @@ internal static partial class PublishedEdge
 
     [GeneratedRegex(@"above \*\*([\d,]+)\*\* as a warning")]
     private static partial Regex EventWarn();
+
+    [GeneratedRegex(@"certifies \*\*([\d,]+)\*\* events for 2 KB posts")]
+    private static partial Regex GridCertifies();
 
     [GeneratedRegex(@"shape \(c\)\) is \*\*([\d,]+)\*\*")]
     private static partial Regex ShapeC();
