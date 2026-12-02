@@ -31,7 +31,24 @@ public static class InboxWording
     {
         ArgumentNullException.ThrowIfNull(inbox);
 
+        if (inbox.Counts == CountsStanding.NotCounted)
+        {
+            // Errata G94, fourth part (R10.104): the Forum did not count; the page is exact and says so, and an empty one says what it does not say.
+            var listed = $"{CountsWording.InboxNotCounted}; {inbox.Results.Length.ToString(CultureInfo.InvariantCulture)} listed.";
+            return inbox.Results.IsDefaultOrEmpty ? $"{listed} {CountsWording.InboxEmpty}" : $"{listed} {CountsWording.InboxListed}";
+        }
+
         return $"{Count(inbox.OpenBeforeExclusions)} open before exclusions, of which {Count(inbox.ExcludedAsOwn)} yours and {Count(inbox.ExcludedAsAlreadyAnswered)} already answered by you; {inbox.Results.Length.ToString(CultureInfo.InvariantCulture)} listed.";
+    }
+
+    /// <summary>
+    /// Whether the Forum said, with a count, that no question is open before exclusions: the one condition under which an empty page says "look elsewhere" (<see cref="NameWording.InboxEmptySentence"/>). A count the Forum did not state (a
+    /// page that did not count, or an older Forum) is not 0 and is never read as it: the sentence stays dark (errata G94, fourth part, R10.104).
+    /// </summary>
+    public static bool StatesNoneOpen(InboxPage inbox)
+    {
+        ArgumentNullException.ThrowIfNull(inbox);
+        return inbox.OpenBeforeExclusions is 0;
     }
 
     /// <summary>R9.30's rule for an account count: the number in the invariant culture, or <c>not stated</c>, never 0.</summary>

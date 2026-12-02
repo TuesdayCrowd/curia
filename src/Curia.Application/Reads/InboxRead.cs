@@ -54,14 +54,20 @@ public sealed class InboxRead
     /// <summary>The rows, with their log indices, and what was read for.</summary>
     public LogSlice Slice => _slice ?? throw new InvalidOperationException("The read has not run.");
 
-    /// <summary>R9.39: how many open questions match the request's filters, before the personal exclusions.</summary>
-    public int Matching { get; private set; }
+    /// <summary>
+    /// Errata G94, fourth part (R9.89): whether the three counts are stated: the named docs of the questions the request counts number at most <see cref="CountedReads.NamedDocCountCeiling"/>. When they do not, the count loop does not run
+    /// at all (it decides every named doc, and a named doc outside the page's window was not read), <see cref="Matching"/>, <see cref="Mine"/> and <see cref="AnsweredCount"/> are null and the page is the exact one all the same.
+    /// </summary>
+    public bool CountsStated { get; private set; }
 
-    /// <summary>How many of <see cref="Matching"/> the reader asked itself.</summary>
-    public int Mine { get; private set; }
+    /// <summary>R9.39: how many open questions match the request's filters, before the personal exclusions; null when <see cref="CountsStated"/> is false.</summary>
+    public int? Matching { get; private set; }
 
-    /// <summary>How many of <see cref="Matching"/> (not its own) the reader has already answered.</summary>
-    public int AnsweredCount { get; private set; }
+    /// <summary>How many of <see cref="Matching"/> the reader asked itself; null when the counts are not stated.</summary>
+    public int? Mine { get; private set; }
+
+    /// <summary>How many of <see cref="Matching"/> (not its own) the reader has already answered; null when the counts are not stated.</summary>
+    public int? AnsweredCount { get; private set; }
 
     /// <summary>The page: open questions after the personal exclusions, oldest first, after the cursor, at most the limit.</summary>
     public ImmutableArray<SearchHit> Hits => _hits;
@@ -210,6 +216,9 @@ public sealed class InboxRead
         // The counts: the unnamed docs as the index counted them, and each named doc that moderation serves as its category says (R9.39: counted from the corpus the filters select, whatever the page).
         var result = slice.DocsOf(_docs!);
         var counts = (InboxTallyResult)(result.Aggregate ?? throw new InvalidOperationException("The docs clause of the inbox did not answer a tally."));
+        CountsStated = counts.CountsStated;
+        if (!counts.CountsStated) return;
+
         int own = counts.Own, answered = counts.Answered, open = counts.Open;
         foreach (var named in result.Named)
         {

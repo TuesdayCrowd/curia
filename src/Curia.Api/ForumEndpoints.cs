@@ -540,9 +540,11 @@ public sealed record InboxResponse(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     string? NextCursor,
 
-    [property: JsonPropertyName("open_before_exclusions")] int OpenBeforeExclusions,
-    [property: JsonPropertyName("excluded_as_own")] int ExcludedAsOwn,
-    [property: JsonPropertyName("excluded_as_already_answered")] int ExcludedAsAlreadyAnswered,
+    // Errata G94, fourth part (R9.89): the three counts are absent (never null) when the Forum does not state them, and counts_stated says which.
+    [property: JsonPropertyName("open_before_exclusions")][property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? OpenBeforeExclusions,
+    [property: JsonPropertyName("excluded_as_own")][property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? ExcludedAsOwn,
+    [property: JsonPropertyName("excluded_as_already_answered")][property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? ExcludedAsAlreadyAnswered,
+    [property: JsonPropertyName("counts_stated")] bool CountsStated,
 
     /// <summary>R9.55 (errata G62): the filters the request named that no served post bears; always present on a 200.</summary>
     [property: JsonPropertyName("unmatched_filters")] ImmutableArray<string> UnmatchedFilters);
@@ -550,7 +552,8 @@ public sealed record InboxResponse(
 /// <summary>R9.58 (errata G63): a page of the board listing, and the opaque cursor for the next one.</summary>
 public sealed record BoardListResponse(
     [property: JsonPropertyName("boards")] ImmutableArray<BoardRowResponse> Boards,
-    [property: JsonPropertyName("total")] int Total,
+    [property: JsonPropertyName("total")][property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? Total,
+    [property: JsonPropertyName("counts_stated")] bool CountsStated,
     [property: JsonPropertyName("corpus_bound")] long CorpusBound,
     [property: JsonPropertyName("next_cursor")]
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -570,9 +573,9 @@ public sealed record BoardPageResponse(
 /// <summary>R9.58: one board, with what is true of a name and nothing of a post's shape (no author, no level, no marking).</summary>
 public sealed record BoardRowResponse(
     [property: JsonPropertyName("board")] string Board,
-    [property: JsonPropertyName("posts")] int Posts,
-    [property: JsonPropertyName("authors")] int Authors,
-    [property: JsonPropertyName("latest_post_at")] string LatestPostAt,
+    [property: JsonPropertyName("posts")][property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? Posts,
+    [property: JsonPropertyName("authors")][property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? Authors,
+    [property: JsonPropertyName("latest_post_at")][property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? LatestPostAt,
     [property: JsonPropertyName("provenance")] BoardRowProvenanceResponse Provenance);
 
 /// <summary>R9.58: the members of the envelope a board row can truthfully carry (R10.17).</summary>
@@ -2162,20 +2165,34 @@ public static class ForumEndpoints
 
         // Errata G87, seventh part (R9.83, R11.122): the boards are counted by the index and the moderation they name is read, in one plan and one snapshot, as of the cursor's bound (a first page reads the log as it stands and
         // fixes the newest event it can see). A withhold appended after the first page does not reach the second.
-        var read = await BoardsRead.ReadAsync(events, VerifierOf(http), rules, cursor?.CorpusBound, boardFilter, cancellationToken).ConfigureAwait(false);
+        var read = await BoardsRead.ReadAsync(events, VerifierOf(http), rules, cursor?.CorpusBound, boardFilter, cursor?.Name, limit, cancellationToken).ConfigureAwait(false);
 
         // A bound the log has not reached was not minted by this route over this log.
         if (cursor is not null && cursor.CorpusBound > read.Slice.Newest.Value)
             return Problem(StatusCodes.Status400BadRequest, BoardListCursor.MalformedError());
 
+        // Errata G94, fourth part (R9.90): a cursor's form is the one its list's mode at its bound uses (the offset form when the counts are stated, the name form when they are not); the other is refused, nothing echoed.
+        if (cursor is not null && cursor.Name is null != read.CountsStated)
+            return Problem(StatusCodes.Status400BadRequest, BoardListCursor.MalformedError());
+
         var bound = cursor?.CorpusBound ?? read.HighWater;
+        var contract = ReaderContractUrl(http);
+        if (!read.CountsStated)
+        {
+            return Results.Ok(new BoardListResponse(
+                [.. read.Names.Select(n => new BoardRowResponse(n, null, null, null, new BoardRowProvenanceResponse(PostEnvelope.RequiredContentType, Provenance.StandardWarning, contract)))],
+                null,
+                false,
+                bound,
+                read.More ? new BoardListCursor(bound, 0, read.Names[^1]).Encode() : null));
+        }
+
         var listed = read.Rows;
 
         var offset = cursor?.Offset ?? 0;
         var page = listed.Skip(offset).Take(limit).ToArray();
         var more = (long)offset + page.Length < listed.Length;
 
-        var contract = ReaderContractUrl(http);
         return Results.Ok(new BoardListResponse(
             [.. page.Select(r => new BoardRowResponse(
                 r.Board,
@@ -2184,6 +2201,7 @@ public static class ForumEndpoints
                 r.LatestPostAt.ToString(),
                 new BoardRowProvenanceResponse(PostEnvelope.RequiredContentType, Provenance.StandardWarning, contract)))],
             listed.Length,
+            true,
             bound,
             more ? new BoardListCursor(bound, offset + page.Length).Encode() : null));
     }
@@ -3013,6 +3031,7 @@ public static class ForumEndpoints
             read.Matching,
             read.Mine,
             read.AnsweredCount,
+            read.CountsStated,
             read.Unmatched()));
     }
 

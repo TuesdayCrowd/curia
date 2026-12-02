@@ -169,12 +169,12 @@ public sealed class ClassCEquivalenceTests
         var (store, _, _) = await SceneAsync(2);
         var all = await AllOf(store);
         var mid = all[all.Count / 3].Seq.Value;
-        var read = await BoardsRead.ReadAsync(store, ReadScene.Verifier, SearchEquivalence.Rules, mid, null, Ct);
+        var read = await BoardsRead.ReadAsync(store, ReadScene.Verifier, SearchEquivalence.Rules, mid, null, null, 100, Ct);
         Assert.Equal(mid, read.HighWater);
         Assert.Equal(all[^1].Seq.Value, read.Slice.Newest.Value);
         Assert.All(read.Slice.Rows, r => Assert.True(r.Event.Seq.Value <= mid));
 
-        var now = await BoardsRead.ReadAsync(store, ReadScene.Verifier, SearchEquivalence.Rules, null, null, Ct);
+        var now = await BoardsRead.ReadAsync(store, ReadScene.Verifier, SearchEquivalence.Rules, null, null, null, 100, Ct);
         Assert.Equal(now.HighWater, now.Slice.Newest.Value);
         Assert.NotEqual(now.Rows, read.Rows);
     }
@@ -199,7 +199,7 @@ public sealed class ClassCEquivalenceTests
     public async Task RL1_AnEmptyLogListsNoBoardAndNoQuestion()
     {
         var store = new InMemoryEventStore(TimeProvider.System, new PermissiveLifecycleAppendGate());
-        var boards = await BoardsRead.ReadAsync(store, ReadScene.Verifier, SearchEquivalence.Rules, null, null, Ct);
+        var boards = await BoardsRead.ReadAsync(store, ReadScene.Verifier, SearchEquivalence.Rules, null, null, null, 100, Ct);
         Assert.Empty(boards.Rows);
         Assert.Equal(0, boards.HighWater);
 

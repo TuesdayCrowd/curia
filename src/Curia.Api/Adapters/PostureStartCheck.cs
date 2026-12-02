@@ -20,7 +20,13 @@ public sealed partial class PostureStartCheck(IEventsPositionGrant grant, ILogge
             return;
         }
 
-        if (!held!.TablesExist || !held.CanSelectAndInsert)
+        if (!held!.ServerEncodingIsUtf8)
+        {
+            NotUtf8(log);
+            throw new InvalidOperationException("The database's server_encoding is not UTF8: the list of boards orders names by the code points of their UTF-8 bytes, and in another encoding the database would order a different list (errata G94, fourth part, R9.90). Create the database with UTF8; see the runbook.");
+        }
+
+        if (!held.TablesExist || !held.CanSelectAndInsert)
         {
             NotHeld(log, held.TablesExist ? "the role does not hold SELECT and INSERT" : "a table is absent");
             throw new InvalidOperationException("db/0011 is not applied to this database as the Forum needs it: agent_posture or agent_posture_cursor is absent or the role holds no SELECT and INSERT on it (errata G94, R11.126). The owner applies it; see the runbook.");
@@ -41,6 +47,13 @@ public sealed partial class PostureStartCheck(IEventsPositionGrant grant, ILogge
         Level = LogLevel.Error,
         Message = "The counted standing's tables are not as the Forum needs them ({Why}): db/0011 is not applied to this database, or its grant was changed (errata G94, R11.126). Every question and acceptance appends a ledger row, so this Forum would refuse every write. The Forum does not start; the database's owner applies db/0011 (runbook).")]
     private static partial void NotHeld(ILogger logger, string why);
+
+    [LoggerMessage(
+        EventId = 7036,
+        EventName = "PostureEncodingNotUtf8",
+        Level = LogLevel.Error,
+        Message = "The database's server_encoding is not UTF8 (errata G94, fourth part, R9.90): the list of boards cuts a page by the code-point order of a name, which is the order of its UTF-8 bytes (COLLATE \"C\") only in a UTF8 database. The Forum does not start; the database is created with UTF8 (runbook).")]
+    private static partial void NotUtf8(ILogger logger);
 
     [LoggerMessage(
         EventId = 7033,

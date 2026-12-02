@@ -21,11 +21,26 @@ namespace Curia.Application.Reads;
 /// </summary>
 public sealed class BoardsRead
 {
-    private BoardsRead(LogSlice slice, ImmutableArray<BoardRow> rows)
+    private BoardsRead(LogSlice slice, ImmutableArray<BoardRow> rows, bool countsStated, ImmutableArray<string> names, bool more)
     {
         Slice = slice;
         Rows = rows;
+        CountsStated = countsStated;
+        Names = names;
+        More = more;
     }
+
+    /// <summary>
+    /// Errata G94, fourth part (R9.90): whether the list states its counts. When the discussion docs under the filter that a moderation record names number more than <see cref="CountedReads.NamedDocCountCeiling"/> it does not: the list is
+    /// then <see cref="Names"/>, in code-point order, and <see cref="Rows"/> is empty.
+    /// </summary>
+    public bool CountsStated { get; }
+
+    /// <summary>The not-stated mode: the page of boards (at most the limit), by name in code-point order, each a board a served discussion post is on.</summary>
+    public ImmutableArray<string> Names { get; }
+
+    /// <summary>The not-stated mode: whether a board follows the page.</summary>
+    public bool More { get; }
 
     /// <summary>The rows read, with their log indices, and what they were read for.</summary>
     public LogSlice Slice { get; }
@@ -40,13 +55,13 @@ public sealed class BoardsRead
     /// Reads the boards in one plan. <paramref name="bound"/> is the cursor's corpus bound (null for a first page: the log as it stands); <paramref name="board"/> restricts the list to the board named, exactly as written.
     /// </summary>
     public static async Task<BoardsRead> ReadAsync(
-        IPositionedEventReader reader, LifecycleVerifier verifier, SearchIndexRules rules, long? bound, string? board, CancellationToken cancellationToken = default)
+        IPositionedEventReader reader, LifecycleVerifier verifier, SearchIndexRules rules, long? bound, string? board, string? nameAfter, int limit, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(reader);
         ArgumentNullException.ThrowIfNull(verifier);
         ArgumentNullException.ThrowIfNull(rules);
 
-        var tally = ReadClause.BoardTally(rules, board);
+        var tally = ReadClause.BoardTally(rules, board, nameAfter, limit);
 
         // Stage 1: the published keys (the operator-acts key a moderation record is verified under) and the index's counts with the docs a record names (the statement asks the log which docs those are, amendment 3: no list of every
         // record is read). Stage 2: the streams of the named docs, whose rows are the only post rows stage 1 returned (the unnamed docs are counted, never returned): what decides each.
@@ -60,6 +75,19 @@ public sealed class BoardsRead
 
         var verified = verifier.OfSlice(slice);
         var servable = SearchRead.ServableOf(verified, slice);
+        if (!result.CountsStated)
+        {
+            // Not stated: the boards with an unnamed doc are listed (served by construction), and a wholly-named board is listed when a doc of the window is served; the page is the first limit by name.
+            var listed = new HashSet<string>(result.UnnamedBoardNames, StringComparer.Ordinal);
+            foreach (var scored in slice.DocsOf(tally).Named)
+            {
+                if (servable(scored.Doc.PostId)) listed.Add(scored.Doc.Board);
+            }
+
+            var ordered = listed.OrderBy(b => b, Comparer<string>.Create(CountedReads.CompareCodePoints)).ToImmutableArray();
+            return new BoardsRead(slice, [], false, [.. ordered.Take(limit)], ordered.Length > limit);
+        }
+
         var instants = slice.Rows.ToDictionary(r => r.Event.Seq.Value, r => r.Event.ServerTimestamp);
 
         var byBoard = new Dictionary<string, (int Posts, int Authors, ServerTimestamp Latest)>(StringComparer.Ordinal);
@@ -80,6 +108,6 @@ public sealed class BoardsRead
                 : (1, 1, instant);
         }
 
-        return new BoardsRead(slice, NamedFilters.Ordered(byBoard.Select(b => new BoardRow(b.Key, b.Value.Posts, b.Value.Authors, b.Value.Latest))));
+        return new BoardsRead(slice, NamedFilters.Ordered(byBoard.Select(b => new BoardRow(b.Key, b.Value.Posts, b.Value.Authors, b.Value.Latest))), true, [], false);
     }
 }

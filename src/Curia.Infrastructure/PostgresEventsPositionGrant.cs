@@ -133,11 +133,12 @@ public sealed class PostgresEventsPositionGrant : IEventsPositionGrant
                 "COALESCE(has_table_privilege(current_user, to_regclass(@ledger), 'DELETE') OR has_table_privilege(current_user, to_regclass(@cursor), 'DELETE'), false), " +
                 "COALESCE(has_table_privilege(current_user, to_regclass(@ledger), 'TRUNCATE') OR has_table_privilege(current_user, to_regclass(@cursor), 'TRUNCATE'), false), " +
                 "(CASE WHEN EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = @table::regclass AND attname = 'moderated_author_md5' AND NOT attisdropped) " +
-                "THEN has_column_privilege(current_user, @table::regclass, 'moderated_author_md5', 'UPDATE') ELSE false END);", connection);
+                "THEN has_column_privilege(current_user, @table::regclass, 'moderated_author_md5', 'UPDATE') ELSE false END), " +
+                "current_setting('server_encoding') = 'UTF8';", connection);
             command.Parameters.AddWithValue("ledger", _quotedSchema + ".agent_posture");
             command.Parameters.AddWithValue("cursor", _quotedSchema + ".agent_posture_cursor");
             command.Parameters.AddWithValue("table", _qualifiedTable);
-            bool exists, canUse;
+            bool exists, canUse, utf8;
             var extra = new List<string>(4);
             await using (var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false))
             {
@@ -148,9 +149,10 @@ public sealed class PostgresEventsPositionGrant : IEventsPositionGrant
                 if (reader.GetBoolean(3)) extra.Add("DELETE");
                 if (reader.GetBoolean(4)) extra.Add("TRUNCATE");
                 if (reader.GetBoolean(5)) extra.Add("UPDATE on events.moderated_author_md5");
+                utf8 = reader.GetBoolean(6);
             }
 
-            if (!exists || !canUse) return Result<PostureStanding>.Ok(new PostureStanding(exists, canUse, extra, 0, 0));
+            if (!exists || !canUse) return Result<PostureStanding>.Ok(new PostureStanding(exists, canUse, extra, 0, 0, utf8));
 
             await using var lag = new NpgsqlCommand(
                 $"SELECT (SELECT count(*) FROM {_qualifiedTable} WHERE seq > (SELECT COALESCE(max(seq), 0) FROM {_quotedSchema}.agent_posture_cursor)), " +
@@ -158,7 +160,7 @@ public sealed class PostgresEventsPositionGrant : IEventsPositionGrant
                 $"AND (SELECT r.event_type = 'post.accepted' AND r.actor_id IS NOT NULL FROM {_qualifiedTable} r WHERE r.aggregate_id = m.aggregate_id AND r.seq > 0 ORDER BY r.seq LIMIT 1));", connection);
             await using var counted = await lag.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
             await counted.ReadAsync(cancellationToken).ConfigureAwait(false);
-            return Result<PostureStanding>.Ok(new PostureStanding(true, true, extra, counted.GetInt64(0), counted.GetInt64(1)));
+            return Result<PostureStanding>.Ok(new PostureStanding(true, true, extra, counted.GetInt64(0), counted.GetInt64(1), utf8));
         }
         catch (Exception e) when (e is not OperationCanceledException && PostgresStoreFaults.Is(e))
         {

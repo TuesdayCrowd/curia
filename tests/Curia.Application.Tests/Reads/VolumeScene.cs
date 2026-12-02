@@ -123,6 +123,19 @@ public sealed class VolumeScene
     /// <summary>One signed moderation record on <paramref name="postId"/> by the human operator through the writer the Forum runs; false when the writer refuses it.</summary>
     public Task<bool> ModerateAsync(string postId, bool withhold) => CountedScene.ModerateAsync(_store, postId, withhold, _ct);
 
+    /// <summary>An acceptance row in <paramref name="questionId"/>'s stream: <paramref name="answerId"/> accepted as its answer (errata G94, fourth part: a resolved question is not in the inbox's set).</summary>
+    public async Task AcceptAsync(string questionId, string answerId, string by)
+    {
+        var version = Require(AggregateVersion.From(Require(await _store.ReadByAggregateAsync(Require(AggregateId.Create(questionId)), _ct).ConfigureAwait(false)).Count));
+        Require(await _store.AppendAsync(Require(AggregateId.Create(questionId)), version,
+            [new DomainEvent(Require(EventId.Create("01AC" + (++_n).ToString("D22", CultureInfo.InvariantCulture))), Require(EventType.Create(AcceptanceProjector.AnswerAcceptedType)), Require(ActorId.Create(by)),
+                new JsonValue.Object([
+                    new(AcceptanceProjector.ThreadRootField, new JsonValue.String(questionId)),
+                    new(AcceptanceProjector.AnswerIdField, new JsonValue.String(answerId)),
+                    new(AcceptanceProjector.AcceptedByField, new JsonValue.String(by)),
+                ]))], _ct).ConfigureAwait(false));
+    }
+
     /// <summary>
     /// A record in <paramref name="postId"/>'s stream that no honoured act is: a moderation row with no statement and no authorization (what a holder of INSERT could write). The post stays served and the row is named.
     /// </summary>

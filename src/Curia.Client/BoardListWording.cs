@@ -48,8 +48,10 @@ public static class BoardListWording
     // ---- the listing ----
 
     /// <summary>The header: how many are shown of how many the listing holds, and what the list is.</summary>
-    public static string Header(int shown, int total) =>
-        new FrameBuilder().Append($"{new OwnText(Label)}{shown} of {total}: the boards with a post the Forum serves, most posts first").ToString();
+    public static string Header(int shown, int? total) =>
+        total is { } held
+            ? new FrameBuilder().Append($"{new OwnText(Label)}{shown} of {held}: the boards with a post the Forum serves, most posts first").ToString()
+            : new FrameBuilder().Append($"{new OwnText(Label)}{shown} shown: the boards with a post the Forum serves, {new OwnText(CountsWording.BoardsOrder)}; {new OwnText(CountsWording.BoardsNotCounted)}").ToString();
 
     /// <summary>The line of a filtered listing with no row: no post the Forum serves is on that name.</summary>
     public static string FilteredEmpty(string board) =>
@@ -59,6 +61,9 @@ public static class BoardListWording
     public static string Row(BoardListRow row)
     {
         ArgumentNullException.ThrowIfNull(row);
+
+        if (row.Posts is null || row.Authors is null)
+            return new FrameBuilder().Append($"  {row.Board}  {new OwnText(CountsWording.BoardRowMarker)}").ToString();
 
         return new FrameBuilder().Append($"  {row.Board}  {row.Posts} posts  {row.Authors} authors  latest {new OwnText(row.LatestPostAt ?? NotStated)}").ToString();
     }
@@ -88,7 +93,9 @@ public static class BoardListWording
     }
 
     private static string Listed(BoardListRow row) =>
-        $"{NameWording.BoardServed} ({row.Posts.ToString(CultureInfo.InvariantCulture)} posts by {row.Authors.ToString(CultureInfo.InvariantCulture)} authors as of this check)";
+        row.Posts is { } posts && row.Authors is { } authors
+            ? $"{NameWording.BoardServed} ({posts.ToString(CultureInfo.InvariantCulture)} posts by {authors.ToString(CultureInfo.InvariantCulture)} authors as of this check)"
+            : $"{NameWording.BoardServed} ({CountsWording.BoardLineNotCounted})";
 
     // ---- the refusals ----
 
@@ -111,11 +118,14 @@ public static class BoardListWording
         else
         {
             var shown = names.Boards.Take(BoardCheck.NamedBoards).ToArray();
-            text.Append($"Boards the Forum serves, most posts first (other agents' words, shown as data): {new OwnText(shown.Length == 0 ? "none" : string.Empty)}");
+            var counted = names.Total is not null;
+            text.Append($"Boards the Forum serves, {new OwnText(counted ? "most posts first" : CountsWording.BoardsOrder)} (other agents' words, shown as data): {new OwnText(shown.Length == 0 ? "none" : string.Empty)}");
             for (var i = 0; i < shown.Length; i++)
-                text.Append($"{new OwnText(i == 0 ? string.Empty : ", ")}{shown[i].Board} {shown[i].Posts}");
+                text.Append($"{new OwnText(i == 0 ? string.Empty : ", ")}{shown[i].Board}{new OwnText(shown[i].Posts is { } posts ? " " + posts.ToString(CultureInfo.InvariantCulture) : string.Empty)}");
             if (names.Total > shown.Length)
                 text.Append($" ({shown.Length} of {names.Total}; curia boards lists the rest)");
+            else if (names.Total is null && names.NextCursor is not null)
+                text.Append($" ({shown.Length} shown; curia boards lists the rest)");
             text.Line($"");
         }
 

@@ -86,14 +86,17 @@ public sealed partial class ReadinessScriptTests
         Assert.True(rootlessOnly.Status("R16") == "PASS", $"a record on a stream with no root is not unkeyed: R16 was {rootlessOnly.Status("R16")}: {rootlessOnly.Raw}");
     }
 
+    /// <summary>
+    /// Errata G94, fourth part (R12.22 (rev.)): no number of moderation records fails R16. A log of 200 keyed records passes (the M* it once failed above is removed), and the flag that carried M* is refused as an unknown argument.
+    /// </summary>
     [Fact]
-    public async Task G94_RDY4_MoreRecordsThanTheCeilingFailsAndTheCeilingItselfPasses()
+    public async Task G94_RDY4_NoNumberOfModerationRecordsFailsAndTheCeilingFlagIsGone()
     {
-        // 3 keyed records and the one rootless: 4 records. The ceiling is the script's flag; the figure the default carries is read from the errata by RDY8.
-        var over = await PostureAsync(LogLast(3, 0), keyed: 3, unkeyed: 0, CleanAudit, extra: ["--moderation-ceiling", "3"]);
-        var at = await PostureAsync(LogLast(3, 0), keyed: 3, unkeyed: 0, CleanAudit, extra: ["--moderation-ceiling", "4"]);
-        Assert.True(over.Status("R16") == "FAIL" && over.Checks["R16"].Reason.Contains("4 moderation records", StringComparison.Ordinal) && over.Checks["R16"].Reason.Contains("M*", StringComparison.Ordinal), $"over: R16 was {over.Status("R16")}: {over.Raw}");
-        Assert.True(at.Status("R16") == "PASS", $"at the ceiling: R16 was {at.Status("R16")}: {at.Raw}");
+        var many = await PostureAsync(LogLast(200, 0), keyed: 200, unkeyed: 0, CleanAudit);
+        Assert.True(many.Status("R16") == "PASS" && many.Checks["R16"].Reason.Contains("201 moderation records", StringComparison.Ordinal), $"200 records: R16 was {many.Status("R16")}: {many.Raw}");
+
+        var flag = await ReadinessAsync(["--origin", "http://127.0.0.1:1", "--only", "R16", "--moderation-ceiling", "3"]);
+        Assert.True(flag.Exit is not 0 and not 1 and not 8 || flag.Raw.Contains("unrecognized arguments", StringComparison.Ordinal), $"--moderation-ceiling was accepted: exit {flag.Exit}: {flag.Raw}");
     }
 
     [Fact]
@@ -137,40 +140,43 @@ public sealed partial class ReadinessScriptTests
         Assert.True(quiet.Status("R16") == "PASS" && !quiet.Checks["R16"].Reason.Contains("warning", StringComparison.Ordinal), $"R16 was {quiet.Status("R16")}: {quiet.Raw}");
     }
 
+    /// <summary>
+    /// Errata G94, fourth part (R12.22 (rev.)): the figure R16 reports as the one above which counts are not stated is one constant of the script, the errata states it as "counts are not stated above **N** named docs", and it equals the Forum's own
+    /// constant (read from the code the Forum runs: the third reading of one number, each not derived from the others). It is typed nowhere else in the check.
+    /// </summary>
     [Fact]
-    public void G94_RDY8_TheCeilingIsOneConstantAndTheErrataStatesIt()
+    public void G94_RDY8_TheCountsCeilingIsOneConstantTheErrataStatesAndTheForumShares()
     {
         var script = File.ReadAllText(Path.Combine(PublishedEdge.RepoRoot(), "tools", "deploy", "readiness.py"));
         var errata = File.ReadAllText(Path.Combine(PublishedEdge.RepoRoot(), "curia-whitepaper-ERRATA-AND-ADDENDUM.md"));
-        var constant = Regex.Matches(script, @"^MODERATION_CEILING = (\d+)$", RegexOptions.Multiline | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(2));
+        var constant = Regex.Matches(script, @"^COUNTS_STATED_CEILING = (\d+)$", RegexOptions.Multiline | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(2));
         Assert.Single(constant);
         var m = constant[0].Groups[1].Value;
-        Assert.Contains($"M* = **{m}**", errata, StringComparison.Ordinal);
+        Assert.Contains($"counts are not stated above **{m}** named docs", errata, StringComparison.Ordinal);
+        Assert.Equal(Curia.Application.Reads.CountedReads.NamedDocCountCeiling.ToString(System.Globalization.CultureInfo.InvariantCulture), m);
         var body = script[script.IndexOf("def check_r16", StringComparison.Ordinal)..script.IndexOf("def enrol_answer", StringComparison.Ordinal)];
         Assert.DoesNotMatch(new Regex(@"\b" + m + @"\b", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(2)), body);
+        Assert.DoesNotContain("MODERATION_CEILING", script, StringComparison.Ordinal);
+        Assert.DoesNotContain("N_CONCENTRATION_WARNING", script, StringComparison.Ordinal);
         Assert.Contains("R16", script[script.IndexOf("ALL_CHECKS", StringComparison.Ordinal)..][..140], StringComparison.Ordinal);
     }
 
-    /// <summary>Amendment 3: the cost that is left is per named doc a request decides, so R16 warns (and still passes) when the moderation is concentrated, and is NOT CHECKED when it could not count where.</summary>
+    /// <summary>
+    /// Errata G94, fourth part (R12.22 (rev.)): the concentration of the moderation is information with no threshold: a log whose moderated open questions are many still passes, with no warning, and the PASS states the three figures and the figure at which
+    /// counts are not stated; a count that could not be made is NOT CHECKED.
+    /// </summary>
     [Fact]
-    public async Task G94_RDY10_ConcentratedModerationWarnsAndAFailedCountIsNotChecked()
+    public async Task G94_RDY10_ConcentratedModerationIsStatedAsInformationAndAFailedCountIsNotChecked()
     {
         var spread = await PostureAsync(LogLast(3, 0), 3, 0, CleanAudit);
         var concentrated = await PostureAsync(LogLast(60, 0, 60), 60, 0, CleanAudit, posts: 60);
         var unread = await PostureAsync(LogLast(3, 0), 3, 0, CleanAudit, searchTables: false);
         Assert.True(spread.Status("R16") == "PASS" && !spread.Checks["R16"].Reason.Contains("warning", StringComparison.Ordinal), $"spread: R16 was {spread.Status("R16")}: {spread.Raw}");
-        Assert.True(concentrated.Status("R16") == "PASS" && concentrated.Checks["R16"].Reason.Contains("warning: 60 moderated open question(s)", StringComparison.Ordinal), $"concentrated: R16 was {concentrated.Status("R16")}: {concentrated.Raw}");
+        Assert.True(
+            concentrated.Status("R16") == "PASS" && !concentrated.Checks["R16"].Reason.Contains("warning", StringComparison.Ordinal)
+            && concentrated.Checks["R16"].Reason.Contains("moderated open questions 60, largest board 60, largest author 60; counts are not stated above 32 named docs", StringComparison.Ordinal),
+            $"concentrated: R16 was {concentrated.Status("R16")}: {concentrated.Raw}");
         Assert.True(unread.Status("R16") == "NOT CHECKED" && unread.Checks["R16"].Reason.Contains("where the moderation is concentrated", StringComparison.Ordinal), $"no index tables: R16 was {unread.Status("R16")}: {unread.Raw}");
-    }
-
-    [Fact]
-    public void G94_RDY11_TheConcentrationWarningIsOneConstantTheErrataStates()
-    {
-        var script = File.ReadAllText(Path.Combine(PublishedEdge.RepoRoot(), "tools", "deploy", "readiness.py"));
-        var errata = File.ReadAllText(Path.Combine(PublishedEdge.RepoRoot(), "curia-whitepaper-ERRATA-AND-ADDENDUM.md"));
-        var constant = Regex.Matches(script, @"^N_CONCENTRATION_WARNING = (\d+)$", RegexOptions.Multiline | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(2));
-        Assert.Single(constant);
-        Assert.Contains($"warns above **{constant[0].Groups[1].Value}** named docs", errata, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -178,6 +184,7 @@ public sealed partial class ReadinessScriptTests
     {
         var r = await PostureAsync(LogLast(2, 0), 2, 0, CleanAudit);
         Assert.Contains("3 moderation records", r.Checks["R16"].Reason, StringComparison.Ordinal);
-        Assert.Contains("(M*)", r.Checks["R16"].Reason, StringComparison.Ordinal);
+        Assert.Contains("counts are not stated above 32 named docs", r.Checks["R16"].Reason, StringComparison.Ordinal);
+        Assert.DoesNotContain("(M*)", r.Checks["R16"].Reason, StringComparison.Ordinal);
     }
 }

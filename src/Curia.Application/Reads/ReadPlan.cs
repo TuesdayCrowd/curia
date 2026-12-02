@@ -149,15 +149,15 @@ public abstract class ReadClause
     /// The list of boards (errata G87, seventh part, R9.83, R11.122): the unnamed discussion docs of each board counted (posts, distinct authors, the latest instant) and every named one whole, in the plan's own transaction and under the
     /// plan's bound. <paramref name="board"/> restricts it to one board, exactly as written. The partition is the docs clauses' (a statement never decides moderation, R11.119).
     /// </summary>
-    public static ReadClause BoardTally(SearchIndexRules rules, string? board) =>
-        new DocsClause(new DocsRequest(new DocFilter(board, [], [], null), null, Ranked: false, Digests: null, Bound: null, PlainLimit: null, rules, new BoardTallyRequest()));
+    public static ReadClause BoardTally(SearchIndexRules rules, string? board, string? nameAfter = null, int limit = 100) =>
+        new DocsClause(new DocsRequest(new DocFilter(board, [], [], null), null, Ranked: false, Digests: null, Bound: null, PlainLimit: null, rules, new BoardTallyRequest(CountedReads.NamedDocCountCeiling, nameAfter, limit)));
 
     /// <summary>
     /// The inbox's questions (errata G87, seventh part, R9.84, R11.122): the docs of kind <c>question</c> under <paramref name="board"/> and <paramref name="tagKeys"/> that no acceptance resolves, counted as the reader's own, the ones it answered and
     /// the open ones, with the first <paramref name="limit"/> open ones after <paramref name="after"/> (unnamed) and every named one. See <see cref="InboxTallyRequest"/>.
     /// </summary>
     public static ReadClause InboxDocs(SearchIndexRules rules, string? board, ImmutableArray<string> tagKeys, string reader, long after, int limit) =>
-        new DocsClause(new DocsRequest(new DocFilter(board, [], tagKeys, null), null, Ranked: false, Digests: null, Bound: null, PlainLimit: null, rules, new InboxTallyRequest(reader, after, limit)));
+        new DocsClause(new DocsRequest(new DocFilter(board, [], tagKeys, null), null, Ranked: false, Digests: null, Bound: null, PlainLimit: null, rules, new InboxTallyRequest(reader, after, limit, CountedReads.NamedDocCountCeiling)));
 
     /// <summary>
     /// A board's page (errata G92, R9.85, R11.113 (rev. 6)): the discussion docs of <paramref name="board"/>, exactly as written, with <c>seq</c> at most <paramref name="bound"/>: the first <paramref name="limit"/> + 1 unnamed docs after

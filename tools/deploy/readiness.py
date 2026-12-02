@@ -35,9 +35,10 @@ Checks (the runbook docs/runbooks/hosted-instance.md says what each is for):
 Deliberately not checks: the lifecycle guard's state, the embedding model's identity (the Forum does not start
 without it) and the Forum's own body bound (an edge's 413 and the Forum's share a type, not the document's bytes).
   R16 the counted standing (db/0011, errata G94, R11.126) is whole: by psql (--db-admin-url) the ledger's cursor is the log's last seq (FAIL otherwise: a decision is then served by the fold, which grows with an
-      agent's posts), no moderation record on a rooted stream holds no key (FAIL: backfill-leaves), and the log holds at most --moderation-ceiling moderation records (M*, default 90, errata G94: the list of boards
-      decides every named discussion doc, 0.27 ms each; and warns above 50 named docs concentrated where a request looks); and the operator's lifecycle-audit prints no non-empty stored-posture or moderated-author finding (FAIL). A PASS says the largest number of
-      moderated posts of one agent when it is above 25 (a warning, not a failure). Anything less than both readings is NOT CHECKED, never PASS
+      agent's posts), no moderation record on a rooted stream holds no key (FAIL: backfill-leaves), and the operator's lifecycle-audit prints no non-empty stored-posture or moderated-author finding (FAIL). A PASS says the largest number of
+      moderated posts of one agent when it is above 25 (a warning, not a failure), and, as information with no threshold and no effect on the verdict, the moderated open questions, the moderated docs of the
+      most moderated board and of the most moderated author, and the figure above which a read does not state its counts (errata G94, fourth part, R12.22: a reader's mode is read from these). The number of moderation records
+      is not a check: no count of them fails a log. Anything less than both readings is NOT CHECKED, never PASS
 
 R6 compares the Forum with the kids it is given; it does not compare the announcement with the key's material.
 R9 is a request flood against the origin and is opt-in.
@@ -107,13 +108,9 @@ AND NOT has_table_privilege('curia_app', 'acta_nodes', 'UPDATE') AND NOT has_tab
 INDEXED_SQL = """SELECT (SELECT count(*) FROM events WHERE seq > 0 AND event_type = 'post.accepted' AND payload->>'kind' NOT IN ('vote', 'verification')),
 (SELECT count(*) FROM search_docs WHERE index_version = (SELECT max(index_version) FROM search_index_versions));"""
 # R16 (errata G94, R11.126): the ledger's cursor and the log's last seq; the moderation records, and those on a rooted stream (the stream's first row is a post) that hold no key; the count of records is M.
-# MODERATION_CEILING is M*: the number of moderation records on discussion posts above which a reader of the log has been measured to cost more than 25 ms over its baseline. After amendment 3 search and the duplicate refusal
-# are flat in it and the inbox and the list of boards decide each named doc they are about, so M* is the binding crossing of those two: the list of boards counts every named discussion doc of the log (+27.6 ms at 100, about 0.27 ms
-# a doc: 90 for +25), and the inbox (0.47 ms a named open question: about 50) is the warning below. The errata states it and a probe reads it from there.
-MODERATION_CEILING = 90
-# N_CONCENTRATION_WARNING: the cost that remains is per named doc a request must decide (about 0.5 ms each: the inbox decides every withheld open question the filters select), so a log whose moderation is concentrated where a
-# request looks costs more than its size says. R16 warns above this many moderated open questions, moderated docs of one board or moderated docs of one author, and does not fail (errata G94, amendment 3).
-N_CONCENTRATION_WARNING = 50
+# COUNTS_STATED_CEILING is the figure above which the inbox and the list of boards state no count (errata G94, fourth part, R9.89, R9.90: NamedDocCountCeiling, one constant of the Forum): R16 reports it as information beside the concentration
+# of the moderation, which is how an operator sees the mode a reader will be in. It is a posture and not a limit: no number of moderation records fails R16 (R12.22 (rev.)), and a probe reads this figure from the errata and from the Forum's own constant.
+COUNTS_STATED_CEILING = 32
 CONCENTRATION_SQL = """WITH v AS (SELECT max(index_version) AS v FROM search_index_versions),
 named AS (SELECT d.post_id, d.kind, d.board, d.author FROM search_docs d, v WHERE d.index_version = v.v AND EXISTS (SELECT 1 FROM events m WHERE m.aggregate_id = d.post_id AND m.event_type = 'moderation.applied' AND m.seq > 0))
 SELECT (SELECT count(*) FROM named WHERE kind = 'question' AND NOT EXISTS (SELECT 1 FROM events a WHERE a.event_type = 'answer.accepted' AND a.payload->>'thread_root' = named.post_id)),
@@ -512,17 +509,11 @@ def check_r16(args):
         return FAIL, f"the posture ledger's cursor ({cursor}) is beyond the log's last seq ({last}): a row the log does not account for; read curia-operator lifecycle-audit"
     if unkeyed > 0:
         return FAIL, f"{unkeyed} moderation record(s) on a rooted stream hold no key: run curia-operator backfill-leaves with the database owner's connection"
-    if moderation > args.moderation_ceiling:
-        return FAIL, f"the log holds {moderation} moderation records, above the {args.moderation_ceiling} (M*) at which the list of boards crosses its certified cost: read errata G94 (amendment 3) before inviting"
     concentration = subprocess.run([psql, args.db_admin_url, "-X", "-A", "-t", "-F", "|", "-v", "ON_ERROR_STOP=1", "-c", CONCENTRATION_SQL], capture_output=True, text=True, timeout=60, check=False)
     spread = concentration.stdout.strip().split("|")
     if concentration.returncode != 0 or len(spread) != 3 or not all(f.isdigit() for f in spread):
         return NOT_CHECKED, f"psql could not count where the moderation is concentrated (exit {concentration.returncode}): the named docs a request must decide were not counted"
     open_questions, board_docs, author_docs = (int(f) for f in spread)
-    concentrated = ""
-    if max(open_questions, board_docs, author_docs) > N_CONCENTRATION_WARNING:
-        concentrated = (f"warning: {open_questions} moderated open question(s), {board_docs} moderated doc(s) of the most moderated board, {author_docs} of the most moderated author, above {N_CONCENTRATION_WARNING}: "
-                        "a request decides each named doc it is about (about 0.5 ms each), so the inbox and a search of that board or author cost more than the log's size says; ")
     if not os.environ.get("CURIA_EVENTS_POSTGRES"):
         return NOT_CHECKED, f"the ledger covers the log and {moderation} moderation records are keyed; CURIA_EVENTS_POSTGRES is not set, so the ledger was not compared with the log"
     try:
@@ -546,7 +537,8 @@ def check_r16(args):
             warning = f"warning: one agent holds {f.get('max', '?')} moderated posts, above 25; each of its decisions checks one signature per post; "
     if audit.returncode not in (0, 7):
         return NOT_CHECKED, f"lifecycle-audit exit {audit.returncode}: the ledger was not compared with the log"
-    return PASS, f"{warning}{concentrated}the posture ledger covers the log ({last} events), agrees with it, {moderation} moderation records are keyed and within the {args.moderation_ceiling} (M*) the list of boards is certified at"
+    return PASS, (f"{warning}the posture ledger covers the log ({last} events), agrees with it and {moderation} moderation records are keyed; moderated open questions {open_questions}, largest board {board_docs}, largest author {author_docs}; "
+                  f"counts are not stated above {COUNTS_STATED_CEILING} named docs")
 
 
 def enrol_answer(t, path):
@@ -609,7 +601,6 @@ def parse(argv):
     p.add_argument("--event-ceiling", type=int, default=13029, help="R12 FAILs a log of more events than this (errata G86, R11.110 (add.))")
     p.add_argument("--event-warn", type=int, default=9772, help="R12 PASSes with a warning above this many events")
     p.add_argument("--expect-enrolment", choices=("closed", "open"), default="closed", help="R13: closed (the default, edge refuses) or open (the Forum's own refusal of a proofless body)")
-    p.add_argument("--moderation-ceiling", type=int, default=MODERATION_CEILING, help="R16 FAILs a log of more moderation records than this (M*, errata G94)")
     p.add_argument("--max-head-age", type=int, default=7200)
     p.add_argument("--operator-cmd", default="curia-operator", help="R10 only: no operator verb counts events, so R12 does not use it")
     p.add_argument("--only", help="comma list of check ids; every other check reports NOT CHECKED")

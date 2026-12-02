@@ -203,7 +203,7 @@ internal static class PostgresDocsReader
     /// each statement reading <c>search_docs</c> (and, for the boards' instants and the inbox's acceptances, the event rows its docs name or the acceptance rows: <c>events_pkey</c> or the type index). Returns the statements with the parameters
     /// they bind, one per piece of the answer, or null when the request names a value no doc can hold.
     /// </summary>
-    internal static (string Counts, string Named, List<NpgsqlParameter> Parameters)? AggregateStatements(string prefix, DocsRequest request, long? planBound)
+    internal static (string Counts, string Named, List<NpgsqlParameter> Parameters, string? Count, string? Names, string? Window)? AggregateStatements(string prefix, DocsRequest request, long? planBound)
     {
         ArgumentNullException.ThrowIfNull(request);
 
@@ -221,9 +221,13 @@ internal static class PostgresDocsReader
 
         switch (request.Aggregate)
         {
-            case BoardTallyRequest:
+            case BoardTallyRequest tally:
             {
                 var boundOnUnnamed = request.Bound is null ? string.Empty : " AND u.seq <= @bound";
+                parameters.Add(Param("ceiling", NpgsqlDbType.Integer, tally.Ceiling));
+                parameters.Add(Param("lim", NpgsqlDbType.Integer, tally.Limit + 1));
+                parameters.Add(Param("nameafter", NpgsqlDbType.Text, tally.NameAfter is null ? DBNull.Value : tally.NameAfter));
+                parameters.Add(Param("cut", NpgsqlDbType.Text, DBNull.Value));
                 var counts =
                     $"WITH u AS MATERIALIZED (SELECT d.seq, d.board, d.author FROM {docs} d WHERE d.index_version = @v{filter} AND NOT {isNamed}), "
                     + $"pairs AS MATERIALIZED (SELECT u.board, u.author, count(*) AS n, max(e.server_ts) AS ts FROM u JOIN {events} e ON e.seq = u.seq GROUP BY u.board, u.author) "
@@ -231,7 +235,17 @@ internal static class PostgresDocsReader
                 var named =
                     $"{preface} SELECT {columns}, EXISTS (SELECT 1 FROM {docs} u WHERE u.index_version = @v AND md5(u.author) = md5(d.author) AND u.author = d.author AND u.board = d.board{boundOnUnnamed} AND NOT {IsNamed("u")}) "
                     + $"FROM {docs} d WHERE d.index_version = @v{filter} AND {isNamed} ORDER BY d.seq;";
-                return (counts, named, parameters);
+
+                // Errata G94, fourth part (R9.90): how many named discussion docs the request would have to decide (N), asked first; and, when N is over the ceiling, the three statements of the not-stated mode: the boards with an unnamed doc
+                // after the name cursor in code-point order (COLLATE "C", UTF-8 bytes in a UTF8 database), and the named docs of the boards with none, in the name window (after, cut].
+                var count = $"SELECT count(*)::bigint FROM {docs} d WHERE d.index_version = @v{filter} AND {isNamed};";
+                const string AfterName = "(@nameafter::text IS NULL OR d.board COLLATE \"C\" > @nameafter::text COLLATE \"C\")";
+                var names =
+                    $"SELECT d.board COLLATE \"C\" AS board FROM {docs} d WHERE d.index_version = @v{filter} AND {AfterName} AND NOT {isNamed} GROUP BY d.board COLLATE \"C\" ORDER BY 1 LIMIT @lim;";
+                var window =
+                    $"SELECT {columns}, false FROM {docs} d WHERE d.index_version = @v{filter} AND {AfterName} AND (@cut::text IS NULL OR d.board COLLATE \"C\" <= @cut::text COLLATE \"C\") AND {isNamed} "
+                    + $"AND NOT EXISTS (SELECT 1 FROM {docs} u WHERE u.index_version = @v AND md5(u.board) = md5(d.board) AND u.board = d.board{boundOnUnnamed} AND NOT {IsNamed("u")}) ORDER BY d.seq;";
+                return (counts, named, parameters, count, names, window);
             }
 
             case InboxTallyRequest inbox:
@@ -240,18 +254,28 @@ internal static class PostgresDocsReader
                 parameters.Add(Param("reader", NpgsqlDbType.Text, inbox.Reader));
                 parameters.Add(Param("after", NpgsqlDbType.Bigint, inbox.After));
                 parameters.Add(Param("lim", NpgsqlDbType.Integer, inbox.Limit));
+                parameters.Add(Param("ceiling", NpgsqlDbType.Integer, inbox.Ceiling));
                 // nd is over the digests of q alone (the unresolved questions the filters select): a twin that is resolved is not in q and still names the digest, so the probe is by digest over every doc of it. O(Q) probes of events_moderation_subject, no term in the number of records.
                 var common =
                     $"WITH res AS MATERIALIZED (SELECT DISTINCT payload->>'thread_root' AS root FROM {events} WHERE seq > 0 AND event_type = '{AcceptanceEventType}' AND jsonb_typeof(payload->'thread_root') = 'string' AND jsonb_typeof(payload->'answer_id') = 'string'), "
                     + $"q AS MATERIALIZED (SELECT {columns} FROM {docs} d WHERE d.index_version = @v AND d.kind = '{QuestionKind}'{filter} AND NOT EXISTS (SELECT 1 FROM res WHERE res.root = d.post_id)), "
                     + $"nd AS MATERIALIZED (SELECT qd.digest FROM (SELECT DISTINCT digest FROM q) qd WHERE {Named(docs, events, "qd.digest", bounded)}), "
-                    + $"u AS MATERIALIZED (SELECT d.*, {Answered(events, "d")} AS ans FROM q d WHERE NOT (d.digest IN (SELECT digest FROM nd)))";
+                    + $"u AS MATERIALIZED (SELECT d.*, {Answered(events, "d")} AS ans FROM q d WHERE NOT (d.digest IN (SELECT digest FROM nd))), "
+                    // Errata G94, fourth part (R9.89): N, the named docs of q, which the counts row reports and the named statement compares with the ceiling.
+                    + "nc AS MATERIALIZED (SELECT count(*) AS n FROM q WHERE q.digest IN (SELECT digest FROM nd))";
                 var counts =
                     $"{common} SELECT count(*) FILTER (WHERE author = @reader)::bigint, count(*) FILTER (WHERE author <> @reader AND ans)::bigint, count(*) FILTER (WHERE author <> @reader AND NOT ans)::bigint, "
-                    + "NULL::bigint, NULL::text, NULL::text, NULL::text, NULL::text, NULL::text, NULL::text[] FROM u "
-                    + $"UNION ALL (SELECT NULL, NULL, NULL, seq, post_id, digest, board, kind, author, tags_folded FROM u WHERE author <> @reader AND NOT ans AND seq > @after ORDER BY seq LIMIT @lim);";
-                var named = $"{common} SELECT seq, post_id, digest, board, kind, author, tags_folded, {Answered(events, "d")} FROM q d WHERE d.digest IN (SELECT digest FROM nd) ORDER BY seq;";
-                return (counts, named, parameters);
+                    + "NULL::bigint, NULL::text, NULL::text, NULL::text, NULL::text, NULL::text, NULL::text[], (SELECT n FROM nc) FROM u "
+                    + $"UNION ALL (SELECT NULL, NULL, NULL, seq, post_id, digest, board, kind, author, tags_folded, NULL FROM u WHERE author <> @reader AND NOT ans AND seq > @after ORDER BY seq LIMIT @lim);";
+
+                // Over the ceiling only the named docs of the page's window come back: after the cursor, not the reader's own, not answered, and no later than the last unnamed row when the page is full (a named doc past it has a full page of unnamed
+                // docs before it). The window is decided in the statement, so the application never holds a named doc it will not decide (a count of 17 microseconds a row on the wire).
+                var named =
+                    $"{common}, pg AS MATERIALIZED (SELECT seq FROM u WHERE author <> @reader AND NOT ans AND seq > @after ORDER BY seq LIMIT @lim), "
+                    + "cut AS MATERIALIZED (SELECT CASE WHEN count(*) = @lim THEN max(seq) END AS seq FROM pg) "
+                    + $"SELECT seq, post_id, digest, board, kind, author, tags_folded, {Answered(events, "d")} FROM q d WHERE d.digest IN (SELECT digest FROM nd) "
+                    + $"AND ((SELECT n FROM nc) <= @ceiling OR (d.seq > @after AND d.author <> @reader AND (d.seq <= (SELECT seq FROM cut) OR (SELECT seq FROM cut) IS NULL) AND NOT {Answered(events, "d")})) ORDER BY seq;";
+                return (counts, named, parameters, null, null, null);
             }
 
             case BoardPageRequest paged:
@@ -260,8 +284,12 @@ internal static class PostgresDocsReader
                 parameters.Add(Param("after", NpgsqlDbType.Bigint, paged.After));
                 parameters.Add(Param("lim", NpgsqlDbType.Integer, paged.Limit + 1));
                 var page = $"{preface} SELECT {columns} FROM {docs} d WHERE d.index_version = @v{filter} AND d.seq > @after AND NOT {isNamed} ORDER BY d.seq LIMIT @lim;";
-                var named = $"{preface} SELECT {columns}, false FROM {docs} d WHERE d.index_version = @v{filter} AND {isNamed} ORDER BY d.seq;";
-                return (page, named, parameters);
+                // Errata G94, fourth part: the named docs of the window, (after, cut], cut being the seq of the Limit + 1-th unnamed doc when there is one.
+                var named =
+                    $"WITH pg AS MATERIALIZED (SELECT d.seq FROM {docs} d WHERE d.index_version = @v{filter} AND d.seq > @after AND NOT {isNamed} ORDER BY d.seq LIMIT @lim), "
+                    + "cut AS MATERIALIZED (SELECT CASE WHEN count(*) = @lim THEN max(seq) END AS seq FROM pg) "
+                    + $"SELECT {columns}, false FROM {docs} d WHERE d.index_version = @v{filter} AND d.seq > @after AND {isNamed} AND (d.seq <= (SELECT seq FROM cut) OR (SELECT seq FROM cut) IS NULL) ORDER BY d.seq;";
+                return (page, named, parameters, null, null, null);
             }
 
             default:
@@ -287,19 +315,43 @@ internal static class PostgresDocsReader
         if (AggregateStatements(prefix, request, planBound) is not { } statements)
             return new DocsResult([], [], false, request.Aggregate switch { InboxTallyRequest => new InboxTallyResult(0, 0, 0), BoardPageRequest => new BoardPageResult(), _ => new BoardTallyResult([], []) });
 
+        string? cutName = null;
         NpgsqlCommand Command(string sql)
         {
             var command = new NpgsqlCommand(sql, connection, transaction);
             foreach (var parameter in statements.Parameters) command.Parameters.Add(Clone(parameter));
+            if (cutName is not null && command.Parameters.Contains("cut")) command.Parameters["cut"].Value = cutName;
             return command;
         }
 
         DocRow Doc(NpgsqlDataReader row, int at, ImmutableArray<string> tags) =>
             new(row.GetInt64(at), row.GetString(at + 1), row.GetString(at + 2), row.GetString(at + 3), row.GetString(at + 4), row.GetString(at + 5), tags);
 
+        // The list of boards asks first how many named docs it would have to decide (errata G94, fourth part): over the ceiling it is the not-stated mode and its own two statements run.
+        var names = ImmutableArray<string>.Empty;
+        var boardsStated = true;
+        if (request.Aggregate is BoardTallyRequest tallied)
+        {
+            await using var counting = Command(statements.Count!);
+            var total = (long)(await counting.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false) ?? 0L);
+            boardsStated = total <= tallied.Ceiling;
+            if (!boardsStated)
+            {
+                var found = new List<string>();
+                await using (var byName = Command(statements.Names!))
+                await using (var rows = await byName.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false))
+                {
+                    while (await rows.ReadAsync(cancellationToken).ConfigureAwait(false)) found.Add(rows.GetString(0));
+                }
+
+                names = [.. found];
+                cutName = found.Count == tallied.Limit + 1 ? found[^1] : null;
+            }
+        }
+
         var named = new List<ScoredDoc>();
         var seen = ImmutableHashSet.CreateBuilder<long>();
-        await using (var command = Command(statements.Named))
+        await using (var command = Command(boardsStated ? statements.Named : statements.Window!))
         await using (var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false))
         {
             while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
@@ -310,6 +362,9 @@ internal static class PostgresDocsReader
                 if (reader.GetBoolean(7)) seen.Add(doc.Seq);
             }
         }
+
+        if (request.Aggregate is BoardTallyRequest && !boardsStated)
+            return new DocsResult([], [.. named], false, new BoardTallyResult([], [], false, names));
 
         if (request.Aggregate is BoardTallyRequest)
         {
@@ -338,6 +393,7 @@ internal static class PostgresDocsReader
         }
 
         int own = 0, answered = 0, open = 0;
+        long namedCount = 0;
         var page = new List<ScoredDoc>();
         await using (var command = Command(statements.Counts))
         await using (var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false))
@@ -349,6 +405,7 @@ internal static class PostgresDocsReader
                     own = checked((int)reader.GetInt64(0));
                     answered = checked((int)reader.GetInt64(1));
                     open = checked((int)reader.GetInt64(2));
+                    namedCount = reader.GetInt64(10);
                     continue;
                 }
 
@@ -358,7 +415,7 @@ internal static class PostgresDocsReader
         }
 
         page.Sort((a, b) => a.Doc.Seq.CompareTo(b.Doc.Seq));
-        return new DocsResult([.. page], [.. named], false, new InboxTallyResult(own, answered, open, seen.ToImmutable()));
+        return new DocsResult([.. page], [.. named], false, new InboxTallyResult(own, answered, open, seen.ToImmutable(), namedCount <= ((InboxTallyRequest)request.Aggregate!).Ceiling));
     }
 
     private static NpgsqlParameter Clone(NpgsqlParameter parameter) => new(parameter.ParameterName, parameter.NpgsqlDbType) { Value = parameter.Value };

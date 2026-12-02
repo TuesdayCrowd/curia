@@ -253,7 +253,7 @@ public sealed class ClassCReadsPostgresTests(PostgresDatabaseFixture fixture)
         var rules = SearchEquivalence.Rules;
         var @long = new string('b', length);
 
-        var boards = await BoardsRead.ReadAsync(store, ReadScene.Verifier, rules, null, @long, Ct);
+        var boards = await BoardsRead.ReadAsync(store, ReadScene.Verifier, rules, null, @long, null, 100, Ct);
         Assert.Empty(boards.Rows);
 
         var agent = Curia.Domain.Primitives.Boundary.AgentId.Parse(built.Reader).Match(v => v, e => throw new InvalidOperationException(e.Type));
@@ -266,7 +266,8 @@ public sealed class ClassCReadsPostgresTests(PostgresDatabaseFixture fixture)
         }
 
         // a board name that bears a post is found at its own length: a stored board is read as it is stored, whatever its length (the equivalence is RL1's)
-        Assert.NotEmpty((await BoardsRead.ReadAsync(store, ReadScene.Verifier, rules, null, null, Ct)).Rows);
+        var listed = await BoardsRead.ReadAsync(store, ReadScene.Verifier, rules, null, null, null, 100, Ct);
+        Assert.True(listed.CountsStated ? !listed.Rows.IsEmpty : !listed.Names.IsEmpty, "the list of boards is empty");
         Assert.NotEmpty(all);
     }
 }

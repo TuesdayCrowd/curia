@@ -7,6 +7,7 @@ using Curia.Application.Ports;
 using Curia.Application.Projections;
 using Curia.Application.Reads;
 using Curia.Domain;
+using Curia.Domain.Content;
 using Curia.Domain.Primitives;
 using Curia.Domain.Primitives.Boundary;
 using Curia.Domain.Search;
@@ -16,7 +17,7 @@ namespace Curia.Application.Tests.Reads;
 
 /// <summary>One list of boards the equivalence runs: the cursor's bound (null for a first page) and the board filter.</summary>
 [SuppressMessage("Design", "CA1515:Consider making public types internal", Justification = "Shared by the Application and Infrastructure test assemblies.")]
-public sealed record BoardsSpec(string Name, long? Bound, string? Board);
+public sealed record BoardsSpec(string Name, long? Bound, string? Board, string? NameAfter = null, int Limit = 100);
 
 /// <summary>One inbox the equivalence runs: the reader and the request as the route builds it; <see cref="BetweenPages"/> runs once after the first page.</summary>
 [SuppressMessage("Design", "CA1515:Consider making public types internal", Justification = "Shared by the Application and Infrastructure test assemblies.")]
@@ -43,6 +44,9 @@ public sealed class ClassCTally
     public int Disputed { get; set; }
 
     public int Counted { get; set; }
+
+    /// <summary>Reads the not-stated mode answered (errata G94, fourth part): a green run that never left the stated mode proves nothing about the cut.</summary>
+    public int NotStated { get; set; }
 }
 
 /// <summary>
@@ -71,6 +75,21 @@ public static class ClassCEquivalence
         return (board is null ? served : [.. served.Where(r => string.Equals(r.Board, board, StringComparison.Ordinal))], fixedBound, newest);
     }
 
+    /// <summary>
+    /// How many discussion posts under the filter carry a digest some moderation record's subject carries (errata G94, fourth part: the figure R9.90 compares with the ceiling), from the log's own rows and no statement: a record names its subject
+    /// by the stream it appended to, and a twin is a post of the same digest.
+    /// </summary>
+    public static int NamedDiscussionDocs(IReadOnlyList<AppendedEvent> all, long bound, string? board)
+    {
+        var corpus = all.Where(e => e.Seq.Value <= bound).ToArray();
+        var views = PostProjector.Fold(corpus);
+        var subjects = corpus.Where(e => e.Event.Type.Value == "moderation.applied").Select(e => e.AggregateId.Value).ToHashSet(StringComparer.Ordinal);
+        var digests = views.Where(v => subjects.Contains(v.PostId)).Select(v => v.Digest).ToHashSet(StringComparer.Ordinal);
+        return views.Count(v => PostKinds.TryParse(v.Kind, out var kind) && PostKinds.IsDiscussion(kind) && digests.Contains(v.Digest) && (board is null || string.Equals(v.Board, board, StringComparison.Ordinal)));
+    }
+
+    private static string DescribeNames(IEnumerable<string> names, bool more) => string.Join("\n", names) + $"\nmore={more}";
+
     private static string Describe(IEnumerable<BoardRow> rows) =>
         string.Join("\n", rows.Select(r => $"{r.Board}|{r.Posts}|{r.Authors}|{r.LatestPostAt}"));
 
@@ -87,10 +106,27 @@ public static class ClassCEquivalence
         foreach (var spec in specs)
         {
             var (rows, bound, newest) = BoardsOracle(all, verifier, spec.Bound, spec.Board);
-            var read = await BoardsRead.ReadAsync(reader, verifier, SearchEquivalence.Rules, spec.Bound, spec.Board, ct).ConfigureAwait(false);
+            var read = await BoardsRead.ReadAsync(reader, verifier, SearchEquivalence.Rules, spec.Bound, spec.Board, spec.NameAfter, spec.Limit, ct).ConfigureAwait(false);
             var expectedHighWater = all.Where(e => e.Seq.Value <= bound).Select(e => e.Seq.Value).DefaultIfEmpty(0).Max();
-            var oracleText = $"bound={bound} high={expectedHighWater} newest={newest}\n" + Describe(rows);
-            var readText = $"bound={spec.Bound ?? read.HighWater} high={read.HighWater} newest={read.Slice.Newest.Value}\n" + Describe(read.Rows);
+
+            // The mode is the oracle's own count of the named docs against the one published figure: stated, the counts and the order are the base's; not stated, the names (code-point order, after the name cursor, at most the limit) and whether more follow.
+            var oracleStated = NamedDiscussionDocs(all, bound, spec.Board) <= CountedReads.NamedDocCountCeiling;
+            string oracleBody, readBody;
+            if (oracleStated)
+            {
+                oracleBody = Describe(rows);
+                readBody = read.CountsStated ? Describe(read.Rows) : "NOT STATED (the read did not state its counts)";
+            }
+            else
+            {
+                var names = rows.Select(r => r.Board).Where(b => spec.NameAfter is null || CountedReads.CompareCodePoints(b, spec.NameAfter) > 0)
+                    .OrderBy(b => b, Comparer<string>.Create(CountedReads.CompareCodePoints)).ToArray();
+                oracleBody = "NOT STATED\n" + DescribeNames(names.Take(spec.Limit), names.Length > spec.Limit);
+                readBody = read.CountsStated ? "STATED (the read stated its counts)" : "NOT STATED\n" + DescribeNames(read.Names, read.More);
+            }
+
+            var oracleText = $"bound={bound} high={expectedHighWater} newest={newest}\n" + oracleBody;
+            var readText = $"bound={spec.Bound ?? read.HighWater} high={read.HighWater} newest={read.Slice.Newest.Value}\n" + readBody;
             if (!string.Equals(oracleText, readText, StringComparison.Ordinal))
             {
                 found.Add($"{label}{spec.Name}:\n--- oracle\n{oracleText}\n--- read\n{readText}");
@@ -101,6 +137,7 @@ public static class ClassCEquivalence
             {
                 tally.Reads++;
                 tally.Boards += rows.Length;
+                if (!oracleStated) tally.NotStated++;
                 if (spec.Bound is { } b && b < newest) tally.Bounded++;
             }
         }
@@ -124,8 +161,22 @@ public static class ClassCEquivalence
         return new Whole(whole, views, views.ToDictionary(p => p.PostId, StringComparer.Ordinal), Servable, standings, disputed, verification, CorrectionIndex.Fold(views, Servable), AcceptedAnswerIndex.Fold(all, views, Servable), ActaLog.Fold(all).Match<ActaLog?>(a => a, _ => null));
     }
 
-    private static string DescribePage(IEnumerable<string> hits, string? next, int matching, int mine, int answered, IEnumerable<string> unmatched) =>
-        $"next={next ?? "-"} matching={matching} mine={mine} answered={answered} unmatched={string.Join(",", unmatched)}" + string.Concat(hits.Select(h => "\n  " + h));
+    private static string DescribePage(IEnumerable<string> hits, string? next, int? matching, int? mine, int? answered, IEnumerable<string> unmatched) =>
+        $"next={next ?? "-"} matching={matching?.ToString(CultureInfo.InvariantCulture) ?? "NOT STATED"} mine={mine?.ToString(CultureInfo.InvariantCulture) ?? "NOT STATED"} answered={answered?.ToString(CultureInfo.InvariantCulture) ?? "NOT STATED"} unmatched={string.Join(",", unmatched)}" + string.Concat(hits.Select(h => "\n  " + h));
+
+    /// <summary>
+    /// How many unresolved question docs the filters select carry a digest some moderation record's subject carries (the figure R9.89 compares with the ceiling), from the log's own rows: own and answered ones included, a restored one included,
+    /// and a withheld one counted as any other (it is the named docs the request would have to decide).
+    /// </summary>
+    public static int NamedQuestionDocs(IReadOnlyList<AppendedEvent> all, string? board, ImmutableArray<string> tags)
+    {
+        var query = new LexicalQuery(Board: board, Tags: tags);
+        var resolved = AcceptanceProjector.Fold(all).Keys.ToHashSet(StringComparer.Ordinal);
+        var posts = all.Select(SearchProjector.TryRead).OfType<SearchablePost>().ToArray();
+        var subjects = all.Where(e => e.Event.Type.Value == "moderation.applied").Select(e => e.AggregateId.Value).ToHashSet(StringComparer.Ordinal);
+        var digests = posts.Where(p => subjects.Contains(p.PostId)).Select(p => p.Digest).ToHashSet(StringComparer.Ordinal);
+        return posts.Count(p => p.Kind == PostKind.Question && !resolved.Contains(p.PostId) && digests.Contains(p.Digest) && LexicalSearch.Matches(p, query));
+    }
 
     /// <summary>Every difference between the oracle and the plan over <paramref name="reader"/> for each spec, through every page. Empty means equal.</summary>
     public static async Task<IReadOnlyList<string>> InboxDifferencesAsync(IPositionedEventReader reader, IEventReader wholeReader, IReadOnlyList<InboxSpec> specs, CancellationToken ct, string label = "", ClassCTally? tally = null)
@@ -154,9 +205,10 @@ public static class ClassCEquivalence
                 var oracleMine = matching.Count(p => string.Equals(p.Author, spec.Reader, StringComparison.Ordinal));
                 var oracleAnswered = inbox.Answered.Count(p => LexicalSearch.Matches(p, oracleQuery));
                 var oracleHits = LexicalSearch.Search(inbox.Open, oracleQuery);
+                var oracleStated = NamedQuestionDocs(all, spec.Board, tags) <= CountedReads.NamedDocCountCeiling;
                 var oracleText = DescribePage(
                     oracleHits.Select(h => ServedPageScene.Describe(w.ById[h.Post.PostId], w.Servable, w.Standings, w.Disputed, w.Verification, w.Corrections, w.Accepted, w.Acta, null)),
-                    LexicalSearch.NextCursor(oracleHits, spec.Limit)?.Encode(), matching.Length, oracleMine, oracleAnswered, NamedFilters.Unmatched(w.Views, w.Servable, spec.Board, null));
+                    LexicalSearch.NextCursor(oracleHits, spec.Limit)?.Encode(), oracleStated ? matching.Length : null, oracleStated ? oracleMine : null, oracleStated ? oracleAnswered : null, NamedFilters.Unmatched(w.Views, w.Servable, spec.Board, null));
 
                 // The plan: the reader's own read set first (class A), then the selection.
                 var read = await InboxRead.ReadAsync(reader, verifier, SearchEquivalence.Rules, agent, spec.Board, tags, readCursor, spec.Limit, ct).ConfigureAwait(false);
@@ -176,7 +228,8 @@ public static class ClassCEquivalence
                     tally.Hits += read.Hits.Length;
                     tally.Unmatched += read.Unmatched().Length;
                     tally.Cursors += read.Next is null ? 0 : 1;
-                    tally.Counted += read.Matching;
+                    tally.Counted += read.Matching ?? 0;
+                    if (!read.CountsStated) tally.NotStated++;
                     tally.Disputed += read.Hits.Count(h => read.Disputed.IsDisputed(read.ViewOf(h.Post.PostId)));
                 }
 
