@@ -174,7 +174,7 @@ public sealed partial class ReadinessScriptTests
         Assert.True(spread.Status("R16") == "PASS" && !spread.Checks["R16"].Reason.Contains("warning", StringComparison.Ordinal), $"spread: R16 was {spread.Status("R16")}: {spread.Raw}");
         Assert.True(
             concentrated.Status("R16") == "PASS" && !concentrated.Checks["R16"].Reason.Contains("warning", StringComparison.Ordinal)
-            && concentrated.Checks["R16"].Reason.Contains("moderated open questions 60, largest board 60, largest author 60; counts are not stated above 32 named docs", StringComparison.Ordinal),
+            && concentrated.Checks["R16"].Reason.Contains("moderated open questions 60, largest board 60, largest author 60; counts are not stated above 24 named docs", StringComparison.Ordinal),
             $"concentrated: R16 was {concentrated.Status("R16")}: {concentrated.Raw}");
         Assert.True(unread.Status("R16") == "NOT CHECKED" && unread.Checks["R16"].Reason.Contains("where the moderation is concentrated", StringComparison.Ordinal), $"no index tables: R16 was {unread.Status("R16")}: {unread.Raw}");
     }
@@ -184,7 +184,7 @@ public sealed partial class ReadinessScriptTests
     {
         var r = await PostureAsync(LogLast(2, 0), 2, 0, CleanAudit);
         Assert.Contains("3 moderation records", r.Checks["R16"].Reason, StringComparison.Ordinal);
-        Assert.Contains("counts are not stated above 32 named docs", r.Checks["R16"].Reason, StringComparison.Ordinal);
+        Assert.Contains("counts are not stated above 24 named docs", r.Checks["R16"].Reason, StringComparison.Ordinal);
         Assert.DoesNotContain("(M*)", r.Checks["R16"].Reason, StringComparison.Ordinal);
     }
 }

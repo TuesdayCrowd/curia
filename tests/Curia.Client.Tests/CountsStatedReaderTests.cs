@@ -85,7 +85,7 @@ public sealed class CountsStatedReaderTests
         Assert.Contains(CountsWording.InboxNotCounted, summary, StringComparison.Ordinal);
         Assert.Contains(CountsWording.InboxEmpty, summary, StringComparison.Ordinal);
         Assert.DoesNotContain(" 0 open", summary, StringComparison.Ordinal);
-        Assert.DoesNotContain("32", summary, StringComparison.Ordinal);
+        Assert.DoesNotContain("24", summary, StringComparison.Ordinal);
         Assert.Equal(summary, Program.Summary(page!));
     }
 

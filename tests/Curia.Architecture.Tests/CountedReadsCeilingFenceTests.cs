@@ -15,7 +15,7 @@ namespace Curia.Architecture.Tests;
 [SuppressMessage("Naming", "CA1707:Identifiers should not contain underscores", Justification = "Test names carry the requirement IDs they enforce verbatim.")]
 public sealed class CountedReadsCeilingFenceTests
 {
-    private const int Ceiling = 32;
+    private const int Ceiling = 24;
 
     private static readonly string[] MustNotCarryIt =
     [
@@ -34,8 +34,18 @@ public sealed class CountedReadsCeilingFenceTests
         AssemblyDefinition.ReadAssembly(path).MainModule.GetTypes().SelectMany(t => t.Methods.Where(m => m.HasBody).Select(m => (t, m)));
 
     private static bool IsCeiling(Instruction i) =>
-        (i.OpCode.Code == Code.Ldc_I4_S && Convert.ToInt32(i.Operand, System.Globalization.CultureInfo.InvariantCulture) == Ceiling)
-        || (i.OpCode.Code == Code.Ldc_I4 && (int)i.Operand == Ceiling);
+        ((i.OpCode.Code == Code.Ldc_I4_S && Convert.ToInt32(i.Operand, System.Globalization.CultureInfo.InvariantCulture) == Ceiling)
+        || (i.OpCode.Code == Code.Ldc_I4 && (int)i.Operand == Ceiling))
+        && !IsStateMachineState(i);
+
+    /// <summary>The compiler numbers an async method's resume points: a long method reaches the ceiling's value as a state, and that integer is not the figure. The state is stored to <c>&lt;&gt;1__state</c> within three instructions of the load.</summary>
+    private static bool IsStateMachineState(Instruction i)
+    {
+        var next = i.Next;
+        for (var n = 0; n < 3 && next is not null; n++, next = next.Next)
+            if (next.OpCode.Code == Code.Stfld && next.Operand is FieldReference f && f.Name == "<>1__state") return true;
+        return false;
+    }
 
     [Fact]
     public void PL33_TheCeilingIsWrittenInOnePlaceAndPassedByTwoFactoriesAndReadByNothingElse()
@@ -68,7 +78,7 @@ public sealed class CountedReadsCeilingFenceTests
             .Concat(wording.Select(m => m.Type).Distinct().SelectMany(t => t.Fields.Where(f => f.HasConstant && f.Constant is string).Select(f => (string)f.Constant)))
             .ToArray();
         Assert.NotEmpty(literals);
-        var figure = new Regex(@"\b32\b", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(2));
+        var figure = new Regex(@"\b24\b", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(2));
         Assert.DoesNotContain(literals, l => figure.IsMatch(l));
     }
 }

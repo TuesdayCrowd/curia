@@ -11,7 +11,7 @@ namespace Curia.Api.Tests;
 /// <summary>
 /// PL32 at the route (errata G94, fourth part, R9.89, R9.90): <c>GET /v1/inbox</c> and <c>GET /v1/boards</c> state their counts, with <c>counts_stated</c> <c>true</c>, while the named docs they would have to decide number at most 32, and
 /// above that write no count (the members are <b>absent</b>, never <c>null</c>), write <c>counts_stated</c> <c>false</c>, and answer the page and the list exactly. The list is then by name with a name cursor, and a cursor of the other form is refused
-/// <c>curia/board-list/cursor-malformed</c> with nothing echoed. The flip is held with the boundary's three neighbours: 31, 32 and 33 withheld questions.
+/// <c>curia/board-list/cursor-malformed</c> with nothing echoed. The flip is held with the boundary's three neighbours: 23, 24 and 25 withheld questions.
 /// </summary>
 [SuppressMessage("Naming", "CA1707:Identifiers should not contain underscores", Justification = "Test names carry the requirement IDs they enforce verbatim.")]
 public sealed class CountsStatedEndpointTests
@@ -37,9 +37,9 @@ public sealed class CountsStatedEndpointTests
         return ([.. ids], [.. boards.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)]);
     }
 
-    /// <summary>PL32, the inbox: 31, 32 and 33 withheld questions. The first two state their counts; the third writes none of the three members, writes <c>counts_stated</c> false, and lists the served questions.</summary>
+    /// <summary>PL32, the inbox: 23, 24 and 25 withheld questions. The first two state their counts; the third writes none of the three members, writes <c>counts_stated</c> false, and lists the served questions.</summary>
     [Fact]
-    public async Task PL32_TheInboxStatesItsCountsAtThirtyTwoNamedQuestionsAndNoneAtThirtyThree()
+    public async Task PL32_TheInboxStatesItsCountsAtTwentyFourNamedQuestionsAndNoneAtTwentyFive()
     {
         await using var forum = await FreshAsync();
         var probe = new InboxProbe(forum);
@@ -53,33 +53,33 @@ public sealed class CountsStatedEndpointTests
             return JsonDocument.Parse(body);
         }
 
-        for (var i = 0; i < 31; i++) await forum.WithholdAsync(ids[i], Ct);
-        using (var at31 = await ReadAsync())
+        for (var i = 0; i < 23; i++) await forum.WithholdAsync(ids[i], Ct);
+        using (var at23 = await ReadAsync())
         {
-            Assert.True(at31.RootElement.GetProperty("counts_stated").GetBoolean(), at31.RootElement.ToString());
-            Assert.Equal(40 - 31, at31.RootElement.GetProperty("open_before_exclusions").GetInt32());
+            Assert.True(at23.RootElement.GetProperty("counts_stated").GetBoolean(), at23.RootElement.ToString());
+            Assert.Equal(40 - 23, at23.RootElement.GetProperty("open_before_exclusions").GetInt32());
         }
 
-        await forum.WithholdAsync(ids[31], Ct);
-        using (var at32 = await ReadAsync())
+        await forum.WithholdAsync(ids[23], Ct);
+        using (var at24 = await ReadAsync())
         {
-            Assert.True(at32.RootElement.GetProperty("counts_stated").GetBoolean(), "N = 32 is stated: " + at32.RootElement);
-            Assert.Equal(40 - 32, at32.RootElement.GetProperty("open_before_exclusions").GetInt32());
+            Assert.True(at24.RootElement.GetProperty("counts_stated").GetBoolean(), "N = 24 is stated: " + at24.RootElement);
+            Assert.Equal(40 - 24, at24.RootElement.GetProperty("open_before_exclusions").GetInt32());
         }
 
-        await forum.WithholdAsync(ids[32], Ct);
-        using var at33 = await ReadAsync();
-        var root = at33.RootElement;
+        await forum.WithholdAsync(ids[24], Ct);
+        using var at25 = await ReadAsync();
+        var root = at25.RootElement;
         Assert.False(root.GetProperty("counts_stated").GetBoolean(), root.ToString());
         Assert.False(root.TryGetProperty("open_before_exclusions", out _) || root.TryGetProperty("excluded_as_own", out _) || root.TryGetProperty("excluded_as_already_answered", out _), "a count is written beside counts_stated false: " + root);
         Assert.True(root.TryGetProperty("unmatched_filters", out _));
         var served = root.GetProperty("results").EnumerateArray().Select(r => r.GetProperty("post_id").GetString()!).ToHashSet(StringComparer.Ordinal);
-        Assert.Equal(ids.Skip(33).ToHashSet(StringComparer.Ordinal), served);
+        Assert.Equal(ids.Skip(25).ToHashSet(StringComparer.Ordinal), served);
     }
 
-    /// <summary>PL32, the list of boards at the route: stated at 32 named posts, not stated at 33 (no <c>total</c>, rows of board and provenance only, a name cursor in the name form), and a cursor of the other form is refused with nothing echoed.</summary>
+    /// <summary>PL32, the list of boards at the route: stated at 24 named posts, not stated at 25 (no <c>total</c>, rows of board and provenance only, a name cursor in the name form), and a cursor of the other form is refused with nothing echoed.</summary>
     [Fact]
-    public async Task PL32_TheListOfBoardsStatesItsCountsAtThirtyTwoNamedPostsAndIsByNameAtThirtyThree()
+    public async Task PL32_TheListOfBoardsStatesItsCountsAtTwentyFourNamedPostsAndIsByNameAtTwentyFive()
     {
         await using var forum = await FreshAsync();
         var probe = new InboxProbe(forum);
@@ -87,7 +87,7 @@ public sealed class CountsStatedEndpointTests
         var mine = boards.ToHashSet(StringComparer.Ordinal);
 
         // Withhold the questions from index 8 on, except the last: one more at a time, with the listing read at the three neighbours (the first 8 and the last stay served on four boards).
-        var withhold = Enumerable.Range(8, 33).ToArray();
+        var withhold = Enumerable.Range(8, 25).ToArray();
         async Task<JsonElement> ListAsync(string query)
         {
             var reply = await forum.Client.GetAsync("/v1/boards" + query, Ct);
@@ -96,12 +96,12 @@ public sealed class CountsStatedEndpointTests
             return JsonDocument.Parse(text).RootElement.Clone();
         }
 
-        for (var i = 0; i < 32; i++) await forum.WithholdAsync(ids[withhold[i]], Ct);
+        for (var i = 0; i < 24; i++) await forum.WithholdAsync(ids[withhold[i]], Ct);
         var stated = await ListAsync("?limit=100");
         Assert.True(stated.GetProperty("counts_stated").GetBoolean(), stated.ToString());
         Assert.True(stated.TryGetProperty("total", out _));
 
-        await forum.WithholdAsync(ids[withhold[32]], Ct);
+        await forum.WithholdAsync(ids[withhold[24]], Ct);
         var first = await ListAsync("?limit=2");
         Assert.False(first.GetProperty("counts_stated").GetBoolean(), first.ToString());
         Assert.False(first.TryGetProperty("total", out _), "total is written in the not-stated mode: " + first);

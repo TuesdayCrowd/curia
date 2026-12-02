@@ -110,7 +110,7 @@ INDEXED_SQL = """SELECT (SELECT count(*) FROM events WHERE seq > 0 AND event_typ
 # R16 (errata G94, R11.126): the ledger's cursor and the log's last seq; the moderation records, and those on a rooted stream (the stream's first row is a post) that hold no key; the count of records is M.
 # COUNTS_STATED_CEILING is the figure above which the inbox and the list of boards state no count (errata G94, fourth part, R9.89, R9.90: NamedDocCountCeiling, one constant of the Forum): R16 reports it as information beside the concentration
 # of the moderation, which is how an operator sees the mode a reader will be in. It is a posture and not a limit: no number of moderation records fails R16 (R12.22 (rev.)), and a probe reads this figure from the errata and from the Forum's own constant.
-COUNTS_STATED_CEILING = 32
+COUNTS_STATED_CEILING = 24
 CONCENTRATION_SQL = """WITH v AS (SELECT max(index_version) AS v FROM search_index_versions),
 named AS (SELECT d.post_id, d.kind, d.board, d.author FROM search_docs d, v WHERE d.index_version = v.v AND EXISTS (SELECT 1 FROM events m WHERE m.aggregate_id = d.post_id AND m.event_type = 'moderation.applied' AND m.seq > 0))
 SELECT (SELECT count(*) FROM named WHERE kind = 'question' AND NOT EXISTS (SELECT 1 FROM events a WHERE a.event_type = 'answer.accepted' AND a.payload->>'thread_root' = named.post_id)),

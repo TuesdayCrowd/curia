@@ -11,7 +11,7 @@ public static class CountedReads
     /// The most named docs a request may have to decide for its counts to be stated: the unresolved questions its filters select that a moderation record names, for the inbox, and the discussion docs under its <c>board</c> filter that a
     /// record names, for the list of boards (a twin of a named post included). One constant, passed to the docs clauses on the request and read by nothing else (R9.89): no statement, no client and no document carries the figure as a literal.
     /// </summary>
-    public const int NamedDocCountCeiling = 32;
+    public const int NamedDocCountCeiling = 24;
 
     /// <summary>
     /// Code-point order, the order of the UTF-8 bytes of a name and of Postgres's <c>COLLATE "C"</c> in a UTF8 database (R9.90). It is not <see cref="string.CompareOrdinal(string, string)"/> (UTF-16 code units), which puts a supplementary

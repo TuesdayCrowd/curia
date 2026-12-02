@@ -69,7 +69,7 @@ public sealed class CountsStatedToolTests : IDisposable
         Assert.Equal(2, rows.Length);
         Assert.All(rows, row => Assert.Contains(CountsWording.BoardRowMarker, row, StringComparison.Ordinal));
         Assert.All(rows, row => Assert.DoesNotContain(" posts ", row, StringComparison.Ordinal));
-        Assert.DoesNotContain("32", first, StringComparison.Ordinal);
+        Assert.DoesNotContain("24", first, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -82,7 +82,7 @@ public sealed class CountsStatedToolTests : IDisposable
         Assert.Contains(CountsWording.InboxEmpty, first, StringComparison.Ordinal);
         Assert.DoesNotContain("look elsewhere", first, StringComparison.Ordinal);
         Assert.DoesNotContain("0 open before exclusions", first, StringComparison.Ordinal);
-        Assert.DoesNotContain("32", first, StringComparison.Ordinal);
+        Assert.DoesNotContain("24", first, StringComparison.Ordinal);
     }
 
     [Fact]

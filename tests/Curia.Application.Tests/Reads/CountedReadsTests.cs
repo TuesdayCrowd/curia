@@ -11,7 +11,7 @@ namespace Curia.Application.Tests.Reads;
 /// <summary>
 /// PL31 over the reference reader (errata G94, fourth part, R9.89, R9.90): the inbox and the list of boards equal the whole-log oracle at every neighbour of the ceiling, in both modes. Stated: the three counts, the page, the cursor and the
 /// unmatched filters equal the oracle's byte for byte. Not stated: the page, the cursor and the board list equal the oracle's and the counts are absent. The mode is decided by the oracle's own count of the named docs against the one published figure,
-/// so a read that flips at 32 or at 33 differs from it. The Postgres twin is in <c>Curia.Infrastructure.Tests</c>.
+/// so a read that flips at 24 or at 25 differs from it. The Postgres twin is in <c>Curia.Infrastructure.Tests</c>.
 /// </summary>
 [SuppressMessage("Naming", "CA1707:Identifiers should not contain underscores", Justification = "Test names carry the requirement IDs they enforce verbatim.")]
 public sealed class CountedReadsTests
@@ -23,12 +23,12 @@ public sealed class CountedReadsTests
     public static TheoryData<int, CountsLayout> Neighbours => new()
     {
         { 0, CountsLayout.Spread },
-        { 31, CountsLayout.Spread },
-        { 31, CountsLayout.Burst },
-        { 32, CountsLayout.Spread },
-        { 32, CountsLayout.Burst },
-        { 33, CountsLayout.Spread },
-        { 33, CountsLayout.Burst },
+        { 23, CountsLayout.Spread },
+        { 23, CountsLayout.Burst },
+        { 24, CountsLayout.Spread },
+        { 24, CountsLayout.Burst },
+        { 25, CountsLayout.Spread },
+        { 25, CountsLayout.Burst },
     };
 
     /// <summary>The inbox's specs: the reader at three page sizes (a page the cut crosses and a page it does not) and another author, on the board.</summary>
@@ -45,7 +45,7 @@ public sealed class CountedReadsTests
     ];
     }
 
-    /// <summary>PL31: the inbox at N = 0, 31, 32 and 33 named docs, spread and in a burst, equals the oracle through every page.</summary>
+    /// <summary>PL31: the inbox at N = 0, 23, 24 and 25 named docs, spread and in a burst, equals the oracle through every page.</summary>
     [Theory]
     [MemberData(nameof(Neighbours))]
     public async Task PL31_TheInboxEqualsTheOracleAtTheCeilingsNeighbours(int named, CountsLayout layout)
@@ -56,19 +56,19 @@ public sealed class CountedReadsTests
         Assert.True(found.Count == 0, found.Count + " difference(s); the first: " + (found.Count > 0 ? found[0] : null));
     }
 
-    /// <summary>PL31: the neighbours of the ceiling on both sides of an own and an answered named doc (each counts at N of 32 and is decided in neither mode above it), a restored one, an unhonoured one and a twin.</summary>
+    /// <summary>PL31: the neighbours of the ceiling on both sides of an own and an answered named doc (each counts at N of 24 and is decided in neither mode above it), a restored one, an unhonoured one and a twin.</summary>
     [Theory]
-    [InlineData(30, 32, new[] { "own", "ans" })]
-    [InlineData(31, 33, new[] { "own", "ans" })]
-    [InlineData(31, 32, new[] { "own" })]
-    [InlineData(32, 33, new[] { "ans" })]
-    [InlineData(30, 32, new[] { "res", "unh" })]
-    [InlineData(31, 33, new[] { "res", "unh" })]
-    [InlineData(31, 33, new[] { "res@end", "unh@end" })]
-    [InlineData(31, 33, new[] { "res", "unh@end" })]
-    [InlineData(31, 33, new[] { "twin", "own" })]
-    [InlineData(32, 32, new[] { "resolved", "wans" })]
-    [InlineData(33, 33, new[] { "resolved", "wans" })]
+    [InlineData(22, 24, new[] { "own", "ans" })]
+    [InlineData(23, 25, new[] { "own", "ans" })]
+    [InlineData(23, 24, new[] { "own" })]
+    [InlineData(24, 25, new[] { "ans" })]
+    [InlineData(22, 24, new[] { "res", "unh" })]
+    [InlineData(23, 25, new[] { "res", "unh" })]
+    [InlineData(23, 25, new[] { "res@end", "unh@end" })]
+    [InlineData(23, 25, new[] { "res", "unh@end" })]
+    [InlineData(23, 25, new[] { "twin", "own" })]
+    [InlineData(24, 24, new[] { "resolved", "wans" })]
+    [InlineData(25, 25, new[] { "resolved", "wans" })]
     public async Task PL31_TheInboxEqualsTheOracleWithOwnAnsweredRestoredUnhonouredTwinResolvedAndWithheldAnswers(int named, int expectedN, string[] extras)
     {
         var store = NewStore();
@@ -77,15 +77,15 @@ public sealed class CountedReadsTests
         Assert.True(found.Count == 0, found.Count + " difference(s); the first: " + (found.Count > 0 ? found[0] : null));
     }
 
-    /// <summary>PL31: the list of boards at N = 0, 31, 32 and 33, with and without the code-point class (U+E000, U+FFFF and the supplementary planes), through every name cursor, equals the oracle.</summary>
+    /// <summary>PL31: the list of boards at N = 0, 23, 24 and 25, with and without the code-point class (U+E000, U+FFFF and the supplementary planes), through every name cursor, equals the oracle.</summary>
     [Theory]
     [InlineData(0, false)]
-    [InlineData(31, false)]
-    [InlineData(32, false)]
-    [InlineData(33, false)]
-    [InlineData(31, true)]
-    [InlineData(32, true)]
-    [InlineData(33, true)]
+    [InlineData(23, false)]
+    [InlineData(24, false)]
+    [InlineData(25, false)]
+    [InlineData(23, true)]
+    [InlineData(24, true)]
+    [InlineData(25, true)]
     [InlineData(45, true)]
     public async Task PL31_TheListOfBoardsEqualsTheOracleAtTheCeilingsNeighbours(int named, bool codePoints)
     {

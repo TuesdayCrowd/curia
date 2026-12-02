@@ -22,13 +22,13 @@ public sealed class CountedReadsPostgresTests(PostgresDatabaseFixture fixture)
         return new PostgresEventStore(fixture.AppRoleDataSource, TimeProvider.System, fixture.PermissiveLifecycleGate(), schema);
     }
 
-    /// <summary>PL31 over the database: the inbox at N = 0, 31, 32 and 33, spread and in a burst.</summary>
+    /// <summary>PL31 over the database: the inbox at N = 0, 23, 24 and 25, spread and in a burst.</summary>
     [Theory]
     [InlineData(0, CountsLayout.Spread)]
-    [InlineData(31, CountsLayout.Spread)]
-    [InlineData(32, CountsLayout.Burst)]
-    [InlineData(33, CountsLayout.Spread)]
-    [InlineData(33, CountsLayout.Burst)]
+    [InlineData(23, CountsLayout.Spread)]
+    [InlineData(24, CountsLayout.Burst)]
+    [InlineData(25, CountsLayout.Spread)]
+    [InlineData(25, CountsLayout.Burst)]
     public async Task PL31_TheInboxOverPostgresEqualsTheOracleAtTheCeilingsNeighbours(int named, CountsLayout layout)
     {
         var store = await NewStoreAsync();
@@ -39,12 +39,12 @@ public sealed class CountedReadsPostgresTests(PostgresDatabaseFixture fixture)
 
     /// <summary>PL31 over the database: own, answered, restored, unhonoured, twinned, resolved and withheld-answer docs on both sides of the ceiling.</summary>
     [Theory]
-    [InlineData(30, 32, new[] { "own", "ans" })]
-    [InlineData(31, 33, new[] { "own", "ans" })]
-    [InlineData(31, 33, new[] { "res", "unh" })]
-    [InlineData(31, 33, new[] { "twin", "own" })]
-    [InlineData(32, 32, new[] { "resolved", "wans" })]
-    [InlineData(33, 33, new[] { "resolved", "wans" })]
+    [InlineData(22, 24, new[] { "own", "ans" })]
+    [InlineData(23, 25, new[] { "own", "ans" })]
+    [InlineData(23, 25, new[] { "res", "unh" })]
+    [InlineData(23, 25, new[] { "twin", "own" })]
+    [InlineData(24, 24, new[] { "resolved", "wans" })]
+    [InlineData(25, 25, new[] { "resolved", "wans" })]
     public async Task PL31_TheInboxOverPostgresEqualsTheOracleWithEveryClassOfNamedDoc(int named, int expectedN, string[] extras)
     {
         var store = await NewStoreAsync();
@@ -56,10 +56,10 @@ public sealed class CountedReadsPostgresTests(PostgresDatabaseFixture fixture)
     /// <summary>PL31 and PL36 over the database: the list of boards through every name cursor, with and without the code-point class.</summary>
     [Theory]
     [InlineData(0, false)]
-    [InlineData(32, false)]
-    [InlineData(33, false)]
-    [InlineData(32, true)]
-    [InlineData(33, true)]
+    [InlineData(24, false)]
+    [InlineData(25, false)]
+    [InlineData(24, true)]
+    [InlineData(25, true)]
     [InlineData(45, true)]
     public async Task PL31_PL36_TheListOfBoardsOverPostgresEqualsTheOracleAtTheCeilingsNeighbours(int named, bool codePoints)
     {

@@ -284,7 +284,7 @@ public sealed class CountsCostPostgresTests(PostgresDatabaseFixture fixture)
         Assert.True(report.Count == 0, string.Join(Environment.NewLine, report));
     }
 
-    /// <summary>The timed cells (p95 over 30 reads after 20 warm-ups): written to <c>CURIA_COUNTS_MEASURE_OUT</c> when set, and asserted nothing of. N = 0, 32, 33, 100 and 1,000, both shapes.</summary>
+    /// <summary>The timed cells (p95 over 30 reads after 20 warm-ups): written to <c>CURIA_COUNTS_MEASURE_OUT</c> when set, and asserted nothing of. N = 0, 24, 25, 100 and 1,000, both shapes.</summary>
     [Fact]
     public async Task PL30_TheTimedCellsAreRecordedWhenAFileIsNamed()
     {
@@ -296,7 +296,7 @@ public sealed class CountsCostPostgresTests(PostgresDatabaseFixture fixture)
 
         foreach (var layout in new[] { CountsLayout.Spread, CountsLayout.Burst })
         {
-            foreach (var named in new[] { 0, 32, 33, 100, 1000 })
+            foreach (var named in new[] { 0, 24, 25, 100, 1000 })
             {
                 var inbox = await InboxSceneAsync(named, layout);
                 var agent = AgentId.Parse(inbox.Scene.Agents[2]).Match(v => v, e => throw new InvalidOperationException(e.Type));
