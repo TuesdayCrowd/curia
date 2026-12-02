@@ -100,7 +100,7 @@ public sealed class CountedReadsTests
     [Fact]
     public void PL36_CodePointOrderIsTheOrderOfTheUtf8BytesAndNotOfTheUtf16CodeUnits()
     {
-        string[] names = ["a", "cp-", "cp-￿", "cp-\U00010000", "cp-\U0001F600"];
+        string[] names = ["a", "cp-\uE000", "cp-\uFFFF", "cp-\U00010000", "cp-\U0001F600"];
         var byBytes = names.OrderBy(n => n, Comparer<string>.Create((a, b) => ((ReadOnlySpan<byte>)CountedReads.NameBytes(a)).SequenceCompareTo(CountedReads.NameBytes(b)))).ToArray();
         Assert.Equal(byBytes, names.OrderBy(n => n, Comparer<string>.Create(CountedReads.CompareCodePoints)).ToArray());
         Assert.NotEqual(byBytes, names.OrderBy(n => n, StringComparer.Ordinal).ToArray());

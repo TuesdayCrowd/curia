@@ -136,7 +136,7 @@ public static class CountsProbes
     }
 
     /// <summary>The names of the code-point class (R9.90, F5): the three sort differently by UTF-16 code unit and by code point.</summary>
-    public static readonly string[] CodePointNames = ["cp-", "cp-￿", "cp-\U00010000", "cp-\U0001F600", "cp-z"];
+    public static readonly string[] CodePointNames = ["cp-\uE000", "cp-\uFFFF", "cp-\U00010000", "cp-\U0001F600", "cp-z"];
 
     /// <summary>The inbox of <paramref name="scene"/> through every spec of PL31 over <paramref name="reader"/>: what differs from the oracle, and whether the mode the read took is the one the oracle's count of <paramref name="expectedN"/> named docs gives. Empty means equal.</summary>
     public static async Task<IReadOnlyList<string>> InboxCheckAsync(IPositionedEventReader reader, IEventReader whole, VolumeScene scene, int expectedN, CancellationToken ct)
