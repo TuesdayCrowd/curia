@@ -240,3 +240,56 @@ Expected survivors to look for, recorded and not predicted: FWSAY1c (stdout-only
 ## Controller's gate (2026-12-04)
 
 Accepted. Checked: `ToolCatalogue.Version` is `0.13.0` (`src/Curia.Mcp/ToolCatalogue.cs:44`); G95's "stays 0.12.9" was stale and is corrected on #209's branch. The live run's guard-lifted export follows the earlier stages' practice: an export directory only, never the tree's approval record, and stated as such in the record. Task 0's stop rule (d) is the one most likely to fire; if it does, the architect re-rules before any wire member is added.
+
+## Amendment 1 (2026-12-04, from Task 0)
+
+Task 0 ran (`task-0-report.md`; verdict PROCEED; stop rules (a) to (f) not triggered). This amendment rules on its A1 to A4 and corrects the plan's line references. Where it and the plan differ, this amendment governs. Nothing here was run: it rules on measurements Task 0 made.
+
+**Rulings**
+
+1. **A1 accepted: item 379 drops the article, and the span states it.** The plan's premise ("an" for `agent.enrolled`, "a" for the three known types) was wrong. "a agent.key-retired" is wrong for the known types as well. A quoted literal's first sound cannot be known, so no rule over the first letter is safe. The words stop choosing an article:
+   - *R11.96 words, a row the profile did not make (rev.):* `SKIPPED: the Forum does not act on a row of type <type> at log index <i> (<predicate>): it ends, binds and marks no key. If this profile did not make it, report it to the Forum's operator.`
+   - *A row the profile made:* unchanged (`this profile's <type> at log index <i> is a row the Forum does not act on (...)` has no article before the type).
+   - `<type>` is still `KnownType`'s output (a known type bare, any other as a display literal). No closed list moves (stop rule (e) stays clear).
+   - Edits in Task 1 (the span, errata line 13296) and Task 3 (`KeysReport.cs:175,177`) together. Flipped: `KeysToolTests.cs:107` and the CLI sibling `KeysSkippedLinesTests`. WSAY5 becomes: for every type (the three known and `agent.enrolled`), the line contains "a row of type " and the type, and contains no `a agent.` or `an agent.` substring.
+   - The cold read gains a control: the SKIPPED page, read as before (CRS-a's 6 of 6 correct readings of the old text are the baseline).
+
+2. **A2 accepted: the span states each command's form, and reuses the placeholders the filler already knows.** `UnheardWords.Fill` (`UnheardKeyActTests.cs:48-60`) already knows `<the rotate command>` and `<the retire command for <kid>>`, so the plan's `<rotate command>` and `<retire command>` are replaced by those two. No new placeholder and no change to the filler.
+   - *The span, appended to R11.99 words (rev. 2):* `<the rotate command>` is the command `curia keys` already prints, `curia rotate --agent <slug>`, the slug bare when it is made of letters, digits, dots, underscores and hyphens and a shell word otherwise (`RotateCommand`). `<the retire command for <kid>>` is the command the not-in-force report prints, `curia retire --agent '<slug>' --kid '<kid>'`, each value a shell word as `RetireCommand` writes it, quoted. Where a value is neither, the command is left unprinted and the sentence says where the value is (R10.65).
+   - The two helpers are **not unified.** Unifying would move every printed retire command, which UKA pins and which no cold reader has misread. The difference is stated and is non-property (f): the two forms read alike to a shell and differ to a reader.
+   - WSAY2b (the printed command, run as printed, is accepted) is run for both forms.
+
+3. **A3 accepted: the version moves in four more places.**
+   - Task 3's "Tests moved" adds `tests/Curia.Mcp.Tests/BudgetToolTests.cs:233` (`R11_65_SEB47_TheVersionIs0103`, the hand-written twin).
+   - Task 4 adds `README.md:1425`.
+   - The G94 sentence (errata `:14842`) and its index row (`:15405`) say 0.13.0 as history and stay.
+   - WSAY6 keeps its two-way form: the newest `R11.n` paragraph says 0.13.1 and `ToolCatalogue.Version` agrees. The hand-written twin is a third, independent assertion, so a bump that moves only the catalogue and the errata fails it, as intended.
+
+4. **A4 accepted: four callers change, and `continued` has no default.** `InboxWording.Summary(inbox, continued)` is called from `Program.Summary` (the `internal` wrapper, `Program.cs:929`), `WriteTools.cs:480`, `CountsStatedReaderTests.cs:82-88` and, through the tool, `CountsStatedToolTests`. A default parameter would let a new caller forget the bit, which is the failure this item is about, so none is given. A fence test (WSAY3e) holds it by reflection on the parameter's `HasDefaultValue`.
+   - `continued` is true only when a cursor was sent **and** the read succeeded (Task 0 item 5). A refusal prints no summary.
+   - The CLI's empty-page branch prints `NameWording.InboxEmptySentence` when `StatesNoneOpen`, so a counted page never reaches the four pages (WSAY3b already holds this).
+
+5. **Probe corrections from Task 0 (item 3).**
+   - Only `KeyPagesWordsTests.cs:305` and `:325` flip. `:259` stays green (`!OnALine(run.Stdout, dropped)` is true after the move) and is **kept as the control**. WSAY1 adds the positive half: `dropped` is on stderr in rows (iv) and (iv-b).
+   - UKA5 and UKA7 read `stdout + "\n" + stderr` and do not pin the stream. They survive. FWSAY1d (below) shows whether anything else would catch a move back.
+
+6. **Line references corrected, scope narrowed (item 2).**
+   - The plan's `:143` and `:160` are `KeyActWords.cs:132`, `:137` (`UNKNOWN`) and `:152`, `:157` (`NOT RECORDED`). Those sentences are descriptive ("curia rotate before then refuses"), not instructions, and are **out of scope**.
+   - `HelpRotate` and `HelpRetire` (`:164`, `:167`) say "run curia rotate again" inside a help that gives the full usage line. They are **out of scope**, and UKA11's `TheHelpCarriesTheClause` and WRD5 pin them unchanged.
+   - In scope, as the plan said: `KeyActWords.cs:31`, `:36`, `:71` and `:76`.
+
+7. **Item 410: the description's first sentence only.** `ToolText.CountsNotStatedBoards` (`ToolText.cs:438`) is already in `curia_boards`'s description and `PL34` already requires it. Only the first sentence (`:452`) contradicts it. R11.129's span for the tool is that sentence alone, as written in the plan, and WSAY4 compares only it.
+
+8. **Falsification rows changed.**
+   - **FWSAY2e** (new): the retire retry printed in the bare form instead of `RetireCommand`'s, killed by WSAY2 (the span states the quoted form).
+   - **FWSAY2f** (new): the rotate retry printed quoted, killed by WSAY2.
+   - **FWSAY5** (replaced): the article restored in either form ("a" or "an" before the type), killed by WSAY5's substring check.
+   - **FWSAY1d** (new): `dropped` moved back to stdout with `:259` the only probe left. It is expected to be killed by WSAY1 and WSAY1c and not by `:259`, which shows the old probe could not.
+   - **FWSAY3e** (new): `continued` given a default, killed by WSAY3e.
+   - **FWSAY6b** (new): only `ToolCatalogue.Version` moved, killed by the `BudgetToolTests.cs:233` twin and WSAY6.
+
+9. **Numbers.** Unchanged and still free: `G96`, `R10.105`, `R11.129`, item 419, trap 323. `D127`, `R7.38` and EventId 7038 are not taken. A local branch `the-words-say-what-happened` already exists (plan commit `27eef437`), so Task 3 is built on it and does not create it.
+
+**Non-property added.** (f) The two printed commands differ in form (bare slug for rotate, quoted words for retire). Both are accepted by a shell and by the CLI, and the span states each.
+
+**Task 8's first-free line:** unchanged from the plan.
