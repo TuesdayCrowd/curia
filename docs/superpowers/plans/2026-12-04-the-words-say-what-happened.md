@@ -293,3 +293,15 @@ Task 0 ran (`task-0-report.md`; verdict PROCEED; stop rules (a) to (f) not trigg
 **Non-property added.** (f) The two printed commands differ in form (bare slug for rotate, quoted words for retire). Both are accepted by a shell and by the CLI, and the span states each.
 
 **Task 8's first-free line:** unchanged from the plan.
+
+## As run (2026-12-04, Task 8)
+
+- **Built** on `the-words-say-what-happened` (stacked on #209); errata G96 is "built and run"; `curia-mcp` 0.13.1; no `.github/`, `db/`, wire, `conformance/`, `rust/` or approval-record change; the guard is not lifted.
+- **Task 0** found no stop rule; Amendment 1 (A1 to A4) governed: item 379 drops the article, the span states each printed command's form, the version moves in four more places, and `continued` has no default.
+- **Tasks 1 to 4:** 32 client and 8 MCP WSAY cases, 28 and 6 red first on the unchanged tree; build 0 warnings in both configurations, Architecture 214 of 214 in both, Client 2,212, Mcp 1,088 passed.
+- **Falsification:** 21 rows, 20 killed for their own reason. FWSAY4c survived WSAY4b (the help typing `counts NOT STATED` as a literal) and was closed by the added probe WSAY4d. FWSAY1d showed WRD4's control, UKA5 and UKA7 cannot see `dropped` move back to stdout; only WSAY1 and WSAY1c can.
+- **Live run:** LWS1 to LWS7 pass with real `curia`, `curia-mcp` and `curia-operator` through an export with the guard lifted in the export only. LWS3 deviates: a recorded act settles at once, so the settled retry was reached inside the wait, on the same path; no later run was faked.
+- **Cold read:** 15 of 15 in round 1 (a to e, 3 of 3 each); the baseline, G77's stderr-alone control, was 2 of 3 wrong. Recurring gaps are item 419's leads.
+- **Not run:** the whole Api suite, nginx, Linux, and a live `SKIPPED` line (no leg produced a skipped row).
+- **Filed (held in `impl-plan-words.md`):** items 359, 360, 379, 406 and 410 closed; item 419 (leads); trap 323 (a line the next sentence names must reach the reader on that sentence's stream). First free: `D127, G97, R7.38, R10.106, R11.130, EventId 7038, item 420, trap 324`.
+- **Next stage:** item 296, then items 401 (b) and (c), then item 393.
