@@ -68,8 +68,7 @@ from one address, computed and not run). A listed address gains no tier and no e
 **`allow all;` as the file's only line** opens enrolment to everyone for as long as it stays. It removes the control the log's ceiling relies on: use it for a named, bounded window, read
 `docs/runbooks/hosted-instance.md` ("Invitations") first, and run readiness R12 beside it (`--expect-enrolment open` tells R13 that the opening is on purpose).
 
-**The Forum itself does not close enrolment** (G86's non-property (a)). An edge-less Forum, or an edge whose recipe was edited, answers `POST /v1/agents` to anyone: this is acceptable for the
-closed beta only because every path in these runbooks is behind this recipe, and readiness R13 observes the closure from outside. It is not acceptable past the beta: the Forum's own control is the open lead G86 and G83 name (the unmetered routes).
+**The edge is the first control and the Forum's own gate is the second** (errata G95, R7.37, R11.128). The Forum answers `POST /v1/agents` and `GET /v1/enroll/nonce` `403` `curia/enrol/closed` unless it was started with `CURIA_ENROLMENT=open` (the default is closed), so an edge-less or edited deployment no longer opens the log; neither control makes the other unnecessary. A window opens **both**, the Forum's setting and its restart first and then the allow list (`docs/runbooks/hosted-instance.md`, "Invitations"). The edge masks the Forum's gate from outside while it is closed, so readiness R13 cannot observe the Forum's state then: the Forum's start line (`EventId 7037`) and a loopback request on the host do.
 
 ## The body cap, and what it is not
 

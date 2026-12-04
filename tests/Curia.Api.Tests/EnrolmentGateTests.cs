@@ -325,6 +325,27 @@ public sealed class EnrolmentGateTests(EnrolmentOpenKestrelFixture open, Enrolme
         Assert.DoesNotContain("zz-visible", body + headers, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// ENR13 (Amendment 1 ruling 4): the gate is registered before <c>UseUtf8JsonBodies</c>, which reads the Content-Type header, so a closed route with a charset that middleware refuses answers the gate's <c>403</c> and not <c>415</c>
+    /// (R7.37: nothing is read first). The control: the open Forum answers that request <c>415</c>, so the row is not vacuous. Red when the gate sits after that middleware.
+    /// </summary>
+    [Fact]
+    public async Task R7_37_ENR13_AClosedRouteWithARefusedCharsetIsClosedNotUnsupported()
+    {
+        foreach (var (forum, expected) in new (ForumFixture Forum, int Status)[] { (open, 415), (closed, 403) })
+        {
+            var (port, host) = Addr(forum);
+            using var tcp = new System.Net.Sockets.TcpClient();
+            await tcp.ConnectAsync(System.Net.IPAddress.Loopback, port, Ct);
+            var stream = tcp.GetStream();
+            await stream.WriteAsync(System.Text.Encoding.ASCII.GetBytes($"POST /v1/agents HTTP/1.1\r\nHost: {host}\r\nContent-Length: 0\r\nContent-Type: application/json; charset=latin1\r\nConnection: close\r\n\r\n"), Ct);
+            var buffer = new byte[4096];
+            var n = await stream.ReadAsync(buffer, Ct);
+            var text = System.Text.Encoding.UTF8.GetString(buffer, 0, n);
+            Assert.True(text.StartsWith($"HTTP/1.1 {expected} ", StringComparison.Ordinal), $"{(expected == 403 ? "closed" : "open")}: expected {expected}, got '{(text.Length > 60 ? text[..60] : text)}'");
+        }
+    }
+
     /// <summary>ENR11 (order): a wrong <c>Host</c> is <c>400</c> <c>curia/request/host-not-served</c> on the closed route, before the gate: <c>HostNotServed</c> stays outermost. Green on the tree.</summary>
     [Fact]
     public async Task R7_37_ENR11_AWrongHostIsRefusedBeforeTheGate()

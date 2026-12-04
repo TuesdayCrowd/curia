@@ -441,10 +441,9 @@ public sealed class Program
         app.UseStoreFaults();
         app.UseUnreadableRequests();
         app.UseBodyBound();
-        app.UseUtf8JsonBodies();
-        // R7.37 (errata G95): after routing, so the endpoint is known, and after the body bound, so an oversize declared body is 413; before the body is read. Amendment 1 puts it before UseUtf8JsonBodies;
-        // RequestBodyFenceTests BND15 (outside this stage's file list) requires that one immediately after UseBodyBound, so it sits here, and a closed route with an unsupported charset is 415 before it is 403.
+        // R7.37 (errata G95): after routing, so the endpoint is known, and after the body bound, so an oversize declared body is 413; before UseUtf8JsonBodies, which reads the Content-Type header, so that a closed route reads no header first.
         app.UseEnrolmentGate();
+        app.UseUtf8JsonBodies();
         TokenEndpoint.Map(app);
         ForumEndpoints.Map(app);
         ActaEndpoints.Map(app);
