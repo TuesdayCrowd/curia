@@ -200,3 +200,17 @@ Task 0 (`task-0-report.md`, `raw/direct.tsv`, `raw/405/`) hit stop rule (b) and 
 12. **Non-properties of G95, amended.** (b) gains: a wrong method is the router's `405`, closed or open, so the closure is of the acting endpoints and not the path, unlike G86's edge, which closes every method. (h) holds as measured (ruling 4). (c) unchanged. New (i): the gate's `403` is not an abuse control and shows the route exists, as the `405` already does.
 
 13. **Stop rule after the amendment.** (a) continues (38 of 38 acting spellings closed by the marker alone, 0 differences, zero rows appended). (b) and (e) are discharged by ruling 1. (c) continues on grep-level evidence and is proved by ruling 6's whole run. (d) continues. Task 0 is complete; the next step is Task 1.
+
+## As run
+
+Built 2026-12-03 on branch `the-forum-closes-enrolment-itself`, stacked on `standing-is-counted` (#203). Records are under `.superpowers/sdd/2026-12-03-the-forum-closes-enrolment-itself/`; the errata's G95 Status has the numbers.
+- **Task 0** (`task-0-report.md`): hit stop rules (b) and (e); confirmed the endpoint marker, found that a startup filter sees no endpoint, measured 16 and 22 accepted spellings and the middleware order. Amendment 1 (above) ruled on its Amendments A to F.
+- **Tasks 1 to 3** (`task-1-3-report.md`): G95 and the two index rows, `EnrolmentSetting`, `EnrolmentGate` and `.ClosedUnlessOpen()` on the two routes, the client's `Forum closed` words, readiness R13's words; probes red first on the unchanged tree. The whole Api run with the default `null` failed 1,614 of 2,206 (220 classes, 119 outside the grep); with the fixture open 2,060 of 2,061.
+- **Gate move** (same report, last section): the gate went before `UseUtf8JsonBodies` as ruled; BND15 admits it there; ENR13 was red at the old position.
+- **Task 4** (same report): runbooks, `forum.env.example`, the unit's comment, README and CLAUDE.md; ENRD1 to ENRD3 green.
+- **Task 5** (`falsification.md`): 27 rows, no survivor; five first forms failed an analyzer and were redone; six "killed by" predictions in the plan were imprecise.
+- **Task 6** (`live/enr-live.md`): LENR1 to LENR5 pass; LENR6 not run (container machine stopped).
+- **Task 7** (`cold/cold-read-enr.md`): round 1, 3 of 3.
+- **Task 8** (this close): G95's Status, trap 322 judged borne out (Task 0 item 3, FENR12c), CLAUDE.md's closing clause corrected, and the register text held in `impl-plan-enr.md` (D126 filed and closed, items 371 and 401 (a), item 418, trap 322, first-free line `D127, G96, R7.38, R11.129, EventId 7038, item 419, trap 323`).
+- **Deviations:** ENR6b and ENR7 are in-process, not a real process with both variables unset (ENR6, FENR5 and LENR1 hold the production default); ENR4b was rewritten to time the answer; ENR9 asserts no `status` member; no closed-state fuzz was built.
+- **Not run:** the whole Api suite after the gate move, the closed fuzz in the closed state, real nginx, Linux, IPv6, `preflight.py`, the Debug-configuration Api tests. `IMPLEMENTATION_PLAN.md` was not edited (it carries PR #205's text).
