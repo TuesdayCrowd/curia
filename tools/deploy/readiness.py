@@ -26,6 +26,9 @@ Checks (the runbook docs/runbooks/hosted-instance.md says what each is for):
   R13 enrolment at the edge is as --expect-enrolment says (default closed: POST /v1/agents answers 403 curia/edge/enrolment-closed
       in two spellings of the route; open: the Forum's own 400 curia/enroll/proof-required to a well-formed body with no proof);
       appends no row to the log
+  R14 the Acta's stored subtrees cover the log and agree with it (errata G89, R12.21): by psql (--db-admin-url) the count of
+      acta_nodes equals the formula for the log's length (the sum over L of floor(n / 2^L)); and the operator's lifecycle-audit prints
+      no stored node that differs or that the log's tree does not have. Anything less than both being read is NOT CHECKED, never PASS
 
 Deliberately not checks: the lifecycle guard's state, the embedding model's identity (the Forum does not start
 without it) and the Forum's own body bound (an edge's 413 and the Forum's share a type, not the document's bytes).
@@ -45,7 +48,7 @@ import sys
 import urllib.parse
 
 PASS, FAIL, NOT_CHECKED = "PASS", "FAIL", "NOT CHECKED"
-ALL_CHECKS = ["R1", "R2", "R3", "R4", "R5", "R6", "R7", "R8", "R9", "R10", "R11", "R12", "R13"]
+ALL_CHECKS = ["R1", "R2", "R3", "R4", "R5", "R6", "R7", "R8", "R9", "R10", "R11", "R12", "R13", "R14"]
 FOREIGN_HOST = "not-this-forum.invalid"
 HOST_NOT_SERVED = "curia/request/host-not-served"
 ENROLMENT_CLOSED = "curia/edge/enrolment-closed"
@@ -85,7 +88,13 @@ AND has_table_privilege('curia_app', 'search_docs', 'SELECT') AND has_table_priv
 AND has_table_privilege('curia_app', 'search_terms', 'SELECT') AND has_table_privilege('curia_app', 'search_terms', 'INSERT')
 AND has_table_privilege('curia_app', 'search_index_versions', 'SELECT') AND has_table_privilege('curia_app', 'search_index_versions', 'INSERT');"""
 # db/0007 and db/0009 (errata G87, R11.117, R12.20): every index a read clause names (ReadClause.ReadIndexes). A Forum without one starts, answers correctly and reads without its bound, so the report FAILs it by name.
-READ_INDEXES = ("events_post_digest", "events_post_signal_target", "events_post_parent", "events_post_board", "events_post_actor", "events_post_prev", "events_seq_leaf_hash")
+READ_INDEXES = ("events_post_digest", "events_post_signal_target", "events_post_parent", "events_post_board", "events_post_actor", "events_post_prev", "events_seq_leaf_hash", "acta_nodes_pkey", "acta_nodes_seq")
+# db/0010 (errata G89, R11.120): acta_nodes exists, the role may SELECT and INSERT and may not UPDATE, DELETE or TRUNCATE; the Forum does not start otherwise.
+NODES_GRANT_SQL = """SELECT to_regclass('acta_nodes') IS NOT NULL
+AND has_table_privilege('curia_app', 'acta_nodes', 'SELECT') AND has_table_privilege('curia_app', 'acta_nodes', 'INSERT')
+AND NOT has_table_privilege('curia_app', 'acta_nodes', 'UPDATE') AND NOT has_table_privilege('curia_app', 'acta_nodes', 'DELETE') AND NOT has_table_privilege('curia_app', 'acta_nodes', 'TRUNCATE');"""
+# R14: the log's length and the table's, in one row (R12.21: the figures are the errata's, the formula is the tree's).
+NODES_COUNT_SQL = "SELECT (SELECT count(*) FROM events WHERE seq > 0), (SELECT count(*) FROM acta_nodes);"
 INDEXES_SQL = "SELECT coalesce(string_agg(n, ',' ORDER BY n), '') FROM unnest(ARRAY[" + ",".join(f"'{name}'" for name in READ_INDEXES) + "]) AS n WHERE to_regclass(n) IS NULL;"
 
 
@@ -345,8 +354,9 @@ def check_r11(args):
     leaf = subprocess.run(base + ["-c", LEAF_SQL.replace("curia_app", args.app_role)], capture_output=True, text=True, timeout=60, check=False)
     search = subprocess.run(base + ["-c", SEARCH_SQL.replace("curia_app", args.app_role)], capture_output=True, text=True, timeout=60, check=False)
     indexes = subprocess.run(base + ["-c", INDEXES_SQL], capture_output=True, text=True, timeout=60, check=False)
-    if grants.returncode != 0 or tables.returncode != 0 or leaf.returncode != 0 or search.returncode != 0 or indexes.returncode != 0:
-        return NOT_CHECKED, f"psql could not run the check (exit {grants.returncode or tables.returncode or leaf.returncode or search.returncode or indexes.returncode})"
+    nodes = subprocess.run(base + ["-c", NODES_GRANT_SQL.replace("curia_app", args.app_role)], capture_output=True, text=True, timeout=60, check=False)
+    if grants.returncode != 0 or tables.returncode != 0 or leaf.returncode != 0 or search.returncode != 0 or indexes.returncode != 0 or nodes.returncode != 0:
+        return NOT_CHECKED, f"psql could not run the check (exit {grants.returncode or tables.returncode or leaf.returncode or search.returncode or indexes.returncode or nodes.returncode})"
     bad = []
     for row in grants.stdout.strip().splitlines():
         name, got, want = row.rsplit("|", 2)
@@ -360,9 +370,11 @@ def check_r11(args):
         bad.append("search_docs, search_terms and search_index_versions with SELECT and INSERT for the role (db/0008: the Forum does not start)")
     if indexes.stdout.strip():
         bad.append(f"the index(es) {indexes.stdout.strip()} that a read clause names (db/0007, db/0009: the Forum starts and reads without the bound its routes are certified at)")
+    if nodes.stdout.strip() != "t":
+        bad.append("acta_nodes with SELECT and INSERT for the role and no UPDATE, DELETE or TRUNCATE (db/0010: the Forum does not start)")
     if bad:
-        return FAIL, "the database does not match db/0002, db/0006, db/0007, db/0008 and db/0009: " + "; ".join(bad)
-    return PASS, f"the role {args.app_role} holds the narrowed grants of db/0006, the leaf and signal-target columns of db/0007 and the search index of db/0008, db/0002's tables exist, and every index a read clause names is there (db/0007, db/0009)"
+        return FAIL, "the database does not match db/0002, db/0006, db/0007, db/0008, db/0009 and db/0010: " + "; ".join(bad)
+    return PASS, f"the role {args.app_role} holds the narrowed grants of db/0006, the leaf and signal-target columns of db/0007, the search index of db/0008 and the write-once nodes of db/0010, db/0002's tables exist, and every index a read clause names is there (db/0007, db/0009, db/0010)"
 
 
 def size_verdict(count, args, source, certain):
@@ -395,6 +407,40 @@ def check_r12(t, args):
     if status != 200 or isinstance(size, bool) or not isinstance(size, int) or size < 0:
         return NOT_CHECKED, f"no event count: --db-admin-url was not given and GET /v1/log/head answered {status} with no readable tree_size"
     return size_verdict(size, args, "the latest head's tree_size, which understates", False)
+
+
+def check_r14(args):
+    """R14 (errata G89, R12.21): the stored subtrees cover the log and agree with it. Two readings, both required for a PASS: the count by psql and the operator's lifecycle-audit."""
+    if not args.db_admin_url:
+        return NOT_CHECKED, "--db-admin-url was not given: the table's count is read by psql"
+    psql = shutil.which("psql")
+    if psql is None:
+        return NOT_CHECKED, "psql was not found on PATH"
+    run = subprocess.run([psql, args.db_admin_url, "-X", "-A", "-t", "-F", "|", "-v", "ON_ERROR_STOP=1", "-c", NODES_COUNT_SQL], capture_output=True, text=True, timeout=60, check=False)
+    fields = run.stdout.strip().split("|")
+    if run.returncode != 0 or len(fields) != 2 or not all(f.isdigit() for f in fields):
+        return NOT_CHECKED, f"psql could not count the log and its nodes (exit {run.returncode})"
+    events, held = int(fields[0]), int(fields[1])
+    expected = sum(events >> level for level in range(64))
+    if held < expected:
+        return FAIL, f"acta_nodes holds {held} of the {expected} nodes of a log of {events} events ({expected - held} absent): pages are served from the leaves; run curia-operator backfill-nodes until it reports absent 0"
+    if held > expected:
+        return FAIL, f"acta_nodes holds {held - expected} more nodes than the {expected} of a log of {events} events: a node the log's tree does not have; read the table (curia-operator lifecycle-audit)"
+    if not os.environ.get("CURIA_EVENTS_POSTGRES"):
+        return NOT_CHECKED, f"acta_nodes holds the {expected} nodes of {events} events; CURIA_EVENTS_POSTGRES is not set, so no stored node was compared with its recomputation"
+    try:
+        audit = subprocess.run(shlex.split(args.operator_cmd) + ["lifecycle-audit"], capture_output=True, text=True, timeout=300, check=False)
+    except FileNotFoundError:
+        return NOT_CHECKED, f"acta_nodes holds the {expected} nodes of {events} events; the operator tool ({args.operator_cmd}) was not found, so no node was compared with its recomputation"
+    for line in audit.stdout.splitlines():
+        if line.startswith("stored-nodes"):
+            fields = dict(part.split(" ", 1) for part in line.split("  ")[1:] if " " in part)
+            differing, extra = int(fields.get("differing", "0")), int(fields.get("extra", "0"))
+            if differing or extra:
+                return FAIL, f"{differing} stored node(s) differ from their recomputation and {extra} are no node of the log's tree: curia-operator lifecycle-audit lists them; a node is never repaired"
+    if audit.returncode not in (0, 7):
+        return NOT_CHECKED, f"lifecycle-audit exit {audit.returncode}: no stored node was compared with its recomputation"
+    return PASS, f"acta_nodes holds the {expected} nodes of {events} events and none differs from its recomputation"
 
 
 def enrol_answer(t, path):
@@ -479,7 +525,7 @@ def main(argv):
         "R1": lambda: check_r1(target), "R2": lambda: check_r2(target), "R3": lambda: check_r3(target), "R4": lambda: check_r4(target),
         "R5": lambda: check_r5(target), "R6": lambda: check_r6(target, args), "R7": lambda: check_r7(target, args),
         "R8": lambda: check_r8(target), "R9": lambda: check_r9(target, args), "R10": lambda: check_r10(args), "R11": lambda: check_r11(args),
-        "R12": lambda: check_r12(target, args), "R13": lambda: check_r13(target, args),
+        "R12": lambda: check_r12(target, args), "R13": lambda: check_r13(target, args), "R14": lambda: check_r14(args),
     }
     report = Report()
     for check in ALL_CHECKS:

@@ -266,8 +266,15 @@ public sealed class ServedPagePostgresTests(PostgresDatabaseFixture fixture)
             await clear.ExecuteNonQueryAsync(Ct);
         await Vacuum(schema);
 
-        var slice = await store.ReadAsync(ReadPlan.Of(ReadClause.Keys(), ReadClause.Heads()).WithLeaves(), Ct);
+        // Errata G89 (an edited probe, H7): the leaf pass is the fall-back of the Acta of a page, so the table of nodes is emptied (a log from before db/0010) and the plan asks for the Acta of no post: it is the leaves, counted.
+        await using (var connection = await fixture.AdminDataSource.OpenConnectionAsync(Ct))
+        await using (var empty = new NpgsqlCommand($"DELETE FROM \"{schema}\".acta_nodes;", connection))
+            await empty.ExecuteNonQueryAsync(Ct);
 
+        var slice = await store.ReadAsync(ReadPlan.Of(ReadClause.Keys(), ReadClause.Heads()).WithActa(_ => []), Ct);
+
+        Assert.Equal(1, slice.Report.NodesFellBack);
+        Assert.Equal(1, slice.Report.LeafPasses);
         Assert.NotNull(slice.Leaves);
         Assert.True(slice.Leaves!.Recomputed > 0, "no row lacked a leaf: the fallback is never read");
         Assert.Equal(expected.Leaves.Length, slice.Leaves.Leaves.Length);

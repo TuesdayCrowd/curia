@@ -11,6 +11,15 @@
       "count": 12
     },
     {
+      "name": "acta-nodes",
+      "family": true,
+      "shape": "acta-nodes",
+      "profiles": [
+        "acta-nodes"
+      ],
+      "count": 49
+    },
+    {
       "name": "admit-accept",
       "family": true,
       "shape": "directory",
@@ -98,7 +107,7 @@
       "profiles": [
         "merkle-tree"
       ],
-      "count": 9
+      "count": 27
     },
     {
       "name": "numbers",

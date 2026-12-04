@@ -20,6 +20,9 @@ internal sealed class Counter
 
     /// <summary>The stream of every row a request read, in the order read (a stream appears once for each row).</summary>
     internal List<string> Streams { get; } = [];
+
+    /// <summary>What the reader did to answer the Acta of each plan a request read (errata G89): the statements it made and whether it fell back. Only plans that asked for the Acta.</summary>
+    internal List<Curia.Application.Reads.ActaReadReport> Reports { get; } = [];
 }
 
 /// <summary>
@@ -55,6 +58,8 @@ internal sealed class CountingReader(IEventReader inner, Counter counter, IHttpC
 
         var slice = await inner.ReadAsync(plan, cancellationToken).ConfigureAwait(false);
         Note(slice.Rows.Select(r => r.Event).ToArray());
+        if (plan.WantsActa && requests.HttpContext is not null)
+            lock (counter.Reports) counter.Reports.Add(slice.Report);
         return slice;
     }
 

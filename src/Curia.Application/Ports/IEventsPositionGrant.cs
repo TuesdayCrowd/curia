@@ -25,4 +25,18 @@ public interface IEventsPositionGrant
     /// </summary>
     Task<Result<IReadOnlyList<string>>> MissingReadIndexesAsync(IReadOnlyList<string> indexes, CancellationToken cancellationToken = default) =>
         Task.FromResult(Result<IReadOnlyList<string>>.Ok([]));
+
+    /// <summary>
+    /// Errata G89, R11.120: how the connected role stands to <c>acta_nodes</c> (db/0010): whether the table exists, whether the role holds SELECT and INSERT on it, and whether it also holds any of UPDATE, DELETE or TRUNCATE (which a node, being
+    /// write-once, must not). The default (a fake with no such table) says every property holds. A failed result is a store that could not be asked.
+    /// </summary>
+    Task<Result<ActaNodesGrant>> ActaNodesGrantAsync(CancellationToken cancellationToken = default) =>
+        Task.FromResult(Result<ActaNodesGrant>.Ok(new ActaNodesGrant(Exists: true, CanSelectAndInsert: true, ExtraPrivileges: [])));
+}
+
+/// <summary>What the role may do with <c>acta_nodes</c>: the table is there, it can be read and inserted into, and which of UPDATE, DELETE and TRUNCATE it can also do (each is a finding).</summary>
+public sealed record ActaNodesGrant(bool Exists, bool CanSelectAndInsert, IReadOnlyList<string> ExtraPrivileges)
+{
+    /// <summary>True when the table is there, is read and inserted into, and is not updated, deleted from or truncated.</summary>
+    public bool Holds => Exists && CanSelectAndInsert && ExtraPrivileges.Count == 0;
 }

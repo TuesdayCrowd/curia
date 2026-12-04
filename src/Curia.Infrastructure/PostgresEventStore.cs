@@ -52,6 +52,7 @@ public sealed class PostgresEventStore : IEventStore
     private readonly string _schema;
     private readonly string _qualifiedTable;
     private readonly SearchIndexRules _searchRules;
+    private readonly ActaNodeDiagnostics? _diagnostics;
 
     /// <summary>
     /// <paramref name="schema"/> defaults to Postgres's own default, "public" -- where
@@ -80,11 +81,14 @@ public sealed class PostgresEventStore : IEventStore
     /// composition builds a store that forgot it. Every append is classified against it before anything
     /// is written (spec section 4.13).
     /// </summary>
+    /// <param name="diagnostics">
+    /// Errata G89: where the node path's counters and bounded notices go (an append that wrote no node, a conflict, a read that fell back). One instance is shared by every store the composition makes (<see cref="PostgresAdapters"/>); null drops them.
+    /// </param>
     /// <param name="searchRules">
     /// Errata G88: the rules the keyword channel's index rows are written under, which the append writes in its own transaction (R9.75, R11.115). <see cref="ShippedSearchIndexRules.Shipped"/> where omitted;
     /// a test passes its own to see the append write what the rules say.
     /// </param>
-    public PostgresEventStore(NpgsqlDataSource dataSource, TimeProvider clock, ILifecycleAppendGate gate, string schema = "public", SearchIndexRules? searchRules = null)
+    public PostgresEventStore(NpgsqlDataSource dataSource, TimeProvider clock, ILifecycleAppendGate gate, string schema = "public", SearchIndexRules? searchRules = null, ActaNodeDiagnostics? diagnostics = null)
     {
         ArgumentNullException.ThrowIfNull(dataSource);
         ArgumentNullException.ThrowIfNull(clock);
@@ -96,6 +100,7 @@ public sealed class PostgresEventStore : IEventStore
         _schema = schema;
         _qualifiedTable = SqlIdentifier.Quote(schema) + ".events";
         _searchRules = searchRules ?? ShippedSearchIndexRules.Shipped;
+        _diagnostics = diagnostics;
     }
 
     public Task<Result<IReadOnlyList<AppendedEvent>>> AppendAsync(
@@ -269,6 +274,11 @@ public sealed class PostgresEventStore : IEventStore
             }
         }
 
+        // Errata G89, R6.70: the frontier of the stored tree, read under the lock and after the guard, so the nodes this append writes are of the log it appends to. When the table does not cover the log (a log from before
+        // db/0010, or a faulted backfill) no node is written and the row is appended as it always was: a node over a gap is a wrong node, and only `backfill-nodes` fills the table.
+        var frontier = await ActaNodeWriter.ReadFrontierAsync(connection, transaction, SqlIdentifier.Quote(_schema), cancellationToken).ConfigureAwait(false);
+        if (!frontier.Covers) _diagnostics?.Report(ActaNodeNoticeKind.WriteSkipped, "not-covered");
+
         // R6.69: the column holds microseconds, so the instant is cut to them here and the leaf below is of the value the column will hold; a leaf of a seventh digit the row cannot keep
         // would be a leaf no recomputation from the row reproduces.
         var serverTimestamp = ServerTimestamp.At(TruncatedToMicroseconds(_clock.GetUtcNow()));
@@ -309,6 +319,21 @@ public sealed class PostgresEventStore : IEventStore
         {
             if (_searchRules.Index(row) is { } indexed)
                 await SearchIndexWriter.WriteAsync(connection, transaction, SqlIdentifier.Quote(_schema), _searchRules.Version, indexed, skipExisting: false, cancellationToken).ConfigureAwait(false);
+        }
+
+        // Errata G89, R6.70: the nodes of the rows just appended and of every perfect subtree they complete, in this connection, this transaction and under this lock, after the INSERT returned the rows' seq. No ON CONFLICT: a
+        // conflict is a row the table holds that the log does not account for, the append fails (the transaction is disposed and rolled back) and the operator is told, never a swallowed node nobody checked.
+        if (frontier.Covers)
+        {
+            try
+            {
+                await ActaNodeWriter.WriteAsync(connection, transaction, SqlIdentifier.Quote(_schema), frontier, [.. appended.Select(r => r.Seq.Value)], [.. leaves.Select(l => System.Collections.Immutable.ImmutableArray.Create(l))], cancellationToken).ConfigureAwait(false);
+            }
+            catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.UniqueViolation)
+            {
+                _diagnostics?.Report(ActaNodeNoticeKind.WriteConflict, "first leaf index " + frontier.Size.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                throw;
+            }
         }
 
         await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
@@ -374,7 +399,7 @@ public sealed class PostgresEventStore : IEventStore
     /// of <see cref="IPositionedEventReader"/> reads the whole log; this does not.
     /// </summary>
     public Task<LogSlice> ReadAsync(ReadPlan plan, CancellationToken cancellationToken = default) =>
-        PostgresPlanReader.ReadAsync(_dataSource, _qualifiedTable, plan, cancellationToken);
+        PostgresPlanReader.ReadAsync(_dataSource, _qualifiedTable, plan, _diagnostics, cancellationToken);
 
     [SuppressMessage(
         "Reliability",

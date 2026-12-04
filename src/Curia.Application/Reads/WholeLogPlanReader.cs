@@ -78,7 +78,7 @@ public static class WholeLogPlanReader
         }
 
         LeafRead? leaves = null;
-        if (plan.Leaves)
+        if (plan.WantsActa)
         {
             var built = ImmutableArray.CreateBuilder<ImmutableArray<byte>>(log.Count);
             var recomputed = 0;

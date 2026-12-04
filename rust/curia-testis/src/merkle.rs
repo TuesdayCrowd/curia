@@ -63,6 +63,39 @@ fn subtree(leaves: &[Hash]) -> Hash {
     node_hash(&subtree(&leaves[..k]), &subtree(&leaves[k..]))
 }
 
+/// Every complete perfect subtree of the tree over `leaves` (errata G89, R14.17), as `(level, idx, hash)` in level-major order: level 0 is the leaves, and each level above pairs the one below
+/// and drops an unpaired last node (a perfect subtree of 2^L leaves exists exactly when the tree holds that many leaves of that range). Derived layer by layer from the RFC's node hash and
+/// never by the writer's incremental append, so the writer, the auditor and this verifier derive the set by three different routes.
+pub fn perfect_nodes(leaves: &[Hash]) -> Vec<(u32, u64, Hash)> {
+    let mut out = Vec::new();
+    let mut layer: Vec<Hash> = leaves.to_vec();
+    let mut level = 0u32;
+    while !layer.is_empty() {
+        for (idx, hash) in layer.iter().enumerate() {
+            out.push((level, idx as u64, *hash));
+        }
+        layer = layer
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|[left, right]| node_hash(left, right))
+            .collect();
+        level += 1;
+    }
+    out
+}
+
+/// The SHA-256 of a node set in the order [`perfect_nodes`] returns it: for each node its level as one byte, its index as eight bytes big-endian and its hash.
+pub fn node_set_digest(nodes: &[(u32, u64, Hash)]) -> Hash {
+    let mut h = Sha256::new();
+    for (level, idx, hash) in nodes {
+        h.update([*level as u8]);
+        h.update(idx.to_be_bytes());
+        h.update(hash);
+    }
+    h.finalize().into()
+}
+
 /// `PATH(m, D[n])` (§2.1.3.1): the audit path for leaf `index`.
 pub fn inclusion_path(leaves: &[Hash], index: usize) -> Vec<Hash> {
     assert!(index < leaves.len(), "not a leaf of this tree");

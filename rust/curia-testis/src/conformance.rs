@@ -109,6 +109,9 @@ pub enum Profile {
     /// and reproduce and verify every audit path and consistency proof
     /// (R6.23).
     MerkleTree,
+    /// [`crate::merkle::perfect_nodes`]: the complete perfect subtrees of the tree over the given leaves, derived by this crate's own
+    /// layer-by-layer reduction and never by the writer's incremental append (errata G89, R14.17).
+    ActaNodes,
     /// [`crate::canonicalize`] (pure RFC 8785, never the NFC profile), then
     /// [`crate::merkle::leaf_hash`]: R6.46's leaf input, frozen by R15.1.
     ActaLeaf,
@@ -144,6 +147,7 @@ impl Profile {
             "admit-accept" => Ok(Profile::AdmitAccept),
             "envelope" => Ok(Profile::Envelope),
             "merkle-tree" => Ok(Profile::MerkleTree),
+            "acta-nodes" => Ok(Profile::ActaNodes),
             "acta-leaf" => Ok(Profile::ActaLeaf),
             "display-literal" => Ok(Profile::DisplayLiteral),
             "lifecycle-log" => Ok(Profile::LifecycleLog),
@@ -165,6 +169,7 @@ impl Profile {
             Profile::AdmitAccept => "admit-accept",
             Profile::Envelope => "envelope",
             Profile::MerkleTree => "merkle-tree",
+            Profile::ActaNodes => "acta-nodes",
             Profile::ActaLeaf => "acta-leaf",
             Profile::DisplayLiteral => "display-literal",
             Profile::LifecycleLog => "lifecycle-log",
@@ -305,6 +310,31 @@ pub struct OperatorActsVector {
     pub subject: String,
 }
 
+/// A node of the `acta-nodes/` family: its level, its index at that level and its hash as lowercase hex.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NodeEntry {
+    pub level: u32,
+    pub idx: u64,
+    pub hash: String,
+}
+
+/// A case from the `acta-nodes/` family (errata G89, R14.17): the leaf inputs of a tree of one adversarial size and the set of its complete perfect subtrees.
+/// Up to 1,025 leaves the set is `nodes`, in level-major order; above, it is stated by `per_level` counts, the `peaks` and the SHA-256 `set_digest` of the whole set.
+#[derive(Debug, Clone)]
+pub struct ActaNodesVector {
+    pub case: String,
+    pub requirement: String,
+    pub note: Option<String>,
+    pub size: usize,
+    pub count: u64,
+    pub root: String,
+    pub leaves: Vec<Vec<u8>>,
+    pub nodes: Option<Vec<NodeEntry>>,
+    pub per_level: Vec<u64>,
+    pub peaks: Vec<NodeEntry>,
+    pub set_digest: Option<String>,
+}
+
 /// A case from the `enroll-proof/` family: `conformance/README.md`, "The `enroll-proof/` family". The documents (`input.json`,
 /// `expected.json`) stay on disk, in `dir`; the loader reads what selects the case.
 #[derive(Debug, Clone)]
@@ -329,6 +359,7 @@ pub struct Corpus {
     pub admit_accept: Vec<DirectoryVector>,
     pub envelope: Vec<EnvelopeVector>,
     pub merkle: Vec<MerkleVector>,
+    pub acta_nodes: Vec<ActaNodesVector>,
     pub acta: Vec<DirectoryVector>,
     pub display: Vec<DisplayVector>,
     pub lifecycle: Vec<LifecycleVector>,
@@ -356,6 +387,7 @@ pub const LOADED_FAMILIES: &[&str] = &[
     "admit-accept",
     "envelope",
     "merkle",
+    "acta-nodes",
     "acta",
     "display",
     "lifecycle",
@@ -377,6 +409,7 @@ impl Corpus {
             admit_accept: load_directory_family(root, "admit-accept")?,
             envelope: load_envelope_family(root)?,
             merkle: load_merkle_family(root)?,
+            acta_nodes: load_acta_nodes_family(root)?,
             acta: load_directory_family(root, "acta")?,
             display: load_display_family(root)?,
             lifecycle: load_lifecycle_family(root)?,
@@ -403,6 +436,7 @@ impl Corpus {
             + self.admit_accept.len()
             + self.envelope.len()
             + self.merkle.len()
+            + self.acta_nodes.len()
             + self.acta.len()
             + self.display.len()
             + self.lifecycle.len()
@@ -424,6 +458,7 @@ impl Corpus {
             "rfc8785" => Some(self.rfc8785.iter().any(|v| v.name == case)),
             "envelope" => Some(self.envelope.iter().any(|v| v.case == case)),
             "merkle" => Some(self.merkle.iter().any(|v| v.case == case)),
+            "acta-nodes" => Some(self.acta_nodes.iter().any(|v| v.case == case)),
             "display" => Some(self.display.iter().any(|v| v.case == case)),
             "lifecycle" => Some(self.lifecycle.iter().any(|v| v.case == case)),
             "honoured" => Some(self.honoured.iter().any(|v| v.case == case)),
@@ -1086,6 +1121,130 @@ fn load_merkle_family(root: &Path) -> Result<Vec<MerkleVector>, LoaderError> {
     Ok(vectors)
 }
 
+fn node_entries(
+    value: &Value,
+    key: &'static str,
+    path: &Path,
+) -> Result<Vec<NodeEntry>, LoaderError> {
+    let malformed = |problem: String| LoaderError::MalformedMerkleVector {
+        path: path.to_path_buf(),
+        problem,
+    };
+    let mut out = Vec::new();
+    for entry in json_array(value, key, path)? {
+        let level = entry
+            .get("level")
+            .and_then(Value::as_u64)
+            .ok_or_else(|| malformed(format!("a `{key}` entry has no integer `level`")))?;
+        let idx = entry
+            .get("idx")
+            .and_then(Value::as_u64)
+            .ok_or_else(|| malformed(format!("a `{key}` entry has no integer `idx`")))?;
+        let hash = entry
+            .get("hash")
+            .and_then(Value::as_str)
+            .ok_or_else(|| malformed(format!("a `{key}` entry has no string `hash`")))?;
+        out.push(NodeEntry {
+            level: level as u32,
+            idx,
+            hash: hash.to_string(),
+        });
+    }
+    Ok(out)
+}
+
+fn load_acta_nodes_family(root: &Path) -> Result<Vec<ActaNodesVector>, LoaderError> {
+    let family_dir = root.join("acta-nodes");
+    let mut vectors = Vec::new();
+    for path in list_dir_sorted(&family_dir)? {
+        if !path.is_dir() {
+            continue;
+        }
+        let case = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .ok_or(LoaderError::NotUtf8 { path: path.clone() })?
+            .to_string();
+        let meta_path = path.join("meta.json");
+        let meta = load_meta(&meta_path)?;
+        match Profile::parse(&meta.profile, &meta_path)? {
+            Profile::ActaNodes => {}
+            _ => {
+                return Err(LoaderError::UnknownProfile {
+                    path: meta_path,
+                    profile: meta.profile,
+                })
+            }
+        }
+
+        let input_path = path.join("input.json");
+        let input = parse_meta_value(&read_file(&input_path)?, &input_path)?;
+        let leaves = hex_array(&input, "leaves", &input_path)?;
+
+        let expected_path = path.join("expected.json");
+        let expected = parse_meta_value(&read_file(&expected_path)?, &expected_path)?;
+        let malformed = |problem: String| LoaderError::MalformedMerkleVector {
+            path: expected_path.clone(),
+            problem,
+        };
+        let size = expected
+            .get("size")
+            .and_then(Value::as_u64)
+            .ok_or_else(|| malformed("missing integer `size`".to_string()))?
+            as usize;
+        let count = expected
+            .get("count")
+            .and_then(Value::as_u64)
+            .ok_or_else(|| malformed("missing integer `count`".to_string()))?;
+        let root_hex = expected
+            .get("root")
+            .and_then(Value::as_str)
+            .ok_or_else(|| malformed("missing string `root`".to_string()))?
+            .to_string();
+        let nodes = if expected.get("nodes").is_some() {
+            Some(node_entries(&expected, "nodes", &expected_path)?)
+        } else {
+            None
+        };
+        let peaks = if expected.get("peaks").is_some() {
+            node_entries(&expected, "peaks", &expected_path)?
+        } else {
+            Vec::new()
+        };
+        let per_level = match expected.get("per_level") {
+            Some(v) => v
+                .as_array()
+                .ok_or_else(|| malformed("`per_level` is not an array".to_string()))?
+                .iter()
+                .map(|x| {
+                    x.as_u64().ok_or_else(|| {
+                        malformed("a `per_level` entry is not an integer".to_string())
+                    })
+                })
+                .collect::<Result<Vec<_>, _>>()?,
+            None => Vec::new(),
+        };
+        let set_digest = expected
+            .get("set_digest")
+            .and_then(Value::as_str)
+            .map(str::to_string);
+        vectors.push(ActaNodesVector {
+            case,
+            requirement: meta.requirement,
+            note: meta.note,
+            size,
+            count,
+            root: root_hex,
+            leaves,
+            nodes,
+            per_level,
+            peaks,
+            set_digest,
+        });
+    }
+    Ok(vectors)
+}
+
 fn load_lifecycle_family(root: &Path) -> Result<Vec<LifecycleVector>, LoaderError> {
     let family_dir = root.join("lifecycle");
     let mut vectors = Vec::new();
@@ -1607,8 +1766,8 @@ impl Index {
 
         let shape = entry.shape.as_deref().unwrap_or_default();
         let actual = match shape {
-            "directory" | "envelope" | "merkle" | "display" | "lifecycle" | "honoured"
-            | "operator-acts" | "enroll-proof" => {
+            "directory" | "envelope" | "merkle" | "acta-nodes" | "display" | "lifecycle"
+            | "honoured" | "operator-acts" | "enroll-proof" => {
                 let cases: Vec<PathBuf> = list_dir_sorted(dir)?
                     .into_iter()
                     .filter(|p| p.is_dir())

@@ -66,6 +66,8 @@ public sealed class NothingSurvivesARequestFenceTests
         ("Curia.Application.Reads.SubmitRead", "one submit attempt's read and the facts over it (errata G87, sixth part): made by SubmitRead.ReadAsync per attempt and dropped with it"),
         ("Curia.Application.Reads.DuplicateRead", "one near-duplicate check's read and the corpus over it (errata G87, sixth part): made by DuplicateRead.ReadAsync per request and dropped with it"),
         ("Curia.Application.Reads.SearchRead", "one search request's read and the folds over it (errata G88): made by SearchRead.ReadAsync per request and dropped with it"),
+        ("Curia.Application.Reads.ActaNodeRequest", "one plan read's request for the nodes of its page's proofs (errata G89): made by the reader per read, from the rows it chose, and dropped with it"),
+        ("Curia.Application.Reads.ServedPageRead+Folds", "the folds one page is decided from (errata G89): made by ServedPageRead.ReadAsync per request over its own slice, reused for the final slice, and dropped with the page"),
         ("Curia.Application.Reads.StageView", "the rows a view plan's stage is handed, made by the reader per stage"),
         ("Curia.Api.ForumEndpoints+FlagListContext", "one flag-list request's decision and read, local to the handler"),
     ];

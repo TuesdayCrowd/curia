@@ -1,0 +1,5 @@
+{
+  "profile": "acta-nodes",
+  "requirement": "R6.70",
+  "note": "The complete subtrees of a tree of 4096 leaves, sum over L of floor(4096 / 2^L) = 8191 nodes. Above 1,025 leaves the set is stated by its per-level counts, its peaks and the SHA-256 of the whole set in level-major order (level byte, index as 8 bytes big-endian, hash)."
+}

@@ -166,7 +166,7 @@ public sealed class SearchRead
             read.Second,
             read.Third,
             view => read.Fourth(view, streamed),
-            view => read.Fifth(view, streamed, mayServe)).WithLeaves();
+            view => read.Fifth(view, streamed, mayServe)).WithActa(_ => [.. read._pageIds]);
 
         var slice = await reader.ReadAsync(plan, cancellationToken).ConfigureAwait(false);
         read.Finish(slice);

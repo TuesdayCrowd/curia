@@ -1,0 +1,5 @@
+{
+  "profile": "acta-nodes",
+  "requirement": "R6.70",
+  "note": "The complete subtrees of a tree of 6 leaves, sum over L of floor(6 / 2^L) = 10 nodes."
+}

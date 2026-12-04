@@ -228,6 +228,7 @@ public sealed class PostgresDatabaseFixture : IAsyncLifetime
             {SchemaMigrations.Render(SchemaMigrations.StoredLeafHashFile, _roleName)}
             {SchemaMigrations.Render(SchemaMigrations.SearchIndexFile, _roleName)}
             {SchemaMigrations.Render(SchemaMigrations.PostIndexesFile, _roleName)}
+            {SchemaMigrations.Render(SchemaMigrations.StoredActaNodesFile, _roleName)}
             RESET search_path;
             REVOKE UPDATE, DELETE ON {quotedSchema}.events FROM {quotedRole};
             """;

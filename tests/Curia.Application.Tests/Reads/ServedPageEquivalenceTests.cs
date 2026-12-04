@@ -107,6 +107,6 @@ public sealed class ServedPageEquivalenceTests
     {
         Func<IReadOnlyList<AppendedEvent>, IReadOnlyList<ReadClause>> empty = _ => [];
         Assert.Throws<ArgumentOutOfRangeException>(() => ReadPlan.Staged(empty, empty, empty, empty));
-        Assert.NotNull(ReadPlan.Staged(empty, empty, empty).WithLeaves());
+        Assert.NotNull(ReadPlan.Staged(empty, empty, empty).WithActa(_ => []));
     }
 }
