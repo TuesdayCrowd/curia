@@ -10,13 +10,15 @@ public sealed class PostgresEventsPositionGrant : IEventsPositionGrant
 {
     private readonly NpgsqlDataSource _dataSource;
     private readonly string _qualifiedTable;
+    private readonly string _quotedSchema;
 
     public PostgresEventsPositionGrant(NpgsqlDataSource dataSource, string schema = "public")
     {
         ArgumentNullException.ThrowIfNull(dataSource);
         ArgumentException.ThrowIfNullOrWhiteSpace(schema);
         _dataSource = dataSource;
-        _qualifiedTable = SqlIdentifier.Quote(schema) + ".events";
+        _quotedSchema = SqlIdentifier.Quote(schema);
+        _qualifiedTable = _quotedSchema + ".events";
     }
 
     [SuppressMessage("Reliability", "CA2007:Consider calling ConfigureAwait on the awaited task", Justification = "Every awaited call carries ConfigureAwait(false); the analyzer flags the `await using` disposal.")]
@@ -58,6 +60,32 @@ public sealed class PostgresEventsPositionGrant : IEventsPositionGrant
         catch (Exception e) when (e is not OperationCanceledException && PostgresStoreFaults.Is(e))
         {
             return Result<bool>.Fail(new Error("curia/store/unavailable", "The store could not be asked", PostgresStoreFaults.Cause(e)));
+        }
+    }
+
+    /// <summary>The indexes of <paramref name="indexes"/> the catalogue does not hold, in the store's own schema (errata G87, fifth part, R11.117).</summary>
+    [SuppressMessage("Reliability", "CA2007:Consider calling ConfigureAwait on the awaited task", Justification = "Every awaited call carries ConfigureAwait(false); the analyzer flags the `await using` disposal.")]
+    public async Task<Result<IReadOnlyList<string>>> MissingReadIndexesAsync(IReadOnlyList<string> indexes, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(indexes);
+
+        try
+        {
+            await using var connection = await _dataSource.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+            await using var command = new NpgsqlCommand(
+                "SELECT n FROM unnest(@names) AS n WHERE to_regclass(@schema || '.' || quote_ident(n)) IS NULL ORDER BY n;", connection);
+            command.Parameters.Add(new NpgsqlParameter("names", NpgsqlTypes.NpgsqlDbType.Array | NpgsqlTypes.NpgsqlDbType.Text) { Value = indexes.ToArray() });
+            command.Parameters.Add(new NpgsqlParameter("schema", NpgsqlTypes.NpgsqlDbType.Text) { Value = _quotedSchema });
+            var missing = new List<string>();
+            await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+            while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+                missing.Add(reader.GetString(0));
+
+            return Result<IReadOnlyList<string>>.Ok(missing);
+        }
+        catch (Exception e) when (e is not OperationCanceledException && PostgresStoreFaults.Is(e))
+        {
+            return Result<IReadOnlyList<string>>.Fail(new Error("curia/store/unavailable", "The store could not be asked", PostgresStoreFaults.Cause(e)));
         }
     }
 }

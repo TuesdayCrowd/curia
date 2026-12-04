@@ -212,6 +212,7 @@ public sealed class Program
             sp.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton(sp => sp.GetRequiredService<PostgresAdapters>().EventsPositionGrant);
         builder.Services.AddHostedService<EventsSeqWritableCheck>();
+        builder.Services.AddHostedService<ReadIndexStartCheck>();
 
         // Errata G88, R11.114, R11.116: the keyword channel's index (db/0008) is written by the append and rebuilt by an insert-only reconcile; the Forum does not start without its tables, with the build's
         // tokenizer or with a post missing from it. Nothing reads the index in this release.

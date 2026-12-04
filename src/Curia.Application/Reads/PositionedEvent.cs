@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Curia.Domain;
 
 namespace Curia.Application.Reads;
@@ -15,7 +16,7 @@ public readonly record struct PositionedEvent(long LogIndex, AppendedEvent Event
 /// </summary>
 public sealed class LogSlice
 {
-    public LogSlice(IReadOnlyList<PositionedEvent> rows, EventSequence highWater, ReadScope scope)
+    public LogSlice(IReadOnlyList<PositionedEvent> rows, EventSequence highWater, ReadScope scope, LeafRead? leaves = null)
     {
         ArgumentNullException.ThrowIfNull(rows);
         ArgumentNullException.ThrowIfNull(scope);
@@ -23,7 +24,11 @@ public sealed class LogSlice
         Rows = rows;
         HighWater = highWater;
         Scope = scope;
+        Leaves = leaves;
     }
+
+    /// <summary>The leaves of the log in the snapshot, in <c>seq</c> order, when the plan asked for them (<see cref="ReadPlan.WithLeaves"/>); null otherwise.</summary>
+    public LeafRead? Leaves { get; }
 
     /// <summary>The rows, ascending by <c>seq</c>.</summary>
     public IReadOnlyList<PositionedEvent> Rows { get; }
@@ -34,6 +39,13 @@ public sealed class LogSlice
     /// <summary>What this slice was read for.</summary>
     public ReadScope Scope { get; }
 }
+
+/// <summary>
+/// The leaf hash of every row of the log in one snapshot (errata G87, fifth part, R6.69 (rev.)), in <c>seq</c> order, so leaf <i>i</i> is the leaf of the row whose R6.47 index is <i>i</i>.
+/// <paramref name="Recomputed"/> counts the leaves hashed from a row because the column held none (a row from before db/0007) or held a value that is not the wire form; <paramref name="Unhashable"/> names the refusal
+/// when a row's leaf could not be computed (the whole-log fold fails the same way, and the tree is then served with no proof, never a short one).
+/// </summary>
+public sealed record LeafRead(ImmutableArray<ImmutableArray<byte>> Leaves, int Recomputed, string? Unhashable = null);
 
 /// <summary>
 /// What a read was for: the aggregates whose every row was read, whether the three published-key types were, the actors whose posts and acceptances were, and the values the payload clauses
@@ -47,6 +59,9 @@ public sealed class ReadScope
     private readonly HashSet<string> _digests;
     private readonly HashSet<string> _signalTargets;
     private readonly HashSet<string> _flagEvents;
+    private readonly HashSet<string> _parents;
+    private readonly HashSet<string> _boards;
+    private readonly HashSet<string> _threads;
 
     internal ReadScope(
         HashSet<string> aggregates,
@@ -56,8 +71,16 @@ public sealed class ReadScope
         HashSet<string> digests,
         HashSet<string> signalTargets,
         HashSet<string> flagEvents,
-        bool legacyFlags)
+        bool legacyFlags,
+        HashSet<string>? parents = null,
+        HashSet<string>? boards = null,
+        HashSet<string>? threads = null,
+        bool heads = false)
     {
+        _parents = parents ?? [];
+        _boards = boards ?? [];
+        _threads = threads ?? [];
+        HeadsRead = heads;
         _aggregates = aggregates;
         PublishedKeys = publishedKeys;
         _postActors = postActors;
@@ -97,6 +120,20 @@ public sealed class ReadScope
 
     /// <summary>The digests whose signals (votes and verifications) the read named: empty for an agent that holds no finding (errata G87, RC16: no statement names the signal target then).</summary>
     public IReadOnlyCollection<string> SignalTargets => _signalTargets;
+
+    /// <summary>Whether every post whose <c>parent</c> is <paramref name="parentId"/> was read (a thread covers the parent of each of its posts too).</summary>
+    public bool CoversChildrenOf(string parentId) => IsWhole || _parents.Contains(parentId);
+
+    /// <summary>Whether the descendant closure of <paramref name="rootId"/> was read.</summary>
+    public bool CoversThread(string rootId) => IsWhole || _threads.Contains(rootId);
+
+    /// <summary>Whether every <c>post.accepted</c> row of board <paramref name="board"/> was read.</summary>
+    public bool CoversBoard(string board) => IsWhole || _boards.Contains(board);
+
+    /// <summary>Whether every <c>log.head</c> row was read.</summary>
+    public bool CoversHeads => IsWhole || HeadsRead;
+
+    private bool HeadsRead { get; }
 
     /// <summary>Whether the flag entry with event id <paramref name="eventId"/> was read.</summary>
     public bool CoversFlagEvent(string eventId) => IsWhole || _flagEvents.Contains(eventId);

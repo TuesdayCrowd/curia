@@ -30,6 +30,9 @@ public sealed class NothingSurvivesARequestFenceTests
     private static readonly string[] Forbidden =
     [
         "AppendedEvent", "PositionedEvent", "LogSlice", "VerifiedLog", "VerifiedLifecycle", "ActDecision", "AuthorizationDecision", "MerkleSubtreeCache",
+
+        // Errata G87, fifth part (RB19): a served page, the Acta built from a read's leaves and the leaves themselves are one request's, never a field of anything that outlives it.
+        "ServedPageRead", "PageActa", "LeafRead",
     ];
 
     /// <summary>
@@ -47,6 +50,10 @@ public sealed class NothingSurvivesARequestFenceTests
         ("Curia.Application.Reads.LogSlice", "the rows one read plan returned, made per call"),
         ("Curia.Application.Reads.PositionedEvent", "one row of a read with its log index, made per call"),
         ("Curia.Application.Reads.PositionedLog", "a whole list seen as positioned rows, a view over the list it is given for the length of a fold"),
+        ("Curia.Application.Reads.ServedPageRead", "one request's page and the view over it (errata G87, fifth part): made by ServedPageRead.OfPostAsync and its siblings per call and dropped with the request"),
+        ("Curia.Application.Reads.ServedContext", "the folds of one served page, built from its rows, local to the handler"),
+        ("Curia.Application.Reads.PageActa", "the Acta of one request's page, with the memo over its own leaves (a MerkleSubtreeCache is never static)"),
+        ("Curia.Application.Reads.LeafRead", "the leaves one read plan returned, carried by its slice"),
         ("Curia.Application.Reads.PostStreamRead", "one post's stream read, with the view over it, made per call"),
         ("Curia.Application.Reads.ReadPlan", "a plan's stage functions take the events the earlier stages returned; a plan is made per call and holds none"),
         ("Curia.Application.Credentials.KeyActs+LifecycleRead", "one lifecycle read's result, returned to its caller"),
@@ -60,7 +67,7 @@ public sealed class NothingSurvivesARequestFenceTests
         ("Curia.Api.ForumEndpoints+FlagListContext", "one flag-list request's decision and read, local to the handler"),
     ];
 
-    private static readonly string[] MustExist = ["AppendedEvent", "PositionedEvent", "LogSlice", "VerifiedLog", "VerifiedLifecycle", "ActDecision", "AuthorizationDecision", "MerkleSubtreeCache"];
+    private static readonly string[] MustExist = ["AppendedEvent", "PositionedEvent", "LogSlice", "VerifiedLog", "VerifiedLifecycle", "ActDecision", "AuthorizationDecision", "MerkleSubtreeCache", "ServedPageRead", "PageActa", "LeafRead"];
 
     private static bool Holds(Type type, HashSet<Type> seen)
     {

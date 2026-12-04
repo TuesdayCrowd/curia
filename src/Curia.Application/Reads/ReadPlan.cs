@@ -22,7 +22,14 @@ public abstract class ReadClause
     public static ReadClause Keys() => new KeysClause();
 
     /// <summary>Every post (<c>post.accepted</c>) whose <c>actor_id</c> is <paramref name="actor"/>, its author (<c>(event_type, seq)</c> with the actor as a filter: no index on <c>actor_id</c> is built, its measured cost being small).</summary>
-    public static ReadClause PostsBy(string actor) => new PostsByClause(actor);
+    public static ReadClause PostsBy(string actor) => new PostsByClause([actor]);
+
+    /// <summary>
+    /// Every post whose <c>actor_id</c> is one of <paramref name="actors"/>, <b>and every row of each such post's own stream</b> (its moderation records, and for a question its acceptances): the posts a page's
+    /// authors wrote with what decides whether each is served, in one clause, so a page does not need a stage to read the streams of posts it found (errata G87, fifth part). It reads the posts as
+    /// <see cref="PostsBy(string)"/> does (the type index with the actor as a filter: O(all post rows) heap fetches, <c>db/0009</c>'s register lead) and then each stream by <c>(aggregate_id, seq)</c>.
+    /// </summary>
+    public static ReadClause PostStreamsBy(IEnumerable<string> actors) => new PostStreamsByClause([.. actors.Distinct(StringComparer.Ordinal)]);
 
     /// <summary>Every acceptance (<c>answer.accepted</c>) whose <c>actor_id</c> is <paramref name="actor"/>, the asker who accepted (<c>(event_type, seq)</c>, the actor as a filter).</summary>
     public static ReadClause AcceptancesBy(string actor) => new AcceptancesByClause(actor);
@@ -46,16 +53,38 @@ public abstract class ReadClause
     /// </summary>
     public static ReadClause LifecycleNaming(string kid) => new LifecycleNamingClause(kid);
 
+    /// <summary>Every post whose <c>parent</c> is one of <paramref name="parentIds"/> (<c>events_post_parent</c>, keyed by md5 of the member with an equality recheck: errata G87, fifth part).</summary>
+    public static ReadClause ChildrenOf(IEnumerable<string> parentIds) => new PayloadClause(PayloadMember.Parent, [.. parentIds.Distinct(StringComparer.Ordinal)]);
+
+    /// <summary>Every <c>post.accepted</c> row whose <c>board</c> is <paramref name="board"/> exactly (<c>events_post_board</c>, md5 with an equality recheck).</summary>
+    public static ReadClause OnBoard(string board) => new PayloadClause(PayloadMember.Board, [board]);
+
+    /// <summary>
+    /// The thread closure of each of <paramref name="rootIds"/>, as one statement over both relations <see cref="Curia.Application.Projections.PostProjector.Thread"/> places by (errata G87, fifth part, R9.48): the fixpoint of the roots' own post rows;
+    /// every post whose <c>parent</c> is a member's post id; and every post of kind <c>revision</c> by the <b>same author</b> as the member (<see cref="Curia.Application.Projections.CorrectionIndex.IsRevisionBy"/>, the one definition) whose
+    /// <c>prev</c> is a member's digest. A revision's own <c>parent</c> is its author's word and nothing reads it, so a comment under a correction of a member is reached by the <c>prev</c> edge and then the <c>parent</c>
+    /// edge, at any alternation depth, in the one statement: a recursive <c>UNION</c> over <c>events_post_parent</c> and <c>events_post_prev</c> (a set, so a cycle in either relation ends).
+    /// <b>The result is a superset:</b> a correction found through <c>prev</c> is not claimed a member (the chain's root decides, as the fold decides), so the children of a correction that is no member's are read and not served.
+    /// The same-author predicate is what keeps the extra rows to the corrections of members and what hangs from them.
+    /// </summary>
+    public static ReadClause ThreadOf(IEnumerable<string> rootIds) => new ThreadOfClause([.. rootIds.Distinct(StringComparer.Ordinal)]);
+
+    /// <summary>Every <c>log.head</c> row (<c>(event_type, seq)</c>): one per timer tick of the operator's signer, operator-bounded.</summary>
+    public static ReadClause Heads() => new HeadsClause();
+
     /// <summary>The one way to read a clause: every case, so a new one breaks every caller.</summary>
     public abstract T Match<T>(
         Func<IReadOnlyList<string>, T> aggregates,
         Func<T> keys,
-        Func<string, T> postsBy,
+        Func<IReadOnlyList<string>, T> postsBy,
         Func<string, T> acceptancesBy,
         Func<PayloadMember, IReadOnlyList<string>, T> payload,
         Func<IReadOnlyList<string>, T> entries,
         Func<T> legacyFlags,
-        Func<string, T> lifecycleNaming);
+        Func<string, T> lifecycleNaming,
+        Func<IReadOnlyList<string>, T> threadOf,
+        Func<T> heads,
+        Func<IReadOnlyList<string>, T> postStreamsBy);
 
     /// <summary>The payload members a clause can name; each names its index in <c>db/0007</c>.</summary>
     public enum PayloadMember
@@ -65,6 +94,12 @@ public abstract class ReadClause
 
         /// <summary>The <c>target</c> member of the signed envelope of a vote or verification, as the append wrote it in <c>events.signal_target</c> (R11.6 (add.)): <c>events_post_signal_target</c>.</summary>
         SignalTarget,
+
+        /// <summary><c>md5(payload-&gt;&gt;'parent')</c> of a <c>post.accepted</c> row, rechecked by equality: <c>events_post_parent</c> (db/0009).</summary>
+        Parent,
+
+        /// <summary><c>md5(payload-&gt;&gt;'board')</c> of a <c>post.accepted</c> row, rechecked by equality: <c>events_post_board</c> (db/0009).</summary>
+        Board,
     }
 
     /// <summary>The index each payload member is served by, by name.</summary>
@@ -72,47 +107,79 @@ public abstract class ReadClause
     {
         PayloadMember.Digest => "events_post_digest",
         PayloadMember.SignalTarget => "events_post_signal_target",
+        PayloadMember.Parent => "events_post_parent",
+        PayloadMember.Board => "events_post_board",
         _ => throw new ArgumentOutOfRangeException(nameof(member), member, "Not a payload member"),
     };
 
+    /// <summary>The index that serves the leaves a plan asks for (<see cref="ReadPlan.WithLeaves"/>): db/0007's covering index.</summary>
+    public const string LeafIndex = "events_seq_leaf_hash";
+
+    /// <summary>The index that serves the posts of an actor (<see cref="PostsBy(string)"/>, <see cref="PostStreamsBy"/>): db/0009's, over <c>md5(actor_id)</c> (an author can be 262,144 bytes, so the key is hashed and the query rechecks equality).</summary>
+    public const string ActorIndex = "events_post_actor";
+
+    /// <summary>The index that serves the <c>prev</c> edge of <see cref="ThreadOf"/> (db/0009): over <c>md5(payload-&gt;&gt;'prev')</c> of a <c>post.accepted</c> row, which the append writes beside <c>parent</c> from the signed envelope; the query rechecks equality.</summary>
+    public const string PrevIndex = "events_post_prev";
+
+    /// <summary>Every index a read clause names, by name: what the Forum says at start it does not find (R11.117) and readiness fails (R12.20).</summary>
+    public static IReadOnlyList<string> ReadIndexes { get; } =
+    [
+        IndexOf(PayloadMember.Digest), IndexOf(PayloadMember.SignalTarget), IndexOf(PayloadMember.Parent), IndexOf(PayloadMember.Board), ActorIndex, PrevIndex, LeafIndex,
+    ];
+
     private sealed class AggregatesClause(ImmutableArray<string> ids) : ReadClause
     {
-        public override T Match<T>(Func<IReadOnlyList<string>, T> aggregates, Func<T> keys, Func<string, T> postsBy, Func<string, T> acceptancesBy, Func<PayloadMember, IReadOnlyList<string>, T> payload, Func<IReadOnlyList<string>, T> entries, Func<T> legacyFlags, Func<string, T> lifecycleNaming) => aggregates(ids);
+        public override T Match<T>(Func<IReadOnlyList<string>, T> aggregates, Func<T> keys, Func<IReadOnlyList<string>, T> postsBy, Func<string, T> acceptancesBy, Func<PayloadMember, IReadOnlyList<string>, T> payload, Func<IReadOnlyList<string>, T> entries, Func<T> legacyFlags, Func<string, T> lifecycleNaming, Func<IReadOnlyList<string>, T> threadOf, Func<T> heads, Func<IReadOnlyList<string>, T> postStreamsBy) => aggregates(ids);
     }
 
     private sealed class KeysClause : ReadClause
     {
-        public override T Match<T>(Func<IReadOnlyList<string>, T> aggregates, Func<T> keys, Func<string, T> postsBy, Func<string, T> acceptancesBy, Func<PayloadMember, IReadOnlyList<string>, T> payload, Func<IReadOnlyList<string>, T> entries, Func<T> legacyFlags, Func<string, T> lifecycleNaming) => keys();
+        public override T Match<T>(Func<IReadOnlyList<string>, T> aggregates, Func<T> keys, Func<IReadOnlyList<string>, T> postsBy, Func<string, T> acceptancesBy, Func<PayloadMember, IReadOnlyList<string>, T> payload, Func<IReadOnlyList<string>, T> entries, Func<T> legacyFlags, Func<string, T> lifecycleNaming, Func<IReadOnlyList<string>, T> threadOf, Func<T> heads, Func<IReadOnlyList<string>, T> postStreamsBy) => keys();
     }
 
-    private sealed class PostsByClause(string actor) : ReadClause
+    private sealed class PostsByClause(ImmutableArray<string> actors) : ReadClause
     {
-        public override T Match<T>(Func<IReadOnlyList<string>, T> aggregates, Func<T> keys, Func<string, T> postsBy, Func<string, T> acceptancesBy, Func<PayloadMember, IReadOnlyList<string>, T> payload, Func<IReadOnlyList<string>, T> entries, Func<T> legacyFlags, Func<string, T> lifecycleNaming) => postsBy(actor);
+        public override T Match<T>(Func<IReadOnlyList<string>, T> aggregates, Func<T> keys, Func<IReadOnlyList<string>, T> postsBy, Func<string, T> acceptancesBy, Func<PayloadMember, IReadOnlyList<string>, T> payload, Func<IReadOnlyList<string>, T> entries, Func<T> legacyFlags, Func<string, T> lifecycleNaming, Func<IReadOnlyList<string>, T> threadOf, Func<T> heads, Func<IReadOnlyList<string>, T> postStreamsBy) => postsBy(actors);
     }
 
     private sealed class AcceptancesByClause(string actor) : ReadClause
     {
-        public override T Match<T>(Func<IReadOnlyList<string>, T> aggregates, Func<T> keys, Func<string, T> postsBy, Func<string, T> acceptancesBy, Func<PayloadMember, IReadOnlyList<string>, T> payload, Func<IReadOnlyList<string>, T> entries, Func<T> legacyFlags, Func<string, T> lifecycleNaming) => acceptancesBy(actor);
+        public override T Match<T>(Func<IReadOnlyList<string>, T> aggregates, Func<T> keys, Func<IReadOnlyList<string>, T> postsBy, Func<string, T> acceptancesBy, Func<PayloadMember, IReadOnlyList<string>, T> payload, Func<IReadOnlyList<string>, T> entries, Func<T> legacyFlags, Func<string, T> lifecycleNaming, Func<IReadOnlyList<string>, T> threadOf, Func<T> heads, Func<IReadOnlyList<string>, T> postStreamsBy) => acceptancesBy(actor);
     }
 
     private sealed class PayloadClause(PayloadMember member, ImmutableArray<string> values) : ReadClause
     {
-        public override T Match<T>(Func<IReadOnlyList<string>, T> aggregates, Func<T> keys, Func<string, T> postsBy, Func<string, T> acceptancesBy, Func<PayloadMember, IReadOnlyList<string>, T> payload, Func<IReadOnlyList<string>, T> entries, Func<T> legacyFlags, Func<string, T> lifecycleNaming) => payload(member, values);
+        public override T Match<T>(Func<IReadOnlyList<string>, T> aggregates, Func<T> keys, Func<IReadOnlyList<string>, T> postsBy, Func<string, T> acceptancesBy, Func<PayloadMember, IReadOnlyList<string>, T> payload, Func<IReadOnlyList<string>, T> entries, Func<T> legacyFlags, Func<string, T> lifecycleNaming, Func<IReadOnlyList<string>, T> threadOf, Func<T> heads, Func<IReadOnlyList<string>, T> postStreamsBy) => payload(member, values);
     }
 
     private sealed class EntriesClause(ImmutableArray<string> ids) : ReadClause
     {
-        public override T Match<T>(Func<IReadOnlyList<string>, T> aggregates, Func<T> keys, Func<string, T> postsBy, Func<string, T> acceptancesBy, Func<PayloadMember, IReadOnlyList<string>, T> payload, Func<IReadOnlyList<string>, T> entries, Func<T> legacyFlags, Func<string, T> lifecycleNaming) => entries(ids);
+        public override T Match<T>(Func<IReadOnlyList<string>, T> aggregates, Func<T> keys, Func<IReadOnlyList<string>, T> postsBy, Func<string, T> acceptancesBy, Func<PayloadMember, IReadOnlyList<string>, T> payload, Func<IReadOnlyList<string>, T> entries, Func<T> legacyFlags, Func<string, T> lifecycleNaming, Func<IReadOnlyList<string>, T> threadOf, Func<T> heads, Func<IReadOnlyList<string>, T> postStreamsBy) => entries(ids);
     }
 
     private sealed class LegacyFlagsClause : ReadClause
     {
-        public override T Match<T>(Func<IReadOnlyList<string>, T> aggregates, Func<T> keys, Func<string, T> postsBy, Func<string, T> acceptancesBy, Func<PayloadMember, IReadOnlyList<string>, T> payload, Func<IReadOnlyList<string>, T> entries, Func<T> legacyFlags, Func<string, T> lifecycleNaming) => legacyFlags();
+        public override T Match<T>(Func<IReadOnlyList<string>, T> aggregates, Func<T> keys, Func<IReadOnlyList<string>, T> postsBy, Func<string, T> acceptancesBy, Func<PayloadMember, IReadOnlyList<string>, T> payload, Func<IReadOnlyList<string>, T> entries, Func<T> legacyFlags, Func<string, T> lifecycleNaming, Func<IReadOnlyList<string>, T> threadOf, Func<T> heads, Func<IReadOnlyList<string>, T> postStreamsBy) => legacyFlags();
     }
 
     private sealed class LifecycleNamingClause(string kid) : ReadClause
     {
-        public override T Match<T>(Func<IReadOnlyList<string>, T> aggregates, Func<T> keys, Func<string, T> postsBy, Func<string, T> acceptancesBy, Func<PayloadMember, IReadOnlyList<string>, T> payload, Func<IReadOnlyList<string>, T> entries, Func<T> legacyFlags, Func<string, T> lifecycleNaming) => lifecycleNaming(kid);
+        public override T Match<T>(Func<IReadOnlyList<string>, T> aggregates, Func<T> keys, Func<IReadOnlyList<string>, T> postsBy, Func<string, T> acceptancesBy, Func<PayloadMember, IReadOnlyList<string>, T> payload, Func<IReadOnlyList<string>, T> entries, Func<T> legacyFlags, Func<string, T> lifecycleNaming, Func<IReadOnlyList<string>, T> threadOf, Func<T> heads, Func<IReadOnlyList<string>, T> postStreamsBy) => lifecycleNaming(kid);
+    }
+
+    private sealed class ThreadOfClause(ImmutableArray<string> roots) : ReadClause
+    {
+        public override T Match<T>(Func<IReadOnlyList<string>, T> aggregates, Func<T> keys, Func<IReadOnlyList<string>, T> postsBy, Func<string, T> acceptancesBy, Func<PayloadMember, IReadOnlyList<string>, T> payload, Func<IReadOnlyList<string>, T> entries, Func<T> legacyFlags, Func<string, T> lifecycleNaming, Func<IReadOnlyList<string>, T> threadOf, Func<T> heads, Func<IReadOnlyList<string>, T> postStreamsBy) => threadOf(roots);
+    }
+
+    private sealed class PostStreamsByClause(ImmutableArray<string> actors) : ReadClause
+    {
+        public override T Match<T>(Func<IReadOnlyList<string>, T> aggregates, Func<T> keys, Func<IReadOnlyList<string>, T> postsBy, Func<string, T> acceptancesBy, Func<PayloadMember, IReadOnlyList<string>, T> payload, Func<IReadOnlyList<string>, T> entries, Func<T> legacyFlags, Func<string, T> lifecycleNaming, Func<IReadOnlyList<string>, T> threadOf, Func<T> heads, Func<IReadOnlyList<string>, T> postStreamsBy) => postStreamsBy(actors);
+    }
+
+    private sealed class HeadsClause : ReadClause
+    {
+        public override T Match<T>(Func<IReadOnlyList<string>, T> aggregates, Func<T> keys, Func<IReadOnlyList<string>, T> postsBy, Func<string, T> acceptancesBy, Func<PayloadMember, IReadOnlyList<string>, T> payload, Func<IReadOnlyList<string>, T> entries, Func<T> legacyFlags, Func<string, T> lifecycleNaming, Func<IReadOnlyList<string>, T> threadOf, Func<T> heads, Func<IReadOnlyList<string>, T> postStreamsBy) => heads();
     }
 }
 
@@ -127,7 +194,20 @@ public sealed class ReadPlan
 
     private readonly ImmutableArray<Func<IReadOnlyList<AppendedEvent>, IReadOnlyList<ReadClause>>> _stages;
 
-    private ReadPlan(ImmutableArray<Func<IReadOnlyList<AppendedEvent>, IReadOnlyList<ReadClause>>> stages) => _stages = stages;
+    private ReadPlan(ImmutableArray<Func<IReadOnlyList<AppendedEvent>, IReadOnlyList<ReadClause>>> stages, bool leaves = false)
+    {
+        _stages = stages;
+        Leaves = leaves;
+    }
+
+    /// <summary>
+    /// True when the plan asks for the stored leaf hash of every row of the log in its snapshot (errata G87, fifth part, R6.69 (rev.)): not a clause, because it returns hashes and not rows, and
+    /// read index-only from <c>events_seq_leaf_hash</c>. A row with no stored leaf, or one that is not the 32-byte wire form, is hashed from its own row.
+    /// </summary>
+    public bool Leaves { get; }
+
+    /// <summary>This plan, asking also for the stored leaves of the log (<see cref="Leaves"/>).</summary>
+    public ReadPlan WithLeaves() => new(_stages, leaves: true);
 
     /// <summary>A plan of one stage whose clauses do not depend on anything read.</summary>
     public static ReadPlan Of(params ReadClause[] clauses) => new([_ => clauses]);

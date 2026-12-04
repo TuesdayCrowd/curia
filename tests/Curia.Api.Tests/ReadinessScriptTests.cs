@@ -452,6 +452,8 @@ public sealed partial class ReadinessScriptTests(ReadinessForumFixture started) 
         var withoutSeven = $"curia_rdy_c_{suffix}";
         var withoutEight = $"curia_rdy_d_{suffix}";
         var withoutTarget = $"curia_rdy_e_{suffix}";
+        var withoutNine = $"curia_rdy_f_{suffix}";
+        var withoutPrev = $"curia_rdy_g_{suffix}";
         var admin = new NpgsqlConnectionStringBuilder(f.ConnectionString) { Database = "postgres" }.ConnectionString;
         await using var source = new NpgsqlDataSourceBuilder(admin).Build();
         async Task BuildAsync(string name, IEnumerable<string> files, string? afterwards = null)
@@ -477,7 +479,9 @@ public sealed partial class ReadinessScriptTests(ReadinessForumFixture started) 
             await BuildAsync(withoutTwo, [SchemaMigrations.FileNames[0], SchemaMigrations.EventInsertColumnsFile]);
             await BuildAsync(withoutSeven, SchemaMigrations.FileNames.Where(n => n != SchemaMigrations.StoredLeafHashFile));
             await BuildAsync(withoutEight, SchemaMigrations.FileNames.Where(n => n != SchemaMigrations.SearchIndexFile));
+            await BuildAsync(withoutNine, SchemaMigrations.FileNames.Where(n => n != SchemaMigrations.PostIndexesFile));
             await BuildAsync(withoutTarget, SchemaMigrations.FileNames, $"REVOKE INSERT (signal_target) ON events FROM \"{withoutTarget}\";");
+            await BuildAsync(withoutPrev, SchemaMigrations.FileNames, "DROP INDEX events_post_prev;");
             string[] common = ["--origin", "http://127.0.0.1:1", "--only", "R11"];
             var good = await ReadinessAsync([.. common, "--db-admin-url", AdminUrl(f.ConnectionString, new NpgsqlConnectionStringBuilder(f.ConnectionString).Database!), "--app-role", f.RoleName]);
             var noSix = await ReadinessAsync([.. common, "--db-admin-url", AdminUrl(f.ConnectionString, withoutSix), "--app-role", withoutSix]);
@@ -485,6 +489,8 @@ public sealed partial class ReadinessScriptTests(ReadinessForumFixture started) 
             var noSeven = await ReadinessAsync([.. common, "--db-admin-url", AdminUrl(f.ConnectionString, withoutSeven), "--app-role", withoutSeven]);
             var noEight = await ReadinessAsync([.. common, "--db-admin-url", AdminUrl(f.ConnectionString, withoutEight), "--app-role", withoutEight]);
             var noTarget = await ReadinessAsync([.. common, "--db-admin-url", AdminUrl(f.ConnectionString, withoutTarget), "--app-role", withoutTarget]);
+            var noPrev = await ReadinessAsync([.. common, "--db-admin-url", AdminUrl(f.ConnectionString, withoutPrev), "--app-role", withoutPrev]);
+            var noNine = await ReadinessAsync([.. common, "--db-admin-url", AdminUrl(f.ConnectionString, withoutNine), "--app-role", withoutNine]);
             var unset = await ReadinessAsync(common);
             Assert.True(
                 good.Status("R11") == "PASS" && noSix.Status("R11") == "FAIL" && noSix.Checks["R11"].Reason.Contains("events.seq", StringComparison.Ordinal)
@@ -493,6 +499,13 @@ public sealed partial class ReadinessScriptTests(ReadinessForumFixture started) 
             Assert.True(
                 noEight.Status("R11") == "FAIL" && noEight.Checks["R11"].Reason.Contains("search_docs", StringComparison.Ordinal),
                 $"without 0008: R11 was {noEight.Status("R11")}: {noEight.Raw}");
+            // Errata G87, fifth part (R12.20): an index a read clause names that the database lacks is a FAIL naming it, and the Forum would have started.
+            Assert.True(
+                noNine.Status("R11") == "FAIL" && noNine.Checks["R11"].Reason.Contains("events_post_board,events_post_parent", StringComparison.Ordinal),
+                $"without 0009: R11 was {noNine.Status("R11")}: {noNine.Raw}");
+            Assert.True(
+                noPrev.Status("R11") == "FAIL" && noPrev.Checks["R11"].Reason.Contains("events_post_prev", StringComparison.Ordinal) && !noPrev.Checks["R11"].Reason.Contains("events_post_parent", StringComparison.Ordinal),
+                $"without events_post_prev alone: R11 was {noPrev.Status("R11")}: {noPrev.Raw}");
             Assert.True(
                 noTarget.Status("R11") == "FAIL" && noTarget.Checks["R11"].Reason.Contains("events.signal_target", StringComparison.Ordinal),
                 $"without the signal_target grant: R11 was {noTarget.Status("R11")}: {noTarget.Raw}");
@@ -502,12 +515,26 @@ public sealed partial class ReadinessScriptTests(ReadinessForumFixture started) 
         }
         finally
         {
-            foreach (var name in new[] { withoutSix, withoutTwo, withoutSeven, withoutEight, withoutTarget })
+            foreach (var name in new[] { withoutSix, withoutTwo, withoutSeven, withoutEight, withoutTarget, withoutNine, withoutPrev })
             {
                 await using (var drop = source.CreateCommand($"DROP DATABASE IF EXISTS \"{name}\" WITH (FORCE)")) await drop.ExecuteNonQueryAsync(CancellationToken.None);
                 await using (var dropRole = source.CreateCommand($"DROP ROLE IF EXISTS \"{name}\"")) await dropRole.ExecuteNonQueryAsync(CancellationToken.None);
             }
         }
+    }
+
+    /// <summary>
+    /// RDY11b (R12.20, errata G87, fifth part): the index names readiness checks are the closed clause list's own (<c>ReadClause.ReadIndexes</c>), read from the script's text and not typed twice in a test.
+    /// </summary>
+    [Fact]
+    public void G87_RDY11b_TheIndexesReadinessChecksAreTheOnesTheReadClausesName()
+    {
+        var script = File.ReadAllText(Path.Combine(PublishedEdge.RepoRoot(), "tools", "deploy", "readiness.py"));
+        var line = Regex.Match(script, @"^READ_INDEXES = \((?<names>[^)]*)\)", RegexOptions.Multiline | RegexOptions.CultureInvariant);
+        Assert.True(line.Success, "readiness.py names no READ_INDEXES");
+        var names = Regex.Matches(line.Groups["names"].Value, "\"(?<n>[a-z_]+)\"", RegexOptions.CultureInvariant).Select(m => m.Groups["n"].Value).Order(StringComparer.Ordinal).ToArray();
+
+        Assert.Equal([.. Curia.Application.Reads.ReadClause.ReadIndexes.Order(StringComparer.Ordinal)], names);
     }
 
     /// <summary>

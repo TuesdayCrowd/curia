@@ -221,7 +221,7 @@ public static class ActaEndpoints
     /// against the whole log as it stands -- and the response says which (R6.48). A caller may
     /// name a size instead, to reproduce a proof against a head it retained.
     /// </summary>
-    public static InclusionProofResponse? ProofFor(ActaLog acta, long index, long? requestedTreeSize)
+    public static InclusionProofResponse? ProofFor(IActaView acta, long index, long? requestedTreeSize)
     {
         ArgumentNullException.ThrowIfNull(acta);
 

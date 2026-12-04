@@ -25,6 +25,7 @@ public sealed class InclusionCacheFenceTests
     private const BindingFlags All = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly;
     private static readonly string CacheType = typeof(MerkleSubtreeCache).FullName!;
     private static readonly string LogType = typeof(ActaLog).FullName!;
+    private static readonly string PageType = typeof(Curia.Application.Reads.PageActa).FullName!;
 
     /// <summary>The reasoned exceptions to ICF3: each is a value made per call and returned, never a service the container builds.</summary>
     private static readonly (string Type, string Reason)[] PerCallValues =
@@ -34,7 +35,7 @@ public sealed class InclusionCacheFenceTests
     ];
 
     private static bool Holds(Type type) =>
-        type == typeof(MerkleSubtreeCache) || type == typeof(ActaLog)
+        type == typeof(MerkleSubtreeCache) || type == typeof(ActaLog) || type == typeof(Curia.Application.Reads.PageActa)
         || (type.HasElementType && Holds(type.GetElementType()!))
         || (type.IsGenericType && type.GetGenericArguments().Any(Holds));
 
@@ -48,8 +49,8 @@ public sealed class InclusionCacheFenceTests
         var constructions = sites.Where(s => s.CalleeType == CacheType && s.CalleeMember == ".ctor").ToArray();
 
         Assert.True(constructions.Length > 0, "no construction of the cache was found, so this fence would go quiet");
-        var offenders = constructions.Where(s => s.CallerType != LogType || s.CallerMethod != ".ctor").Select(s => $"{s.CallerType}.{s.CallerMethod}").Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
-        Assert.True(offenders.Length == 0, "Expected: only ActaLog..ctor constructs MerkleSubtreeCache  Actual: " + string.Join("; ", offenders));
+        var offenders = constructions.Where(s => (s.CallerType != LogType && s.CallerType != PageType) || s.CallerMethod != ".ctor").Select(s => $"{s.CallerType}.{s.CallerMethod}").Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
+        Assert.True(offenders.Length == 0, "Expected: only ActaLog..ctor and PageActa..ctor construct MerkleSubtreeCache  Actual: " + string.Join("; ", offenders));
     }
 
     [Fact]

@@ -84,6 +84,9 @@ SEARCH_SQL = """SELECT to_regclass('search_docs') IS NOT NULL AND to_regclass('s
 AND has_table_privilege('curia_app', 'search_docs', 'SELECT') AND has_table_privilege('curia_app', 'search_docs', 'INSERT')
 AND has_table_privilege('curia_app', 'search_terms', 'SELECT') AND has_table_privilege('curia_app', 'search_terms', 'INSERT')
 AND has_table_privilege('curia_app', 'search_index_versions', 'SELECT') AND has_table_privilege('curia_app', 'search_index_versions', 'INSERT');"""
+# db/0007 and db/0009 (errata G87, R11.117, R12.20): every index a read clause names (ReadClause.ReadIndexes). A Forum without one starts, answers correctly and reads without its bound, so the report FAILs it by name.
+READ_INDEXES = ("events_post_digest", "events_post_signal_target", "events_post_parent", "events_post_board", "events_post_actor", "events_post_prev", "events_seq_leaf_hash")
+INDEXES_SQL = "SELECT coalesce(string_agg(n, ',' ORDER BY n), '') FROM unnest(ARRAY[" + ",".join(f"'{name}'" for name in READ_INDEXES) + "]) AS n WHERE to_regclass(n) IS NULL;"
 
 
 class Report:
@@ -341,8 +344,9 @@ def check_r11(args):
     tables = subprocess.run(base + ["-c", TABLES_SQL], capture_output=True, text=True, timeout=60, check=False)
     leaf = subprocess.run(base + ["-c", LEAF_SQL.replace("curia_app", args.app_role)], capture_output=True, text=True, timeout=60, check=False)
     search = subprocess.run(base + ["-c", SEARCH_SQL.replace("curia_app", args.app_role)], capture_output=True, text=True, timeout=60, check=False)
-    if grants.returncode != 0 or tables.returncode != 0 or leaf.returncode != 0 or search.returncode != 0:
-        return NOT_CHECKED, f"psql could not run the check (exit {grants.returncode or tables.returncode or leaf.returncode or search.returncode})"
+    indexes = subprocess.run(base + ["-c", INDEXES_SQL], capture_output=True, text=True, timeout=60, check=False)
+    if grants.returncode != 0 or tables.returncode != 0 or leaf.returncode != 0 or search.returncode != 0 or indexes.returncode != 0:
+        return NOT_CHECKED, f"psql could not run the check (exit {grants.returncode or tables.returncode or leaf.returncode or search.returncode or indexes.returncode})"
     bad = []
     for row in grants.stdout.strip().splitlines():
         name, got, want = row.rsplit("|", 2)
@@ -354,9 +358,11 @@ def check_r11(args):
         bad.append("insert on events.leaf_hash and events.signal_target (db/0007: a column is missing or the role cannot write it; the Forum does not start)")
     if search.stdout.strip() != "t":
         bad.append("search_docs, search_terms and search_index_versions with SELECT and INSERT for the role (db/0008: the Forum does not start)")
+    if indexes.stdout.strip():
+        bad.append(f"the index(es) {indexes.stdout.strip()} that a read clause names (db/0007, db/0009: the Forum starts and reads without the bound its routes are certified at)")
     if bad:
-        return FAIL, "the database does not match db/0002, db/0006, db/0007 and db/0008: " + "; ".join(bad)
-    return PASS, f"the role {args.app_role} holds the narrowed grants of db/0006, the leaf and signal-target columns of db/0007 and the search index of db/0008, and db/0002's tables exist"
+        return FAIL, "the database does not match db/0002, db/0006, db/0007, db/0008 and db/0009: " + "; ".join(bad)
+    return PASS, f"the role {args.app_role} holds the narrowed grants of db/0006, the leaf and signal-target columns of db/0007 and the search index of db/0008, db/0002's tables exist, and every index a read clause names is there (db/0007, db/0009)"
 
 
 def size_verdict(count, args, source, certain):

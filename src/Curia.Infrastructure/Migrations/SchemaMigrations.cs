@@ -51,6 +51,9 @@ public static class SchemaMigrations
     /// <summary>db/0008: the keyword channel's index (<c>search_docs</c>, <c>search_terms</c>, <c>search_index_versions</c>), append-only by grant (errata G88, R11.114).</summary>
     public const string SearchIndexFile = "0008_create_search_index.sql";
 
+    /// <summary>db/0009: the lookups a served page makes by what a post says about another or who wrote it (<c>events_post_parent</c>, <c>events_post_board</c>, <c>events_post_actor</c>, <c>events_post_prev</c>), keyed by md5 so every key is total and bounded (errata G87, fifth part, R11.113 (rev.)).</summary>
+    public const string PostIndexesFile = "0009_index_posts_by_parent_and_board.sql";
+
     /// <summary>
     /// Every migration file in <c>db/</c>, in the order it must be applied. The names are the
     /// checked-in file names, so a reader comparing this list against a directory listing can
@@ -66,6 +69,7 @@ public static class SchemaMigrations
         EventInsertColumnsFile,
         StoredLeafHashFile,
         SearchIndexFile,
+        PostIndexesFile,
     ];
 
     /// <summary>
