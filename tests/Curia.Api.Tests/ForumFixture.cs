@@ -555,6 +555,9 @@ public class ForumFixture : WebApplicationFactory<Program>, IAsyncLifetime
         // R11.112 (errata G85): a host the factory builds is Development unless it says otherwise, and a Forum whose public origin is not loopback does not start there.
         if (HostingEnvironment is not null) builder.UseEnvironment(HostingEnvironment);
 
+        // R11.128 (errata G95): the Forum's enrolment setting. null writes nothing, which is the production default (closed); a fixture that enrols says so through the one virtual.
+        if (Enrolment is not null) builder.UseSetting("Curia:Enrolment", Enrolment);
+
         // D41 (errata G82): the Forum's one name. The unmodified Forum ignores this key (it builds every URL from the request); the build that closes D41 reads it and nothing else.
         ConfigureOrigin(builder);
 
@@ -593,6 +596,12 @@ public class ForumFixture : WebApplicationFactory<Program>, IAsyncLifetime
     /// the shape the hosted Forum runs. A fixture that forgets fails its own start with the guard's words (DEV9).
     /// </summary>
     protected virtual string? HostingEnvironment => null;
+
+    /// <summary>
+    /// R11.128 (errata G95): the value of <c>Curia:Enrolment</c> this fixture's host is started with. The suite's default is <c>"open"</c>, because nearly every test enrols (the whole-run proof of G95's Status: 220 of 287 classes fail
+    /// with the default <c>null</c>); the production default, which is closed, is held by a fixture that returns <c>null</c> (ENR6) and the closed-state probes say <c>"closed"</c>. <c>null</c> writes no setting.
+    /// </summary>
+    protected virtual string? Enrolment => "open";
 
     /// <summary>
     /// Errata G65 (R11.91): whether this fixture's host runs with the hashed test adapter in place of the production embedder. The one explicit door: production

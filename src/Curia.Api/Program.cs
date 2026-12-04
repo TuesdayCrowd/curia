@@ -377,6 +377,13 @@ public sealed class Program
                 error => throw new InvalidOperationException(error.Detail ?? error.Title));
         });
 
+        // R11.128 (errata G95): whether enrolment is open, read from Curia:Enrolment then CURIA_ENROLMENT, absent closed, any other value refused. Resolved right after Build, below, with the origin, so a bad value
+        // stops the start before a store or a key is read; the gate (R7.37) and the start line read this singleton and never the configuration.
+        builder.Services.AddSingleton(_ => EnrolmentSetting.Read(builder.Configuration).Match(
+            setting => setting,
+            error => throw new InvalidOperationException(error.Detail ?? error.Title)));
+        builder.Services.AddHostedService<EnrolmentStartNote>();
+
         // R5.27 (errata G82): first of all, on every route, before a store is read: a request not addressed to the Forum's name is refused in the Forum's own words.
         // A startup filter, so that it is outside a forwarding middleware registered after it (see HostNotServed.Filter).
         builder.Services.AddSingleton<IStartupFilter>(sp => new HostNotServed.Filter(sp.GetRequiredService<PublicOrigin>()));
@@ -416,6 +423,9 @@ public sealed class Program
         // R11.109: the Forum's name, before anything else is checked or served; a missing or malformed value stops the start.
         _ = app.Services.GetRequiredService<PublicOrigin>();
 
+        // R11.128: the enrolment setting, before anything else is read; a value that is neither closed nor open stops the start.
+        _ = app.Services.GetRequiredService<EnrolmentSetting>();
+
         // Lock 2 at startup: the gate is built now, so a refused opt-in fails the start rather than the
         // first append.
         _ = app.Services.GetRequiredService<ILifecycleAppendGate>();
@@ -431,6 +441,8 @@ public sealed class Program
         app.UseStoreFaults();
         app.UseUnreadableRequests();
         app.UseBodyBound();
+        // R7.37 (errata G95): after routing, so the endpoint is known, and after the body bound, so an oversize declared body is 413; before UseUtf8JsonBodies, which reads the Content-Type header, so that a closed route reads no header first.
+        app.UseEnrolmentGate();
         app.UseUtf8JsonBodies();
         TokenEndpoint.Map(app);
         ForumEndpoints.Map(app);
