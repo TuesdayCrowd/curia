@@ -399,6 +399,24 @@ public sealed class WordsSayWhatHappenedBoardsTests
     }
 
     /// <summary>
+    /// WSAY4d (added by Task 5 after FWSAY4c survived WSAY4b: the marker is 17 characters, under WSAY4b's 20-character copy test, and a literal of the same value prints the same help): the help's source composes the marker from
+    /// <see cref="CountsWording.BoardRowMarker"/> and does not type its value. Red under FWSAY4c: <c>Help.cs types the marker: yes</c>.
+    /// </summary>
+    [Fact]
+    public void WSAY4d_TheHelpSourceDoesNotTypeTheMarker()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null && !Directory.Exists(Path.Combine(dir.FullName, "src")))
+            dir = dir.Parent;
+
+        var source = File.ReadAllText(Path.Combine(dir!.FullName, "src", "Curia.Client.Cli", "Help.cs"));
+
+        WholeText.Same(
+            "Help.cs types the marker: no",
+            $"Help.cs types the marker: {(source.Contains(CountsWording.BoardRowMarker, StringComparison.Ordinal) ? "yes" : "no")}");
+    }
+
+    /// <summary>
     /// WSAY4c: LOB30's fold of <c>most posts first</c> holds for the old help too, so this one requires what only the new help says: <c>Where the Forum counted</c>. Red on the tree: <c>says where the Forum counted: no</c>.
     /// </summary>
     [Fact]
