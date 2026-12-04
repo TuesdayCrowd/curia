@@ -109,13 +109,22 @@ internal static class BoardListProbe
     /// <summary>The per-board listing's rows for a name the route can address: its length, its distinct authors and its greatest <c>server_ts</c>, or null where the route did not answer a list.</summary>
     internal static async Task<(int Posts, int Authors, DateTimeOffset Latest)?> PerBoardAsync(HttpClient client, string board, CancellationToken ct)
     {
-        var reply = await GetAsync(client, "/v1/boards/" + Uri.EscapeDataString(board) + "/posts", ct: ct);
-        if (reply.Status != HttpStatusCode.OK || reply.Json.ValueKind != JsonValueKind.Array) return null;
+        // The per-board listing is paged (errata G92): the oracle walks every page, so its length is the board's and not a page's.
+        var posts = new List<JsonElement>();
+        var query = "?limit=100";
+        for (var turn = 0; turn < 1000; turn++)
+        {
+            var reply = await GetAsync(client, "/v1/boards/" + Uri.EscapeDataString(board) + "/posts" + query, ct: ct);
+            if (reply.Status != HttpStatusCode.OK || reply.Json.ValueKind != JsonValueKind.Object) return null;
 
-        var posts = reply.Json.EnumerateArray().ToArray();
-        return (posts.Length,
+            posts.AddRange(reply.Json.GetProperty("posts").EnumerateArray().Select(p => p.Clone()));
+            if (!reply.Json.TryGetProperty("next_cursor", out var next)) break;
+            query = "?limit=100&cursor=" + Uri.EscapeDataString(next.GetString()!);
+        }
+
+        return (posts.Count,
             posts.Select(p => p.GetProperty("provenance").GetProperty("author").GetString()).Distinct(StringComparer.Ordinal).Count(),
-            posts.Length == 0 ? default : posts.Max(p => DateTimeOffset.Parse(p.GetProperty("server_ts").GetString()!, CultureInfo.InvariantCulture)));
+            posts.Count == 0 ? default : posts.Max(p => DateTimeOffset.Parse(p.GetProperty("server_ts").GetString()!, CultureInfo.InvariantCulture)));
     }
 
     /// <summary>A Forum host of this test's own, for a fact that needs every board it holds to be its own (an order, a total, an empty log). The caller disposes it.</summary>

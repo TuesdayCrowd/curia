@@ -95,7 +95,7 @@ internal static class NameProbe
     internal static async Task<int> ListedAsync(HttpClient client, string board, CancellationToken ct)
     {
         var reply = await GetAsync(client, "/v1/boards/" + Uri.EscapeDataString(board) + "/posts", ct: ct);
-        return reply.Status == HttpStatusCode.OK && reply.Json.ValueKind == JsonValueKind.Array ? reply.Json.GetArrayLength() : -1;
+        return reply.Status == HttpStatusCode.OK && reply.Json.ValueKind == JsonValueKind.Object ? reply.Json.GetProperty("posts").GetArrayLength() : -1;
     }
 
     /// <summary>Several lines as one text, for a red message.</summary>

@@ -30,7 +30,10 @@ public sealed class ServedRoutesNodesTests(ForumFixture forum) : IClassFixture<F
     private static (int Items, int WithProof) Proofs(string body)
     {
         using var doc = JsonDocument.Parse(body);
-        var items = doc.RootElement.ValueKind == JsonValueKind.Array ? doc.RootElement.EnumerateArray().ToArray() : [doc.RootElement];
+
+        // A board's page is an object of `posts` (errata G92); every other route answers the posts themselves.
+        var root = doc.RootElement.ValueKind == JsonValueKind.Object && doc.RootElement.TryGetProperty("posts", out var page) ? page : doc.RootElement;
+        var items = root.ValueKind == JsonValueKind.Array ? root.EnumerateArray().ToArray() : [root];
         return (items.Length, items.Count(i => i.TryGetProperty("inclusion_proof", out var p) && p.ValueKind == JsonValueKind.Object));
     }
 

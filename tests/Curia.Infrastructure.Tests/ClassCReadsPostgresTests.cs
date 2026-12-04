@@ -130,6 +130,9 @@ public sealed class ClassCReadsPostgresTests(PostgresDatabaseFixture fixture)
                 case InboxTallyResult i:
                     Assert.Equal(i, a.Aggregate);
                     break;
+                case BoardPageResult:
+                    Assert.IsType<BoardPageResult>(a.Aggregate);
+                    break;
                 default:
                     Assert.Fail(name + ": no aggregate");
                     break;
@@ -156,7 +159,17 @@ public sealed class ClassCReadsPostgresTests(PostgresDatabaseFixture fixture)
                     await SameAsync(ReadPlan.Of(ReadClause.Keys(), ReadClause.ModerationSubjects(), clause), clause, $"inbox {board} {string.Join('+', tag)} after {after} limit {limit}");
                 }
 
-        Assert.True(compared >= 28 + 54, $"the run compared {compared} clauses");
+        // The board's page (errata G92): the first limit + 1 unnamed docs after the cursor's position, in seq order, and every named one, for each board, bound, position and limit (a statement that lists comments the
+        // reference does not, drops its LIMIT or its order, or reads another bound is told from the reference here: BoardPagePostgresTests holds the folds above it).
+        foreach (var bound in new long?[] { null, all[all.Count / 2].Seq.Value })
+            foreach (var board in new[] { "alpha", "mb-003", "lw", "ntb", "cr", "ib", "ibmany", "ibnamed", "nosuch" })
+                foreach (var (after, limit) in new[] { (0L, 2), (0L, 25), (all[all.Count / 3].Seq.Value, 3) })
+                {
+                    var clause = ReadClause.BoardPageDocs(rules, board, bound, after, limit);
+                    await SameAsync(ReadPlan.Of(ReadClause.Keys(), ReadClause.ModerationSubjects(), clause), clause, $"page {board} as of {bound} after {after} limit {limit}");
+                }
+
+        Assert.True(compared >= 28 + 54 + 54, $"the run compared {compared} clauses");
     }
 
     private async Task<string> PlanAsync(string schema, string sql, IEnumerable<NpgsqlParameter> parameters, bool seqScan)
@@ -198,11 +211,15 @@ public sealed class ClassCReadsPostgresTests(PostgresDatabaseFixture fixture)
             ("inbox", Inbox(null, []), ["search_docs_pkey"], false),
             ("inbox, board", Inbox("board3", []), ["search_docs_board"], false),
             ("inbox, tags", Inbox(null, ["tag7"]), ["search_docs_tags_folded"], false),
+            ("board page", ReadClause.BoardPageDocs(rules, "board3", null, 0, 25).AsDocs()!, ["search_docs_board", "search_docs_pkey"], false),
         ];
 
         foreach (var (name, request, indexes, readsLog) in statements)
         {
             var statements2 = PostgresDocsReader.AggregateStatements(prefix, request, ["f1", "f2"]) ?? throw new InvalidOperationException(name);
+            if (name == "board page" && !statements2.Counts.Contains("ORDER BY d.seq LIMIT @lim", StringComparison.Ordinal))
+                report.Add("board page: the page statement is not ordered by seq and limited to limit + 1 in the statement itself (an order the planner happens to give is not an order)");
+
             foreach (var (part, sql) in new[] { ("counts", statements2.Counts), ("named", statements2.Named) })
             {
                 var off = await PlanAsync(schema, sql, statements2.Parameters, seqScan: false);

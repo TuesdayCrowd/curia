@@ -164,12 +164,27 @@ public sealed class ForumClient
             : GetAsync($"/v1/threads/{Uri.EscapeDataString(rootPostId)}{MarkingQuery(marking)}",
                 ForumDocuments.ReadPosts, ct);
 
-    public Task<ForumResult<ImmutableArray<ProvenancePost>>> GetBoardAsync(
-        string board, MarkingMode marking, CancellationToken ct) =>
-        RefuseUnstorable<ImmutableArray<ProvenancePost>>(board, nameof(board)) is { } unstorable
-            ? Task.FromResult(unstorable)
-            : GetAsync($"/v1/boards/{Uri.EscapeDataString(board)}/posts{MarkingQuery(marking)}",
-                ForumDocuments.ReadPosts, ct);
+    /// <summary>
+    /// <c>GET /v1/boards/{board}/posts</c> (R9.85, R9.86, R11.123, errata G92): one page of a board's posts, oldest first. A present blank <paramref name="cursor"/> and a <paramref name="limit"/> outside 1 to
+    /// <see cref="BoardPostsPage.MaximumLimit"/> are refused here, before a request, as the list of boards refuses them (R11.78 ruling 29): a blank cursor sent would be refused by the Forum and one dropped would read as a first page.
+    /// </summary>
+    public Task<ForumResult<BoardPostsPage>> GetBoardAsync(string board, MarkingMode marking, int? limit, string? cursor, CancellationToken ct)
+    {
+        if (SearchRequestRules.BlankCriterion(null, null, null, null, cursor: cursor) is { } blank)
+            return Task.FromResult(ForumResult<BoardPostsPage>.Local(ClientErrors.BlankCriterion(blank)));
+
+        if (limit is < 1 or > BoardPostsPage.MaximumLimit)
+            return Task.FromResult(ForumResult<BoardPostsPage>.Local(ClientErrors.BoardPostsLimit(limit.Value)));
+
+        if (RefuseUnstorable<BoardPostsPage>(board, nameof(board)) is { } unstorable) return Task.FromResult(unstorable);
+
+        var parameters = new List<string>();
+        if (MarkingQuery(marking) is { Length: > 1 } marked) parameters.Add(marked[1..]);
+        if (limit is { } n) parameters.Add($"limit={n.ToString(CultureInfo.InvariantCulture)}");
+        if (!string.IsNullOrWhiteSpace(cursor)) parameters.Add($"cursor={Uri.EscapeDataString(cursor)}");
+
+        return GetAsync($"/v1/boards/{Uri.EscapeDataString(board)}/posts" + (parameters.Count == 0 ? string.Empty : "?" + string.Join("&", parameters)), ForumDocuments.ReadBoardPosts, ct);
+    }
 
     /// <summary>
     /// R9.58 (errata G63): <c>GET /v1/boards</c>, anonymous.

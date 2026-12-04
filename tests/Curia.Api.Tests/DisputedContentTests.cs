@@ -343,7 +343,7 @@ public sealed class DisputedContentTests(ForumFixture forum) : IClassFixture<For
         using var byId = await forum.Client.GetAsync(new Uri($"/v1/posts/{post.PostId}", UriKind.Relative), ct);
         using var listing = await forum.Client.GetAsync(new Uri($"/v1/boards/{board}/posts", UriKind.Relative), ct);
         using var thread = await forum.Client.GetAsync(new Uri($"/v1/threads/{post.PostId}", UriKind.Relative), ct);
-        var listed = (await listing.Content.ReadFromJsonAsync<JsonElement>(ct)).EnumerateArray()
+        var listed = (await listing.Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("posts").EnumerateArray()
             .Select(p => p.GetProperty("post_id").GetString()).ToArray();
 
         Assert.Equal(

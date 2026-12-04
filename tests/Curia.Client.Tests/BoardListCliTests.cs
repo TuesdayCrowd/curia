@@ -482,7 +482,7 @@ public sealed class BoardListCliTests
     [Fact]
     public async Task R10_98_LOB29_AnEmptyBoardIsToldWhatIsTrueNow()
     {
-        using var forum = new RecordingForum { Responder = (m, p, _) => m == "GET" && p == "/v1/boards/nothing-here/posts" ? (200, "[]") : null };
+        using var forum = new RecordingForum { Responder = (m, p, _) => m == "GET" && p == "/v1/boards/nothing-here/posts" ? (200, """{"posts":[],"corpus_bound":1}""") : null };
         var line = await RunAsync(forum, Ct, "board", "nothing-here");
         var screen = await CaptureAsync(() => Task.FromResult(Program.EmptyBoard("nothing-here")));
 

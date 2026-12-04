@@ -92,9 +92,12 @@ internal static class Exemplars
             m.Query.Add(new("cursor", c.BoardsCursor));
             m.Query.Add(new("limit", FuzzContext.BoardsCursorLimit.ToString(System.Globalization.CultureInfo.InvariantCulture)));
         }),
-        Anonymous("GET", "/v1/boards/{board}/posts", (m, _) =>
+        Anonymous("GET", "/v1/boards/{board}/posts", (m, c) =>
         {
+            // R9.85, R9.86 (errata G92): the three names the route reads; the cursor is one the route minted from the seed board, at the limit it is presented with.
             m.RouteValues.Add(new("board", FuzzContext.SeedBoard));
+            m.Query.Add(new("limit", FuzzContext.BoardPageCursorLimit.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+            m.Query.Add(new("cursor", c.BoardPageCursor));
             m.Query.Add(new("marking", "datamark"));
         }),
         Anonymous("GET", "/v1/search", (m, c) =>

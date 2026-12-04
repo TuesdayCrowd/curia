@@ -510,6 +510,32 @@ public sealed class ScreenModelTests
         Assert.Contains(Screen.ForPassages([passage], new ScreenSize(80, minimum), 0).Rows, r => r is ScreenRow.Content);
     }
 
+    /// <summary>
+    /// R10.72's 80 by 24 for the post the forum is made of: a question whose answer count the Forum serves, at the log index a real log has. The key row grows with the index and wraps at 81 columns (a three-digit
+    /// index, with a kid of this length), and the count's gloss took three rows at 80 columns, so such a question needed 25 rows and a person's default terminal drew no content (found when a CI run's log index passed 99).
+    /// </summary>
+    [Theory]
+    [InlineData(2L)]
+    [InlineData(99L)]
+    [InlineData(100L)]
+    [InlineData(13_029L)]
+    [InlineData(99_999_999L)]
+    public void R10_72_AtEightyByTwentyFourAServedQuestionDrawsAtLeastEightContentRowsAtAnyLogIndex(long logIndex)
+    {
+        using var signer = new ScreenSigner("b4907c5fd-1");
+        var post = signer.Question("A title", logIndex);
+        post = post with { Provenance = post.Provenance with { Author = "https://agents.example/b4907c5fd", Answers = new AnswersMember(0), AcceptedAnswer = new AcceptedAnswerMember(null, null, ImmutableArray<Successor>.Empty) } };
+        var passage = ScreenSigner.Passage(post, signer.Jwks("active"));
+
+        var minimum = Screen.MinimumHeightFor([passage], 80);
+        Assert.True(minimum <= 24, $"the compact minimum is {minimum} rows at 80 columns for log index {logIndex}");
+
+        var at24 = Screen.ForPassages([passage], new ScreenSize(80, 24), 0);
+        Assert.True(at24.DrawsContent, $"log index {logIndex}: not drawn at 80 by 24");
+        Assert.True(at24.Rows.Count(r => r is ScreenRow.Content) >= 8, $"{at24.Rows.Count(r => r is ScreenRow.Content)} content rows at 80 by 24, log index {logIndex}");
+        Assert.Contains(at24.Rows, r => r.Text.Contains("answers 0 served, none accepted", StringComparison.Ordinal));
+    }
+
     [Fact]
     public void R10_74_TheCompactHeaderStatesEverythingR10_74Requires()
     {

@@ -235,6 +235,16 @@ internal static class PostgresDocsReader
                 return (counts, named, parameters);
             }
 
+            case BoardPageRequest paged:
+            {
+                // The filter carries the board (md5 equality with the exact recheck) and the bound; the page is the first Limit + 1 unnamed after the cursor's position, in seq order, and the named ones are whole.
+                parameters.Add(Param("after", NpgsqlDbType.Bigint, paged.After));
+                parameters.Add(Param("lim", NpgsqlDbType.Integer, paged.Limit + 1));
+                var page = $"{preface} SELECT {columns} FROM {docs} d WHERE d.index_version = @v{filter} AND d.seq > @after AND NOT {isNamed} ORDER BY d.seq LIMIT @lim;";
+                var named = $"{preface} SELECT {columns}, false FROM {docs} d WHERE d.index_version = @v{filter} AND {isNamed} ORDER BY d.seq;";
+                return (page, named, parameters);
+            }
+
             default:
                 throw new ArgumentOutOfRangeException(nameof(request), request.Aggregate, "Not an aggregate docs request this build names");
         }
@@ -249,7 +259,7 @@ internal static class PostgresDocsReader
         NpgsqlConnection connection, NpgsqlTransaction transaction, string prefix, DocsRequest request, IReadOnlyList<string> subjects, CancellationToken cancellationToken)
     {
         if (AggregateStatements(prefix, request, subjects) is not { } statements)
-            return new DocsResult([], [], false, request.Aggregate is InboxTallyRequest ? new InboxTallyResult(0, 0, 0) : new BoardTallyResult([], []));
+            return new DocsResult([], [], false, request.Aggregate switch { InboxTallyRequest => new InboxTallyResult(0, 0, 0), BoardPageRequest => new BoardPageResult(), _ => new BoardTallyResult([], []) });
 
         NpgsqlCommand Command(string sql)
         {
@@ -285,6 +295,20 @@ internal static class PostgresDocsReader
 
             boards.Sort((a, b) => string.CompareOrdinal(a.Board, b.Board));
             return new DocsResult([], [.. named], false, new BoardTallyResult([.. boards], seen.ToImmutable()));
+        }
+
+        if (request.Aggregate is BoardPageRequest)
+        {
+            var unnamed = new List<ScoredDoc>();
+            await using var command = Command(statements.Counts);
+            await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+            while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+            {
+                var tags = ImmutableArray.Create(await reader.GetFieldValueAsync<string[]>(6, cancellationToken).ConfigureAwait(false));
+                unnamed.Add(new ScoredDoc(Doc(reader, 0, tags), 0, 0, 0, 0));
+            }
+
+            return new DocsResult([.. unnamed], [.. named], false, new BoardPageResult());
         }
 
         int own = 0, answered = 0, open = 0;

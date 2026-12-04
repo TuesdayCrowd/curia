@@ -115,6 +115,13 @@ public abstract class ReadClause
     public static ReadClause InboxDocs(SearchIndexRules rules, string? board, ImmutableArray<string> tagKeys, string reader, ImmutableArray<string> answered, long after, int limit) =>
         new DocsClause(new DocsRequest(new DocFilter(board, [], tagKeys, null), null, Ranked: false, Digests: null, Bound: null, PlainLimit: null, rules, new InboxTallyRequest(reader, answered, after, limit)));
 
+    /// <summary>
+    /// A board's page (errata G92, R9.85, R11.113 (rev. 6)): the discussion docs of <paramref name="board"/>, exactly as written, with <c>seq</c> at most <paramref name="bound"/>: the first <paramref name="limit"/> + 1 unnamed docs after
+    /// <paramref name="after"/> in <c>seq</c> order, and every named one. See <see cref="BoardPageRequest"/>.
+    /// </summary>
+    public static ReadClause BoardPageDocs(SearchIndexRules rules, string board, long? bound, long after, int limit) =>
+        new DocsClause(new DocsRequest(new DocFilter(board, [], [], null), null, Ranked: false, Digests: null, Bound: bound, PlainLimit: null, rules, new BoardPageRequest(after, limit)));
+
     /// <summary>The request of a docs clause (<see cref="ScoredDocs"/>, <see cref="IndexedDocs"/>), or null for any other clause.</summary>
     public DocsRequest? AsDocs() => Match<DocsRequest?>(_ => null, () => null, _ => null, _ => null, (_, _) => null, _ => null, () => null, _ => null, _ => null, () => null, _ => null, () => null, (_, _, _) => null, request => request);
 

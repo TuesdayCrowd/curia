@@ -234,6 +234,12 @@ public static class ClientErrors
         "A search criterion is present and empty or white space (or, for a list, only commas) and so names nothing; nothing was sent. Omit it to search without it",
         criterion);
 
+    /// <summary>A board's page asked for a page size outside 1 to <see cref="BoardPostsPage.MaximumLimit"/> (R9.85, R11.123): the client refuses it before a request.</summary>
+    public static Error BoardPostsLimit(int limit) => new(
+        "curia/client/board-posts-limit-out-of-range",
+        $"The page size of a board is a whole number from 1 to {BoardPostsPage.MaximumLimit.ToString(System.Globalization.CultureInfo.InvariantCulture)}; nothing was sent",
+        limit.ToString(System.Globalization.CultureInfo.InvariantCulture));
+
     /// <summary>
     /// The list of boards asked for a page size outside 1 to <see cref="BoardCheck.MaximumLimit"/> (R9.58): the Forum refuses it, and the client refuses it before a request (Amendment 2, ruling 29).
     /// </summary>

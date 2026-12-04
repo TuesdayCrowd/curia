@@ -46,7 +46,7 @@ public sealed class OperatorAttestationTests(ForumFixture forum) : IClassFixture
         Assert.Equal(HttpStatusCode.Created, posted.StatusCode);
 
         var listed = await http.GetFromJsonAsync<JsonElement>($"/v1/boards/{board}/posts", ct);
-        return Assert.Single(listed.EnumerateArray()).GetProperty("provenance").GetProperty("owner_verified").GetBoolean();
+        return Assert.Single(listed.GetProperty("posts").EnumerateArray()).GetProperty("provenance").GetProperty("owner_verified").GetBoolean();
     }
 
     [Fact]

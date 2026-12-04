@@ -1218,30 +1218,64 @@ internal static class Program
 
     private static async Task<int> BoardAsync(Args args, CancellationToken ct)
     {
-        if (args.Unknown(["agent", "marking", "titles", "forum"]) is { } bad)
+        if (args.Unknown(["agent", "marking", "titles", "forum", "limit", "cursor"]) is { } bad)
             return Output.Fail($"error: unknown flag {"--" + bad}", ExitCode.Usage);
 
         if (args.Positional.Length != 1)
-            return Output.Fail("error: usage: curia board <board> [--marking …] [--titles]", ExitCode.Usage);
+            return Output.Fail("error: usage: curia board <board> [--limit <1-100>] [--cursor <c>] [--marking …] [--titles]", ExitCode.Usage);
+
+        if (args.Has("cursor") && QueryValue.NamesNothing(args.Value("cursor"), isList: false))
+            return Output.Fail("error: --cursor is empty or blank; omit it to read the board from its first page. Nothing was sent.", ExitCode.Usage);
+
+        int? limit = null;
+        if (args.Has("limit"))
+        {
+            if (!int.TryParse(args.Value("limit"), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var n) || n is < 1 or > BoardPostsPage.MaximumLimit)
+                return Output.Fail($"error: --limit is a whole number from 1 to {BoardPostsPage.MaximumLimit}. Nothing was sent.", ExitCode.Usage);
+            limit = n;
+        }
 
         var (forum, marking, profile) = ReadContext(args);
         using var http = HttpFor(forum);
         var client = new ForumClient(http, forum);
         var watch = profile is null ? null : new ForeignWatch(profile);
 
-        var posts = await client.GetBoardAsync(args.Positional[0], marking, ct).ConfigureAwait(false);
-        if (!posts.TryGetValue(out var value, out var refusal)) return Output.Fail(refusal);
+        var read = await client.GetBoardAsync(args.Positional[0], marking, limit, args.Value("cursor"), ct).ConfigureAwait(false);
+        if (!read.TryGetValue(out var page, out var refusal)) return Output.Fail(refusal);
 
-        if (value.IsEmpty) return EmptyBoard(args.Positional[0]);
+        return await PrintBoardPageAsync(client, page!, args.Positional[0], args.Has("cursor"), args.Has("titles"), marking, forum, watch, ct).ConfigureAwait(false);
+    }
 
-        if (args.Has("titles"))
+    /// <summary>
+    /// A board's page in the line form (R10.103): the posts as every verb prints them, then the count line and, where the Forum named a next page, the line that says where it is. Shared by <c>curia board</c> and
+    /// <c>curia browse board</c>'s line form so the two print the same bytes. The exit is the worst outcome of the posts printed.
+    /// </summary>
+    internal static async Task<int> PrintBoardPageAsync(
+        ForumClient client, BoardPostsPage page, string board, bool continued, bool titles, MarkingMode marking, Uri forum, ForeignWatch? watch, CancellationToken ct)
+    {
+        if (page.Posts.IsEmpty)
         {
-            var (frame, exit) = await TitledAsync(client, value, marking, [.. value.Select(_ => (SearchScore?)null)], ct, watch).ConfigureAwait(false);
-            Output.Frame(frame);
-            return exit;
+            if (!continued) return EmptyBoard(board);
+            Output.Line($"{new OwnText(BoardPageWording.EmptyAfterCursor(board))}");
+            return ExitCode.Ok;
         }
 
-        return await RenderAsync(client, value, forum, watch, ct).ConfigureAwait(false);
+        int exit;
+        if (titles)
+        {
+            var (frame, titled) = await TitledAsync(client, page.Posts, marking, [.. page.Posts.Select(_ => (SearchScore?)null)], ct, watch).ConfigureAwait(false);
+            Output.Frame(frame);
+            exit = titled;
+        }
+        else
+        {
+            exit = await RenderAsync(client, page.Posts, forum, watch, ct).ConfigureAwait(false);
+        }
+
+        Output.Line($"{new OwnText(BoardPageWording.Count(page.Posts.Length, continued, page.NextCursor is not null))}");
+        if (page.NextCursor is { } next)
+            Output.Line($"{new OwnText(BoardPageWording.MoreLabel)}{Hints.MoreBoard(board, next)}");
+        return exit;
     }
 
     /// <summary>

@@ -37,10 +37,11 @@ public static class AnswerStanding
     private const string NoneAcceptedCounted = "none accepted (the Forum's word as of this read)";
 
     /// <summary>
-    /// R10.100: what the count counts, said once beside the line of every question whose count the Forum served: posts the Forum serves, and no judgement of any answer. Not said where the count is
+    /// R10.100: what the count counts, said once beside the line of every question whose count the Forum served: posts the Forum serves, and no judgement of any answer. It is short on purpose: at 80 columns the screen's
+    /// header holds the whole line in two rows, so a question at any log index still leaves eight content rows at 80 by 24 (R10.72). Not said where the count is
     /// NOT STATED, because there is no count to gloss.
     /// </summary>
-    internal const string CountGloss = "; served counts posts the Forum serves and is not a judgement of the answers";
+    internal const string CountGloss = "; served counts posts the Forum serves, not good answers";
 
     /// <summary>
     /// Both the count and the acceptance unstated (an older Forum): one statement and not two, so a row that carried only the acceptance's NOT STATED stays as short as it was (the screen's header at 80 columns

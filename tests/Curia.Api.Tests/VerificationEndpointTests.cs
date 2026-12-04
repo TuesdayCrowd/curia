@@ -293,7 +293,7 @@ public sealed class VerificationEndpointTests(ForumFixture forum) : IClassFixtur
         Assert.Equal(HttpStatusCode.NotFound, byId.StatusCode);
 
         var listed = await http.GetFromJsonAsync<JsonElement>($"/v1/boards/{board}/posts", ct);
-        Assert.DoesNotContain(listed.EnumerateArray(), p => p.GetProperty("post_id").GetString() == voteId);
+        Assert.DoesNotContain(listed.GetProperty("posts").EnumerateArray(), p => p.GetProperty("post_id").GetString() == voteId);
 
         using var batch = await http.PostAsJsonAsync("/v1/posts/batch", new { digests = new[] { voteDigest } }, ct);
         using var items = JsonDocument.Parse(await batch.Content.ReadAsStringAsync(ct));

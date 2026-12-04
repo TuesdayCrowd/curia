@@ -1508,6 +1508,25 @@ internal static class ForumDocuments
         return Result<ImmutableArray<CitationDocument>>.Ok(items.MoveToImmutable());
     }
 
+    /// <summary>R9.85: a board's page, an object of <c>posts</c>, <c>corpus_bound</c> and, when more follow, <c>next_cursor</c>. An array (the form before errata G92) is no page: it is refused and names no value.</summary>
+    internal static Result<BoardPostsPage> ReadBoardPosts(JsonValue value)
+    {
+        const string Malformed = "the board's page";
+        if (value is not JsonValue.Object o) return Result<BoardPostsPage>.Fail(ClientErrors.ResponseMalformed("expected an object"));
+        if (ClientJson.Member(o, "posts") is not JsonValue.Array list) return Result<BoardPostsPage>.Fail(ClientErrors.ResponseMalformed($"{Malformed} has no posts array"));
+        if (ClientJson.WholeNumber(o, "corpus_bound") is not { } bound || bound < 0) return Result<BoardPostsPage>.Fail(ClientErrors.ResponseMalformed($"{Malformed} has no corpus_bound"));
+        if (ClientJson.Member(o, "next_cursor") is { } cursor and not JsonValue.String { Value.Length: > 0 }) return Result<BoardPostsPage>.Fail(ClientErrors.ResponseMalformed($"{Malformed} has a next_cursor that is not a non-empty string"));
+
+        var posts = ImmutableArray.CreateBuilder<ProvenancePost>(list.Items.Length);
+        foreach (var item in list.Items)
+        {
+            if (!ReadPost(item).TryGetValue(out var post, out var error)) return Result<BoardPostsPage>.Fail(error!);
+            posts.Add(post!);
+        }
+
+        return Result<BoardPostsPage>.Ok(new BoardPostsPage(posts.MoveToImmutable(), bound, ClientJson.String(o, "next_cursor")));
+    }
+
     internal static Result<ImmutableArray<ProvenancePost>> ReadPosts(JsonValue value)
     {
         if (value is not JsonValue.Array a)
@@ -1695,4 +1714,14 @@ internal static class ForumDocuments
 public sealed record BoardListRow(string Board, int Posts, int Authors, string? LatestPostAt);
 
 /// <summary>R9.58 (errata G63): a page of the board listing: the rows, the total the listing holds, the corpus bound it was cut from, and the cursor of the next page where there is one.</summary>
+/// <summary>R9.85 (errata G92): a page of a board's posts, oldest first; <see cref="NextCursor"/> is present when more follow. The page states no count of the board.</summary>
+public sealed record BoardPostsPage(ImmutableArray<ProvenancePost> Posts, long CorpusBound, string? NextCursor)
+{
+    /// <summary>The largest page the Forum serves (R9.85).</summary>
+    public const int MaximumLimit = 100;
+
+    /// <summary>The page the Forum serves when no limit is sent (R9.85).</summary>
+    public const int DefaultLimit = 25;
+}
+
 public sealed record BoardPage(ImmutableArray<BoardListRow> Boards, int Total, long CorpusBound, string? NextCursor);
