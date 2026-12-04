@@ -21,12 +21,13 @@ public sealed partial class WholeLogReadFenceTests
 {
     private const string W = "W (whole by design)";
     private const string C = "C (corpus-shaped)";
+    private const string F = "F (fall-back and oracle)";
     private const string NotTheLog = "not the event log";
 
     /// <summary>(file, method, calls, class, reason). Operator verbs are by design; so are the start-up scans, the head signer's fold and the Acta's own routes.</summary>
     private static readonly (string File, string Method, int Calls, string Class, string Reason)[] Rows =
     [
-        ("src/Curia.Api/ActaEndpoints.cs", "FoldAsync", 2, W, "the Acta's own routes: a root needs every leaf"),
+        ("src/Curia.Api/ActaEndpoints.cs", "FoldAsync", 2, F, "the Acta's own routes' counted fall-back, which is today's handler kept verbatim as the oracle (errata G91): the five routes read a plan and call it only when they cannot answer from it"),
         ("src/Curia.Api/Adapters/LifecycleEntryScan.cs", "StartAsync", 1, W, "the start-up scan (EventId 7007)"),
         ("src/Curia.Api/Adapters/OperatorActEntryScan.cs", "StartAsync", 1, W, "the start-up scan (EventId 7010)"),
         ("src/Curia.Api/Adapters/ActaNodesStartCheck.cs", "StartAsync", 2, W, "the start-up check of the Acta's stored nodes against the tree the rows make (EventIds 7023 to 7025, errata G89), once: one read of the log and one of the table of nodes"),
@@ -47,6 +48,7 @@ public sealed partial class WholeLogReadFenceTests
         ("src/Curia.Application/Projections/PostureQuery.cs", "Of", 3, C, "the whole-log posture: the inbox's reader and the oracle the equivalence tests hold the scoped read to"),
         ("src/Curia.Application/Projections/SearchProjection.cs", "FoldHonoured", 2, C, "the whole-log corpus fold: no route reads it since search reads the index (errata G88); the oracle of the tests"),
         ("src/Curia.Application/Reads/FlagReads.cs", "ReadAsync", 1, NotTheLog, "the private flag store's own table (bounded by flags raised)"),
+        ("src/Curia.Application/Reads/WholeLogPlanReader.cs", "AnswerRoute", 1, W, "the reference of an Acta route's plan (errata G91): the whole-log fold the Postgres reader's nodes are held to"),
         ("src/Curia.Application/Reads/WholeLogPlanReader.cs", "RunAsync", 1, W, "the reference semantics of a plan, and the default of a reader with no better; a fence below holds every shipped reader to its own"),
         ("src/Curia.Application/Retrieval/SearchIndexAudit.cs", "RunAsync", 1, NotTheLog, "the search index's stored rows"),
     ];
@@ -104,6 +106,77 @@ public sealed partial class WholeLogReadFenceTests
             problems.Add($"{row.File} {row.Method} has a row and reads no whole log (a stale row: {row.Reason})");
 
         Assert.True(problems.Count == 0, string.Join("; ", problems));
+    }
+
+    private static readonly string[] AllFive = ["GetHeadAsync", "GetProofAsync", "GetConsistencyAsync", "GetEntryAsync", "GetLogJwksAsync"];
+
+    /// <summary>The text of method <paramref name="name"/> in <paramref name="text"/>: from its declaration to the next member at the same indent.</summary>
+    private static string BodyOf(string text, string name)
+    {
+        var start = text.IndexOf($"private static async Task<IResult> {name}(", StringComparison.Ordinal);
+        Assert.True(start >= 0, $"{name} was not found: the positive control of this fence");
+        var end = text.IndexOf("\n    private static", start + 10, StringComparison.Ordinal);
+        var summary = text.IndexOf("\n    /// <summary>", start + 10, StringComparison.Ordinal);
+        return text[start..(new[] { end, summary }.Where(i => i > 0).DefaultIfEmpty(text.Length).Min())];
+    }
+
+    /// <summary>
+    /// AR16 (errata G91, R6.73): each of the five Acta routes reads a plan and names no whole-log token (<c>ReadAllAsync</c>, <c>FoldAsync(</c>, <c>ActaLog.Fold(</c>, <c>.OfLog(</c>) except through the one call to the whole-log
+    /// handler it keeps as its counted fall-back, which is the only place the route may read the log whole. The existing scan counts the regex's tokens per method; this one is what stops the route reading whole as well as falling back.
+    /// </summary>
+    [Fact]
+    public void AR16_EachActaRouteReadsAPlanAndNamesAWholeLogReadOnlyThroughItsOneFallBack()
+    {
+        var text = File.ReadAllText(Path.Combine(RepositoryRoot(), "src/Curia.Api/ActaEndpoints.cs"));
+        foreach (var name in AllFive)
+        {
+            var body = BodyOf(text, name);
+            foreach (var banned in new[] { "ReadAllAsync", "FoldAsync(", "ActaLog.Fold(", ".OfLog(", "ReadForwardAsync" })
+                Assert.False(body.Contains(banned, StringComparison.Ordinal), $"{name} names {banned}: a route that reads the log whole (errata G91)");
+
+            Assert.Contains(".ReadAsync(", body, StringComparison.Ordinal);
+            var fallbacks = Regex.Count(body, @"Get\w+WholeAsync\(");
+            Assert.True(fallbacks == 1, $"{name} calls its whole-log handler {fallbacks} time(s): once, and only where the plan could not answer");
+        }
+
+        // The fall-back is today's handler and still reads whole: its row says so (the first fence above counts it), so deleting it would hide that.
+        foreach (var whole in new[] { "GetHeadWholeAsync", "GetProofWholeAsync", "GetConsistencyWholeAsync", "GetEntryWholeAsync", "GetLogJwksWholeAsync" })
+            Assert.Contains("FoldAsync(", BodyOf(text, whole), StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// AR23 (errata G91, R6.74, vacuity question 4): the facts an Acta route serves (the heads and the three key lists) are composed in <c>ActaRouteRead.cs</c> by code of their own. It names neither the fold nor the
+    /// published-keys reader that composes the whole-log answer (<c>ActaLog.Fold</c>, <c>FoldRecomputed</c>, <c>.OfLog(</c>), so the oracle and the route do not derive from one helper and agree whatever it does.
+    /// </summary>
+    [Fact]
+    public void AR23_TheRoutesFactsAreComposedWithoutTheFoldsOrThePublishedKeysWholeLogReader()
+    {
+        var text = File.ReadAllText(Path.Combine(RepositoryRoot(), "src", "Curia.Application", "Reads", "ActaRouteRead.cs"));
+        var code = string.Join('\n', text.Split('\n').Where(l => !l.TrimStart().StartsWith("//", StringComparison.Ordinal) && !l.TrimStart().StartsWith("///", StringComparison.Ordinal)));
+        Assert.Contains("PublishedKeys.Decide(", code, StringComparison.Ordinal);                      // the positive control: the file does compose the lists, from the one decision of which entry holds a position
+        foreach (var banned in new[] { "ActaLog.Fold(", "ActaLog.FoldRecomputed(", ".OfLog(", "FoldWith(" })
+            Assert.DoesNotContain(banned, code, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// AR17 (errata G91, H9): nothing the operator's tool calls is built by the Acta routes' nodes path. The signer, the audit and the backfill never trust a stored node; a fence says that no operator source names the route's plans,
+    /// its facts, its ask or the node request that checks them.
+    /// </summary>
+    [Fact]
+    public void AR17_NoOperatorSourceNamesTheActaRoutesNodePath()
+    {
+        var root = RepositoryRoot();
+        var scanned = 0;
+        foreach (var file in Directory.EnumerateFiles(Path.Combine(root, "src/Curia.Operator"), "*.cs", SearchOption.AllDirectories))
+        {
+            if (file.Contains("/bin/", StringComparison.Ordinal) || file.Contains("/obj/", StringComparison.Ordinal)) continue;
+            scanned++;
+            var text = File.ReadAllText(file);
+            foreach (var banned in new[] { "ActaRoutePlans", "ActaRouteFacts", "ActaRouteResult", "WithActaRoute", "ForAsk(", "ActaAsk" })
+                Assert.False(text.Contains(banned, StringComparison.Ordinal), $"{Path.GetRelativePath(root, file)} names {banned}: the control that signs reads no stored node (errata G91)");
+        }
+
+        Assert.True(scanned > 5, $"the scan read {scanned} operator files");
     }
 
     /// <summary>

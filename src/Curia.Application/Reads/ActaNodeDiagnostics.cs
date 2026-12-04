@@ -36,6 +36,12 @@ public sealed class ActaNodeDiagnostics(TimeProvider clock)
     /// <summary>Where a notice goes once it passes the bound; null drops it (the counters still count).</summary>
     public Action<ActaNodeNotice>? Sink { get; set; }
 
+    /// <summary>
+    /// A seam for the probes of an Acta route's snapshot (errata G91, AR2): called with the name of the point the reader has reached (<c>after-positions</c>, <c>after-rows</c>, <c>after-nodes</c>) between two statements of one
+    /// plan's transaction. The Forum sets none, a fence says so, and a probe that sets one commits a write from another connection there and asks that the answer still be the snapshot's.
+    /// </summary>
+    public Func<string, Task>? Between { get; set; }
+
     public long NodesFellBack => Interlocked.Read(ref _fellBack);
 
     public long NodeWritesSkipped => Interlocked.Read(ref _writeSkipped);

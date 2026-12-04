@@ -40,6 +40,15 @@ public sealed class InclusionCacheFenceTests
         || (type.HasElementType && Holds(type.GetElementType()!))
         || (type.IsGenericType && type.GetGenericArguments().Any(Holds));
 
+    /// <summary>
+    /// ICF2's own: what a static field must not hold, which is more than what a constructor must not take. The documents and nodes an Acta route assembles from one snapshot (errata G91, AR10) are values made per request: a node memo
+    /// across requests would serve a proof the next append has made stale.
+    /// </summary>
+    private static bool HoldsAtRest(Type type) =>
+        Holds(type) || type == typeof(Curia.Application.Reads.ActaRouteResult) || type == typeof(Curia.Application.Reads.ActaProofs) || type == typeof(Curia.Application.Reads.StoredNode)
+        || (type.HasElementType && HoldsAtRest(type.GetElementType()!))
+        || (type.IsGenericType && type.GetGenericArguments().Any(HoldsAtRest));
+
     private static IEnumerable<Type> TypesOf(string path) =>
         Assembly.LoadFrom(path).GetTypes().Where(t => !t.IsDefined(typeof(System.Runtime.CompilerServices.CompilerGeneratedAttribute), inherit: false));
 
@@ -62,7 +71,7 @@ public sealed class InclusionCacheFenceTests
 
         var offenders = paths
             .SelectMany(TypesOf)
-            .SelectMany(t => t.GetFields(All).Where(f => f.IsStatic && Holds(f.FieldType)).Select(f => $"{t.FullName}.{f.Name}"))
+            .SelectMany(t => t.GetFields(All).Where(f => f.IsStatic && HoldsAtRest(f.FieldType)).Select(f => $"{t.FullName}.{f.Name}"))
             .Order(StringComparer.Ordinal)
             .ToArray();
 

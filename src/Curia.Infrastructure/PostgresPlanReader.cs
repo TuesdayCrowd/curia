@@ -210,11 +210,20 @@ internal static class PostgresPlanReader
             LeafRead? leafRead = null;
             Dictionary<long, long>? leafRanks = null;
 
+            // An Acta route's plan (errata G91, R6.73) abandons the nodes and reads no leaf pass: its handler discards the slice and runs the whole-log handler it keeps, so a leaf pass here would be an O(n) read thrown away.
+            var abandoned = false;
+
             async Task FallBackAsync(string reason)
             {
-                if (leafRanks is not null) return;
+                if (leafRanks is not null || abandoned) return;
                 fellBack = reason;
                 diagnostics?.Report(ActaNodeNoticeKind.FellBack, reason);
+                if (plan.WantsActaRoute)
+                {
+                    abandoned = true;
+                    return;
+                }
+
                 var (read, seqs) = await ReadLeavesAsync(connection, transaction, table, highWater, cancellationToken).ConfigureAwait(false);
                 leafRead = read;
                 leafRanks = new Dictionary<long, long>(seqs.Length);
@@ -225,7 +234,7 @@ internal static class PostgresPlanReader
             // Ranks the rows chosen so far that are not ranked yet (and, the first time, the log's last row, whose rank is the tree size less one): one statement, or the leaf pass when the table cannot say.
             async Task EnsureRanksAsync()
             {
-                if (leafRanks is not null) return;
+                if (leafRanks is not null || abandoned) return;
                 var wanted = chosen.Keys.Where(seq => !ranks.ContainsKey(seq)).ToList();
                 var needHighWater = treeSize is null && highWater > 0;
                 if (needHighWater && !chosen.ContainsKey(highWater)) wanted.Add(highWater);
@@ -274,6 +283,93 @@ internal static class PostgresPlanReader
                 foreach (var stage in plan.Stages)
                     foreach (var clause in stage([.. chosen.Values]))
                         await TakeAsync(clause).ConfigureAwait(false);
+            }
+
+            if (plan.WantsActaRoute)
+            {
+                // errata G91, R6.73: an Acta route. The heads and keys are chosen; the rows are ranked (and the log's last row, for the tree size); the route says what it needs of the nodes from them; the row of each rank asked is fetched
+                // here, in this snapshot, by the node table's rank and the row's primary key; the nodes are read in one statement and checked. Any reason to doubt abandons the read, counted, and the route serves today's answer.
+                await EnsureRanksAsync().ConfigureAwait(false);
+                if (diagnostics?.Between is { } afterPositions) await afterPositions("after-positions").ConfigureAwait(false);
+                ActaRouteResult? route = null;
+                var recomputedForRoute = 0;
+                if (!abandoned)
+                {
+                    var asked = plan.ActaRoute!(Positions(), treeSize!.Value);
+                    var wantedRanks = asked.RowRanks.Where(r => r >= 0 && r < treeSize!.Value).Distinct().ToArray();
+                    if (wantedRanks.Length > 0)
+                    {
+                        var rankSeqs = new Dictionary<long, long>();
+                        await using (var rankCommand = new NpgsqlCommand(RankStatement(nodesTable), connection, transaction))
+                        {
+                            rankCommand.Parameters.Add(new NpgsqlParameter("ranks", NpgsqlDbType.Array | NpgsqlDbType.Bigint) { Value = wantedRanks });
+                            positionStatements++;
+                            positionKeys += wantedRanks.Length;
+                            await using var rankReader = await rankCommand.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+                            while (await rankReader.ReadAsync(cancellationToken).ConfigureAwait(false))
+                                rankSeqs[rankReader.GetInt64(0)] = rankReader.GetInt64(1);
+                        }
+
+                        if (rankSeqs.Count != wantedRanks.Length) await FallBackAsync("position-missing").ConfigureAwait(false);
+                        else
+                        {
+                            await using var rowCommand = new NpgsqlCommand(RowStatement(table), connection, transaction);
+                            rowCommand.Parameters.Add(new NpgsqlParameter("seqs", NpgsqlDbType.Array | NpgsqlDbType.Bigint) { Value = rankSeqs.Values.ToArray() });
+                            await using var rowReader = await rowCommand.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+                            while (await rowReader.ReadAsync(cancellationToken).ConfigureAwait(false))
+                            {
+                                var rankRow = PostgresEventStore.MapRow(rowReader);
+                                chosen[rankRow.Seq.Value] = rankRow;
+                                ranks[rankRow.Seq.Value] = rankSeqs.First(kv => kv.Value == rankRow.Seq.Value).Key;
+                            }
+
+                            if (rankSeqs.Values.Any(seq => !chosen.ContainsKey(seq))) await FallBackAsync("position-missing").ConfigureAwait(false);
+                        }
+                    }
+
+                    if (diagnostics?.Between is { } afterRows) await afterRows("after-rows").ConfigureAwait(false);
+
+                    if (!abandoned)
+                    {
+                        var request = ActaNodeRequest.ForAsk(Positions(), treeSize!.Value, asked);
+                        if (request is null || request.Keys.Count == 0)
+                        {
+                            // A head row the fold cannot read (the route fails with the fold's own error before it serves anything), or nothing to prove: no node is read.
+                            route = ActaRouteResult.Of(treeSize!.Value);
+                        }
+                        else
+                        {
+                            var fetched = await ReadNodesAsync(connection, transaction, nodesTable, table, request.Keys, cancellationToken).ConfigureAwait(false);
+                            nodeStatements++;
+                            keysRead = request.Keys.Count;
+                            if (diagnostics?.Between is { } afterNodes) await afterNodes("after-nodes").ConfigureAwait(false);
+                            var assembly = request.Assemble(fetched);
+                            recomputedForRoute = assembly.LeavesRecomputed;
+                            if (assembly.Route is { } assembledRoute) route = assembledRoute;
+                            else
+                            {
+                                if (assembly.FailedBecause == "check-failed:head-root") diagnostics?.Report(ActaNodeNoticeKind.HeadDisagrees, "head-root");
+                                await FallBackAsync(assembly.FailedBecause ?? "node-missing").ConfigureAwait(false);
+                            }
+                        }
+                    }
+                }
+
+                var routeRows = abandoned ? [] : Positions();
+                await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+                return new LogSlice(routeRows, snapshotEnd, scope.Build(chosen.Values), null, docs, null, new ActaReadReport
+                {
+                    PositionStatements = positionStatements,
+                    PositionKeys = positionKeys,
+                    RowsRanked = chosen.Count,
+                    NodeStatements = nodeStatements,
+                    LeafPasses = 0,
+                    NodesFellBack = abandoned ? 1 : 0,
+                    FallbackReason = fellBack,
+                    KeysRead = keysRead,
+                    ProofsServed = route?.Proofs.Count ?? 0,
+                    LeavesRecomputed = recomputedForRoute,
+                }, route: abandoned ? null : route);
             }
 
             if (!plan.WantsActa)
@@ -394,6 +490,12 @@ internal static class PostgresPlanReader
     /// <summary>The statement the nodes are read by (errata G89): the keys joined to the primary key, and each leaf's column read beside it by <c>events_seq_leaf_hash</c>. The tests read the planner's plan for it.</summary>
     internal static string NodeStatement(string nodesTable, string eventsTable) =>
         $"SELECT n.level, n.idx, n.hash, n.seq, e.leaf_hash FROM unnest(@levels, @idxs) AS k(level, idx) JOIN {nodesTable} n ON n.level = k.level AND n.idx = k.idx LEFT JOIN {eventsTable} e ON n.level = 0 AND e.seq = n.seq AND e.seq > 0;";
+
+    /// <summary>An Acta route's rank to its <c>seq</c> (errata G91): one lookup by the primary key of <c>acta_nodes</c> at level 0. The tests read the planner's plan for it.</summary>
+    internal static string RankStatement(string nodesTable) => $"SELECT idx, seq FROM {nodesTable} WHERE level = 0 AND idx = ANY(@ranks);";
+
+    /// <summary>An Acta route's row by its <c>seq</c> (errata G91): <c>events</c>' primary key. The tests read the planner's plan for it.</summary>
+    internal static string RowStatement(string table) => $"SELECT {PostgresEventStore.SelectColumns} FROM {table} WHERE seq > 0 AND seq = ANY(@seqs);";
 
     /// <summary>The statement the leaves are read by: index-only over <c>events_seq_leaf_hash</c> (db/0007), which the planner's own plan is read for.</summary>
     internal static string LeafStatement(string table) => $"SELECT seq, leaf_hash FROM {table} WHERE seq > 0 AND seq <= @max ORDER BY seq;";

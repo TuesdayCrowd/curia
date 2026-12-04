@@ -274,8 +274,9 @@ public sealed class ReadPlan
     private readonly ImmutableArray<Func<IReadOnlyList<AppendedEvent>, IReadOnlyList<ReadClause>>> _stages;
     private readonly ImmutableArray<Func<StageView, IReadOnlyList<ReadClause>>> _viewStages;
 
-    private ReadPlan(ImmutableArray<Func<IReadOnlyList<AppendedEvent>, IReadOnlyList<ReadClause>>> stages, Func<LogSlice, IReadOnlyList<string>>? rendered = null, ImmutableArray<Func<StageView, IReadOnlyList<ReadClause>>> viewStages = default, long? bound = null)
+    private ReadPlan(ImmutableArray<Func<IReadOnlyList<AppendedEvent>, IReadOnlyList<ReadClause>>> stages, Func<LogSlice, IReadOnlyList<string>>? rendered = null, ImmutableArray<Func<StageView, IReadOnlyList<ReadClause>>> viewStages = default, long? bound = null, Func<IReadOnlyList<PositionedEvent>, long, ActaAsk>? route = null)
     {
+        ActaRoute = route;
         _stages = stages;
         _viewStages = viewStages;
         ActaRendered = rendered;
@@ -293,7 +294,7 @@ public sealed class ReadPlan
     /// </summary>
     public ReadPlan AsOf(long bound)
     {
-        if (WantsActa || !ViewStages.IsEmpty) throw new InvalidOperationException("A plan that asks for the Acta or has view stages reads the log as it stands: AsOf is for the plans of the class C list.");
+        if (WantsActa || WantsActaRoute || !ViewStages.IsEmpty) throw new InvalidOperationException("A plan that asks for the Acta or has view stages reads the log as it stands: AsOf is for the plans of the class C list.");
         return new(_stages, null, _viewStages, bound);
     }
 
@@ -315,6 +316,24 @@ public sealed class ReadPlan
         ArgumentNullException.ThrowIfNull(rendered);
         if (Bound is not null) throw new InvalidOperationException("A plan read as of a bound asks for no Acta.");
         return new(_stages, rendered, _viewStages);
+    }
+
+    /// <summary>
+    /// What an Acta route asks of the stored nodes (errata G91, R6.73), decided from the rows its clauses read (each with its log index) and the tree size, inside the plan's own transaction: the ranks whose rows the route needs, and the
+    /// inclusion and consistency proofs and leaves it serves. The reader fetches the row of each rank itself, reads the nodes in one statement, checks what it assembles and, where it cannot, abandons the read and says so (the
+    /// route then runs the whole-log handler it keeps); it reads no leaf pass for such a plan. Null for every other plan.
+    /// </summary>
+    public Func<IReadOnlyList<PositionedEvent>, long, ActaAsk>? ActaRoute { get; }
+
+    /// <summary>True when the plan is an Acta route's (<see cref="ActaRoute"/>).</summary>
+    public bool WantsActaRoute => ActaRoute is not null;
+
+    /// <summary>This plan, asking also for what <paramref name="ask"/> names of the Acta's nodes (<see cref="ActaRoute"/>). A plan of the Acta's own routes has no view stages and no bound.</summary>
+    public ReadPlan WithActaRoute(Func<IReadOnlyList<PositionedEvent>, long, ActaAsk> ask)
+    {
+        ArgumentNullException.ThrowIfNull(ask);
+        if (Bound is not null || WantsActa || !ViewStages.IsEmpty) throw new InvalidOperationException("An Acta route's plan reads the log as it stands and asks for no page's proofs.");
+        return new(_stages, null, _viewStages, null, ask);
     }
 
     /// <summary>A plan of one stage whose clauses do not depend on anything read.</summary>

@@ -244,6 +244,33 @@ internal static class FuzzRun
         return new Outcome(pass.Judge(), pass.Failures, plan);
     }
 
+    /// <summary>
+    /// AR13 (errata G91): the rows of the Acta's five routes, each planned variation sent and judged by the closed pass's own oracle, on a fixture whose node table <paramref name="arrange"/> left in the state under test (empty, or
+    /// lagging behind the log). Returns every failure line and every per-row line of the pass; none is expected.
+    /// </summary>
+    internal static async Task<IReadOnlyList<string>> ActaRoutesAsync(FuzzForumFixture forum, Func<ForumFixture, Task> arrange, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(forum);
+        ArgumentNullException.ThrowIfNull(arrange);
+        var pass = new Pass();
+        using var main = await FuzzContext.SeedAsync(forum, ct);
+        await arrange(forum);
+        var rows = Exemplars.All.Where(r => r.Route.StartsWith("GET /v1/log/", StringComparison.Ordinal)).ToList();
+        if (rows.Count != 5) throw new InvalidOperationException($"the Acta's routes have {rows.Count} exemplar rows, expected 5");
+        var planned = 0;
+        foreach (var row in rows)
+        {
+            main.Prepared = null;
+            planned += Mutator.Plan(await row.Build(main, ct)).Count();
+            _ = await pass.RunRowAsync(main, row, ct);
+        }
+
+        // The vacuity guard: a pass that sent nothing finds nothing.
+        if (planned < 100) return [.. pass.Failures.Select(f => f.Line), .. pass.Lines, $"the five rows planned only {planned.ToString(CultureInfo.InvariantCulture)} variations"];
+        TestContext.Current.TestOutputHelper?.WriteLine($"the five Acta rows planned {planned.ToString(CultureInfo.InvariantCulture)} variations");
+        return [.. pass.Failures.Select(f => f.Line), .. pass.Lines];
+    }
+
     /// <summary>A row on a fixture of its own, seeded by the same steps, restarted over, and disposed after the row (spec §4.10).</summary>
     private static async Task OnFixtureOfItsOwnAsync(Pass pass, HeaderReadRecorder recorder, ExemplarRow row, CancellationToken ct)
     {

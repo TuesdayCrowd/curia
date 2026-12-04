@@ -18,7 +18,7 @@ public sealed partial class ReadSetsTableTests(ForumFixture forum) : IClassFixtu
     private static readonly string[] Classes = ["A", "B", "C", "CS", "W", "A+B", "A+C", "A+CW", "-"];
 
     // The vocabulary a class A read set is written in: the notation's own terms, and the words that join them.
-    private static readonly string[] Vocabulary = ["Ix(q)", "Ix(nbr)", "Ix(f)", "M*", "S(M*)", "D(cand)", "G(D)", "S(a)", "K", "P(a)", "M(P)", "R", "G", "A(a)", "F", "D(p)", "D(answer)", "D(r)", "U(a)", "X(d)", "Corr(a)", "Corr(author)", "Ch(p)", "T(r)", "B(b)", "H", "L", "N", "Pos", "Rd", "Tw(D)", "Sc(prev)", "V(T, a)", "S(owner)", "M*", "Np(board)"];
+    private static readonly string[] Vocabulary = ["Ix(q)", "Ix(nbr)", "Ix(f)", "M*", "S(M*)", "D(cand)", "G(D)", "S(a)", "K", "P(a)", "M(P)", "R", "G", "A(a)", "F", "D(p)", "D(answer)", "D(r)", "U(a)", "X(d)", "Corr(a)", "Corr(author)", "Ch(p)", "T(r)", "B(b)", "H", "L", "N", "Pos", "Rd", "Rk", "Tw(D)", "Sc(prev)", "V(T, a)", "S(owner)", "M*", "Np(board)"];
 
     [GeneratedRegex(@"^\|\s*`(?<route>[^`]+)`\s*\|\s*(?<class>[A-Z+\-]+)\s*\|\s*(?<set>.*?)\s*\|\s*$", RegexOptions.CultureInvariant)]
     private static partial Regex Row();
@@ -80,6 +80,38 @@ public sealed partial class ReadSetsTableTests(ForumFixture forum) : IClassFixtu
             // Every term of the read set is one of the notation's, so a class A route says which rows it reads; "the log, whole" is no class A read.
             if (set.Contains("whole", StringComparison.OrdinalIgnoreCase)) problems.Add($"{route}: class {cls} names a whole read: {set}");
             if (!Vocabulary.Any(v => set.Contains('`' + v + '`', StringComparison.Ordinal))) problems.Add($"{route}: class {cls} names no term of the notation: {set}");
+        }
+
+        Assert.True(problems.Count == 0, string.Join("; ", problems));
+    }
+
+    /// <summary>
+    /// AR11 (errata G91): the five routes of the Acta are class B and say what they read: the heads <c>H</c>, the keys <c>K</c> and the positions <c>Pos</c> on all five, the nodes <c>N</c> on <c>proof</c>, <c>consistency</c> and
+    /// <c>entries</c> and on none of <c>head</c> and <c>jwks</c>, the one row <c>Rk</c> on <c>proof</c> and <c>entries</c> only. A row that went back to class W (the log, whole) or lost a term is red.
+    /// </summary>
+    [Fact]
+    public void AR11_TheFiveRoutesOfTheActaAreClassBAndNameWhatEachReads()
+    {
+        var published = Published();
+        (string Route, bool Nodes, bool Row)[] five =
+        [
+            ("GET /v1/log/head", false, false),
+            ("GET /v1/log/proof/{index:long}", true, true),
+            ("GET /v1/log/consistency", true, false),
+            ("GET /v1/log/entries/{index:long}", true, true),
+            ("GET /v1/log/jwks", false, false),
+        ];
+
+        var problems = new List<string>();
+        foreach (var (route, nodes, row) in five)
+        {
+            if (!published.TryGetValue(route, out var entry)) { problems.Add($"{route}: no row"); continue; }
+            if (entry.Class != "B") problems.Add($"{route}: class {entry.Class}, not B");
+            foreach (var term in new[] { "H", "K", "Pos" })
+                if (!entry.Set.Contains('`' + term + '`', StringComparison.Ordinal)) problems.Add($"{route}: names no `{term}`");
+            if (nodes != entry.Set.Contains("`N`", StringComparison.Ordinal)) problems.Add($"{route}: {(nodes ? "names no" : "names a")} node term `N`");
+            if (row != entry.Set.Contains("`Rk`", StringComparison.Ordinal)) problems.Add($"{route}: {(row ? "names no" : "names a")} row term `Rk`");
+            if (entry.Set.Contains("whole", StringComparison.OrdinalIgnoreCase) || entry.Set.Contains("`L`", StringComparison.Ordinal)) problems.Add($"{route}: names a whole read or the stored leaves");
         }
 
         Assert.True(problems.Count == 0, string.Join("; ", problems));

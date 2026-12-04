@@ -58,7 +58,7 @@ internal sealed class CountingReader(IEventReader inner, Counter counter, IHttpC
 
         var slice = await inner.ReadAsync(plan, cancellationToken).ConfigureAwait(false);
         Note(slice.Rows.Select(r => r.Event).ToArray());
-        if (plan.WantsActa && requests.HttpContext is not null)
+        if (!ReferenceEquals(slice.Report, Curia.Application.Reads.ActaReadReport.None) && requests.HttpContext is not null)
             lock (counter.Reports) counter.Reports.Add(slice.Report);
         return slice;
     }
