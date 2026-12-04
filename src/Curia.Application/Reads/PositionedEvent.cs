@@ -62,6 +62,8 @@ public sealed class ReadScope
     private readonly HashSet<string> _parents;
     private readonly HashSet<string> _boards;
     private readonly HashSet<string> _threads;
+    private readonly HashSet<string> _prevs;
+    private readonly HashSet<string> _boardDiscussion;
 
     internal ReadScope(
         HashSet<string> aggregates,
@@ -75,8 +77,14 @@ public sealed class ReadScope
         HashSet<string>? parents = null,
         HashSet<string>? boards = null,
         HashSet<string>? threads = null,
-        bool heads = false)
+        bool heads = false,
+        HashSet<string>? prevs = null,
+        HashSet<string>? boardDiscussion = null,
+        bool moderationSubjects = false)
     {
+        _prevs = prevs ?? [];
+        _boardDiscussion = boardDiscussion ?? [];
+        ModerationSubjectsRead = moderationSubjects;
         _parents = parents ?? [];
         _boards = boards ?? [];
         _threads = threads ?? [];
@@ -89,6 +97,16 @@ public sealed class ReadScope
         _signalTargets = signalTargets;
         _flagEvents = flagEvents;
         LegacyFlags = legacyFlags;
+    }
+
+    /// <summary>This scope and, besides, every row of each of <paramref name="aggregates"/>: the streams a delta of rows appended after the read creates (a post created after the snapshot has no row before it).</summary>
+    internal ReadScope WithAggregates(IEnumerable<string> aggregates)
+    {
+        ArgumentNullException.ThrowIfNull(aggregates);
+
+        var added = new HashSet<string>(_aggregates, StringComparer.Ordinal);
+        added.UnionWith(aggregates);
+        return new ReadScope(added, PublishedKeys, _postActors, _acceptanceActors, _digests, _signalTargets, _flagEvents, LegacyFlags, _parents, _boards, _threads, HeadsRead, _prevs, _boardDiscussion, ModerationSubjectsRead) { IsWhole = IsWhole };
     }
 
     /// <summary>The scope of a whole read: everything.</summary>
@@ -129,6 +147,17 @@ public sealed class ReadScope
 
     /// <summary>Whether every <c>post.accepted</c> row of board <paramref name="board"/> was read.</summary>
     public bool CoversBoard(string board) => IsWhole || _boards.Contains(board);
+
+    /// <summary>Whether every post whose payload <c>prev</c> is <paramref name="digest"/> was read (<see cref="ReadClause.PostsWithPrev"/>).</summary>
+    public bool CoversPrev(string digest) => IsWhole || _prevs.Contains(digest);
+
+    /// <summary>Whether every <c>moderation.applied</c> row was read (<see cref="ReadClause.ModerationSubjects"/>).</summary>
+    public bool CoversModerationSubjects => IsWhole || ModerationSubjectsRead;
+
+    private bool ModerationSubjectsRead { get; }
+
+    /// <summary>Whether the first discussion post of board <paramref name="board"/> outside the moderated posts was read (<see cref="ReadClause.BoardDiscussionOutside"/>).</summary>
+    public bool CoversBoardDiscussion(string board) => IsWhole || _boardDiscussion.Contains(board);
 
     /// <summary>Whether every <c>log.head</c> row was read.</summary>
     public bool CoversHeads => IsWhole || HeadsRead;

@@ -15,10 +15,10 @@ namespace Curia.Api.Tests.ReadCost;
 [Collection("forum")]
 public sealed partial class ReadSetsTableTests(ForumFixture forum) : IClassFixture<ForumFixture>
 {
-    private static readonly string[] Classes = ["A", "B", "C", "W", "A+B", "A+C", "-"];
+    private static readonly string[] Classes = ["A", "B", "C", "W", "A+B", "A+C", "A+CW", "-"];
 
     // The vocabulary a class A read set is written in: the notation's own terms, and the words that join them.
-    private static readonly string[] Vocabulary = ["S(a)", "K", "P(a)", "M(P)", "R", "G", "A(a)", "F", "D(p)", "D(answer)", "D(r)", "U(a)", "X(d)", "Corr(a)", "Corr(author)", "Ch(p)", "T(r)", "B(b)", "H", "L"];
+    private static readonly string[] Vocabulary = ["S(a)", "K", "P(a)", "M(P)", "R", "G", "A(a)", "F", "D(p)", "D(answer)", "D(r)", "U(a)", "X(d)", "Corr(a)", "Corr(author)", "Ch(p)", "T(r)", "B(b)", "H", "L", "Tw(D)", "Sc(prev)", "V(T, a)", "S(owner)", "M*", "Np(board)"];
 
     [GeneratedRegex(@"^\|\s*`(?<route>[^`]+)`\s*\|\s*(?<class>[A-Z+\-]+)\s*\|\s*(?<set>.*?)\s*\|\s*$", RegexOptions.CultureInvariant)]
     private static partial Regex Row();
@@ -75,7 +75,7 @@ public sealed partial class ReadSetsTableTests(ForumFixture forum) : IClassFixtu
         foreach (var (route, (cls, set)) in Published())
         {
             if (!Classes.Contains(cls)) problems.Add($"{route}: class {cls} is none of {string.Join(", ", Classes)}");
-            if (cls is not ("A" or "B" or "A+B")) continue;
+            if (cls is not ("A" or "B" or "A+B" or "A+CW")) continue;
 
             // Every term of the read set is one of the notation's, so a class A route says which rows it reads; "the log, whole" is no class A read.
             if (set.Contains("whole", StringComparison.OrdinalIgnoreCase)) problems.Add($"{route}: class {cls} names a whole read: {set}");

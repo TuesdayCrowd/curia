@@ -98,7 +98,8 @@ public sealed class BoardNewReceiptTests(ConfirmFixture forum) : IClassFixture<C
     /// <c>board_new</c> adds no read of its own (it is folded from the read the near-duplicate check already makes). Four before errata G87 (two whole reads and two plan reads since), from the stacks of the reads of one write: the access token's key
     /// status (<c>LogBoundKeys.StatusAsync</c>), the author key's resolution at VERIFY (<c>LogBoundKeys.ResolveLiveAsync</c>), AUTHORIZE's read (<c>SubmitAttemptAsync</c>), and the read after the
     /// embedding wait that the corpus, <c>board_new</c> and a refusal's thread come from (<c>PersistSubmissionAsync</c>). The first three are the reads the write made before G71; the fourth is
-    /// the rule's, and is one read for a question and for every discussion kind. The figure is <c>SeamReads</c>. It holds FNMN19 and FNMN21.
+    /// the rule's, and is one read for a question and for every discussion kind. The figure is <c>SeamReads</c>. It holds FNMN19 and FNMN21. Since errata G87's sixth part (the class C write path) the three that were
+    /// whole reads are plans (the checks' and the guard's read, <c>SubmitRead</c>, and the read after the wait, <c>DuplicateRead</c>), so a write makes no whole read at all and <c>SeamReads</c> is 0 (an H7 row: FRS15).
     /// </summary>
     [Fact]
     public async Task R8_88_NMN17_ADiscussionWriteReadsTheLogFourTimesTheThreeItMadeBeforeAndOneAfterTheWait()
@@ -129,14 +130,14 @@ public sealed class BoardNewReceiptTests(ConfirmFixture forum) : IClassFixture<C
     }
 
     /// <summary>The log reads a question write makes: the three it made before errata G71 and the one after the embedding wait (R9.65), named in <see cref="R8_88_NMN17_ADiscussionWriteReadsTheLogFourTimesTheThreeItMadeBeforeAndOneAfterTheWait"/>.</summary>
-    private const int SeamReads = 2;
+    private const int SeamReads = 0;
 
     /// <summary>
     /// The reads of a write that are read plans (errata G87, R5.28): the access token's key status, the author key's resolution at VERIFY, AUTHORIZE's read (the author's own rows, taken before the wait and
-    /// refusing early) and the decision that admits (the author's own rows again, taken after the wait, R7.35). The two whole reads are the corpus's: before the wait, and after it (R9.65); they leave with
-    /// the serving routes (class B and C of errata G87).
+    /// refusing early), the checks' and the guard's read (<c>SubmitRead</c>, errata G87's sixth part), the near-duplicate check's read after the wait (<c>DuplicateRead</c>, R9.65) and the decision that admits (the author's own
+    /// rows again, taken after the wait, R7.35). The two whole reads of the base (the corpus before the wait and after it) are these two plans.
     /// </summary>
-    private const int SeamPlans = 4;
+    private const int SeamPlans = 6;
 
     /// <summary>
     /// NMN18. The confirm path's <c>201</c> carries the member (errata G55: a question whose append commits and then throws is answered <c>201</c> composed from the log), and a

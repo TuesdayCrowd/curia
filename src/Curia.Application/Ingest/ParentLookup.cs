@@ -31,9 +31,21 @@ public static class ParentLookup
         if (!read.TryGetValue(out var stream, out var readError))
             return Result<ParentFacts?>.Fail(readError!);
 
+        return Result<ParentFacts?>.Ok(Decide(postId, stream!));
+    }
+
+    /// <summary>
+    /// What the rows of the stream of the aggregate <paramref name="postId"/> say of the post of that id, the one decision both the stream read above and a read plan's slice make (errata G87, sixth part): a stream is a post only if it
+    /// holds a <c>post.accepted</c> event naming that post (D39), and the kind and board are the ones that event stored. <see langword="null"/> where it holds none.
+    /// </summary>
+    public static ParentFacts? Decide(PostId postId, IEnumerable<AppendedEvent> stream)
+    {
+        ArgumentNullException.ThrowIfNull(postId);
+        ArgumentNullException.ThrowIfNull(stream);
+
         // A stream is a post only if it holds a post.accepted event naming that post (D39): the aggregate id column also holds
         // agents, flags and key lifecycles. The kind is the one that event stored.
-        foreach (var appended in stream!)
+        foreach (var appended in stream)
         {
             if (appended.Event.Type.Value != PostProjector.PostAcceptedType || appended.Event.Payload is not JsonValue.Object payload)
                 continue;
@@ -55,9 +67,9 @@ public static class ParentLookup
 
             if (string.Equals(id, postId.Value, StringComparison.Ordinal) && kind is not null && PostKinds.TryParse(kind, out var parsed))
                 // R8.87: the board is the member the listings key by, written from the same verified envelope.
-                return Result<ParentFacts?>.Ok(new ParentFacts(postId.Value, parsed, board ?? string.Empty));
+                return new ParentFacts(postId.Value, parsed, board ?? string.Empty);
         }
 
-        return Result<ParentFacts?>.Ok(null);
+        return null;
     }
 }

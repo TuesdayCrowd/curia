@@ -20,7 +20,6 @@ namespace Curia.Architecture.Tests;
 public sealed partial class WholeLogReadFenceTests
 {
     private const string W = "W (whole by design)";
-    private const string B = "B (a serving route, scoped in the stage that serves it)";
     private const string C = "C (corpus-shaped)";
     private const string NotTheLog = "not the event log";
 
@@ -30,27 +29,24 @@ public sealed partial class WholeLogReadFenceTests
         ("src/Curia.Api/ActaEndpoints.cs", "FoldAsync", 2, W, "the Acta's own routes: a root needs every leaf"),
         ("src/Curia.Api/Adapters/LifecycleEntryScan.cs", "StartAsync", 1, W, "the start-up scan (EventId 7007)"),
         ("src/Curia.Api/Adapters/OperatorActEntryScan.cs", "StartAsync", 1, W, "the start-up scan (EventId 7010)"),
-        ("src/Curia.Api/ForumEndpoints.cs", "ActaOf", 1, W, "the Acta the class C routes (search, the inbox, a refusal's thread) fold for an inline proof; class B reads the stored leaves of its own plan (errata G87, fifth part)"),
-        ("src/Curia.Api/ForumEndpoints.cs", "DuplicateRefusal", 1, C, "the refusal's thread, from the corpus"),
+        ("src/Curia.Api/ForumEndpoints.cs", "ActaOf", 1, W, "the Acta the class C routes (search, the inbox) fold for an inline proof; class B and a duplicate refusal's thread read the stored leaves of their own plan (errata G87, fifth and sixth parts)"),
         ("src/Curia.Api/ForumEndpoints.cs", "InboxAsync", 3, C, "the inbox is a function of the corpus (R10.101)"),
         ("src/Curia.Api/ForumEndpoints.cs", "ListBoardsAsync", 2, C, "the list of boards is a function of the corpus"),
-        ("src/Curia.Api/ForumEndpoints.cs", "PersistSubmissionAsync", 1, B, "the parent checks and the facts the append's guard is built from"),
         ("src/Curia.Api/ForumEndpoints.cs", "ReadEventsAsync", 2, W, "the helper the whole-log routes above read through; no class A or class B route calls it"),
         ("src/Curia.Api/ForumEndpoints.cs", "SearchAsync", 3, C, "search is a function of the corpus"),
-        ("src/Curia.Api/ForumEndpoints.cs", "Servable", 1, B, "every post's moderation, for the class C callers and the submission; class B decides from the moderation of its page"),
-        ("src/Curia.Api/ForumEndpoints.cs", "SignalRefusal", 1, B, "a vote's or verification's target and pair rules read the corpus"),
-        ("src/Curia.Api/ForumEndpoints.cs", "SubmitAttemptAsync", 4, C, "after its authorization (class A, read from the author's own rows): the already-recorded revision, the parent and signal checks and the near-duplicate check fold the corpus"),
+        ("src/Curia.Api/ForumEndpoints.cs", "Servable", 1, C, "every post's moderation, for the class C callers (search, the inbox, the board list); a submission and class B decide from the moderation of their own reads"),
         ("src/Curia.Application/Credentials/AttestOwner.cs", "AppendAsync", 2, W, "the operator's out-of-band verb (R4.30)"),
         ("src/Curia.Application/Credentials/AttestOwner.cs", "RecordAsync", 3, W, "the operator's out-of-band verb (R4.30)"),
         ("src/Curia.Application/Credentials/DeclareCompromise.cs", "DeclareAsync", 1, W, "the operator's declaration (R12.11)"),
         ("src/Curia.Application/Credentials/KeyActs.cs", "ReadWholeLifecycleAsync", 4, W, "the operator's declaration reads the whole log; no route calls it"),
         ("src/Curia.Application/Credentials/LifecycleVerifier.cs", "?", 1, W, "the verifier's own whole-log constructor"),
-        ("src/Curia.Application/Credentials/LifecycleVerifier.cs", "ExtendTo", 1, W, "the whole-log extension (G71), used by the near-duplicate half of a submission"),
+        ("src/Curia.Application/Credentials/LifecycleVerifier.cs", "ExtendTo", 1, W, "the whole-log extension (G71): no route calls it since the near-duplicate half of a submission reads a plan (errata G87, sixth part)"),
         ("src/Curia.Application/Credentials/OperatorActStatements.cs", "IsFirstOperatorKey", 1, W, "the operator verbs' check that the key is the first published"),
         ("src/Curia.Application/Credentials/PublishDeclarationKey.cs", "PublishAsync", 3, W, "the operator's out-of-band verb (R6.62)"),
         ("src/Curia.Application/Credentials/PublishOperatorKey.cs", "PublishAsync", 3, W, "the operator's out-of-band verb (R6.66)"),
-        ("src/Curia.Application/Ingest/LogFacts.cs", "OfHonoured", 1, B, "the corpus facts a submission's checks and guard read"),
-        ("src/Curia.Application/Ingest/LogFacts.cs", "ServableAfter", 2, B, "the corpus facts after a delta"),
+        ("src/Curia.Application/Ingest/LogFacts.cs", "OfHonoured", 1, W, "the whole-log reference of a submission's facts, which the tests hold the scoped read to; no route builds it (RS12 asserts it)"),
+        ("src/Curia.Application/Ingest/LogFacts.cs", "OwnerOf", 1, W, "the whole-log reference's owner of an agent (every agent's standing, read from the verified log); a slice's is the agent's own stream"),
+        ("src/Curia.Application/Ingest/LogFacts.cs", "ServableAfter", 2, W, "the whole-log reference after a delta (a slice's own is ServableAfterInSlice, which reads no log)"),
         ("src/Curia.Application/Moderation/ApplyModeration.cs", "RecordAsync", 6, W, "the operator's out-of-band verb (R10.59)"),
         ("src/Curia.Application/Projections/PostureQuery.cs", "Of", 3, C, "the whole-log posture: the inbox's reader and the oracle the equivalence tests hold the scoped read to"),
         ("src/Curia.Application/Projections/SearchProjection.cs", "FoldHonoured", 2, C, "the corpus fold search and the near-duplicate check read"),
@@ -112,6 +108,27 @@ public sealed partial class WholeLogReadFenceTests
             problems.Add($"{row.File} {row.Method} has a row and reads no whole log (a stale row: {row.Reason})");
 
         Assert.True(problems.Count == 0, string.Join("; ", problems));
+    }
+
+    /// <summary>
+    /// RS12 (errata G87, sixth part): no route builds whole-log facts and no route reads the log whole to decide a submission. A source scan, the fence's own positive control being the rows above: the file of the routes names
+    /// neither <c>LogFacts.OfHonoured</c> nor <c>LogFacts.Of(</c> nor <c>SearchProjector.FoldHonoured</c> inside the submission's methods, and <c>ReadEventsAsync</c> has exactly the callers its row names (the class C routes).
+    /// </summary>
+    [Fact]
+    public void RS12_NoRouteBuildsWholeLogFactsAndTheSubmissionNamesNoWholeRead()
+    {
+        var root = RepositoryRoot();
+        var text = File.ReadAllText(Path.Combine(root, "src/Curia.Api/ForumEndpoints.cs"));
+        var start = text.IndexOf("private static async Task<IResult?> SubmitAttemptAsync(", StringComparison.Ordinal);
+        var end = text.IndexOf("private static int? GuardRefusalStatus(", StringComparison.Ordinal);
+        Assert.True(start > 0 && end > start, "the submission's methods were not found: the positive control of this fence");
+
+        var submission = text[start..end];
+        foreach (var banned in new[] { "LogFacts.OfHonoured", "LogFacts.Of(", "SearchProjector.FoldHonoured", "ReadEventsAsync(", ".ReadAllAsync(", ".OfLog(", "ActaOf(", ".ExtendTo(", "ParentLookup.FindAsync" })
+            Assert.False(submission.Contains(banned, StringComparison.Ordinal), $"the submission's methods name {banned}, a whole-log read or fold (errata G87, sixth part)");
+
+        Assert.Contains("SubmitRead.ReadAsync", submission, StringComparison.Ordinal);
+        Assert.Contains("DuplicateRead.ReadAsync", submission, StringComparison.Ordinal);
     }
 
     /// <summary>

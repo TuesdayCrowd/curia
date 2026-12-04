@@ -25,6 +25,8 @@ public sealed partial class ParentReadFenceTests
     [
         ("src/Curia.Application/Ingest/IngestPipeline.cs", 3, "ADMIT parses the submitted parent as a reference (two reads on one line), and PERSIST copies it into the event payload; neither decides a thread"),
         ("src/Curia.Application/Projections/PostProjection.cs", 1, "placement of a post of any kind but a revision (R9.48): the one place a parent places a post"),
+        ("src/Curia.Application/Ingest/SubmissionDecider.cs", 1, "the existence check of a submitted answer or comment (G38, errata G87's sixth part): the author's parent is parsed as a reference and asked of the read the plan names it for; it places no thread"),
+        ("src/Curia.Application/Reads/SubmitRead.cs", 1, "the plan names the stream of the post an answer or comment replies to (its parent) to decide that it exists, its kind and its board; the author's word is a key of a stream there and places nothing"),
         ("src/Curia.Application/Reads/ReadPlan.cs", 3, "the closed clause list names PayloadMember.Parent, the member whose md5 is indexed (db/0009): a key of a lookup, never a decision about a thread"),
         ("src/Curia.Application/Reads/WholeLogPlanReader.cs", 3, "the reference semantics of that clause and of ThreadOf's closure (a parent read from the payload, as the index and the fold read it)"),
         ("src/Curia.Infrastructure/PostgresPlanReader.cs", 2, "the statements of that clause: md5 of the payload's parent with an equality recheck, bounded whatever the author wrote (R11.6 (add.), second)"),

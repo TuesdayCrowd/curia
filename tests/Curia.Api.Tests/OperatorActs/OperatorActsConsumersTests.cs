@@ -104,26 +104,29 @@ public sealed class OperatorActsConsumersTests(ForumFixture forum) : IClassFixtu
         var agentAfter = await AgentConsumersAsync();
         for (var i = 0; i < agentNames.Length; i++) rows.Add((agentNames[i], agentBefore[i], agentAfter[i]));
 
-        // Search diversification: six authors on one board, a same-owner attestation for each, and a seventh author nobody attests, posted last. R9.68 defers by position: six posts that
-        // all share one owner only top their own window up and move nowhere, so the farm shows in `diversified` only where an independent post moves into the first window ahead of them.
+        // Search diversification: seven authors on one board. R9.68 defers by position, and a farm only shows in `diversified` where an independent post moves into the first window ahead of a farm
+        // post that ranked there; an independent that itself ranks in the first window moves nothing. The ranking of these posts is not ours to fix (the vectors of random text order them), so the
+        // farm is the first window's three posts as the Forum ranks them before any attestation, the same-owner attestation goes to those three, and the four posts after them are the independents.
         var term = "zdiv" + OperatorActsApi.Suffix();
         var divBoard = OperatorActsApi.Board();
-        var posters = new List<OperatorActsApi.Actor>();
-        for (var i = 0; i < 6; i++)
+        var byPostId = new Dictionary<string, OperatorActsApi.Actor>(StringComparer.Ordinal);
+        for (var i = 0; i < 7; i++)
         {
             var a = await api.GenuineAsync("div" + i, Ct);
-            posters.Add(a);
-            Assert.Equal(201, (await api.PostRawAsync(a, a.Agent.SignQuestion(divBoard, $"{term} behaviour number {i} {RevisionProbe.Unrelated()}", $"{term} {i}", forum.Now), Ct)).Status);
+            var reply = await api.PostRawAsync(a, a.Agent.SignQuestion(divBoard, $"{term} behaviour number {i} {RevisionProbe.Unrelated()}", $"{term} {i}", forum.Now), Ct);
+            Assert.Equal(201, reply.Status);
+            byPostId[reply.PostId] = a;
         }
-
-        var independent = await api.GenuineAsync("div-independent", Ct);
-        Assert.Equal(201, (await api.PostRawAsync(independent, independent.Agent.SignQuestion(divBoard, $"{term} behaviour number independent {RevisionProbe.Unrelated()}", $"{term} independent", forum.Now), Ct)).Status);
 
         async Task<string> DeferredAsync() =>
             $"diversified x{Regex.Match(await api.GetBodyAsync($"/v1/search?q={term}&board={divBoard}&limit=3", Ct), "\"diversified\":(\\d+)").Groups[1].Value}";
         var divBefore = await DeferredAsync();
+        var rankedBody = await api.GetBodyAsync($"/v1/search?q={term}&board={divBoard}&limit=10", Ct);
+        var ranked = JsonDocument.Parse(rankedBody[rankedBody.IndexOf('{', StringComparison.Ordinal)..]).RootElement.GetProperty("results").EnumerateArray()
+            .Select(r => r.GetProperty("post").GetProperty("post_id").GetString()!).ToList();
+        Assert.Equal(7, ranked.Count);
         var oneFarm = "owner:one-farm-" + OperatorActsApi.Suffix();
-        foreach (var p in posters) await AttestAsync(p.Agent.AgentId, oneFarm);
+        foreach (var id in ranked.Take(3)) await AttestAsync(byPostId[id].Agent.AgentId, oneFarm);
         rows.Add(("C7 search diversification", divBefore, await DeferredAsync()));
 
         // C8: the inbox lists an open question before and after a withhold of it (Task 3b; observed on the unmodified consumers, where the forged row removed it).
@@ -345,9 +348,10 @@ public sealed class OperatorActsRequestCostTests(ForumFixture forum) : IClassFix
         Assert.Equal(baselineSaid, grownSaid);
 
         // Errata G87 (R11.113, RC11): a class A request (the token, an enrolment) decides from the caller's own rows, so the operator acts of other agents are not rows it reads and it verifies none of
-        // them: the three more genuine acts cost it nothing. The routes that fold the corpus (search, the ask) still verify each act row once.
+        // them: the three more genuine acts cost it nothing. The route that folds the corpus (search) still verifies each act row once.
         // Errata G87, fifth part (class B): a post's page is decided from its own rows and its authors', so a post served here verifies none of another agent's act either.
-        var expected = route is "POST /oauth/token" or "POST /v1/agents (re-announcement)" or "GET /v1/posts/{id}" ? 0 : 3;
+        // Errata G87, sixth part (class C, the write path; an H7 row, FRSe4): an ask decides from the plans of its own envelope (its author's stream, the keys, the neighbours' posts and the board's first served post), so the operator acts of other agents cost it nothing either.
+        var expected = route is "POST /oauth/token" or "POST /v1/agents (re-announcement)" or "GET /v1/posts/{id}" or "POST an ask" ? 0 : 3;
         WholeText.Same($"{expected} more verifications", $"{grown - baseline} more verifications");
     }
 }
@@ -461,7 +465,9 @@ public sealed class OperatorActsRequestCostWhileWaitingTests(ParkingEmbedderForu
 
         Assert.Equal(beforeSaid, waitedSaid);
         Assert.Equal(beforeSaid, grownSaid);
-        WholeText.Same($"{beforeAct + 1} verifications by the ask that waited", $"{waited} verifications by the ask that waited");
+        // Errata G87, sixth part (an H7 row, FRSe4): the ask no longer reads the log whole, so an act of an agent the ask does not name (the attestation appended while it waited) is no row of its plans and costs it no verification:
+        // the count the ask that waited makes is the count of an ask that did not (it was one more when each ask verified every act row of the log).
+        WholeText.Same($"{beforeAct} verifications by the ask that waited", $"{waited} verifications by the ask that waited");
         WholeText.Same($"{grown} verifications by the ask that waited", $"{waited} verifications by the ask that waited");
     }
 }

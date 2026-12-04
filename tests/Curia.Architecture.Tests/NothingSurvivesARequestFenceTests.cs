@@ -63,7 +63,8 @@ public sealed class NothingSurvivesARequestFenceTests
         ("Curia.Application.Ports.AppendGuard", "the guard of one append: a position and a function of the delta, made per append"),
         ("Curia.Application.Projections.ActaLog", "the log of one request, with its memo (InclusionCacheFenceTests holds that it is held by no static and taken by no constructor)"),
         ("Curia.Application.Projections.HonouredEvents", "the rows a verified lifecycle honours, made per call"),
-        ("Curia.Api.ForumEndpoints+DecidedLog", "one submit attempt's read and decision, local to the handler"),
+        ("Curia.Application.Reads.SubmitRead", "one submit attempt's read and the facts over it (errata G87, sixth part): made by SubmitRead.ReadAsync per attempt and dropped with it"),
+        ("Curia.Application.Reads.DuplicateRead", "one near-duplicate check's read and the corpus over it (errata G87, sixth part): made by DuplicateRead.ReadAsync per request and dropped with it"),
         ("Curia.Api.ForumEndpoints+FlagListContext", "one flag-list request's decision and read, local to the handler"),
     ];
 

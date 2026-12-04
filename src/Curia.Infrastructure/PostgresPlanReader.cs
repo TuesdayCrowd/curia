@@ -50,6 +50,9 @@ internal static class PostgresPlanReader
                 ReadClause.PayloadMember.Board => (
                     $"{select}event_type = '{PostProjector.PostAcceptedType}' AND md5(payload->>'board') = ANY(ARRAY(SELECT md5(v) FROM unnest(@p) v)) AND payload->>'board' = ANY(@p);",
                     Array("p", Storable(values))),
+                ReadClause.PayloadMember.Prev => (
+                    $"{select}event_type = '{PostProjector.PostAcceptedType}' AND payload->>'prev' IS NOT NULL AND md5(payload->>'prev') = ANY(ARRAY(SELECT md5(v) FROM unnest(@p) v)) AND payload->>'prev' = ANY(@p);",
+                    Array("p", Storable(values))),
                 ReadClause.PayloadMember.SignalTarget => (
                     // R11.6 (add.): the column the append wrote from the signed envelope, never SQL over the canonical text; the partial index's predicate is implied by the equality.
                     $"{select}event_type = '{PostProjector.PostAcceptedType}' AND signal_target = ANY(@p);",
@@ -75,8 +78,17 @@ internal static class PostgresPlanReader
             () => ($"{select}event_type = '{LogEntries.HeadType}';", null),
             actors => (
                 $"{select}aggregate_id IN (SELECT aggregate_id FROM {table} WHERE seq > 0 AND event_type = '{PostProjector.PostAcceptedType}' AND {ActorIn});",
-                Array("p", Storable(actors))));
+                Array("p", Storable(actors))),
+            () => ($"{select}event_type = '{FlagProjector.ModerationAppliedType}';", null),
+            (board, subjects, limit) => (
+                // The first `limit` discussion posts of the board that no moderation record names, in seq order, by events_post_board (md5 of the board, then seq) with an equality recheck: one array holds the board
+                // (element 1) and the subjects (the rest), so the clause is one parameter like every other, and the limit and the kinds are constants of this text.
+                $"{select}event_type = '{PostProjector.PostAcceptedType}' AND md5(payload->>'board') = md5((@p)[1]) AND payload->>'board' = (@p)[1] AND payload->>'kind' IN ({DiscussionKinds}) AND NOT (aggregate_id = ANY((@p)[2:])) ORDER BY seq LIMIT {limit.ToString(System.Globalization.CultureInfo.InvariantCulture)};",
+                Array("p", Storable([board, .. subjects]))));
     }
+
+    /// <summary>The wire names of the discussion kinds, as the quoted list a statement filters <c>payload-&gt;&gt;'kind'</c> by.</summary>
+    private static readonly string DiscussionKinds = string.Join(", ", Enum.GetValues<PostKind>().Where(PostKinds.IsDiscussion).Select(k => "'" + PostKinds.Wire(k) + "'"));
 
     /// <summary>The actor predicate of the posts of a list of actors: md5 of the column (db/0009's <c>events_post_actor</c>, bounded whatever the author wrote) with an equality recheck.</summary>
     private const string ActorIn = "md5(actor_id) = ANY(ARRAY(SELECT md5(v) FROM unnest(@p) v)) AND actor_id = ANY(@p)";
@@ -243,13 +255,15 @@ internal static class PostgresPlanReader
         () => false,
         actors => actors.Count == 0,
         _ => false,
-        (member, values) => member is ReadClause.PayloadMember.Parent or ReadClause.PayloadMember.Board ? Storable(values).Length == 0 : values.Count == 0,
+        (member, values) => member is ReadClause.PayloadMember.Parent or ReadClause.PayloadMember.Board or ReadClause.PayloadMember.Prev ? Storable(values).Length == 0 : values.Count == 0,
         ids => ids.Count == 0,
         () => false,
         _ => false,
         roots => Storable(roots).Length == 0,
         () => false,
-        actors => actors.Count == 0);
+        actors => actors.Count == 0,
+        () => false,
+        (board, _, _) => Storable([board]).Length == 0);
 
     private static NpgsqlParameter Text(string name, string value) => new(name, NpgsqlDbType.Text) { Value = value };
 
