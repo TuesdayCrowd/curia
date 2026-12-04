@@ -262,7 +262,7 @@ public static class ServedPageScene
     /// What a page decides of one post, as one string: every fold member the serving boundary reads, through the folds it is given. The same function describes the page's folds and the whole log's, so a
     /// difference in the string is a difference in what the two decided.
     /// </summary>
-    private static string Describe(
+    internal static string Describe(
         PostView p, Func<string, bool> servable, ImmutableDictionary<string, AgentStanding> standings, DisputedPosts disputed, VerificationFold verification,
         CorrectionIndex corrections, AcceptedAnswerIndex accepted, IActaView? acta, PostId? threadRoot)
     {

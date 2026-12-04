@@ -276,8 +276,8 @@ public sealed class BehaviourTests(RealModelFixture model) : IClassFixture<RealM
 
         var row = RetrievalRows.Bge with { FloorBp = floorBp };
         var search = new HybridSearch(model.Embedder, index, RetrievalFloors.Published, row);
-        var log = new LifecycleVerifier(new Dictionary<string, IContentVerifier>(StringComparer.Ordinal)).OfLog(events);
-        var verification = VerificationProjector.Fold(PostProjector.Fold(events), AgentStandingProjector.Fold(events), _ => true, DisputedPosts.None);
+        var verifier = new LifecycleVerifier(new Dictionary<string, IContentVerifier>(StringComparer.Ordinal));
+        var reader = new WholeLogReader(events);
 
         var noise = blind.Where(r => !r.TryGetProperty("a", out _) && !RetrievalRule.IsDerivation(r.GetProperty("id").GetString()!)).ToList();
         Assert.Equal(16, noise.Count);
@@ -289,7 +289,8 @@ public sealed class BehaviourTests(RealModelFixture model) : IClassFixture<RealM
             var text = q.TryGetProperty("text", out var tx) ? tx.GetString()! : Joined(q);
             var query = new SearchQuery(text, null, [], [], null, null, null, 25);
             var prepared = Req(await search.PrepareAsync(RetrievalSurface.RestSearch, query, Ct));
-            var page = Req(search.Search(log, prepared, verification));
+            var read = await Curia.Application.Reads.SearchRead.ReadAsync(reader, verifier, search, Curia.Infrastructure.Search.ShippedSearchIndexRules.Shipped, prepared, null, null, Ct);
+            var page = Req(HybridSearch.Search(read, prepared));
             var queryVector = await EmbedAsync(text, EmbeddingRole.Query);
             var below = page.Results.Count(r => Probe.Cosine(vectors[r.Post.Digest], queryVector) < floor);
             lines.Add($"{q.GetProperty("id").GetString(),-6} results {page.Results.Length,3}  below the floor {below,3}  excluded_by_floor {page.ExcludedByFloor}");
@@ -492,5 +493,12 @@ public sealed class BehaviourTests(RealModelFixture model) : IClassFixture<RealM
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => waiting).WaitAsync(TimeSpan.FromSeconds(5), Ct);
         Assert.True(left.ElapsedMilliseconds <= 100, $"a queued caller left {left.ElapsedMilliseconds} ms after its cancel, expected within 100");
         await Task.WhenAll(busy);
+    }
+
+    /// <summary>A positioned reader over a list: the reference semantics of a plan (the tests' store).</summary>
+    private sealed class WholeLogReader(IReadOnlyList<AppendedEvent> events) : IPositionedEventReader
+    {
+        public Task<Curia.Application.Reads.LogSlice> ReadAsync(Curia.Application.Reads.ReadPlan plan, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Curia.Application.Reads.WholeLogPlanReader.Answer(events, plan));
     }
 }

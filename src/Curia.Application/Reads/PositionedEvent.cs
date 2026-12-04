@@ -16,8 +16,9 @@ public readonly record struct PositionedEvent(long LogIndex, AppendedEvent Event
 /// </summary>
 public sealed class LogSlice
 {
-    public LogSlice(IReadOnlyList<PositionedEvent> rows, EventSequence highWater, ReadScope scope, LeafRead? leaves = null)
+    public LogSlice(IReadOnlyList<PositionedEvent> rows, EventSequence highWater, ReadScope scope, LeafRead? leaves = null, IReadOnlyDictionary<ReadClause, DocsResult>? docs = null)
     {
+        _docs = docs ?? new Dictionary<ReadClause, DocsResult>();
         ArgumentNullException.ThrowIfNull(rows);
         ArgumentNullException.ThrowIfNull(scope);
 
@@ -26,6 +27,15 @@ public sealed class LogSlice
         Scope = scope;
         Leaves = leaves;
     }
+
+    private readonly IReadOnlyDictionary<ReadClause, DocsResult> _docs;
+
+    /// <summary>What the docs clause <paramref name="clause"/> returned in this read; a clause this read did not run throws <see cref="OutOfScopeException"/>, never an empty answer.</summary>
+    public DocsResult DocsOf(ReadClause clause) =>
+        _docs.TryGetValue(clause, out var result) ? result : throw new OutOfScopeException("a docs clause this read did not run");
+
+    /// <summary>The docs results of this read, by clause.</summary>
+    public IReadOnlyDictionary<ReadClause, DocsResult> Docs => _docs;
 
     /// <summary>The leaves of the log in the snapshot, in <c>seq</c> order, when the plan asked for them (<see cref="ReadPlan.WithLeaves"/>); null otherwise.</summary>
     public LeafRead? Leaves { get; }

@@ -36,7 +36,6 @@ public sealed partial class StoreFaultEdgeTests(FaultableForumFixture forum) : I
     private static readonly (int Line, string Route, string Variant)[] Sites =
     [
         (1971, "GET /v1/boards", "plain"),
-        (2280, "GET /v1/search", "plain"),
         (2427, "GET /v1/inbox", "plain"),
     ];
 
@@ -56,6 +55,9 @@ public sealed partial class StoreFaultEdgeTests(FaultableForumFixture forum) : I
         ("GET /v1/threads/{rootPostId}", "plain"),
         ("GET /v1/boards/{board}/posts", "plain"),
         ("POST /v1/posts/{postId}/accept", "plain"),
+
+        // Errata G88 (an H7 row, FSSe1): search reads one plan of five stages and no whole log, so it left the table of whole-log call sites.
+        ("GET /v1/search", "plain"),
 
         // Errata G87, sixth part (an H7 row, FRS15): a submission reads plans only (its checks, its near-duplicate verdict and a refusal's thread), so it left the table of whole-log call sites.
         ("POST /v1/posts", "question"),

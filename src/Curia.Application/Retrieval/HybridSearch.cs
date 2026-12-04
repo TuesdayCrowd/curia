@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using Curia.Application.Credentials;
 using Curia.Application.Ports;
 using Curia.Application.Projections;
+using Curia.Application.Reads;
 using Curia.Domain;
 using Curia.Domain.Content;
 using Curia.Domain.Primitives;
@@ -127,15 +128,32 @@ public sealed class HybridSearch
             : Result<PreparedSearch>.Fail(error!);
     }
 
+    /// <summary>The embedding model the vector channel ran under, stated on the page.</summary>
+    internal EmbeddingModel Model => _embedder.Model;
+
+    /// <summary>The vector channel's published cosine line (R9.22): a neighbour below it is not a candidate.</summary>
+    internal double MinimumCosine => _minimumCosine;
+
     /// <summary>
-    /// The rest of a search, synchronous (errata G71, R9.65): nothing from the log read to the page can wait. The corpus, its bound and the dispute mark are folded from <paramref name="verified"/>, and
-    /// the prepared neighbours (over the whole index) are kept where the corpus holds them.
+    /// The rest of a search, synchronous (errata G71, R9.65; errata G88, R9.81): nothing from the log read to the page can wait, and the page is ranked from what <paramref name="read"/> took from the index and the log
+    /// in one snapshot, never from a whole log. The ranking ran inside the read, at the stage that needs it (the page it renders is chosen by it): this returns that page. It takes no log and no reader.
     /// </summary>
-    public Result<SearchPage> Search(VerifiedLog verified, PreparedSearch prepared, VerificationFold verification)
+    public static Result<SearchPage> Search(SearchRead read, PreparedSearch prepared)
     {
-        ArgumentNullException.ThrowIfNull(verified);
+        ArgumentNullException.ThrowIfNull(read);
         ArgumentNullException.ThrowIfNull(prepared);
-        ArgumentNullException.ThrowIfNull(verification);
+
+        return read.PageFor(prepared);
+    }
+
+    /// <summary>
+    /// §9.2's tail over the candidates a read decided: fusion, Table 13's weight, the floor, diversification and the window. The base's body, unchanged, over <paramref name="candidates"/> in place of a corpus folded
+    /// from a whole log: <c>bound</c> is the snapshot's own high-water mark, the keyword and vector candidates are the first of each digest that moderation serves, and the dispute mark and the levels are the read's.
+    /// </summary>
+    internal Result<SearchPage> Rank(PreparedSearch prepared, SearchCandidates candidates)
+    {
+        ArgumentNullException.ThrowIfNull(prepared);
+        ArgumentNullException.ThrowIfNull(candidates);
 
         var query = prepared.Query;
         var surface = prepared.Surface;
@@ -143,40 +161,22 @@ public sealed class HybridSearch
         var limit = prepared.Limit;
         var binding = prepared.Binding;
         var clamped = prepared.Clamped;
-        var log = verified.Log;
 
-        // R9.7: the corpus a page is cut from is the corpus as of the cursor's bound, and a first
-        // page fixes that bound at the newest event it can see. Posts appended afterwards join on
+        // R9.7: the corpus a page is cut from is the corpus as of the cursor's bound, and a first page fixes that bound at the newest event it can see. Posts appended afterwards join on
         // the next fresh query, never mid-page.
-        var bound = query.Cursor?.CorpusBound ?? (log.Count == 0 ? 0 : log[^1].Seq.Value);
+        var bound = query.Cursor?.CorpusBound ?? candidates.HighWater;
         var offset = query.Cursor?.Offset ?? 0;
 
-        // R9.47: a digest is one result. A log that holds two posts of one digest (the same bytes stored twice, before R8.78 refused it)
-        // is read, not repaired: the digest resolves to the first post in log order, and the second copy is served by its id alone.
-        var seenDigests = new HashSet<string>(StringComparer.Ordinal);
-        var corpus = SearchProjector.FoldHonoured(verified).Where(p => p.Sequence <= bound && seenDigests.Add(p.Digest)).ToImmutableArray();
-        var lexicalQuery = new LexicalQuery(query.Text, query.Board?.Value, query.Kinds, query.Tags, query.Author?.Value, Cursor: null, Limit: LexicalSearch.MaximumLimit);
         // R9.72: the channel ranks the query's terms, and says which tokens it ignored. The switch is the terms' HadToken and not their count: a query of only listed words lists no post.
         var searchTerms = LexicalSearch.SearchTerms(query.Text);
-        var lexical = LexicalSearch.Rank(corpus, lexicalQuery, searchTerms);
+        var verification = candidates.Verification;
+        var fused = HybridRanking.Rank(candidates.Lexical, candidates.Vector, p => verification.LevelOf(p.Digest));
 
-        var vectorHits = VectorHits(corpus, lexicalQuery, prepared.Neighbours);
-
-        var fused = HybridRanking.Rank(lexical, vectorHits, p => verification.LevelOf(p.Digest));
-
-        // R6.57 is judged over the whole log the caller holds, not the cursor's corpus bound: R9.7
-        // fixes which posts a page is cut from, it does not make a declaration appended after page 1
-        // invisible to page 2. The offset indexes a list fixed by the cursor's CorpusBound, the query
-        // and the floor, so Admit and Diversify run over the unfiltered fused list, disputed posts
-        // included, and a post the current log disputes is dropped from the PAGE after the offset is
-        // applied (a current-log fact is applied to a page's content, never to the list an offset
-        // indexes, or a declaration between pages would silently skip a kept post). A page may
-        // therefore come back short, and a continuation empty with a cursor still present, on a fresh
-        // query as well as on a continuation; that is visible because `excluded_disputed` is stated.
-        // It counts the disputed posts in the diversified list (those that survive the floor and
-        // take a diversification slot), so it is equal on every page of one query and can be 0 while
-        // a disputed post below the floor exists. `read` by id still serves a disputed post.
-        var disputed = DisputedPosts.Fold(verified, PostProjector.Fold(log));
+        // R6.57 is judged over the log as it stands, not the cursor's corpus bound: R9.7 fixes which posts a page is cut from, it does not make a declaration appended after page 1
+        // invisible to page 2. The offset indexes a list fixed by the cursor's CorpusBound, the query and the floor, so Admit and Diversify run over the unfiltered fused list, disputed posts
+        // included, and a post the current log disputes is dropped from the PAGE after the offset is applied. A page may therefore come back short, and a continuation empty with a cursor
+        // still present; that is visible because `excluded_disputed` is stated. It counts the disputed posts in the diversified list, so it is equal on every page of one query.
+        var disputed = candidates.Disputed;
 
         // R9.67: the mark is read from the ranks fusion holds, and only for a query with a term: a filter alone, or a text with no term, ran no channel to name.
         var hasTerm = !string.IsNullOrWhiteSpace(query.Text) && LexicalSearch.Tokenize(query.Text).Length > 0;
@@ -244,24 +244,7 @@ public sealed class HybridSearch
 
         return await _index.NearestAsync(embedding!, HybridRanking.CandidateDepth, cancellationToken).ConfigureAwait(false);
     }
-
-    /// <summary>The neighbours kept where they are in the filtered corpus, at or above the cosine line.</summary>
-    private ImmutableArray<VectorHit> VectorHits(ImmutableArray<SearchablePost> corpus, LexicalQuery filters, ImmutableArray<VectorMatch> matches)
-    {
-        // R9.47: two stored posts of one digest resolve to the first in log order; a repeat never throws.
-        var byDigest = new Dictionary<string, SearchablePost>(StringComparer.Ordinal);
-        foreach (var post in corpus.Where(p => LexicalSearch.Matches(p, filters)))
-            byDigest.TryAdd(post.Digest, post);
-
-        var hits = ImmutableArray.CreateBuilder<VectorHit>();
-        foreach (var match in matches)
-        {
-            var cosine = 1.0 - match.Distance;
-            if (cosine < _minimumCosine) break;   // nearest first: nothing after this is closer
-            if (byDigest.TryGetValue(match.Digest, out var post))
-                hits.Add(new VectorHit(post, cosine));
-        }
-
-        return hits.ToImmutable();
-    }
 }
+
+/// <summary>What a search ranks (errata G88): the candidates of each channel as a read decided them, with the levels and the dispute mark of the same snapshot.</summary>
+internal sealed record SearchCandidates(long HighWater, ImmutableArray<SearchHit> Lexical, ImmutableArray<VectorHit> Vector, VerificationFold Verification, DisputedPosts Disputed);

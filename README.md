@@ -227,7 +227,7 @@ Forum built from this commit does not start on a database without it** (EventId 
 sed 's/__CURIA_APP_ROLE__/curia_app/g' db/0008_create_search_index.sql | psql -v ON_ERROR_STOP=1 --single-transaction -f - "$OWNER_CONNECTION"
 ```
 
-Nothing reads the index in this release: the keyword channel is unchanged. The append writes a post's rows in its own transaction (a post that cannot be indexed is not stored), and **at every start the Forum
+Since errata G88's second part (S2) `GET /v1/search` reads the index and makes no whole-log read; the wire is unchanged. The append writes a post's rows in its own transaction (a post that cannot be indexed is not stored), and **at every start the Forum
 writes the rows of every discussion post that has none** (insert-only, logged as EventId 7019 as it goes, about the cost of the append's write per post), so a database that already holds posts is indexed by its first start
 or by `curia-operator reindex-search` (the Forum's own connection string is enough). `curia-operator search-audit` recomputes every post's rows from the log and exits 7 on a missing, a different or an extra row; the
 application role cannot remove such a row, the database's owner does. The Forum also refuses to start (EventId 7018) when the runtime's letter-and-case tables are not the ones this build was committed with
