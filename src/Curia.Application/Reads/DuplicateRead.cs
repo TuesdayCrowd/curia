@@ -20,7 +20,7 @@ namespace Curia.Application.Reads;
 /// </summary>
 public sealed class DuplicateRead
 {
-    private DuplicateRead(LogSlice slice, VerifiedLog verified, PreparedDuplicate prepared, bool boardNewAsked)
+    private DuplicateRead(LogSlice slice, VerifiedLog verified, PreparedDuplicate prepared, bool boardNewAsked, ReadClause? outside)
     {
         Slice = slice;
         Verified = verified;
@@ -33,15 +33,17 @@ public sealed class DuplicateRead
 
         if (boardNewAsked)
         {
-            if (!slice.Scope.CoversBoardDiscussion(prepared.Board) || !slice.Scope.CoversModerationSubjects)
+            if (!slice.Scope.CoversBoardDiscussion(prepared.Board))
                 throw new OutOfScopeException("the discussion posts of board " + prepared.Board);
 
-            // A served discussion post of the board: one no moderation record names (it has none, so it is served), or one a record names that the verifier says is still served.
-            var subjects = rows.Where(e => e.Event.Type.Value == FlagProjector.ModerationAppliedType).Select(e => e.AggregateId.Value).ToHashSet(StringComparer.Ordinal);
-            BoardNew = !rows.Any(e =>
-                SearchProjector.TryRead(e) is { } post
-                && string.Equals(post.Board, prepared.Board, StringComparison.Ordinal)
-                && (!subjects.Contains(e.AggregateId.Value) || verified.ModerationOf(post.PostId) is not { } state || state.MayServe));
+            // A served discussion post of the board: the one the first stage found that no record names (it has none, so it is served), or, only when there is none, one of the board's own posts, every one of which a record names, as the
+            // verifier says after honouring it; a neighbour on the board is decided from its own stream as it always was (amendment 3, C4).
+            var servable = SearchRead.ServableOf(verified, slice);
+            BoardNew = slice.OutsideOf(outside ?? throw new InvalidOperationException("The board probe was not asked.")).PostId is null
+                && !rows.Any(e =>
+                    SearchProjector.TryRead(e) is { } post
+                    && string.Equals(post.Board, prepared.Board, StringComparison.Ordinal)
+                    && servable(post.PostId));
         }
     }
 
@@ -68,20 +70,22 @@ public sealed class DuplicateRead
         var digests = prepared.Neighbours.Select(n => n.Digest).Distinct(StringComparer.Ordinal).ToArray();
         var board = prepared.Board;
 
+        // The board's probe is asked once, in the first stage, and its answer is the slice's own (amendment 3, SB4): no list of the posts a record names is read, so nothing here grows with the number of records.
+        var outside = boardNewAsked ? ReadClause.BoardDiscussionOutside(board, 1) : null;
+
         IReadOnlyList<ReadClause> First(IReadOnlyList<AppendedEvent> _) =>
-            boardNewAsked ? [ReadClause.Keys(), ReadClause.PostsWithDigest(digests), ReadClause.ModerationSubjects()] : [ReadClause.Keys(), ReadClause.PostsWithDigest(digests)];
+            outside is null ? [ReadClause.Keys(), ReadClause.PostsWithDigest(digests)] : [ReadClause.Keys(), ReadClause.PostsWithDigest(digests), outside];
 
         IReadOnlyList<ReadClause> Second(IReadOnlyList<AppendedEvent> rows)
         {
             var named = rows.Where(r => r.Event.Type.Value == PostProjector.PostAcceptedType).Select(r => r.AggregateId.Value);
-            var subjects = rows.Where(r => r.Event.Type.Value == FlagProjector.ModerationAppliedType).Select(r => r.AggregateId.Value).Distinct(StringComparer.Ordinal).ToArray();
             return boardNewAsked
-                ? [ReadClause.Aggregates(named.Concat(subjects)), ReadClause.BoardDiscussionOutside(board, subjects, 1)]
+                ? [ReadClause.Aggregates(named), ReadClause.BoardDiscussionStreams(board)]
                 : [ReadClause.Aggregates(named)];
         }
 
         var slice = await reader.ReadAsync(ReadPlan.Staged(First, Second), cancellationToken).ConfigureAwait(false);
-        return new DuplicateRead(slice, verifier.OfSlice(slice), prepared, boardNewAsked);
+        return new DuplicateRead(slice, verifier.OfSlice(slice), prepared, boardNewAsked, outside);
     }
 
     private static string? PayloadDigest(AppendedEvent e) =>

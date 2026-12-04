@@ -66,6 +66,17 @@ ROWS = [
     ("FRDY25", "R15", READINESS, ("payload->>'kind' NOT IN ('vote', 'verification')", "payload->>'kind' NOT IN ('verification')"), "ReadinessScriptTests.G88_RDY28"),
     ("FRDY26", "R15", READINESS, kill("r15"), "ReadinessScriptTests.G88_RDY29|ReadinessScriptTests.G88_RDY30"),
     ("FRDY27", "R15", READINESS, ('return NOT_CHECKED, f"psql could not count the discussion posts and the indexed posts (exit {run.returncode})"', 'return PASS, f"psql could not count the discussion posts and the indexed posts (exit {run.returncode})"'), "ReadinessScriptTests.G88_RDY31"),
+    # errata G94: R16 (the counted standing is whole)
+    ("FRDY28", "R16", READINESS, kill("r16"), "ReadinessScriptTests.G94_RDY"),
+    ("FRDY29", "R16", READINESS, ("    if cursor < last:\n        return FAIL,", "    if False:\n        return FAIL,"), "ReadinessScriptTests.G94_RDY2"),
+    ("FRDY30", "R16", READINESS, ("    if cursor > last:\n        return FAIL,", "    if False:\n        return FAIL,"), "ReadinessScriptTests.G94_RDY2"),
+    ("FRDY31", "R16", READINESS, ("    if unkeyed > 0:\n        return FAIL,", "    if False:\n        return FAIL,"), "ReadinessScriptTests.G94_RDY3"),
+    ("FRDY33", "R16", READINESS, ('return NOT_CHECKED, f"the ledger covers the log and {moderation} moderation records are keyed; CURIA_EVENTS_POSTGRES is not set', 'return PASS, f"the ledger covers the log and {moderation} moderation records are keyed; CURIA_EVENTS_POSTGRES is not set'), "ReadinessScriptTests.G94_RDY6"),
+    ("FRDY34", "R16", READINESS, ('    if audit.returncode not in (0, 7):\n        return NOT_CHECKED, f"lifecycle-audit exit {audit.returncode}: the ledger was not compared with the log"', '    if False:\n        return NOT_CHECKED, f"lifecycle-audit exit {audit.returncode}: the ledger was not compared with the log"'), "ReadinessScriptTests.G94_RDY6"),
+    ("FRDY35", "R16", READINESS, ("            if mismatched or unaccounted or ahead:\n                return FAIL,", "            if False:\n                return FAIL,"), "ReadinessScriptTests.G94_RDY5"),
+    ("FRDY36", "R16", READINESS, ("            if mismatched or rootless:\n                return FAIL,", "            if False:\n                return FAIL,"), "ReadinessScriptTests.G94_RDY5"),
+    ("FRDY37", "R16", READINESS, ("warning = f\"warning: one agent holds {f.get('max', '?')} moderated posts, above 25; each of its decisions checks one signature per post; \"", "warning = \"\""), "ReadinessScriptTests.G94_RDY7"),
+    ("FRDY39", "R16", READINESS, ('"R14", "R15", "R16"]', '"R14", "R15"]'), "ReadinessScriptTests.G94_RDY8"),
     ("FBD1", "drill", DRILL, ('        add("D1", NOT_CHECKED, f"{\', \'.join(missing)} not found on PATH: the drill did not run")', '        add("D1", PASS, f"{\', \'.join(missing)} not found on PATH: the drill did not run")'), "python"),
 ]
 

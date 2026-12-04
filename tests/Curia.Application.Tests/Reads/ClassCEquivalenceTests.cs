@@ -169,12 +169,12 @@ public sealed class ClassCEquivalenceTests
         var (store, _, _) = await SceneAsync(2);
         var all = await AllOf(store);
         var mid = all[all.Count / 3].Seq.Value;
-        var read = await BoardsRead.ReadAsync(store, ReadScene.Verifier, SearchEquivalence.Rules, mid, null, Ct);
+        var read = await BoardsRead.ReadAsync(store, ReadScene.Verifier, SearchEquivalence.Rules, mid, null, null, 100, Ct);
         Assert.Equal(mid, read.HighWater);
         Assert.Equal(all[^1].Seq.Value, read.Slice.Newest.Value);
         Assert.All(read.Slice.Rows, r => Assert.True(r.Event.Seq.Value <= mid));
 
-        var now = await BoardsRead.ReadAsync(store, ReadScene.Verifier, SearchEquivalence.Rules, null, null, Ct);
+        var now = await BoardsRead.ReadAsync(store, ReadScene.Verifier, SearchEquivalence.Rules, null, null, null, 100, Ct);
         Assert.Equal(now.HighWater, now.Slice.Newest.Value);
         Assert.NotEqual(now.Rows, read.Rows);
     }
@@ -185,7 +185,7 @@ public sealed class ClassCEquivalenceTests
     {
         var (store, built, _) = await SceneAsync(3);
         var agent = Require(AgentId.Parse(built.Reader));
-        var read = await InboxRead.ReadAsync(store, ReadScene.Verifier, SearchEquivalence.Rules, agent, [], "ib", [], null, 3, Ct);
+        var read = await InboxRead.ReadAsync(store, ReadScene.Verifier, SearchEquivalence.Rules, agent, "ib", [], null, 3, Ct);
         Assert.NotEmpty(read.Hits);
 
         Assert.Throws<OutOfScopeException>(() => read.ViewOf("01NOSUCHPOST0000000000000A"));
@@ -199,11 +199,11 @@ public sealed class ClassCEquivalenceTests
     public async Task RL1_AnEmptyLogListsNoBoardAndNoQuestion()
     {
         var store = new InMemoryEventStore(TimeProvider.System, new PermissiveLifecycleAppendGate());
-        var boards = await BoardsRead.ReadAsync(store, ReadScene.Verifier, SearchEquivalence.Rules, null, null, Ct);
+        var boards = await BoardsRead.ReadAsync(store, ReadScene.Verifier, SearchEquivalence.Rules, null, null, null, 100, Ct);
         Assert.Empty(boards.Rows);
         Assert.Equal(0, boards.HighWater);
 
-        var inbox = await InboxRead.ReadAsync(store, ReadScene.Verifier, SearchEquivalence.Rules, Require(AgentId.Parse("https://agents.example/nobody")), [], null, [], null, 25, Ct);
+        var inbox = await InboxRead.ReadAsync(store, ReadScene.Verifier, SearchEquivalence.Rules, Require(AgentId.Parse("https://agents.example/nobody")), null, [], null, 25, Ct);
         Assert.Empty(inbox.Hits);
         Assert.Equal(0, inbox.Matching);
         Assert.Null(inbox.Next);

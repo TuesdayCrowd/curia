@@ -16,7 +16,8 @@ namespace Curia.Application.Reads;
 /// <param name="Findings">The signals on the agent's findings and the streams of their casters (R7.19's verified findings, errata G87's one payload-keyed clause); read only when the agent has a finding. Needs <paramref name="Posture"/>.</param>
 /// <param name="Acceptances">The acceptances the agent recorded (R7.26's budget).</param>
 /// <param name="Extra">Clauses the caller adds to the first stage (a flag's entries, a digest), for a route that decides on rows beyond the agent's own.</param>
-public sealed record AgentReadOptions(bool Posture, bool Findings = false, bool Acceptances = false, IReadOnlyList<ReadClause>? Extra = null)
+/// <param name="Fold">The read the counted standing replaced (errata G94): the agent's posts and the streams that bear on them, folded whole. Taken only when the ledger does not cover the log (<c>backfill-posture</c> has not run); it is the whole-log fold's own answer, restricted to the rows that bear on the agent, and unbounded in the agent's posts.</param>
+public sealed record AgentReadOptions(bool Posture, bool Findings = false, bool Acceptances = false, IReadOnlyList<ReadClause>? Extra = null, bool Fold = false)
 {
     /// <summary>The agent's stream and the published keys: what a key's binding and an enrolment are decided from.</summary>
     public static AgentReadOptions Stream { get; } = new(Posture: false);
@@ -37,17 +38,34 @@ public sealed class AgentRead
 {
     private readonly AgentReadOptions _options;
     private readonly Lazy<ImmutableArray<PostView>> _posts;
+    private readonly Lazy<AgentStanding?> _standing;
     private readonly Lazy<Result<PostureFacts>> _posture;
+    private readonly CountedClauses? _counted;
 
-    private AgentRead(AgentId agent, AgentReadOptions options, LogSlice slice, VerifiedLog verified)
+    private AgentRead(AgentId agent, AgentReadOptions options, LogSlice slice, VerifiedLog verified, CountedClauses? counted = null)
     {
         Agent = agent;
         _options = options;
         Slice = slice;
         Verified = verified;
+        _counted = counted;
         _posts = new Lazy<ImmutableArray<PostView>>(() => PostProjector.Fold([.. slice.Rows.Select(r => r.Event).Where(e => IsPostBy(e, agent))]));
+        _standing = new Lazy<AgentStanding?>(() => counted is null
+            ? Verified.PostureStandingOf(agent)
+            : Verified.CountedStandingOf(agent, slice.PostureOf(counted.Ledger).QuestionsAsked, slice.PostureOf(counted.Ledger).AcceptedAnswers));
         _posture = new Lazy<Result<PostureFacts>>(ComputePosture);
     }
+
+    /// <summary>The clauses of a counted read, kept so that the results of the ledger and the windows are asked for by the clause that was run.</summary>
+    private sealed record CountedClauses(ReadClause Ledger, ReadClause Posts, ReadClause Accepts);
+
+    /// <summary>
+    /// The agent's standing as Table 11's facts are folded from it (R7.7): the counted standing (errata G94, R11.125), or, when the ledger does not cover the log, the fold over the agent's posts. Null when the agent has no standing at all.
+    /// </summary>
+    public AgentStanding? Standing => _options.Posture ? _standing.Value : throw new OutOfScopeException("the agent's standing");
+
+    /// <summary>True when the ledger did not cover the log and this read was made by the fold (<see cref="AgentReadOptions.Fold"/>): slow, counted by the Forum's notice, and exact.</summary>
+    public bool ServedByFold => _options.Posture && _counted is null;
 
     /// <summary>The agent this read was made for.</summary>
     public AgentId Agent { get; }
@@ -70,24 +88,53 @@ public sealed class AgentRead
     /// <summary>The greatest <c>seq</c> of the log in the snapshot: an append guard's <c>After</c> for a decision made on this read.</summary>
     public EventSequence HighWater => Slice.HighWater;
 
-    /// <summary>The agent's posts, in <c>seq</c> order (the rows <c>PostsBy</c> read).</summary>
-    public ImmutableArray<PostView> Posts => _options.Posture ? _posts.Value : throw new OutOfScopeException("the agent's posts");
+    /// <summary>The agent's posts, in <c>seq</c> order (the rows <c>PostsBy</c> read). Only a read made by the fold holds them: a counted read holds none of the caller's posts, by design (errata G94).</summary>
+    public ImmutableArray<PostView> Posts => _options.Posture && _counted is null ? _posts.Value : throw new OutOfScopeException("the agent's posts");
 
-    /// <summary>The stored instants of the posts the agent authored (R7.15): the posting budget's entries.</summary>
-    public IReadOnlyList<DateTimeOffset> PostInstants => [.. Posts.Select(p => p.ServerTimestamp.Value)];
+    /// <summary>
+    /// The id of the first post, in <c>seq</c> order, with <paramref name="digest"/> that this agent authored, or null (errata G94, B5.1, B5.2): read from the posts that bear the digest (<see cref="ReadClause.PostsWithDigest"/>, <c>events_post_digest</c>, a
+    /// one-row statement) and never from the agent's own posts. A post of another author with the same digest is the same canonical bytes by another hand and is not the caller's; a withheld post is still recorded.
+    /// </summary>
+    public string? OwnPostWithDigest(string digest)
+    {
+        ArgumentNullException.ThrowIfNull(digest);
+
+        if (!Slice.Scope.CoversDigest(digest)) throw new OutOfScopeException("the posts bearing a digest");
+        return PostProjector.Fold([.. Slice.Rows.Select(r => r.Event).Where(e => IsPostBy(e, Agent))])
+            .FirstOrDefault(p => string.Equals(p.Digest, digest, StringComparison.Ordinal))?.PostId;
+    }
+
+    /// <summary>The stored instants of the posts the agent authored (R7.15) in the budget's window: the posting budget's entries. A counted read holds the instants after the read's own bound; the count that follows stays strict.</summary>
+    public IReadOnlyList<DateTimeOffset> PostInstants => _options.Posture
+        ? _counted is { } counted ? Slice.PostureOf(counted.Posts).WindowInstants : [.. _posts.Value.Select(p => p.ServerTimestamp.Value)]
+        : throw new OutOfScopeException("the agent's posts");
 
     /// <summary>The stored instants of the acceptances the agent recorded (R7.26): the acceptance budget's entries.</summary>
     public IReadOnlyList<DateTimeOffset> AcceptInstants =>
-        _options.Acceptances || _options.Posture && Slice.Scope.CoversAcceptancesBy(Agent.Value)
-            ? [.. AcceptanceProjector.InstantsBy([.. Slice.Rows.Select(r => r.Event)], Agent)]
-            : throw new OutOfScopeException("the agent's acceptances");
+        _counted is { } counted
+            ? Slice.PostureOf(counted.Accepts).WindowInstants
+            : _options.Acceptances || _options.Posture && Slice.Scope.CoversAcceptancesBy(Agent.Value)
+                ? [.. AcceptanceProjector.InstantsBy([.. Slice.Rows.Select(r => r.Event)], Agent)]
+                : throw new OutOfScopeException("the agent's acceptances");
 
     /// <summary>Table 11's facts for the agent (R7.7, R7.19), decided from this read.</summary>
     public Result<PostureFacts> Posture => _options.Posture ? _posture.Value : throw new OutOfScopeException("the agent's posture");
 
-    /// <summary>The read for <paramref name="agent"/>: the plan, one snapshot, one verifier over what came back.</summary>
-    public static async Task<AgentRead> ReadAsync(
-        IPositionedEventReader reader, LifecycleVerifier verifier, AgentId agent, AgentReadOptions options, CancellationToken cancellationToken = default)
+    /// <summary>
+    /// The read for <paramref name="agent"/>: the plan, one snapshot, one verifier over what came back. <paramref name="since"/> is the bound of the budget windows (errata G94, R7.15, R7.26): the read's own <c>now - Window</c>, so that the instants
+    /// read are the ones the count can see (the count stays strict over them); a read with none takes every instant, which is exact and unbounded in the agent's posts.
+    /// </summary>
+    public static Task<AgentRead> ReadAsync(
+        IPositionedEventReader reader, LifecycleVerifier verifier, AgentId agent, AgentReadOptions options, DateTimeOffset since, CancellationToken cancellationToken = default) =>
+        ReadCoreAsync(reader, verifier, agent, options, since, cancellationToken);
+
+    /// <summary>The read with no budget bound: every instant of the agent's windows (exact, and unbounded in the agent's posts), for a decision that does not state a budget.</summary>
+    public static Task<AgentRead> ReadAsync(
+        IPositionedEventReader reader, LifecycleVerifier verifier, AgentId agent, AgentReadOptions options, CancellationToken cancellationToken = default) =>
+        ReadCoreAsync(reader, verifier, agent, options, null, cancellationToken);
+
+    private static async Task<AgentRead> ReadCoreAsync(
+        IPositionedEventReader reader, LifecycleVerifier verifier, AgentId agent, AgentReadOptions options, DateTimeOffset? since, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(reader);
         ArgumentNullException.ThrowIfNull(verifier);
@@ -102,41 +149,95 @@ public sealed class AgentRead
             scope.Note(ReadClause.Keys());
             scope.Note(ReadClause.Aggregates([agent.Value]));
             var slice = new LogSlice(none.Rows, none.HighWater, scope.Build());
-            return new AgentRead(agent, options, slice, verifier.OfSlice(slice));
+            return new AgentRead(agent, options with { Fold = true }, slice, verifier.OfSlice(slice));
         }
 
-        var read = await reader.ReadAsync(PlanFor(agent, aggregate!.Value, options), cancellationToken).ConfigureAwait(false);
-        return new AgentRead(agent, options, read, verifier.OfSlice(read));
+        var (plan, counted) = Build(agent, aggregate!.Value, options, since ?? DefaultSince);
+        var read = await reader.ReadAsync(plan, cancellationToken).ConfigureAwait(false);
+        if (counted is null) return new AgentRead(agent, options, read, verifier.OfSlice(read));
+
+        // The ledger does not cover the log (a log from before db/0011, or a backfill not yet run): this decision is made by the fold over the agent's posts, which is exact and slow, in a second snapshot.
+        if (!read.PostureOf(counted.Ledger).Covered) return await ReadCoreAsync(reader, verifier, agent, options with { Fold = true }, since, cancellationToken).ConfigureAwait(false);
+
+        // Only the moderation records of streams whose root post is the agent's are decided (the clause also returns the unkeyed records, which are normally none and may be anyone's): a signature is checked for the agent's own
+        // moderated posts and no other author's.
+        var kept = KeepOwnModeration(read, agent);
+        return new AgentRead(agent, options, kept, verifier.OfSlice(kept), counted);
+    }
+
+    private static readonly DateTimeOffset DefaultSince = new(1970, 1, 1, 0, 0, 0, TimeSpan.Zero);
+
+    private static LogSlice KeepOwnModeration(LogSlice read, AgentId agent)
+    {
+        var roots = new Dictionary<string, PositionedEvent>(StringComparer.Ordinal);
+        foreach (var row in read.Rows)
+            roots.TryAdd(row.Event.AggregateId.Value, row);
+
+        var kept = read.Rows
+            .Where(r => r.Event.Event.Type.Value != Curia.Application.Projections.FlagProjector.ModerationAppliedType
+                || roots[r.Event.AggregateId.Value].Event is { } root
+                    && root.Event.Type.Value == PostProjector.PostAcceptedType
+                    && root.Event.Payload is JsonValue.Object o
+                    && o.Members.FirstOrDefault(m => m.Key == "author").Value is JsonValue.String author
+                    && string.Equals(author.Value, agent.Value, StringComparison.Ordinal))
+            .ToArray();
+
+        return kept.Length == read.Rows.Count
+            ? read
+            : new LogSlice(kept, read.HighWater, read.Scope, read.Leaves, read.Docs, read.Proofs, read.Report, read.Newest, read.Route, read.Postures);
     }
 
     /// <summary>The read plan for <paramref name="agent"/>: up to three stages, each a function of the rows before it.</summary>
-    public static ReadPlan PlanFor(AgentId agent, string aggregate, AgentReadOptions options)
+    public static ReadPlan PlanFor(AgentId agent, string aggregate, AgentReadOptions options) => Build(agent, aggregate, options, DefaultSince).Plan;
+
+    private static (ReadPlan Plan, CountedClauses? Counted) Build(AgentId agent, string aggregate, AgentReadOptions options, DateTimeOffset since)
     {
         ArgumentNullException.ThrowIfNull(agent);
         ArgumentNullException.ThrowIfNull(options);
 
         var first = new List<ReadClause> { ReadClause.Aggregates([aggregate]), ReadClause.Keys() };
-        if (options.Posture) first.Add(ReadClause.PostsBy(agent.Value));
-        if (options.Acceptances) first.Add(ReadClause.AcceptancesBy(agent.Value));
+        if (options.Acceptances && (options.Fold || !options.Posture)) first.Add(ReadClause.AcceptancesBy(agent.Value));
         if (options.Extra is { } extra) first.AddRange(extra);
 
-        if (!options.Posture) return ReadPlan.Of([.. first]);
+        if (!options.Posture) return (ReadPlan.Of([.. first]), null);
 
-        // Stage 2: the streams of the agent's posts (their moderation), the streams of the threads its answers belong to (their acceptances), and, for an agent holding a finding, the signals on it.
+        CountedClauses? counted = null;
+        if (options.Fold) first.Add(ReadClause.PostsBy(agent.Value));
+        else
+        {
+            // Errata G94: the counted standing. The ledger's latest row and the two budget windows (instants only), the moderation records keyed to the agent's posts, and, for an agent holding findings, its findings.
+            counted = new CountedClauses(ReadClause.PostureLedger(agent.Value), ReadClause.PostsSince(agent.Value, since), ReadClause.AcceptsSince(agent.Value, since));
+            first.Add(counted.Ledger);
+            first.Add(counted.Posts);
+            first.Add(counted.Accepts);
+            first.Add(ReadClause.ModeratedPostsBy(agent.Value));
+            if (options.Findings) first.Add(ReadClause.FindingsBy(agent.Value));
+        }
+
+        // Stage 2: the streams of the agent's posts that bear on its standing and the signals on its findings. A fold read takes the streams of every post and of the threads its answers belong to; a counted read takes the streams of
+        // the moderation records it read (the posts they name), the streams of the agent's findings, and the agent's first questions (the walk of the first three clean ones, as many as three and the moderated posts).
         IReadOnlyList<ReadClause> Second(IReadOnlyList<AppendedEvent> rows)
         {
-            var mine = PostsOf(rows, agent);
-            var clauses = new List<ReadClause>
+            var clauses = new List<ReadClause>();
+            if (options.Fold)
             {
-                ReadClause.Aggregates(mine.Select(p => p.PostId)),
-                ReadClause.Aggregates(mine.Where(p => p.Kind == "answer" && p.Parent is not null).Select(p => p.Parent!)),
-            };
-            if (options.Findings && mine.Where(p => p.Kind == "finding").Select(p => p.Digest).ToArray() is { Length: > 0 } digests)
-                clauses.Add(ReadClause.SignalsOn(digests));
+                var mine = PostsOf(rows, agent);
+                clauses.Add(ReadClause.Aggregates(mine.Select(p => p.PostId)));
+                clauses.Add(ReadClause.Aggregates(mine.Where(p => p.Kind == "answer" && p.Parent is not null).Select(p => p.Parent!)));
+                if (options.Findings && mine.Where(p => p.Kind == "finding").Select(p => p.Digest).ToArray() is { Length: > 0 } digests)
+                    clauses.Add(ReadClause.SignalsOn(digests));
+                return clauses;
+            }
+
+            var moderated = rows.Where(r => r.Event.Type.Value == Curia.Application.Projections.FlagProjector.ModerationAppliedType).Select(r => r.AggregateId.Value).Distinct(StringComparer.Ordinal).ToArray();
+            var findings = options.Findings ? PostsOf(rows, agent).Where(p => p.Kind == "finding").ToArray() : [];
+            clauses.Add(ReadClause.Aggregates(moderated.Concat(findings.Select(f => f.PostId))));
+            clauses.Add(ReadClause.QuestionsBy(agent.Value, Curia.Domain.Authorization.TierPolicy.T1MinimumCleanQuestions + moderated.Length));
+            if (findings.Length > 0) clauses.Add(ReadClause.SignalsOn(findings.Select(f => f.Digest)));
             return clauses;
         }
 
-        if (!options.Findings) return ReadPlan.Staged(_ => [.. first], Second);
+        if (!options.Findings) return (ReadPlan.Staged(_ => [.. first], Second), counted);
 
         // Stage 3: the streams of the signals' posts (their moderation) and of their casters (their lifecycle and owner).
         IReadOnlyList<ReadClause> Third(IReadOnlyList<AppendedEvent> rows)
@@ -147,7 +248,7 @@ public sealed class AgentRead
                 : [ReadClause.Aggregates(signals.Select(s => s.PostId).Concat(signals.Select(s => s.Author)))];
         }
 
-        return ReadPlan.Staged(_ => [.. first], Second, Third);
+        return (ReadPlan.Staged(_ => [.. first], Second, Third), counted);
     }
 
     private static ImmutableArray<PostView> PostsOf(IReadOnlyList<AppendedEvent> rows, AgentId agent) =>
@@ -184,7 +285,7 @@ public sealed class AgentRead
 
     private Result<PostureFacts> ComputePosture()
     {
-        var own = Verified.PostureStandingOf(Agent);
+        var own = _standing.Value;
         var standings = new Dictionary<string, AgentStanding>(StringComparer.Ordinal);
         if (own is not null) standings[Agent.Value] = own;
 

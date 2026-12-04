@@ -73,6 +73,14 @@ public static class DocsPartition
     /// </summary>
     public static bool IsComplete(ImmutableArray<ScoredDoc> fetched) => fetched.Length < UnnamedFetch || FirstOfEachDigest(fetched).Length >= Depth;
 
+    /// <summary>
+    /// The named docs that rank strictly before <paramref name="cut"/> in <c>(score desc, seq asc)</c> order, or all of them when there is no cut (amendment 3, C5). <paramref name="cut"/> is the last row the unnamed side
+    /// returned when that side is full: the <see cref="UnnamedFetch"/>-th row of a complete first statement, the <see cref="Depth"/>-th distinct digest's first row of the exact one. A named doc ranking after it has, before it,
+    /// at least <see cref="Depth"/> served docs of distinct digests, none of its digest (twins are wholly named or wholly unnamed), so it cannot enter the channel's first <see cref="Depth"/>.
+    /// </summary>
+    public static ImmutableArray<ScoredDoc> NamedBefore(IEnumerable<ScoredDoc> named, ScoredDoc? cut) =>
+        [.. cut is null ? named : named.Where(d => d.Score > cut.Score || (d.Score == cut.Score && d.Doc.Seq < cut.Doc.Seq))];
+
     /// <summary>The unnamed side of a ranked request from the rows its first statement fetched, or null when the exact second statement is needed.</summary>
     public static ImmutableArray<ScoredDoc>? Finish(ImmutableArray<ScoredDoc> fetched) =>
         IsComplete(fetched) ? [.. FirstOfEachDigest(fetched).Take(Depth)] : null;
@@ -142,12 +150,18 @@ public static class DocsReference
         var unnamed = ordered.Where(d => !namedDigests.Contains(d.Doc.Digest)).ToList();
 
         if (!request.Ranked)
-            return new DocsResult([.. unnamed.OrderBy(d => d.Doc.Seq).Take(request.PlainLimit ?? int.MaxValue)], named, false);
+        {
+            // An existence probe (a plain limit) returns its named side only when no unnamed doc matches: one unnamed doc is proof enough.
+            var probed = request.PlainLimit is not null && unnamed.Count > 0 ? ImmutableArray<ScoredDoc>.Empty : named;
+            return new DocsResult([.. unnamed.OrderBy(d => d.Doc.Seq).Take(request.PlainLimit ?? int.MaxValue)], probed, false);
+        }
 
         var fetched = unnamed.Take(DocsPartition.UnnamedFetch).ToImmutableArray();
-        return DocsPartition.Finish(fetched) is { } finished
-            ? new DocsResult(finished, named, false)
-            : new DocsResult([.. DocsPartition.FirstOfEachDigest(unnamed).Take(DocsPartition.Depth)], named, true);
+        if (DocsPartition.Finish(fetched) is { } finished)
+            return new DocsResult(finished, DocsPartition.NamedBefore(named, fetched.Length == DocsPartition.UnnamedFetch ? fetched[^1] : null), false);
+
+        var distinct = DocsPartition.FirstOfEachDigest(unnamed).Take(DocsPartition.Depth).ToImmutableArray();
+        return new DocsResult(distinct, DocsPartition.NamedBefore(named, distinct.Length == DocsPartition.Depth ? distinct[^1] : null), true);
     }
 
     private static bool Matches(IndexedPost post, DocsRequest request)

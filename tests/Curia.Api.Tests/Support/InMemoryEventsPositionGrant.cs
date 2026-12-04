@@ -4,7 +4,7 @@ using Curia.Domain.Primitives;
 namespace Curia.Api.Tests;
 
 /// <summary>The R11.4 in-memory adapter for <see cref="IEventsPositionGrant"/> (errata G69): answers what it was built with, so a fact can make the check's port fail without a database.</summary>
-internal sealed class InMemoryEventsPositionGrant(Result<bool> answer, IReadOnlyList<string>? missing = null, Result<ActaNodesGrant>? nodes = null) : IEventsPositionGrant
+internal sealed class InMemoryEventsPositionGrant(Result<bool> answer, IReadOnlyList<string>? missing = null, Result<ActaNodesGrant>? nodes = null, Result<PostureStanding>? posture = null) : IEventsPositionGrant
 {
     public Task<Result<bool>> RoleCanNameSeqAsync(CancellationToken cancellationToken = default) => Task.FromResult(answer);
 
@@ -23,4 +23,10 @@ internal sealed class InMemoryEventsPositionGrant(Result<bool> answer, IReadOnly
         Task.FromResult(nodes ?? (answer.IsOk
             ? Result<ActaNodesGrant>.Ok(new ActaNodesGrant(Exists: true, CanSelectAndInsert: true, ExtraPrivileges: []))
             : answer.Match(_ => Result<ActaNodesGrant>.Ok(new ActaNodesGrant(true, true, [])), error => Result<ActaNodesGrant>.Fail(error))));
+
+    /// <summary>Errata G94: how the role stands to the counted standing: healthy unless a test says otherwise, or the failure when the store cannot be asked.</summary>
+    public Task<Result<PostureStanding>> PostureStandingAsync(CancellationToken cancellationToken = default) =>
+        Task.FromResult(posture ?? (answer.IsOk
+            ? Result<PostureStanding>.Ok(new PostureStanding(true, true, [], 0, 0))
+            : answer.Match(_ => Result<PostureStanding>.Ok(new PostureStanding(true, true, [], 0, 0)), error => Result<PostureStanding>.Fail(error))));
 }

@@ -483,7 +483,7 @@ internal sealed partial class ForumTools
         if (NameWording.FiltersLine(board, null, inbox!.UnmatchedFilters) is { } filters)
             first.Line($"{new OwnText(filters)}");
 
-        if (inbox.Results.IsDefaultOrEmpty && !NameWording.AnyUnmatched(board, null, inbox.UnmatchedFilters) && inbox.OpenBeforeExclusions is 0)
+        if (inbox.Results.IsDefaultOrEmpty && !NameWording.AnyUnmatched(board, null, inbox.UnmatchedFilters) && InboxWording.StatesNoneOpen(inbox))
             first.Line($"{new OwnText(NameWording.InboxEmptySentence(board, inbox.UnmatchedFilters)!)}");
 
         if (inbox.NextCursor is { Length: > 0 } next)

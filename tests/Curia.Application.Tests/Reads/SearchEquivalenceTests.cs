@@ -228,7 +228,7 @@ public sealed class SearchEquivalenceTests
                 var clauses = stage(view);
                 Stages.Add([.. clauses.Select(c => c.Match<(string, IReadOnlyList<string>)>(
                     ids => ("Aggregates", ids), () => ("Keys", []), actors => ("PostsBy", actors), _ => ("AcceptancesBy", []), (m, v) => (m.ToString(), v), ids => ("Entries", ids), () => ("LegacyFlags", []),
-                    _ => ("LifecycleNaming", []), roots => ("ThreadOf", roots), () => ("Heads", []), ids => ("CorrectionsOf", ids), ids => ("ChainOf", ids), () => ("ModerationSubjects", []), (b, s, l) => ("BoardDiscussionOutside", []), _ => ("Docs", [])))]);
+                    _ => ("LifecycleNaming", []), roots => ("ThreadOf", roots), () => ("Heads", []), ids => ("CorrectionsOf", ids), ids => ("ChainOf", ids), () => ("ModerationSubjects", []), (b, l) => ("BoardDiscussionOutside", []), _ => ("Docs", [])))]);
                 return clauses;
             })).ToArray();
             return ((IPositionedEventReader)inner).ReadAsync(ReadPlan.StagedWithView(wrapped).WithActa(plan.ActaRendered!), cancellationToken);

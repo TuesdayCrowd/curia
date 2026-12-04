@@ -85,7 +85,7 @@ public sealed class StoredLeafForumTests(RoleForumFixture forum) : IClassFixture
         var afterBackfill = await ListAsync(board);
 
         Assert.True(fromTheColumn == fromTheRows, "the served listing differs between stored leaves and recomputed leaves");
-        Assert.Equal((0, $"filled {total.ToString(CultureInfo.InvariantCulture)}  already_held 0  signal_targets_filled 0"), (backfill.Exit, backfill.Out.Trim()));
+        Assert.Equal((0, $"filled {total.ToString(CultureInfo.InvariantCulture)}  already_held 0  signal_targets_filled 0  moderation_keys_filled 0"), (backfill.Exit, backfill.Out.Trim()));
         Assert.True(afterBackfill == fromTheColumn, "the served listing moved after the backfill");
         Assert.Equal(0, (await OperatorAsync(["lifecycle-audit"])).Exit);
     }
@@ -160,7 +160,7 @@ public sealed class StoredLeafForumTests(RoleForumFixture forum) : IClassFixture
         Assert.Equal(7, found.Exit);
         Assert.Contains("signal-targets  mismatched 1  missing 1", found.Out, StringComparison.Ordinal);
         Assert.Contains("a vote or verification with no signal_target does not count toward a finding", found.Out, StringComparison.Ordinal);
-        Assert.Equal((0, "filled 0  already_held " + (await CountAsync("SELECT count(*) FROM events WHERE seq > 0;")).ToString(CultureInfo.InvariantCulture) + "  signal_targets_filled 1"), (backfill.Exit, backfill.Out.Trim()));
+        Assert.Equal((0, "filled 0  already_held " + (await CountAsync("SELECT count(*) FROM events WHERE seq > 0;")).ToString(CultureInfo.InvariantCulture) + "  signal_targets_filled 1  moderation_keys_filled 0"), (backfill.Exit, backfill.Out.Trim()));
         Assert.Equal(7, after.Exit);
         Assert.Contains("signal-targets  mismatched 1  missing 0", after.Out, StringComparison.Ordinal);
 

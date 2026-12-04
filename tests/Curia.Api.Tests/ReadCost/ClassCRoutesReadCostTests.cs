@@ -149,6 +149,7 @@ public sealed partial class ClassCRoutesReadCostTests(ForumFixture forum) : ICla
         await using var host = forum.WithWebHostBuilder(builder => builder.ConfigureTestServices(services => services.CountRequestReads(counter)));
         using var client = host.CreateClient();
 
+        await forum.CoverLedgerAsync(Ct);
         counter.Count = 0; counter.Plans = 0; counter.Whole = 0;
         var first = await GetAsync(client, "/v1/boards?limit=1");
         var firstSaid = $"{first.Status} | {counter.Whole} whole, {counter.Plans} plan(s)";
@@ -156,6 +157,7 @@ public sealed partial class ClassCRoutesReadCostTests(ForumFixture forum) : ICla
         var cursor = parsed.RootElement.GetProperty("next_cursor").GetString();
         Assert.False(string.IsNullOrEmpty(cursor), "NOT REACHED: the first page of one row names no continuation, so no second page can be read");
 
+        await forum.CoverLedgerAsync(Ct);
         counter.Count = 0; counter.Plans = 0; counter.Whole = 0;
         var second = await GetAsync(client, "/v1/boards?limit=1&cursor=" + Uri.EscapeDataString(cursor!));
         var secondSaid = $"{second.Status} | {counter.Whole} whole, {counter.Plans} plan(s)";
@@ -174,6 +176,7 @@ public sealed partial class ClassCRoutesReadCostTests(ForumFixture forum) : ICla
         await using var host = forum.WithWebHostBuilder(builder => builder.ConfigureTestServices(services => services.CountRequestReads(counter)));
         using var client = host.CreateClient();
 
+        await forum.CoverLedgerAsync(Ct);
         counter.Count = 0; counter.Plans = 0; counter.Whole = 0;
         var said = await InboxAsync(client, reader, $"?board={board}");
 
@@ -296,10 +299,11 @@ public sealed partial class ClassCRoutesReadCostTests(ForumFixture forum) : ICla
         Assert.True(hook is not null && hook.Fired, "NOT REACHED: the hook did not fire (the route reads no own plan of three stages)");
         Assert.True(during.Status == 200, during.Body);
         var listedDuring = JsonDocument.Parse(during.Body).RootElement.GetProperty("results").EnumerateArray().Select(r => r.GetProperty("post_id").GetString()!).ToArray();
-        Assert.Contains(answered.PostId, listedDuring);
+
+        // Errata G94 (B5.3): the questions the reader has answered are the selection's own anti-join, in the selection's snapshot, so the answer made between the two reads is already excluded.
+        Assert.DoesNotContain(answered.PostId, listedDuring);
         Assert.DoesNotContain(withheld.PostId, listedDuring);
         Assert.DoesNotContain(scene.Question.PostId, listedDuring);
-        WholeText.Same("1", JsonDocument.Parse(during.Body).RootElement.GetProperty("results").EnumerateArray().Single(r => r.GetProperty("post_id").GetString() == answered.PostId).GetProperty("provenance").GetProperty("answers").GetProperty("served").ToString());
 
         var after = await InboxAsync(client, reader, "?board=" + board);
         var listedAfter = JsonDocument.Parse(after.Body).RootElement.GetProperty("results").EnumerateArray().Select(r => r.GetProperty("post_id").GetString()!).ToArray();

@@ -894,7 +894,7 @@ internal static class Program
                 // R10.97 (Amendment 4, ruling 41): the words are NameWording's: beside a board nothing bears the filters line is the only statement, and beside a NOT STATED one the first half alone.
                 if (!NameWording.AnyUnmatched(args.Value("board"), null, inbox.UnmatchedFilters))
                 {
-                    if (inbox.OpenBeforeExclusions is 0)
+                    if (InboxWording.StatesNoneOpen(inbox))
                         Output.Line($"{new OwnText(NameWording.InboxEmptySentence(args.Value("board"), inbox.UnmatchedFilters)!)}");
                     else
                         Output.Line($"{new OwnText(Summary(inbox))}");

@@ -156,16 +156,16 @@ public sealed class ReadCostGridTests(ForumFixture forum) : IClassFixture<ForumF
         }
     }
 
-    /// <summary>RCG2d: the owner's amendment of 2026-11-30 on the committed grid, stated as a pin. The rule as written gives 5,005 for shape (b) and the amended rule, which certifies, gives 13,029; shape (c) is 1,019 under both. Each is read by the test's own rule and by the script.</summary>
+    /// <summary>RCG2d: the committed grid, stated as a pin (errata G90's amendment of 2026-11-30, re-run through G94). Shape (b) certifies 1,338 by the rule as written (every wide-bracket cell is NOT CERTIFIED at 5,004) and 15,043 by the amended rule, which certifies; shape (c) is 1,338 under both. Each is read by the test's own rule and by the script.</summary>
     [Fact]
-    public void RCG2d_TheRuleAsWrittenGives5005AndTheAmendedRuleGives13029OnTheCommittedGrid()
+    public void RCG2d_TheRuleOnTheCommittedGridGives1338AsWrittenAnd15043Amended()
     {
         using var doc = Grid();
-        Assert.Equal(5005, CertifiedBy(doc.RootElement, "b", amended: false).Certified);
-        Assert.Equal(13029, CertifiedBy(doc.RootElement, "b", amended: true).Certified);
-        Assert.Equal(1019, CertifiedBy(doc.RootElement, "c", amended: false).Certified);
-        Assert.Equal(1019, CertifiedBy(doc.RootElement, "c", amended: true).Certified);
-        foreach (var (ruleName, b, c) in new[] { ("as-written", 5005, 1019), ("amended", 13029, 1019) })
+        Assert.Equal(1338, CertifiedBy(doc.RootElement, "b", amended: false).Certified);
+        Assert.Equal(15043, CertifiedBy(doc.RootElement, "b", amended: true).Certified);
+        Assert.Equal(1338, CertifiedBy(doc.RootElement, "c", amended: false).Certified);
+        Assert.Equal(1338, CertifiedBy(doc.RootElement, "c", amended: true).Certified);
+        foreach (var (ruleName, b, c) in new[] { ("as-written", 1338, 1338), ("amended", 15043, 1338) })
         {
             var (exit, output) = RunCertify(GridPath, "--rule", ruleName);
             using var theirs = JsonDocument.Parse(output);
@@ -272,7 +272,16 @@ public sealed class ReadCostGridTests(ForumFixture forum) : IClassFixture<ForumF
         var (certifiedB, _) = CertifiedBy(doc.RootElement, "b");
         var (ceiling, warn) = PublishedEdge.EventBand();
         Assert.NotNull(certifiedB);
-        if (PublishedEdge.HasRevisionTwo())
+        if (PublishedEdge.HasRevisionFour())
+        {
+            // rev. 4 restates the owner's figure: it may stand below what the grid certifies, never above it, and it states what the grid certifies, read here and compared to the rule applied to the file
+            var text = File.ReadAllText(Path.Combine(Root, "curia-whitepaper-ERRATA-AND-ADDENDUM.md"));
+            Assert.True(ceiling <= certifiedB, $"the errata's ceiling {ceiling} exceeds the {certifiedB} the committed grid certifies");
+            Assert.Equal(certifiedB, PublishedEdge.GridCertifiesOf(text));
+            Assert.Equal((int)Math.Round(0.75 * ceiling), warn);
+            if (PublishedEdge.ShapeCFigureOf(text) is { } c4) Assert.Equal(CertifiedBy(doc.RootElement, "c").Certified, c4);
+        }
+        else if (PublishedEdge.HasRevisionTwo())
         {
             Assert.Equal(certifiedB, ceiling);
             Assert.Equal((int)Math.Round(0.75 * ceiling), warn);

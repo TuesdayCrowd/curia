@@ -119,6 +119,10 @@ public sealed class ReadCostCounterTests(ForumFixture forum) : IClassFixture<For
     {
         var counter = new Counter();
         var actor = await AcceptedAnswerScene.EnrolAsync(forum, "rc6-token", Ct);
+
+        // RC6 above inserts twelve thousand rows by hand as the administrator, which the append never saw: a ledger that does not cover the log is read by the fold, a second plan (errata G94, non-property (d)).
+        // This fact counts plans, so it covers the ledger first, as the owner's backfill-posture does, and holds whichever of the two facts runs first.
+        await forum.CoverLedgerAsync(Ct);
         await using var host = forum.WithWebHostBuilder(builder => builder.ConfigureTestServices(services => services.CountRequestReads(counter)));
         using var client = host.CreateClient();
 

@@ -171,7 +171,8 @@ public static class TokenEndpoint
         AgentRead read;
         try
         {
-            read = await AgentRead.ReadAsync(events, lifecycle, subject!, AgentReadOptions.PostureOnly, cancellationToken).ConfigureAwait(false);
+            // The stamped tier needs no budget window: the bound is the instant itself, so no window row is read (errata G94).
+            read = await AgentRead.ReadAsync(events, lifecycle, subject!, AgentReadOptions.PostureOnly, clock.GetUtcNow(), cancellationToken).ConfigureAwait(false);
         }
         catch (LogUnreadableException e) when (e.Refusal is { } refused)
         {
@@ -184,7 +185,7 @@ public static class TokenEndpoint
             return RefuseAssertion(bindError!);
 
         // The owner and the flags that stand are those of the operator acts the Forum honours (errata G70, R4.43, R6.67), from the one read.
-        if (read.Verified.PostureStandingOf(subject!) is null)
+        if (read.Standing is null)
             return new OAuthRefusal("invalid_client", OAuthRefusal.ClientNotAuthenticated, null);
 
         // The tier is stamped for observability only; R7.7 forbids relying on a token claim, and

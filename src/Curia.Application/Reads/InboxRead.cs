@@ -27,7 +27,7 @@ public sealed class InboxRead
     private readonly LifecycleVerifier _verifier;
     private readonly SearchIndexRules _rules;
     private readonly AgentId _reader;
-    private readonly ImmutableHashSet<string> _answered;
+    private ImmutableHashSet<long> _answeredNamed = [];
     private readonly string? _board;
     private readonly ImmutableArray<string> _tags;
     private readonly SearchCursor? _cursor;
@@ -40,12 +40,11 @@ public sealed class InboxRead
     private LogSlice? _slice;
     private SearchRead.RenderContext? _render;
 
-    private InboxRead(LifecycleVerifier verifier, SearchIndexRules rules, AgentId reader, ImmutableHashSet<string> answered, string? board, ImmutableArray<string> tags, SearchCursor? cursor, int limit)
+    private InboxRead(LifecycleVerifier verifier, SearchIndexRules rules, AgentId reader, string? board, ImmutableArray<string> tags, SearchCursor? cursor, int limit)
     {
         _verifier = verifier;
         _rules = rules;
         _reader = reader;
-        _answered = answered;
         _board = board;
         _tags = tags;
         _cursor = cursor;
@@ -55,14 +54,20 @@ public sealed class InboxRead
     /// <summary>The rows, with their log indices, and what was read for.</summary>
     public LogSlice Slice => _slice ?? throw new InvalidOperationException("The read has not run.");
 
-    /// <summary>R9.39: how many open questions match the request's filters, before the personal exclusions.</summary>
-    public int Matching { get; private set; }
+    /// <summary>
+    /// Errata G94, fourth part (R9.89): whether the three counts are stated: the named docs of the questions the request counts number at most <see cref="CountedReads.NamedDocCountCeiling"/>. When they do not, the count loop does not run
+    /// at all (it decides every named doc, and a named doc outside the page's window was not read), <see cref="Matching"/>, <see cref="Mine"/> and <see cref="AnsweredCount"/> are null and the page is the exact one all the same.
+    /// </summary>
+    public bool CountsStated { get; private set; }
 
-    /// <summary>How many of <see cref="Matching"/> the reader asked itself.</summary>
-    public int Mine { get; private set; }
+    /// <summary>R9.39: how many open questions match the request's filters, before the personal exclusions; null when <see cref="CountsStated"/> is false.</summary>
+    public int? Matching { get; private set; }
 
-    /// <summary>How many of <see cref="Matching"/> (not its own) the reader has already answered.</summary>
-    public int AnsweredCount { get; private set; }
+    /// <summary>How many of <see cref="Matching"/> the reader asked itself; null when the counts are not stated.</summary>
+    public int? Mine { get; private set; }
+
+    /// <summary>How many of <see cref="Matching"/> (not its own) the reader has already answered; null when the counts are not stated.</summary>
+    public int? AnsweredCount { get; private set; }
 
     /// <summary>The page: open questions after the personal exclusions, oldest first, after the cursor, at most the limit.</summary>
     public ImmutableArray<SearchHit> Hits => _hits;
@@ -105,7 +110,7 @@ public sealed class InboxRead
         _board is not null && !SearchRead.BoardBearsServed(Slice, _board, Servable) ? ["board"] : [];
 
     /// <summary>
-    /// Reads what the inbox decides from. <paramref name="answered"/> are the ids of the posts the reader has answered (its own answers' parents, <see cref="AgentRead.Posts"/>); <paramref name="board"/> and
+    /// Reads what the inbox decides from. The questions the reader has answered are the statement's own anti-join over its answers by their parent (errata G94, B5.3), not a list the caller reads; <paramref name="board"/> and
     /// <paramref name="tags"/> are the request's filters as the route read them (tags NFC-normalized, case folded by the index's rules here).
     /// </summary>
     public static async Task<InboxRead> ReadAsync(
@@ -113,7 +118,6 @@ public sealed class InboxRead
         LifecycleVerifier verifier,
         SearchIndexRules rules,
         AgentId subject,
-        IEnumerable<string> answered,
         string? board,
         ImmutableArray<string> tags,
         SearchCursor? cursor,
@@ -124,9 +128,8 @@ public sealed class InboxRead
         ArgumentNullException.ThrowIfNull(verifier);
         ArgumentNullException.ThrowIfNull(rules);
         ArgumentNullException.ThrowIfNull(subject);
-        ArgumentNullException.ThrowIfNull(answered);
 
-        var read = new InboxRead(verifier, rules, subject, [.. answered], board, tags, cursor, Math.Clamp(limit, 1, LexicalSearch.MaximumLimit));
+        var read = new InboxRead(verifier, rules, subject, board, tags, cursor, Math.Clamp(limit, 1, LexicalSearch.MaximumLimit));
         var streamed = new HashSet<string>(StringComparer.Ordinal);
         var mayServe = new HashSet<string>(StringComparer.Ordinal);
 
@@ -147,8 +150,8 @@ public sealed class InboxRead
         // R9.38: a cursor of the inbox's own listing is a position in score then seq with every score zero; a score above zero precedes every post, and so starts from the first.
         var after = _cursor is { } c && c.AfterScore <= 0 ? c.AfterSequence : 0;
         var tagKeys = _tags.Select(t => SearchIndex.Key(_rules.Fold.Fold(t))).Distinct(StringComparer.Ordinal).ToImmutableArray();
-        _docs = ReadClause.InboxDocs(_rules, _board, tagKeys, _reader.Value, [.. _answered], after, _limit);
-        return [ReadClause.Keys(), ReadClause.Heads(), ReadClause.ModerationSubjects(), _docs];
+        _docs = ReadClause.InboxDocs(_rules, _board, tagKeys, _reader.Value, after, _limit);
+        return [ReadClause.Keys(), ReadClause.Heads(), _docs];
     }
 
     private IEnumerable<DocRow> Candidates(LogSlice partial)
@@ -161,19 +164,21 @@ public sealed class InboxRead
     {
         var partial = view.Partial;
         var docs = Candidates(partial).ToArray();
-        var subjects = SearchRead.SubjectsOf(partial.Rows);
+
+        // The streams of every named, unresolved question the filters select: the counts need each of them decided (R10.101: a count is over every question the filters select, whatever the cursor), so none is left out (amendment 3, F3).
+        var named = partial.DocsOf(_docs ?? throw new InvalidOperationException("The first stage did not run.")).Named.Select(d => d.Doc.PostId);
 
         return
         [
-            // The moderation streams of every post a record names: what decides the named side.
-            ReadClause.Aggregates(subjects),
+            // The moderation streams of the named docs: what decides the named side.
+            ReadClause.Aggregates(named),
 
             // The lifecycle (and so the standing and the dispute mark) of every candidate's author, and the votes and verifications on every candidate's digest (R8.57).
             ReadClause.Aggregates(docs.Select(d => d.Author)),
             ReadClause.SignalsOn(docs.Select(d => d.Digest)),
 
-            // R9.55, R9.58: a board is judged by the board the stored payload names: the first served discussion post of it outside the moderated posts (the clause of board_new).
-            .. _board is null ? Array.Empty<ReadClause>() : [ReadClause.BoardDiscussionOutside(_board, subjects.Distinct(StringComparer.Ordinal).ToArray(), 1)],
+            // R9.55, R9.58: a board is judged by the board the stored payload names: the first served discussion post of it that no record names (the clause of board_new) and, only when there is none, the streams of its posts.
+            .. _board is null ? Array.Empty<ReadClause>() : [ReadClause.BoardDiscussionOutside(_board, 1), ReadClause.BoardDiscussionStreams(_board)],
         ];
     }
 
@@ -185,6 +190,7 @@ public sealed class InboxRead
 
         // The page: the open questions, the unnamed page and the named ones moderation serves, in seq order, cut by the listing's own paging (the cursor's position and the limit).
         var result = partial.DocsOf(_docs!);
+        _answeredNamed = ((InboxTallyResult)(result.Aggregate ?? throw new InvalidOperationException("The docs clause of the inbox did not answer a tally."))).AnsweredNamedSeqs;
         var candidates = result.Unnamed.Concat(result.Named.Where(d => IsOpen(d.Doc) && context.Servable(d.Doc.PostId)))
             .Select(d => d.Doc)
             .OrderBy(d => d.Seq)
@@ -200,7 +206,7 @@ public sealed class InboxRead
 
     private bool IsOwn(DocRow doc) => string.Equals(doc.Author, _reader.Value, StringComparison.Ordinal);
 
-    private bool IsOpen(DocRow doc) => !IsOwn(doc) && !_answered.Contains(doc.PostId);
+    private bool IsOpen(DocRow doc) => !IsOwn(doc) && !_answeredNamed.Contains(doc.Seq);
 
     private void Finish(LogSlice slice)
     {
@@ -210,12 +216,15 @@ public sealed class InboxRead
         // The counts: the unnamed docs as the index counted them, and each named doc that moderation serves as its category says (R9.39: counted from the corpus the filters select, whatever the page).
         var result = slice.DocsOf(_docs!);
         var counts = (InboxTallyResult)(result.Aggregate ?? throw new InvalidOperationException("The docs clause of the inbox did not answer a tally."));
+        CountsStated = counts.CountsStated;
+        if (!counts.CountsStated) return;
+
         int own = counts.Own, answered = counts.Answered, open = counts.Open;
         foreach (var named in result.Named)
         {
             if (!_render.Servable(named.Doc.PostId)) continue;
             if (IsOwn(named.Doc)) own++;
-            else if (_answered.Contains(named.Doc.PostId)) answered++;
+            else if (_answeredNamed.Contains(named.Doc.Seq)) answered++;
             else open++;
         }
 

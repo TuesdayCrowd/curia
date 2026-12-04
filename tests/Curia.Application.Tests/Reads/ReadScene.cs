@@ -229,7 +229,7 @@ public static class ReadScene
             var stamped = await AgentRead.ReadAsync(reader, Verifier, agent, AgentReadOptions.PostureOnly, ct).ConfigureAwait(false);
             var wholeStamped = Require(AgentStandingProjector.PostureOf(whole.Standings(), agent));
             if (Require(stamped.Posture) != wholeStamped) found.Add($"{name} stamped posture: whole {wholeStamped}  scoped {Require(stamped.Posture)}");
-            if ((whole.Standings().ContainsKey(name)) != (stamped.Verified.PostureStandingOf(agent) is not null)) found.Add($"{name} standing exists differs");
+            if ((whole.Standings().ContainsKey(name)) != (stamped.Standing is not null)) found.Add($"{name} standing exists differs");
 
             if (!BudgetReadout.PostInstants(all, agent).SequenceEqual(scoped.PostInstants)) found.Add($"{name} post instants differ");
             if (!BudgetReadout.AcceptInstants(all, agent).SequenceEqual(scoped.AcceptInstants)) found.Add($"{name} accept instants differ");
@@ -243,9 +243,9 @@ public static class ReadScene
             var version = all.Count(e => e.AggregateId.Value == name);
             if (stream.StreamVersion.TryGetValue(out var v, out _) && v.Value != version) found.Add($"{name} stream version {v.Value} != {version}");
 
-            // Every post's index is the whole log's.
-            foreach (var post in scoped.Posts)
-                if (scoped.Verified.PositionOf(post.PostId) != whole.PositionOf(post.PostId)) found.Add($"{name} post {post.PostId} index differs");
+            // Every row the counted read holds has the whole log's index (the counted read holds no post of the caller beyond what it was made for, errata G94).
+            foreach (var row in scoped.Slice.Rows)
+                if (scoped.Verified.PositionOf(row.Event.Event.Id.Value) != whole.PositionOf(row.Event.Event.Id.Value)) found.Add($"{name} row {row.Event.Event.Id.Value} index differs");
         }
 
         return found;

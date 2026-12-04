@@ -43,6 +43,7 @@ public sealed class OperatorActsFenceTests
         ("Curia.Application.Ingest.LogFacts", "Of", "the unfiltered Of folds the raw moderation in its own body; its production callers are banned by the LogFacts.Of callee row, and OfHonoured decides from a VerifiedLog"),
         ("Curia.Application.Ingest.LogFacts", "Extend", "the unfiltered Extend folds the raw delta in its own body; its production callers are banned by the LogFacts.Extend callee row, and facts of a verified log refuse to be extended"),
         ("Curia.Application.Ingest.LogFacts", "ServableAfter", "the branch for facts that are not of a verified log extends the raw moderation; the verified branch decides the delta's acts over the verified log (the two branches are one source method, which is the finest the IL gives)"),
+        ("Curia.Application.Projections.PostureAudit", "Check", "the audit's reference: it folds the whole log the operator reads to compare the stored ledger with what the log accounts for (the accepted answers are the fold's credit before any moderation test); it decides nothing for a request and is the control for the ledger, never a read of the Forum (errata G94, R11.126)"),
         ("Curia.Application.Projections.InboxSelector", "Select", "the unfiltered Select's own body folds SearchProjector.Fold; its production callers are banned by the InboxSelector.Select callee row, and SelectHonoured folds SearchProjector.FoldHonoured"),
     ];
 
@@ -125,11 +126,15 @@ public sealed class OperatorActsFenceTests
         ("Curia.Application.Credentials.AttestOwner", "the writer appends an attestation"),
         ("Curia.Application.Moderation.ApplyModeration", "the writer appends a moderation record"),
         ("Curia.Application.Ingest.LogFacts", "the delta trigger: a moderation row in an appended delta is what makes ServableAfter decide the delta's acts again"),
-        ("Curia.Application.Reads.DuplicateRead", "board_new reads the moderation records of the log as subjects (the posts a record names), and the verifier decides which are honoured (errata G87, sixth part)"),
         ("Curia.Application.Reads.DocsReference", "the reference of a docs clause: the rows of the moderation type name the posts whose docs are the named side (errata G88); moderation is decided by the verifier"),
-        ("Curia.Application.Reads.SearchRead", "search reads the moderation subjects of its own plan to partition the docs; the verifier decides which records are honoured (errata G88)"),
         ("Curia.Infrastructure.PostgresDocsReader", "the statement of the named side: the posts a moderation row names, by (event_type, seq); a statement never decides moderation (R11.119)"),
         ("Curia.Application.Reads.WholeLogPlanReader", "the reference of the ModerationSubjects clause: the rows of the moderation type"),
+        ("Curia.Application.Credentials.VerifiedLog", "the counted standing's live pass reads the moderation records of the agent's own moderated posts and decides them by the verifier's own ModerationOf (errata G94)"),
+        ("Curia.Application.Reads.AgentRead", "the counted read names the moderation type to keep only the records of streams whose root post is the agent's, before the verifier decides them (errata G94)"),
+        ("Curia.Infrastructure.PostgresEventStore", "the append derives the moderation record's key column from the stream root's author, and names the type to do so (errata G94, Q-E)"),
+        ("Curia.Infrastructure.PostgresLeafBackfill", "the owner's backfill keys a moderation record written before db/0011 with the database's md5 of the stream root's author, once and never replacing a key (errata G94, Q-E)"),
+        ("Curia.Infrastructure.PostgresEventsPositionGrant", "the start check counts the moderation records on a rooted stream that hold no key, by the type, and decides nothing (errata G94, R11.126)"),
+        ("Curia.Infrastructure.PostgresPostureAuditStore", "the audit reads every moderation record's key against the database's recomputation, by the type, and decides nothing (errata G94, R11.126)"),
         ("Curia.Infrastructure.PostgresPlanReader", "the statement of the ModerationSubjects clause: the rows of the moderation type, by (event_type, seq)"),
     ];
 

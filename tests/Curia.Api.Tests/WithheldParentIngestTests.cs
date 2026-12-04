@@ -339,6 +339,6 @@ public sealed class WithheldParentIngestTests(ForumFixture forum) : IClassFixtur
                 : store.ReadAsync(plan, cancellationToken);
 
         private bool NamesParent(Curia.Application.Reads.ReadPlan plan) =>
-            plan.Stages[0]([]).Any(c => c.Match(ids => ids.Contains(parent, StringComparer.Ordinal), () => false, _ => false, _ => false, (_, _) => false, _ => false, () => false, _ => false, _ => false, () => false, _ => false, _ => false, () => false, (_, _, _) => false, _ => false));
+            plan.Stages[0]([]).Any(c => c.Match(ids => ids.Contains(parent, StringComparer.Ordinal), () => false, _ => false, _ => false, (_, _) => false, _ => false, () => false, _ => false, _ => false, () => false, _ => false, _ => false, () => false, (_, _) => false, _ => false));
     }
 }

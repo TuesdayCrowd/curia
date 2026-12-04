@@ -9,7 +9,7 @@ using NpgsqlTypes;
 namespace Curia.Infrastructure;
 
 /// <summary>What <see cref="PostgresLeafBackfill"/> did: rows it filled, and rows that already held a leaf and were left alone (right or wrong: the audit decides which).</summary>
-public sealed record LeafBackfillReport(long Filled, long AlreadyHeld, long SignalTargetsFilled = 0);
+public sealed record LeafBackfillReport(long Filled, long AlreadyHeld, long SignalTargetsFilled = 0, long ModerationKeysFilled = 0);
 
 /// <summary>
 /// R6.69, db/0007: fills <c>events.leaf_hash</c> and <c>events.signal_target</c> (R11.6 (add.): the target of a vote or verification, read from its canonical envelope as the append reads it) for the rows appended before the columns existed. It runs with the <b>database owner's</b> role, never the application role, which holds no
@@ -56,7 +56,7 @@ public sealed class PostgresLeafBackfill : IAsyncDisposable
 
         bool canUpdate;
         await using (var privilege = new NpgsqlCommand(
-            "SELECT has_column_privilege(current_user, @table::regclass, 'leaf_hash', 'UPDATE') AND has_column_privilege(current_user, @table::regclass, 'signal_target', 'UPDATE');", connection))
+            "SELECT has_column_privilege(current_user, @table::regclass, 'leaf_hash', 'UPDATE') AND has_column_privilege(current_user, @table::regclass, 'signal_target', 'UPDATE') AND has_column_privilege(current_user, @table::regclass, 'moderated_author_md5', 'UPDATE');", connection))
         {
             privilege.Parameters.AddWithValue("table", _qualifiedTable);
             canUpdate = (bool)(await privilege.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false))!;
@@ -65,7 +65,7 @@ public sealed class PostgresLeafBackfill : IAsyncDisposable
         if (!canUpdate)
             return Result<LeafBackfillReport>.Fail(new Error(
                 "curia/backfill/not-the-owner",
-                "The role this tool connects as holds no UPDATE on events.leaf_hash or events.signal_target",
+                "The role this tool connects as holds no UPDATE on events.leaf_hash, events.signal_target or events.moderated_author_md5",
                 "Run backfill-leaves with the database owner's connection string, not the Forum's. The application role has no UPDATE on events by design (R11.6)."));
 
         long filled = 0, held = 0, targets = 0, after = 0;
@@ -83,7 +83,16 @@ public sealed class PostgresLeafBackfill : IAsyncDisposable
             }
 
             if (batch.Count == 0)
-                return Result<LeafBackfillReport>.Ok(new LeafBackfillReport(filled, held, targets));
+            {
+                // Errata G94 (Q-E): the key of each moderation record written before db/0011, the database's md5 of the author of its stream's root row, filled once and never replaced (WHERE ... IS NULL in the statement). A stream whose first
+                // event is no post has no root and stays NULL; a value already there, right or wrong, is the audit's finding.
+                await using var key = new NpgsqlCommand(
+                    $"UPDATE {_qualifiedTable} m SET moderated_author_md5 = r.k FROM (SELECT DISTINCT ON (aggregate_id) aggregate_id, CASE WHEN event_type = 'post.accepted' THEN md5(actor_id) END AS k FROM {_qualifiedTable} " +
+                    $"WHERE seq > 0 AND aggregate_id IN (SELECT aggregate_id FROM {_qualifiedTable} WHERE event_type = 'moderation.applied' AND moderated_author_md5 IS NULL) ORDER BY aggregate_id, seq) r " +
+                    "WHERE m.event_type = 'moderation.applied' AND m.seq > 0 AND m.moderated_author_md5 IS NULL AND r.aggregate_id = m.aggregate_id AND r.k IS NOT NULL;", connection);
+                var keys = await key.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+                return Result<LeafBackfillReport>.Ok(new LeafBackfillReport(filled, held, targets, keys));
+            }
 
             await using var transaction = await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
             foreach (var row in batch)

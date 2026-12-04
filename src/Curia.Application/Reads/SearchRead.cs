@@ -132,7 +132,7 @@ public sealed class SearchRead
     /// </summary>
     internal static bool BoardBearsServed(LogSlice slice, string board, Func<string, bool> servable)
     {
-        if (!slice.Scope.CoversBoardDiscussion(board) || !slice.Scope.CoversModerationSubjects)
+        if (!slice.Scope.CoversBoardDiscussion(board))
             throw new OutOfScopeException("the discussion posts of the board named");
 
         return PostsOf(slice.Rows).Any(p =>
@@ -198,7 +198,7 @@ public sealed class SearchRead
     private List<ReadClause> First(StageView view)
     {
         var q = _prepared.Query;
-        var clauses = new List<ReadClause> { ReadClause.Keys(), ReadClause.Heads(), ReadClause.ModerationSubjects() };
+        var clauses = new List<ReadClause> { ReadClause.Keys(), ReadClause.Heads() };
         var bound = q.Cursor?.CorpusBound;
         var filter = FilterOf();
 
@@ -254,12 +254,14 @@ public sealed class SearchRead
     {
         var partial = view.Partial;
         var docs = CandidateDocs(partial).ToArray();
-        var subjects = partial.Rows.Where(r => r.Event.Event.Type.Value == FlagProjector.ModerationAppliedType).Select(r => r.Event.AggregateId.Value).ToArray();
+
+        // The named side of every docs clause the plan ran: the docs a moderation record or a twin names. Their own streams are what decides each (amendment 3, SB3); nothing is read for a post no clause named.
+        var named = new[] { _keyword, _vector, _authorProbe }.Where(c => c is not null).SelectMany(c => partial.DocsOf(c!).Named).Select(d => d.Doc.PostId);
 
         return
         [
-            // The moderation streams of every post a record names: what decides the named side.
-            ReadClause.Aggregates(subjects),
+            // The moderation streams of the named docs: what decides the named side.
+            ReadClause.Aggregates(named),
 
             // The lifecycle (and so the standing and the dispute mark) of every candidate's author.
             ReadClause.Aggregates(docs.Select(d => d.Author)),
@@ -268,8 +270,8 @@ public sealed class SearchRead
             ReadClause.SignalsOn(docs.Select(d => d.Digest)),
 
             // R9.55, R9.58: a board is judged by the board the stored payload names, as the list of boards and the per-board listing judge it (a payload that differs from its canonical form is read as it is stored: LOB45),
-            // so the probe is the first served discussion post of that payload board outside the moderated posts (the clause of board_new), and the posts a record names are in the rows of their own streams, above.
-            .. _boardWire is null ? Array.Empty<ReadClause>() : [ReadClause.BoardDiscussionOutside(_boardWire, subjects.Distinct(StringComparer.Ordinal).ToArray(), 1)],
+            // so the probe is the first served discussion post of that payload board that no record names (the clause of board_new), and, only when the board holds none, the streams of its discussion posts, every one of which a record names.
+            .. _boardWire is null ? Array.Empty<ReadClause>() : [ReadClause.BoardDiscussionOutside(_boardWire, 1), ReadClause.BoardDiscussionStreams(_boardWire)],
         ];
     }
 
@@ -281,10 +283,11 @@ public sealed class SearchRead
     /// <summary>The third stage of a ranked read: the signals' authors, whose standing and dispute mark ranking asks (a disputed signal carries no weight). Shared by search and the inbox.</summary>
     internal static IReadOnlyList<ReadClause> SignalAuthors(StageView view)
     {
-        var signalAuthors = PostsOf(view.Rows)
+        // The signals' own streams too (amendment 3, F4): a withheld vote or verification carries no weight, and whether it is withheld is decided from its stream, not from a list of every record in the log.
+        var signals = PostsOf(view.Rows)
             .Where(p => PostKinds.TryParse(p.Kind, out var kind) && PostKinds.RequiresTarget(kind))
-            .Select(p => p.Author);
-        return [ReadClause.Aggregates(signalAuthors)];
+            .ToArray();
+        return [ReadClause.Aggregates(signals.Select(p => p.Author).Concat(signals.Select(p => p.PostId)))];
     }
 
     internal static bool IsKind(PostView post, PostKind kind) => PostKinds.TryParse(post.Kind, out var parsed) && parsed == kind;
@@ -323,17 +326,23 @@ public sealed class SearchRead
         return ServedPageRead.Third(rows, streamed, mayServe, p => members.Contains(p.PostId) || answerQuestions.Contains(p.PostId) || (p.Parent is not null && pageQuestions.Contains(p.Parent)));
     }
 
-    /// <summary>R10.36's serving filter by post id, decided by the partition: a post no moderation record names is served, and a named one as the verifier says.</summary>
-    internal static Func<string, bool> ServableOf(VerifiedLog verified, HashSet<string> subjects) =>
-        postId => !subjects.Contains(postId) || verified.ModerationOf(postId) is not { } state || state.MayServe;
+    /// <summary>
+    /// R10.36's serving filter by post id, decided by the guarded rule (amendment 3, SB3): a post whose stream the plan read is served as <see cref="VerifiedLog.ModerationOf"/> says (an unmoderated post's stream holds no record);
+    /// a post a clause <b>guarantees</b> no record names (the unnamed side of a docs clause, the post a board probe found) is served; <b>a post asked about that neither holds is a fault of the Forum</b>
+    /// (<see cref="OutOfScopeException"/>, a 500), never "served": the rule no longer rests on a list of every record in the log.
+    /// </summary>
+    internal static Func<string, bool> ServableOf(VerifiedLog verified, LogSlice slice)
+    {
+        ArgumentNullException.ThrowIfNull(verified);
+        ArgumentNullException.ThrowIfNull(slice);
 
-    /// <summary>The aggregate ids of the moderation records among <paramref name="events"/>: the posts a record names, honoured or not (the second stage of the plans that read them).</summary>
-    internal static IEnumerable<string> SubjectsOfEvents(IEnumerable<AppendedEvent> events) =>
-        events.Where(r => r.Event.Type.Value == FlagProjector.ModerationAppliedType).Select(r => r.AggregateId.Value);
-
-    /// <summary>The aggregate ids of the moderation records among <paramref name="rows"/>: the posts a record names, honoured or not.</summary>
-    internal static HashSet<string> SubjectsOf(IEnumerable<PositionedEvent> rows) =>
-        new(rows.Where(r => r.Event.Event.Type.Value == FlagProjector.ModerationAppliedType).Select(r => r.Event.AggregateId.Value), StringComparer.Ordinal);
+        return postId =>
+        {
+            if (slice.Scope.CoversAggregate(postId)) return verified.ModerationOf(postId) is not { } state || state.MayServe;
+            if (slice.IsServedByConstruction(postId)) return true;
+            throw new OutOfScopeException("the moderation status of a post the plan did not read");
+        };
+    }
 
     private sealed record Ranking(
         Result<SearchPage> Page,
@@ -358,8 +367,7 @@ public sealed class SearchRead
     internal static RankContext ContextOf(LifecycleVerifier verifier, LogSlice partial)
     {
         var verified = verifier.OfSlice(partial);
-        var subjects = SubjectsOf(partial.Rows);
-        var servable = ServableOf(verified, subjects);
+        var servable = ServableOf(verified, partial);
         var bySeq = partial.Rows.ToDictionary(r => r.Event.Seq.Value, r => r.Event);
 
         var posts = PostsOf(partial.Rows).Where(p => partial.Scope.CoversAggregate(p.Author)).ToImmutableArray();
@@ -438,8 +446,7 @@ public sealed class SearchRead
     internal static RenderContext RenderContextOf(LifecycleVerifier verifier, LogSlice slice, ImmutableHashSet<string> pageIds)
     {
         var verified = verifier.OfSlice(slice);
-        var subjects = SubjectsOf(slice.Rows);
-        var servable = ServableOf(verified, subjects);
+        var servable = ServableOf(verified, slice);
 
         var covered = PostsOf(slice.Rows).Where(p => slice.Scope.CoversAggregate(p.PostId) && slice.Scope.CoversAggregate(p.Author)).ToImmutableArray();
         var posts = PostsOf(slice.Rows);
