@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using Curia.Application.Retrieval;
 using Curia.Domain;
 
 namespace Curia.Application.Reads;
@@ -99,6 +100,20 @@ public abstract class ReadClause
     /// author, and which posts a vector neighbour's digest names, in the same snapshot as the event rows.
     /// </summary>
     public static ReadClause IndexedDocs(DocsRequest request) => new DocsClause(request);
+
+    /// <summary>
+    /// The list of boards (errata G87, seventh part, R9.83, R11.122): the unnamed discussion docs of each board counted (posts, distinct authors, the latest instant) and every named one whole, in the plan's own transaction and under the
+    /// plan's bound. <paramref name="board"/> restricts it to one board, exactly as written. The partition is the docs clauses' (a statement never decides moderation, R11.119).
+    /// </summary>
+    public static ReadClause BoardTally(SearchIndexRules rules, string? board) =>
+        new DocsClause(new DocsRequest(new DocFilter(board, [], [], null), null, Ranked: false, Digests: null, Bound: null, PlainLimit: null, rules, new BoardTallyRequest()));
+
+    /// <summary>
+    /// The inbox's questions (errata G87, seventh part, R9.84, R11.122): the docs of kind <c>question</c> under <paramref name="board"/> and <paramref name="tagKeys"/> that no acceptance resolves, counted as the reader's own, the ones it answered and
+    /// the open ones, with the first <paramref name="limit"/> open ones after <paramref name="after"/> (unnamed) and every named one. See <see cref="InboxTallyRequest"/>.
+    /// </summary>
+    public static ReadClause InboxDocs(SearchIndexRules rules, string? board, ImmutableArray<string> tagKeys, string reader, ImmutableArray<string> answered, long after, int limit) =>
+        new DocsClause(new DocsRequest(new DocFilter(board, [], tagKeys, null), null, Ranked: false, Digests: null, Bound: null, PlainLimit: null, rules, new InboxTallyRequest(reader, answered, after, limit)));
 
     /// <summary>The request of a docs clause (<see cref="ScoredDocs"/>, <see cref="IndexedDocs"/>), or null for any other clause.</summary>
     public DocsRequest? AsDocs() => Match<DocsRequest?>(_ => null, () => null, _ => null, _ => null, (_, _) => null, _ => null, () => null, _ => null, _ => null, () => null, _ => null, () => null, (_, _, _) => null, request => request);
@@ -259,11 +274,27 @@ public sealed class ReadPlan
     private readonly ImmutableArray<Func<IReadOnlyList<AppendedEvent>, IReadOnlyList<ReadClause>>> _stages;
     private readonly ImmutableArray<Func<StageView, IReadOnlyList<ReadClause>>> _viewStages;
 
-    private ReadPlan(ImmutableArray<Func<IReadOnlyList<AppendedEvent>, IReadOnlyList<ReadClause>>> stages, Func<LogSlice, IReadOnlyList<string>>? rendered = null, ImmutableArray<Func<StageView, IReadOnlyList<ReadClause>>> viewStages = default)
+    private ReadPlan(ImmutableArray<Func<IReadOnlyList<AppendedEvent>, IReadOnlyList<ReadClause>>> stages, Func<LogSlice, IReadOnlyList<string>>? rendered = null, ImmutableArray<Func<StageView, IReadOnlyList<ReadClause>>> viewStages = default, long? bound = null)
     {
         _stages = stages;
         _viewStages = viewStages;
         ActaRendered = rendered;
+        Bound = bound;
+    }
+
+    /// <summary>
+    /// The greatest <c>seq</c> this plan reads (errata G87, seventh part, R11.122), or null for the log as it stands: every clause answers over the rows with <c>seq</c> at most the bound, and the slice's high-water mark is
+    /// the lesser of the snapshot's and the bound. The list of boards pages over the log as of its cursor's bound, moderation and key lifecycle included, so a withhold appended after the first page does not reach the second.
+    /// </summary>
+    public long? Bound { get; }
+
+    /// <summary>
+    /// This plan, reading the log as of <paramref name="bound"/> (<see cref="Bound"/>). A plan that asks for the Acta or has view stages is refused: its rows' indices and proofs are of the whole log.
+    /// </summary>
+    public ReadPlan AsOf(long bound)
+    {
+        if (WantsActa || !ViewStages.IsEmpty) throw new InvalidOperationException("A plan that asks for the Acta or has view stages reads the log as it stands: AsOf is for the plans of the class C list.");
+        return new(_stages, null, _viewStages, bound);
     }
 
     /// <summary>
@@ -282,6 +313,7 @@ public sealed class ReadPlan
     public ReadPlan WithActa(Func<LogSlice, IReadOnlyList<string>> rendered)
     {
         ArgumentNullException.ThrowIfNull(rendered);
+        if (Bound is not null) throw new InvalidOperationException("A plan read as of a bound asks for no Acta.");
         return new(_stages, rendered, _viewStages);
     }
 

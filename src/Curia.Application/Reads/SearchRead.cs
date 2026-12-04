@@ -124,12 +124,18 @@ public sealed class SearchRead
     /// Whether a served discussion post is on the board the stored payloads name: the first one outside the moderated posts (the clause's rows) or one a record names that the verifier still serves (the rows of that post's
     /// own stream). A read that did not ask for the board's posts or the subjects throws <see cref="OutOfScopeException"/>.
     /// </summary>
-    private bool BoardBears(string board, Func<string, bool> servable)
+    private bool BoardBears(string board, Func<string, bool> servable) => BoardBearsServed(Slice, board, servable);
+
+    /// <summary>
+    /// Whether a served discussion post is on <paramref name="board"/> as the stored payloads name it, in <paramref name="slice"/>: the first one outside the moderated posts (the clause's rows) or one a record names that the
+    /// verifier still serves (the rows of that post's own stream). One definition for search's <c>unmatched_filters</c> and the inbox's. A read that did not ask for the board's posts or the subjects throws <see cref="OutOfScopeException"/>.
+    /// </summary>
+    internal static bool BoardBearsServed(LogSlice slice, string board, Func<string, bool> servable)
     {
-        if (!Slice.Scope.CoversBoardDiscussion(board) || !Slice.Scope.CoversModerationSubjects)
+        if (!slice.Scope.CoversBoardDiscussion(board) || !slice.Scope.CoversModerationSubjects)
             throw new OutOfScopeException("the discussion posts of the board named");
 
-        return PostsOf(Slice.Rows).Any(p =>
+        return PostsOf(slice.Rows).Any(p =>
             string.Equals(p.Board, board, StringComparison.Ordinal) && PostKinds.TryParse(p.Kind, out var kind) && PostKinds.IsDiscussion(kind) && servable(p.PostId));
     }
 
@@ -267,19 +273,21 @@ public sealed class SearchRead
         ];
     }
 
-    private static ImmutableArray<PostView> PostsOf(IEnumerable<PositionedEvent> rows) =>
+    internal static ImmutableArray<PostView> PostsOf(IEnumerable<PositionedEvent> rows) =>
         PostProjector.Fold([.. rows.Select(r => r.Event).Where(r => r.Event.Type.Value == PostProjector.PostAcceptedType)]);
 
-    private IReadOnlyList<ReadClause> Third(StageView view)
+    private IReadOnlyList<ReadClause> Third(StageView view) => SignalAuthors(view);
+
+    /// <summary>The third stage of a ranked read: the signals' authors, whose standing and dispute mark ranking asks (a disputed signal carries no weight). Shared by search and the inbox.</summary>
+    internal static IReadOnlyList<ReadClause> SignalAuthors(StageView view)
     {
-        // The signals' authors: ranking asks their standing and their dispute mark (a disputed signal carries no weight).
         var signalAuthors = PostsOf(view.Rows)
             .Where(p => PostKinds.TryParse(p.Kind, out var kind) && PostKinds.RequiresTarget(kind))
             .Select(p => p.Author);
         return [ReadClause.Aggregates(signalAuthors)];
     }
 
-    private static bool IsKind(PostView post, PostKind kind) => PostKinds.TryParse(post.Kind, out var parsed) && parsed == kind;
+    internal static bool IsKind(PostView post, PostKind kind) => PostKinds.TryParse(post.Kind, out var parsed) && parsed == kind;
 
     private IReadOnlyList<ReadClause> Fourth(StageView view, HashSet<string> streamed)
     {
@@ -293,11 +301,17 @@ public sealed class SearchRead
         return ServedPageRead.Second([.. view.Rows.Select(r => r.Event)], streamed, p => hits.Contains(p.PostId));
     }
 
-    private IReadOnlyList<ReadClause> Fifth(StageView view, HashSet<string> streamed, HashSet<string> mayServe)
+    private IReadOnlyList<ReadClause> Fifth(StageView view, HashSet<string> streamed, HashSet<string> mayServe) => RenderThird(view, streamed, mayServe, _pageIds);
+
+    /// <summary>
+    /// The third stage of a page's render (stage 5 of the search plan): what the page's hits are rendered from, and nothing more: the hits themselves, the correction chain each belongs to, and the answers of the questions among
+    /// them. Shared by search and the inbox (errata G87, seventh part).
+    /// </summary>
+    internal static IReadOnlyList<ReadClause> RenderThird(StageView view, HashSet<string> streamed, HashSet<string> mayServe, ImmutableHashSet<string> pageIds)
     {
         var rows = view.Rows.Select(r => r.Event).ToArray();
         var posts = PostsOf(view.Rows);
-        var onPage = posts.Where(p => _pageIds.Contains(p.PostId)).ToArray();
+        var onPage = posts.Where(p => pageIds.Contains(p.PostId)).ToArray();
         var pageAuthors = onPage.Select(p => p.Author).ToHashSet(StringComparer.Ordinal);
         var pageQuestions = onPage.Where(p => IsKind(p, PostKind.Question)).Select(p => p.PostId).ToHashSet(StringComparer.Ordinal);
 
@@ -322,10 +336,16 @@ public sealed class SearchRead
         return ServedPageRead.Third(rows, streamed, mayServe, p => members.Contains(p.PostId) || answerQuestions.Contains(p.PostId) || (p.Parent is not null && pageQuestions.Contains(p.Parent)), readAnswerAuthors: false);
     }
 
-    private static Func<string, bool> ServableOf(VerifiedLog verified, HashSet<string> subjects) =>
+    /// <summary>R10.36's serving filter by post id, decided by the partition: a post no moderation record names is served, and a named one as the verifier says.</summary>
+    internal static Func<string, bool> ServableOf(VerifiedLog verified, HashSet<string> subjects) =>
         postId => !subjects.Contains(postId) || verified.ModerationOf(postId) is not { } state || state.MayServe;
 
-    private static HashSet<string> SubjectsOf(IEnumerable<PositionedEvent> rows) =>
+    /// <summary>The aggregate ids of the moderation records among <paramref name="events"/>: the posts a record names, honoured or not (the second stage of the plans that read them).</summary>
+    internal static IEnumerable<string> SubjectsOfEvents(IEnumerable<AppendedEvent> events) =>
+        events.Where(r => r.Event.Type.Value == FlagProjector.ModerationAppliedType).Select(r => r.AggregateId.Value);
+
+    /// <summary>The aggregate ids of the moderation records among <paramref name="rows"/>: the posts a record names, honoured or not.</summary>
+    internal static HashSet<string> SubjectsOf(IEnumerable<PositionedEvent> rows) =>
         new(rows.Where(r => r.Event.Event.Type.Value == FlagProjector.ModerationAppliedType).Select(r => r.Event.AggregateId.Value), StringComparer.Ordinal);
 
     private sealed record Ranking(
@@ -335,15 +355,26 @@ public sealed class SearchRead
         DisputedPosts Disputed,
         Func<string, bool> Servable);
 
-    /// <summary>Ranks over what the first three stages read: the candidates of each channel and the folds of the same snapshot.</summary>
-    private Ranking Rank(LogSlice partial)
+    /// <summary>What ranking (and a page's render) is decided from, over the rows the first three stages read: one verifier, the serving filter by partition, and the folds of the standing, the dispute mark and the verification levels.</summary>
+    internal sealed record RankContext(
+        VerifiedLog Verified,
+        Func<string, bool> Servable,
+        ImmutableDictionary<string, AgentStanding> Standings,
+        DisputedPosts Disputed,
+        VerificationFold Verification,
+        IReadOnlyDictionary<long, AppendedEvent> BySeq);
+
+    /// <summary>
+    /// The folds the ranking context runs over every post the read holds whose author's stream it read: the candidates and the signals, never a post a probe alone named. The one definition: search ranks with it and the inbox
+    /// renders its page with it (errata G87, seventh part), so a hit's level, standing and dispute mark are the same function of the same rows on both routes.
+    /// </summary>
+    internal static RankContext ContextOf(LifecycleVerifier verifier, LogSlice partial)
     {
-        var verified = _verifier.OfSlice(partial);
+        var verified = verifier.OfSlice(partial);
         var subjects = SubjectsOf(partial.Rows);
         var servable = ServableOf(verified, subjects);
         var bySeq = partial.Rows.ToDictionary(r => r.Event.Seq.Value, r => r.Event);
 
-        // The folds of the ranking context run over every post the read holds whose author's stream it read: the candidates and the signals, never a post a probe alone named.
         var posts = PostsOf(partial.Rows).Where(p => partial.Scope.CoversAggregate(p.Author)).ToImmutableArray();
         var standings = ImmutableDictionary.CreateBuilder<string, AgentStanding>(StringComparer.Ordinal);
         foreach (var author in posts.Select(p => p.Author).Distinct(StringComparer.Ordinal))
@@ -353,6 +384,18 @@ public sealed class SearchRead
         var built = standings.ToImmutable();
         var disputed = DisputedPosts.Fold(verified, posts);
         var verification = VerificationProjector.Fold(posts, built, servable, disputed);
+        return new RankContext(verified, servable, built, disputed, verification, bySeq);
+    }
+
+    /// <summary>Ranks over what the first three stages read: the candidates of each channel and the folds of the same snapshot.</summary>
+    private Ranking Rank(LogSlice partial)
+    {
+        var context = ContextOf(_verifier, partial);
+        var servable = context.Servable;
+        var bySeq = context.BySeq;
+        var built = context.Standings;
+        var disputed = context.Disputed;
+        var verification = context.Verification;
 
         SearchablePost Searchable(DocRow doc)
         {
@@ -397,25 +440,46 @@ public sealed class SearchRead
         return new Ranking(page, built, verification, disputed, servable);
     }
 
+    /// <summary>What a page's hits are rendered from, over the rows the whole plan read (errata G87, seventh part: search and the inbox).</summary>
+    internal sealed record RenderContext(
+        VerifiedLog Verified, Func<string, bool> Servable, ImmutableArray<PostView> Posts, CorrectionIndex Corrections, AcceptedAnswerIndex Accepted, PageActa? Acta);
+
+    /// <summary>
+    /// Builds what a hit is rendered from: the render folds run over the posts whose own stream and author's stream were read, the page's and what they name; a candidate no hit needs is not among them. A page post
+    /// the plan did not read the stream or the author of throws <see cref="OutOfScopeException"/>.
+    /// </summary>
+    internal static RenderContext RenderContextOf(LifecycleVerifier verifier, LogSlice slice, ImmutableHashSet<string> pageIds)
+    {
+        var verified = verifier.OfSlice(slice);
+        var subjects = SubjectsOf(slice.Rows);
+        var servable = ServableOf(verified, subjects);
+
+        var covered = PostsOf(slice.Rows).Where(p => slice.Scope.CoversAggregate(p.PostId) && slice.Scope.CoversAggregate(p.Author)).ToImmutableArray();
+        var posts = PostsOf(slice.Rows);
+        foreach (var id in pageIds)
+            if (!covered.Any(p => string.Equals(p.PostId, id, StringComparison.Ordinal)))
+                throw new OutOfScopeException("the stream or the author of a post the page serves");
+
+        return new RenderContext(
+            verified,
+            servable,
+            posts,
+            CorrectionIndex.Fold(covered, servable),
+            AcceptedAnswerIndex.Fold([.. slice.Rows.Select(r => r.Event)], covered, servable),
+            PageActa.Of(slice));
+    }
+
     /// <summary>Builds what a hit is rendered from, over the rows the whole plan read.</summary>
     private void Finish(LogSlice slice)
     {
         _slice = slice;
-        _verified = _verifier.OfSlice(slice);
-        var ranking = _ranking ?? throw new InvalidOperationException("The ranking stage did not run.");
-        var subjects = SubjectsOf(slice.Rows);
-        _servable = ServableOf(_verified, subjects);
-
-        // The render folds run over the posts whose own stream and author's stream were read, the page's and what they name; a candidate no hit needs is not among them.
-        var covered = PostsOf(slice.Rows).Where(p => slice.Scope.CoversAggregate(p.PostId) && slice.Scope.CoversAggregate(p.Author)).ToImmutableArray();
-        _posts = PostsOf(slice.Rows);
-        foreach (var id in _pageIds)
-            if (!covered.Any(p => string.Equals(p.PostId, id, StringComparison.Ordinal)))
-                throw new OutOfScopeException("the stream or the author of a post the page serves");
-
-        _corrections = CorrectionIndex.Fold(covered, _servable);
-        _accepted = AcceptedAnswerIndex.Fold([.. slice.Rows.Select(r => r.Event)], covered, _servable);
-        _acta = PageActa.Of(slice);
-        _ = ranking;
+        _ = _ranking ?? throw new InvalidOperationException("The ranking stage did not run.");
+        var context = RenderContextOf(_verifier, slice, _pageIds);
+        _verified = context.Verified;
+        _servable = context.Servable;
+        _posts = context.Posts;
+        _corrections = context.Corrections;
+        _accepted = context.Accepted;
+        _acta = context.Acta;
     }
 }

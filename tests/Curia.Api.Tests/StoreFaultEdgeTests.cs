@@ -33,11 +33,7 @@ public sealed partial class StoreFaultEdgeTests(FaultableForumFixture forum) : I
     /// The routes that reach <c>ForumEndpoints.ReadEventsAsync</c>, one per call site (the line is where the call was on <c>main</c> at <c>fb04ea74</c>), with the
     /// exemplar variant that stands for the route. The scan fact holds the count of rows to the count of call sites.
     /// </summary>
-    private static readonly (int Line, string Route, string Variant)[] Sites =
-    [
-        (1971, "GET /v1/boards", "plain"),
-        (2427, "GET /v1/inbox", "plain"),
-    ];
+    private static readonly (int Line, string Route, string Variant)[] Sites = [];
 
     /// <summary>
     /// The routes that no longer call <c>ReadEventsAsync</c> (errata G87): a flag, the flag list and a key act decide from a read plan of the caller's own rows. They are swept all the same, with the same
@@ -58,6 +54,10 @@ public sealed partial class StoreFaultEdgeTests(FaultableForumFixture forum) : I
 
         // Errata G88 (an H7 row, FSSe1): search reads one plan of five stages and no whole log, so it left the table of whole-log call sites.
         ("GET /v1/search", "plain"),
+
+        // Errata G87, seventh part (an H7 row, FRL13): the list of boards and the inbox read plans (the index's docs and the rows they name), so they left the table of whole-log call sites.
+        ("GET /v1/boards", "plain"),
+        ("GET /v1/inbox", "plain"),
 
         // Errata G87, sixth part (an H7 row, FRS15): a submission reads plans only (its checks, its near-duplicate verdict and a refusal's thread), so it left the table of whole-log call sites.
         ("POST /v1/posts", "question"),

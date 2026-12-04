@@ -457,7 +457,7 @@ public sealed class BoardListEndToEndTests(PassThroughGateForumFixture forum) : 
         var composed = "lob45-" + suffix + "-caf" + char.ConvertFromUtf32(0xE9);
         var decomposed = "lob45-" + suffix + "-cafe" + char.ConvertFromUtf32(0x301);
         // The wire is signed over the composed spelling (the canonical form is NFC), and its envelope is then written with the decomposed one: the stored payload member is read from the envelope as it
-        // arrived, and the canonical form from the envelope as it canonicalizes, so the two differ in the one place R9.58's equivalence could fail. The seam does not verify, as a post stored before R8.85 was not.
+        // arrived, and the canonical form from the envelope as it canonicalizes, so the two differ in the one place R9.58's equivalence could fail. The seam does not verify, as a post stored before R6.55 (errata G16) read the envelope from the canonical form was not.
         var agent = ForumAgent.Create("https://agents.example/lob45-" + suffix, "lob");
         var wire = System.Text.Encoding.UTF8.GetString(agent.SignQuestion(composed, RevisionProbe.Unrelated(), "About " + RevisionProbe.Unrelated(), forum.Now));
         Assert.True(wire.Contains(composed, StringComparison.Ordinal), "NOT REACHED: the signed wire does not carry the composed spelling to replace");
@@ -477,7 +477,13 @@ public sealed class BoardListEndToEndTests(PassThroughGateForumFixture forum) : 
             var perBoard = (await PerBoardAsync(forum.Client, spelling, Ct)) is { Posts: > 0 };
             var searched = (await SearchAsync(forum.Client, "board=" + escaped, Ct)).Unmatched == "[]";
             var sql = (await SqlRowsAsync(forum, [spelling], Ct)).Sum(r => r.Posts);
-            expected.Add($"{label}: the list, the per-board listing and search agree");
+            // Errata G87, seventh part, non-property (h) (an H7 row, FRL24): the list counts a post by the board its index doc names, which is the canonical form, so for a payload that differs from its canonical form (a post stored
+            // before R6.55 (errata G16), or planted, which alpha carries no reader for; today's ADMIT cannot produce one, NAM8's K companion; ruled: accepted for alpha, 2026-11-29) it lists the composed spelling and says nothing of the decomposed one, where the per-board listing and search answer for the payload's. Reading the payload's board
+            // for every doc is a read of every payload (measured: 106 ms at 13,000 docs, against 5 ms for the instants alone); the exact read is a `db/` change (lead 6b-1) and is the owner's. This line states the divergence
+            // as it is. This test pins today's behaviour for a planted or pre-G16 row; fixing the list flips it on purpose. The whole-log reference listed the decomposed spelling and agreed with the other two.
+            expected.Add(label == "composed"
+                ? "composed: they disagree (list listed, per-board empty, search unmatched, SQL count 0)"
+                : "decomposed: they disagree (list not listed, per-board non-empty, search matched, SQL count 1)");
             actual.Add($"{label}: {(listed == perBoard && listed == searched ? "the list, the per-board listing and search agree" : $"they disagree (list {Truth(listed)}, per-board {(perBoard ? "non-empty" : "empty")}, search {(searched ? "matched" : "unmatched")}, SQL count {sql})")}");
         }
 

@@ -16,8 +16,9 @@ public readonly record struct PositionedEvent(long LogIndex, AppendedEvent Event
 /// </summary>
 public sealed class LogSlice
 {
-    public LogSlice(IReadOnlyList<PositionedEvent> rows, EventSequence highWater, ReadScope scope, LeafRead? leaves = null, IReadOnlyDictionary<ReadClause, DocsResult>? docs = null, ActaProofs? proofs = null, ActaReadReport? report = null)
+    public LogSlice(IReadOnlyList<PositionedEvent> rows, EventSequence highWater, ReadScope scope, LeafRead? leaves = null, IReadOnlyDictionary<ReadClause, DocsResult>? docs = null, ActaProofs? proofs = null, ActaReadReport? report = null, EventSequence? newest = null)
     {
+        Newest = newest ?? highWater;
         Proofs = proofs;
         Report = report ?? ActaReadReport.None;
         _docs = docs ?? new Dictionary<ReadClause, DocsResult>();
@@ -53,6 +54,12 @@ public sealed class LogSlice
 
     /// <summary>The greatest <c>seq</c> of the log in the snapshot (<see cref="EventSequence.Zero"/> for an empty log): what an append guard's <c>After</c> is when the decision was made on this read.</summary>
     public EventSequence HighWater { get; }
+
+    /// <summary>
+    /// The greatest <c>seq</c> of the log in the snapshot whatever the plan's bound (errata G87, seventh part, R11.122): equal to <see cref="HighWater"/> for a plan read as the log stands, and the snapshot's own end for a plan
+    /// read as of a bound, so that a cursor's bound the log has not reached is told from one it has.
+    /// </summary>
+    public EventSequence Newest { get; }
 
     /// <summary>What this slice was read for.</summary>
     public ReadScope Scope { get; }

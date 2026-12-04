@@ -2129,7 +2129,7 @@ public static class ForumEndpoints
     /// and the filter are <see cref="NamedFilters.ServedBoards"/>'s: one predicate with R9.55's.
     /// </summary>
     private static async Task<IResult> ListBoardsAsync(
-        HttpRequest http, IEventReader events, IPolicyDecisionPoint pdp, TimeProvider clock, CancellationToken cancellationToken)
+        HttpRequest http, IPositionedEventReader events, SearchIndexRules rules, IPolicyDecisionPoint pdp, TimeProvider clock, CancellationToken cancellationToken)
     {
         var allowed = await AnonymousReadAllowedAsync(pdp, clock, ResourceKind.Board, ActionKind.List, cancellationToken)
             .ConfigureAwait(false);
@@ -2149,19 +2149,16 @@ public static class ForumEndpoints
 
         var boardFilter = Nullable(http.Query["board"].ToString());
 
-        var log = await ReadEventsAsync(events, cancellationToken).ConfigureAwait(false);
-        var newest = log.Count == 0 ? 0L : log[^1].Seq.Value;
+        // Errata G87, seventh part (R9.83, R11.122): the boards are counted by the index and the moderation they name is read, in one plan and one snapshot, as of the cursor's bound (a first page reads the log as it stands and
+        // fixes the newest event it can see). A withhold appended after the first page does not reach the second.
+        var read = await BoardsRead.ReadAsync(events, VerifierOf(http), rules, cursor?.CorpusBound, boardFilter, cancellationToken).ConfigureAwait(false);
 
         // A bound the log has not reached was not minted by this route over this log.
-        if (cursor is not null && cursor.CorpusBound > newest)
+        if (cursor is not null && cursor.CorpusBound > read.Slice.Newest.Value)
             return Problem(StatusCodes.Status400BadRequest, BoardListCursor.MalformedError());
 
-        var bound = cursor?.CorpusBound ?? newest;
-        var corpus = bound == newest ? log : [.. log.Where(e => e.Seq.Value <= bound)];
-
-        var servable = Servable(VerifierOf(http).OfLog(corpus));
-        var served = NamedFilters.ServedBoards(PostProjector.Fold(corpus), servable);
-        var listed = boardFilter is null ? served : [.. served.Where(r => string.Equals(r.Board, boardFilter, StringComparison.Ordinal))];
+        var bound = cursor?.CorpusBound ?? read.HighWater;
+        var listed = read.Rows;
 
         var offset = cursor?.Offset ?? 0;
         var page = listed.Skip(offset).Take(limit).ToArray();
@@ -2889,7 +2886,8 @@ public static class ForumEndpoints
     /// </summary>
     private static async Task<IResult> InboxAsync(
         HttpRequest http,
-        IEventReader events,
+        IPositionedEventReader events,
+        SearchIndexRules rules,
         IPolicyDecisionPoint pdp,
         AccessTokenValidationContext authn,
         IDpopNonceStore nonces,
@@ -2911,12 +2909,12 @@ public static class ForumEndpoints
 
         var subject = authenticated!.Claims.Sub;
 
-        var log = await ReadEventsAsync(events, cancellationToken).ConfigureAwait(false);
         if (!PrincipalOf(subject).TryGetValue(out var reader, out var subjectError))
             return Problem(StatusCodes.Status403Forbidden, subjectError!);
 
-        var verified = VerifierOf(http).OfLog(log);
-        var posture = PostureQuery.Of(verified, reader!);
+        // Errata G87, seventh part (R5.28, R11.113): the reader's posture and the posts it answered are decided from the reader's own rows, read in one snapshot (class A); the selection is a plan of its own below.
+        var own = await AgentRead.ReadAsync(events, VerifierOf(http), reader!, AgentReadOptions.PostureAndFindings, cancellationToken).ConfigureAwait(false);
+        var posture = own.Posture;
 
         if (!posture.TryGetValue(out var facts, out var postureError))
             return Problem(StatusCodes.Status500InternalServerError, postureError!);
@@ -2951,52 +2949,35 @@ public static class ForumEndpoints
         if (!SearchCursor.Decode(http.Query["cursor"].ToString()).TryGetValue(out var cursor, out var cursorError))
             return Problem(StatusCodes.Status400BadRequest, cursorError!);
 
-        var inbox = InboxSelector.SelectHonoured(verified, reader!);
-
-        var query = new LexicalQuery(
-            Board: Nullable(http.Query["board"].ToString()),
-            Tags: TagFilter(http.Query["tags"].ToString()),
-            Cursor: cursor,
-            Limit: limit);
-
-        // The counts are scoped to the filters the agent actually asked for, which is the only
-        // scoping that makes them actionable: "nothing open here" has to mean *here*. Reusing
-        // LexicalSearch.Matches rather than re-testing the filters keeps one reading of "matching".
-        var matching = inbox.Matching.Where(p => LexicalSearch.Matches(p, query)).ToArray();
-        var mine = matching.Count(p => string.Equals(p.Author, subject, StringComparison.Ordinal));
-
-        // R9.39: the answered figure is counted, like `mine`, from the corpus the request's filters scope, and so does not
-        // depend on the page. It was once the remainder (matching - mine - hits), which says "answered" of questions never shown.
-        var answered = inbox.Answered.Count(p => LexicalSearch.Matches(p, query));
-
-        var hits = LexicalSearch.Search(inbox.Open, query);
-        var views = PostProjector.Fold(log);
-        var posts = views.ToDictionary(p => p.PostId, StringComparer.Ordinal);
-        var standings = verified.Standings();
-        var disputed = DisputedPosts.Fold(verified, views);
-        var servable = Servable(verified);
-        var verification = VerificationProjector.Fold(views, standings, servable, disputed);
-        var corrections = CorrectionIndex.Fold(views, servable);
-        var acta = ActaOf(log);
-        var accepted = AcceptedAnswerIndex.Fold(log, views, servable);
         if (!MarkingFrom(http).TryGetValue(out var marking, out var markingError))
             return Problem(StatusCodes.Status400BadRequest, markingError!);
+
+        // The posts this agent has already answered: the parents of its own answers, from its own read set (R10.101's exclusion; the base read every answer in the log by this author and this is the same set).
+        var answered = own.Posts
+            .Where(p => string.Equals(p.Author, subject, StringComparison.Ordinal) && string.Equals(p.Kind, PostKinds.Wire(PostKind.Answer), StringComparison.Ordinal) && p.Parent is not null)
+            .Select(p => p.Parent!);
+
+        // The counts are scoped to the filters the agent actually asked for, which is the only scoping that makes them actionable: "nothing open here" has to mean *here* (R9.39). The selection is one plan over the index
+        // and the event rows it names, in one snapshot (R9.84): the counts, the page, the moderation they name and what the page is rendered from.
+        var read = await InboxRead.ReadAsync(
+            events, VerifierOf(http), rules, reader!, answered, Nullable(http.Query["board"].ToString()), TagFilter(http.Query["tags"].ToString()), cursor, limit, cancellationToken).ConfigureAwait(false);
         var contract = ReaderContractUrl(http);
 
         var results = ImmutableArray.CreateBuilder<PostResponse>();
-        foreach (var hit in hits)
+        foreach (var hit in read.Hits)
         {
-            if (!posts.TryGetValue(hit.Post.PostId, out var view)) continue;
-            results.Add(ToResponse(view, standings, marking, contract, accepted, verification, disputed, corrections, acta));
+            // A hit the page was not read for is a fault of this read (OutOfScopeException, a 500), never a hit dropped.
+            var view = read.ViewOf(hit.Post.PostId);
+            results.Add(ToResponse(view, read.Standings, marking, contract, read.Accepted, read.Verification, read.Disputed, read.Corrections, read.Acta));
         }
 
         return Results.Ok(new InboxResponse(
             results.ToImmutable(),
-            LexicalSearch.NextCursor(hits, limit)?.Encode(),
-            matching.Length,
-            mine,
-            answered,
-            NamedFilters.Unmatched(views, servable, Nullable(http.Query["board"].ToString()), null)));
+            read.Next?.Encode(),
+            read.Matching,
+            read.Mine,
+            read.AnsweredCount,
+            read.Unmatched()));
     }
 
     /// <summary>
@@ -3073,31 +3054,6 @@ public static class ForumEndpoints
     private static bool Discussion(PostView p) =>
         PostKinds.TryParse(p.Kind, out var kind) && PostKinds.IsDiscussion(kind);
 
-    /// <summary>
-    /// R10.36's serving filter: whether a post may still be served, given §10.10's moderation
-    /// history.
-    ///
-    /// <para><b>A fold over the log, never a stored flag.</b> The same argument
-    /// <c>CredentialLifecycle.Project</c> makes about current state: there is nothing to go stale,
-    /// so a restore takes effect on the next read with no invalidation step for anyone to forget.
-    /// The history <i>is</i> the state.</para>
-    ///
-    /// <para>And the remedy is withholding, never deletion — <see cref="ModerationEffect"/> has no
-    /// <c>Delete</c> member and cannot acquire one without breaking §6, so a withheld post remains
-    /// in the log exactly as its author signed it and simply stops being served. That is what makes
-    /// the action reversible, and it is why R10.36 lets automated moderation quarantine but not
-    /// withhold.</para>
-    /// </summary>
-    private static Func<string, bool> Servable(VerifiedLog verified)
-    {
-        // The moderation of the operator acts the Forum honours (errata G70, R4.43, R10.60, R10.61), and no other.
-        var moderation = verified.Moderation();
-
-        // A post no moderation event names is servable. Absence is the projection's own answer for
-        // "nothing has been decided about this", which is the overwhelmingly common case.
-        return postId => !moderation.TryGetValue(postId, out var state) || state.MayServe;
-    }
-
     private static async Task<IResult?> AnonymousReadAllowedAsync(
         IPolicyDecisionPoint pdp,
         TimeProvider clock,
@@ -3137,41 +3093,6 @@ public static class ForumEndpoints
         revision: () => (ResourceKind.Revision, ActionKind.Create),
         vote: () => (ResourceKind.Vote, ActionKind.Cast),
         verification: () => (ResourceKind.Verification, ActionKind.Submit));
-
-    /// <summary>
-    /// The whole log, forward from the beginning, for the projections a request needs.
-    ///
-    /// <para>Read once per request and folded more than once, rather than scanned once per
-    /// projection: the post read model and the per-agent standing are two views of one stream, and
-    /// two scans could observe two different prefixes of it -- a post whose author's enrollment the
-    /// second scan had not yet seen. One scan makes that impossible without any coordination.</para>
-    ///
-    /// <para>A log that cannot be read is a fault of the Forum, never an empty log (R7.31, errata G52).
-    /// The empty fallback this replaced was called conservative for authorization (no events, no standing,
-    /// a denial), and it was not: it told a real agent a tier denial a missing log produced, and served
-    /// an empty board for a board it could not read. A failed read throws
-    /// <see cref="LogUnreadableException"/>, which the outermost middleware answers <c>503</c>
-    /// <c>curia/log/unreadable</c>; the real store throws it itself (R11.71), so this arm is for a reader
-    /// that reports a failure as a failed result.</para>
-    /// </summary>
-    private static async Task<IReadOnlyList<AppendedEvent>> ReadEventsAsync(
-        IEventReader events, CancellationToken cancellationToken)
-    {
-        var read = await events.ReadAllAsync(cancellationToken).ConfigureAwait(false);
-        if (!read.TryGetValue(out var all, out var error))
-            throw new LogUnreadableException(error!.Type);
-
-        return all!;
-    }
-
-    /// <summary>
-    /// The Acta, folded once per request for R6.18's per-item <c>log_index</c> and
-    /// <c>inclusion_proof</c>. A log that will not fold into a tree yields null fields rather
-    /// than a failed read -- the post is still the post -- and <c>/v1/log/*</c> is where that
-    /// failure is reported loudly, with its slug.
-    /// </summary>
-    private static ActaLog? ActaOf(IReadOnlyList<AppendedEvent> log) =>
-        ActaLog.Fold(log).Match<ActaLog?>(a => a, _ => null);
 
     /// <summary>
     /// Wraps a post in its provenance envelope and renders the marked form.
