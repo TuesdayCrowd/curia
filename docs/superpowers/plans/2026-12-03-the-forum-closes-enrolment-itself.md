@@ -135,3 +135,68 @@ New: `src/Curia.Api/EnrolmentSetting.cs`, `src/Curia.Api/EnrolmentGate.cs`, `tes
 Accepted, with two notes for Task 0 and Task 2:
 - **ENR4 as written cannot start.** The Forum's start reads the store (the start checks of G87 to G94), so a connection string to a dead host refuses the start before any request. ENR4's "no store read" half is to be held instead by a store decorator or the fault seam that counts reads (`EventStoreFault`, the `PlanHooks` counters) and asserts zero for a closed request; Task 0 names the seam.
 - **The mechanism moves from a startup filter to an endpoint marker read after routing** (the plan's own finding). Task 0 (3) must show it, and the plan's amendment 1 records it, before Task 3 is built on it.
+
+## Amendment 1 (2026-12-03, from Task 0)
+
+Task 0 (`task-0-report.md`, `raw/direct.tsv`, `raw/405/`) hit stop rule (b) and (e). Its Amendments A to F are ruled on below. Where this amendment and the plan differ, this amendment governs. Nothing here was run: it rules on measurements Task 0 made.
+
+**Rulings**
+
+1. **Amendment A accepted: gate the two acting endpoints only.** While closed, the gate refuses `POST /v1/agents` and `GET /v1/enroll/nonce` through the endpoint marker, in every spelling the router accepts. A wrong method stays the router's `405` in both states.
+   - Reason it is safe: a wrong method reaches the router's generic `405 HTTP Method Not Supported` endpoint, which Task 0 measured to have no handler, no marker, no body read, and no store, nonce, token or key read. R7.37 protects "no enrolment and no unauthenticated nonce write while closed". A request that cannot reach `EnrollAsync` or the nonce handler cannot breach that, so refusing it adds nothing.
+   - Every sibling form breaks something outside the plan's list. A method-less `Map` turns `POST text/plain` from 415 to 405 (`R11_33` red). `MapMethods` turns `FlagPrivacyGateTests` R10_60 and R10_62 and `ReadSetsTableTests.RC14` red, would make `Fuzz/SurfaceInventory.cs:93,107,132` drive a phantom `GET /v1/agents`, and cannot cover TRACE, FOO or PROPFIND.
+   - Difference from the edge: G86 closes every method because the edge sees paths, not endpoints. The Forum sees the endpoint, so it closes what acts. This is stated as a non-property.
+   - Stop rules (b) and (e) are discharged by dropping the sibling; no file outside the plan's list is edited.
+
+2. **R7.37 restated** (the "whatever the method" clause is removed).
+
+   **R7.37** While the Forum's enrolment is closed, the Forum SHALL answer every request that reaches the endpoint of `POST /v1/agents` or of `GET /v1/enroll/nonce`, in every spelling its router accepts, with a `403` problem document of type `curia/enrol/closed` whose `detail` is null. It SHALL decide that from the endpoint the router chose and from nothing the request carries, and SHALL NOT read the body, a header, a credential, the nonce store, the key store or the log first. A request with any other method on either path is the router's `405`, closed or open, and the closure does not alter it. Enrolment SHALL be closed unless the Forum was started with it open (R11.128). The reason: an edge that is absent, misconfigured or bypassed by a spelling it did not name leaves enrolment, the one unauthenticated source of log rows, open to anyone. A control the application holds itself does not depend on the proxy's recipe, and it holds on the endpoint, which has one identity however many spellings reach it.
+
+   "No detail" means `detail` is serialised as `null`, as `HostNotServed` and the router's `405` do (Task 0 item 4). ENR9 reads it so.
+
+3. **R11.128 unchanged.** Task 0 item 7 confirms the eager resolve at `Program.cs:417` refuses before a listener binds and before any store or key read. The refusal quotes no supplied value (`PublicOrigin` quotes its value under R11.109's own carve-out; that is not copied).
+
+4. **Middleware placement corrected (Amendment C).** The plan's "`UseBodyBound` stays before routing" is wrong: routing precedes every `app.Use`. Measured order: `HostNotServed` (startup filter, `Program.cs:382`), implicit routing, `UseStoreFaults` `:431`, `UseUnreadableRequests` `:432`, `UseBodyBound` `:433`, `UseUtf8JsonBodies` `:434`, endpoints `:435-437`.
+   - **The gate is registered after `UseBodyBound()` (`:433`) and before `UseUtf8JsonBodies()` (`:434`).**
+   - Measured by Task 0: before `:431` a 2,000,000-byte declared body gets `403`; after `:433` it gets `413` `curia/request/too-large`. With no gate, a declared 1,048,576 with no body waits 5.77 s for `408`; at the chosen position the closed route answers `403` in 0.07 s and reads no body.
+   - The gate sits inside the store-fault handler and status-code pages and writes its own body with `Problem(Type, Title, null)`. Non-property (h) (413 before 403) now holds as written.
+
+5. **Client path (Amendment B).** `ForumClient.EnrolOnceAsync` (`ForumClient.cs:72-77`) fetches the nonce first and marks a refusal `NothingSent = true`. `EnrolWording.cs:58` returns null for a `NothingSent` refusal that is not `404`, so the span placed at `:61` is never reached. Because the nonce fetch always precedes any send, every closed enrolment is refused there. Measured today: `error: "Enrolment is closed at this Forum" ((none)). Retrying will not change this.`, exit 4, no row, profile left created-not-enrolled.
+   - **Ruling:** test `refusal.Status == 403 && type == "curia/enrol/closed"` before the `NothingSent` branch at `:58`. The edge's closed type stays at its current line (seen only at the POST, which is not `NothingSent`). Exit stays 4.
+   - "Nothing was registered" is true; a repeat continues the profile, as `Continuing` says.
+   - ENRC1 is asserted for a `NothingSent` refusal. ENRC1b: a `NothingSent` 403 of another type, and the `404` row, are not worded as closure. Cold read (b) is given the nonce-fetch output.
+
+6. **Counts (Amendment D).** Enrolling Api test files: 107 of 321 (106 with a fixture); the plan's "about 247 of 271" is struck. Accepted spellings: 16 for `POST /v1/agents`, 22 for `GET /v1/enroll/nonce`; G86's 17 is 16 plus `#f`, which curl strips (a raw `#` is `404` on macOS Kestrel). ENR1's size floors are 16 and 22 from `raw/direct.tsv`; the oracle is still computed from the open Forum's own answers (the nonce route's is `200` with a `nonce` member).
+   - The 40 `: ForumFixture` subclasses and every `WithWebHostBuilder` host take the setting from the one `UseSetting` in `ConfigureWebHost`. The two non-fixture hosts (`HostingGuardTests.cs:296-306`, `JsonReaderFenceTests.cs:375-378`) enrol nothing.
+   - **The enroller set is proved, not grepped.** In Task 3, before `ForumFixture.Enrolment` becomes `"open"`, run the whole Api suite once with the fixture default `null`. Compare the failing classes with the 107; a failing class absent from the grep is a finding. This is the stage's one hour-long run and carries stop rule (c); the count and the list go in G95's Status.
+
+7. **Zero-reads seam (Amendment E).** ENR4's "dead host" form cannot start and is struck. The "no read" half is one derived fixture (a `ConfigureStore` override) combining existing seams:
+   - `FaultableForumFixture` (`StoreFaultSupport.cs:27-31`, wiring `:88-104`): arm `Nonces`, `Replay`, `Keys` (each `Arm()` throws on any touch, which the Forum would answer `503`); the closed routes must still answer the gate's `403`.
+   - `RequestReadCounting.CountRequestReads(counter)` (`RequestReadCounting.cs:84-89`, as `ClassCRetryTests.cs:29-33`): `Count`, `Plans`, `Whole` all 0.
+   - `FaultableEventStore.Appends` (`FaultableStore.cs:188`) is 0. `FaultableEventStore.Reads` alone is not enough: it does not count plan reads (`IPositionedEventReader.cs:17`).
+   - **ENR4a** the three armed stores, counters 0, appends 0, answer `403`. **ENR4b** real socket, declared `Content-Length` 1,048,576, no body: `403` within 2 s (the no-gate control is `408` after about 5.8 s). **ENR4c** declared 2,000,000 answers `413`.
+
+8. **Probe changes.**
+   - ENR1: unchanged in intent; floors from ruling 6. ENR2 gains the 405 endpoint and an unrouted path as rows that must not become `403`.
+   - **ENR3 replaced:** every wrong method (GET, PUT, PATCH, DELETE, HEAD, OPTIONS, TRACE, FOO, PROPFIND, lower-case `get`) on `/v1/agents`, and (POST, PUT, PATCH, DELETE, HEAD, OPTIONS, TRACE, FOO) on the nonce route, answers the unchanged `405` closed and open; the rotation routes are not `403 curia/enrol/closed`.
+   - **ENR5 rewritten:** the `405` status, `Allow` (`POST` on `/v1/agents`, `GET` on the nonce route) and body equal `raw/405/odd-baseline.txt` in both states, expected values checked in with the hash of `raw/direct.tsv`.
+   - **ENR10** (fence): exactly two endpoints carry the marker; no `MapMethods` or method-less sibling is registered for either path; no route reaching `EnrollAsync` is unmarked.
+   - ENRC1/ENRC1b per ruling 5. ENRD1 also reads that the runbook says a window is a restart. No new test touches `FlagPrivacyGateTests`, `ReadSetsTableTests` or `SurfaceInventory`: the marker adds no route, so they are predicted unchanged (the gates run them).
+
+9. **Falsification-row changes.**
+   - **FENR4 withdrawn** (it patched out the sibling). Replaced by **FENR4'**: the gate also refuses wrong methods (decides by path), killed by ENR3 and ENR5.
+   - FENR2 (path-string match) is killed by ENR1's spelling rows only.
+   - **FENR12** becomes "gate registered before `UseBodyBound`", killed by ENR4c. New **FENR12b**: the gate as a startup filter (sees no endpoint, refuses nothing), killed by ENR1.
+   - New **FENR19**: `EnrolWording` tests the closed type only after the `NothingSent` branch, killed by ENRC1. New **FENR20**: a sibling `MapMethods` added for either path, killed by ENR10 (and by the FlagPrivacyGate and RC14 failures Task 0 measured).
+   - FENR3, FENR9, FENR16 and the rest are unchanged. The expected-survivor note on the 405 row is struck: the router's 405 is measured and ENR5 holds it.
+
+10. **D126.** `D126` is the name reserved for this defect: errata `:14064` and `:14092` and register items 371 and 401 (a) already use it, and no `### D126` section exists (last is D125, `IMPLEMENTATION_PLAN.md:8583`). Taking it is correct, not a conflict. `G95`, `R7.37`, `R11.128`, item 418, trap 322 and EventId 7037 each appear once, in the first-free line only, and the numbers to take are unchanged. Task 1 still re-greps immediately before writing.
+
+11. **Item 418 leads (Amendment F).** In addition to the plan's list:
+    - The nonce route's edge location is an exact match (`deploy/proxy/curia-locations.conf:51`, `location = /v1/enroll/nonce`). The Forum routes 21 other spellings; nginx normalises dot segments, percent-decoding and repeated slashes but not case or the trailing slash, so about 9 of the 21 fall to `location /` and skip the `curia_nonce` zone. Trap 306's twin for the rate zone, reasoned from G86's measurement for `/v1/agents`, **not run through nginx**.
+    - Trap 322's candidate sentence stands, with a corollary: a sibling endpoint is a second way to fail the same lesson (a method-less sibling steals a request the endpoint declined on content type: 415 became 405).
+    - If the owner wants every method refused at the Forum, the cost is edits to `FlagPrivacyGateTests`' `Drive` list (`FlagPrivacyGateTests.cs:77-107`), an errata read-set row for RC14, `SurfaceInventory`, and an unmeasured gap for non-standard methods. That is the owner's choice, filed as a lead, not built.
+
+12. **Non-properties of G95, amended.** (b) gains: a wrong method is the router's `405`, closed or open, so the closure is of the acting endpoints and not the path, unlike G86's edge, which closes every method. (h) holds as measured (ruling 4). (c) unchanged. New (i): the gate's `403` is not an abuse control and shows the route exists, as the `405` already does.
+
+13. **Stop rule after the amendment.** (a) continues (38 of 38 acting spellings closed by the marker alone, 0 differences, zero rows appended). (b) and (e) are discharged by ruling 1. (c) continues on grep-level evidence and is proved by ruling 6's whole run. (d) continues. Task 0 is complete; the next step is Task 1.
