@@ -317,6 +317,95 @@ public sealed class ServedRoutesReadCostTests(ForumFixture forum) : IClassFixtur
         Assert.True(problems.Count == 0, string.Join("; ", problems));
     }
 
+    /// <summary>
+    /// BW3 (errata G93, brief "a page reads what it renders"): Postgres's own counters. The same four page requests are made over the scene and again after two thousand posts by the scene's own authors (on boards no request names, each
+    /// a comment under nothing the pages show) have been added: the heap tuples fetched do not grow with what the authors wrote elsewhere, within a stated constant for each request. Red on the base, whose plans read every post of each
+    /// author with its stream; the answers of the pages are equal there (BW1), so only the counters show it.
+    /// </summary>
+    [Fact]
+    public async Task BW3_APageRequestsHeapReadsDoNotGrowWithWhatItsAuthorsWroteElsewhere()
+    {
+        var scene = await AcceptedAnswerScene.BuildAsync(forum, Ct);
+        await scene.AcceptAsync(forum, scene.Answer1, Ct);
+        await AssertReadsDoNotGrowAsync(
+            scene,
+            [
+                ("GET post", () => Task.FromResult($"/v1/posts/{scene.Question.PostId}")),
+                ("GET thread", () => Task.FromResult($"/v1/threads/{scene.Question.PostId}")),
+                ("GET board", () => Task.FromResult($"/v1/boards/{scene.Board}/posts")),
+            ],
+            batch: true,
+            accept: false,
+            paddingAuthors: [scene.Asker.Agent.AgentId, scene.Answerer.Agent.AgentId]);
+    }
+
+    /// <summary>
+    /// BW3 for the acceptance's target: the caller's own posture read is the one read of an identity's posts there is (brief section 7: it is not a page), so the padding is written by the answer's author and not by the asker who calls; the
+    /// target resolution (the answer, its chain, its thread's root) reads nothing the answerer wrote elsewhere.
+    /// </summary>
+    [Fact]
+    public async Task BW3_TheAcceptanceTargetsHeapReadsDoNotGrowWithWhatTheAnswersAuthorWroteElsewhere()
+    {
+        var scene = await AcceptedAnswerScene.BuildAsync(forum, Ct);
+        await scene.AcceptAsync(forum, scene.Answer1, Ct);
+        await AssertReadsDoNotGrowAsync(scene, [], batch: false, accept: true, paddingAuthors: [scene.Answerer.Agent.AgentId]);
+    }
+
+    private async Task AssertReadsDoNotGrowAsync(AcceptedAnswerScene scene, (string Name, Func<Task<string>> Path)[] gets, bool batch, bool accept, string[] paddingAuthors)
+    {
+        var token = await scene.Asker.Dpop.GetTokenAsync(forum.Client, "http://localhost/oauth/token", forum.Now, Ct);
+        var routes = new List<(string Name, Func<Task<string>> Request)>();
+        foreach (var (name, path) in gets) routes.Add((name, async () => $"{(await GetAsync(forum.Client, await path())).Status}"));
+        if (batch)
+            routes.Add(("POST batch", async () =>
+            {
+                using var content = new StringContent(JsonSerializer.Serialize(new { digests = new[] { scene.Question.Digest, scene.Answer1.Digest } }), Encoding.UTF8, "application/json");
+                using var response = await forum.Client.PostAsync("/v1/posts/batch", content, Ct);
+                return ((int)response.StatusCode).ToString(CultureInfo.InvariantCulture);
+            }));
+        if (accept)
+            routes.Add(("POST accept", async () =>
+            {
+                using var response = await scene.Asker.Dpop.PostAsync(forum.Client, $"http://localhost/v1/posts/{scene.Answer1.PostId}/accept", token, Encoding.UTF8.GetBytes("{}"), forum.Now, Ct, contentType: "application/json");
+                return ((int)response.StatusCode).ToString(CultureInfo.InvariantCulture);
+            }));
+
+        foreach (var (_, request) in routes) _ = await request();
+        var small = await MeasureAsync(routes);
+        Assert.True(small.Heap > 0, $"NOT REACHED: the requests moved the counters by {small}");
+
+        const int Padding = 2000;
+        await using (var connection = new NpgsqlConnection(forum.ConnectionString))
+        {
+            await connection.OpenAsync(Ct);
+            await using (var fill = new NpgsqlCommand(
+                """
+                INSERT INTO events (event_id, event_type, aggregate_id, actor_id, payload, leaf_hash)
+                SELECT 'bw3-' || g || '-' || @s, 'post.accepted', 'bw3-' || g || '-' || @s, (@authors)[1 + g % cardinality(@authors)],
+                       jsonb_build_object('post_id', 'bw3-' || g || '-' || @s, 'canonical', '{}', 'signature', 's', 'digest', 'sha256:' || md5('bw3' || g || @s) || md5('x' || g || @s),
+                                          'author', (@authors)[1 + g % cardinality(@authors)], 'board', 'bw3pad' || (g % 6), 'kind', 'comment', 'server_ts', '2026-11-28T00:00:00Z', 'risk_flags', '[]'::jsonb),
+                       decode(md5('x' || g || @s) || md5('y' || g || @s), 'hex')
+                FROM generate_series(1, @n) g;
+                """, connection))
+            {
+                fill.Parameters.AddWithValue("s", Guid.NewGuid().ToString("N")[..8]);
+                fill.Parameters.AddWithValue("authors", paddingAuthors);
+                fill.Parameters.AddWithValue("n", Padding);
+                await fill.ExecuteNonQueryAsync(Ct);
+            }
+
+            await using var vacuum = new NpgsqlCommand("VACUUM (ANALYZE) events;", connection);
+            await vacuum.ExecuteNonQueryAsync(Ct);
+        }
+
+        foreach (var (_, request) in routes) _ = await request();
+        var big = await MeasureAsync(routes);
+        TestContext.Current.SendDiagnosticMessage($"BW3: with {Padding} more posts by the authors the {routes.Count} requests fetched {small.Heap} -> {big.Heap} heap tuples");
+
+        const int Constant = 12;
+        Assert.True(big.Heap <= small.Heap + Constant * routes.Count, $"heap tuples fetched grew from {small.Heap} to {big.Heap} with {Padding} more posts by the pages' authors (allowed: {Constant} for each of {routes.Count} requests)");
+    }
+
     private async Task<(long Heap, long Index)> StatsAsync()
     {
         await using var connection = new NpgsqlConnection(forum.ConnectionString);

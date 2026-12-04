@@ -62,6 +62,62 @@ public sealed class ServedPagePostgresTests(PostgresDatabaseFixture fixture)
         Assert.True(differences.Count == 0, differences.Count + " difference(s); the first: " + (differences.Count > 0 ? differences[0] : null));
     }
 
+    /// <summary>
+    /// RBW1 and BW2 over the database (errata G93): with a prolific author's two thousand posts on boards no page names (padding), every page of the posts it is about is the page the whole log's folds serve, and the rows each read
+    /// returns are the rows of the same read over the same log with no padding: the number is equal and none is a row of the padding. Identity values are burnt between appends, so a log index is never <c>seq - 1</c>.
+    /// </summary>
+    [Fact]
+    public async Task RBW1_BW2_APageOverTheProlificLogIsTheWholeLogsAndReadsNoRowOfThePaddingOverPostgres()
+    {
+        async Task<(PostgresEventStore Store, ProlificBuilt Built)> Make(int padding)
+        {
+            var schema = await fixture.CreateIsolatedSchemaAsync(Ct);
+            var store = new PostgresEventStore(fixture.AppRoleDataSource, TimeProvider.System, fixture.PermissiveLifecycleGate(), schema);
+            async Task Burn()
+            {
+                await using var connection = await fixture.AdminDataSource.OpenConnectionAsync(Ct);
+                await using var command = new NpgsqlCommand($"SELECT nextval(pg_get_serial_sequence('\"{schema}\".events', 'seq'));", connection);
+                await command.ExecuteScalarAsync(Ct);
+            }
+
+            return (store, await ServedPageProlific.BuildAsync(store, 51, padding, Ct, Burn));
+        }
+
+        var (plain, small) = await Make(0);
+        var (padded, large) = await Make(2000);
+        Assert.True(large.Padding.Count >= 2000);
+        var pad = large.PaddingSet;
+
+        var differences = await ServedPageScene.DifferencesAsync(padded, padded, Ct, large.Scene, includePost: id => !pad.Contains(id), includeBoard: b => !b.StartsWith("pad", StringComparison.Ordinal));
+        Assert.True(differences.Count == 0, differences.Count + " difference(s); the first: " + (differences.Count > 0 ? differences[0] : null));
+
+        var verifier = ReadScene.Verifier;
+        var problems = new List<string>();
+        async Task Compare(string route, Func<IPositionedEventReader, Task<ServedPageRead>> read)
+        {
+            var a = await read(plain);
+            var b = await read(padded);
+            var padRows = b.Slice.Rows.Count(r => pad.Contains(r.Event.AggregateId.Value));
+            if (padRows > 0) problems.Add($"{route}: read {padRows} row(s) of the padding");
+            if (a.Slice.Rows.Count != b.Slice.Rows.Count) problems.Add($"{route}: {a.Slice.Rows.Count} rows at padding 0, {b.Slice.Rows.Count} at 2,000");
+        }
+
+        foreach (var role in new[] { "pq", "pa2r", "pans", "chain12", "mq-r3", "aq" })
+        {
+            var id = Require(PostId.Parse(small[role].Id, "post_id"));
+            await Compare("post " + role, r => ServedPageRead.OfPostAsync(r, verifier, id, withActa: true, Ct));
+            await Compare("thread " + role, r => ServedPageRead.OfThreadAsync(r, verifier, id, Ct));
+            await Compare("accept " + role, r => ServedPageRead.OfAnswerAsync(r, verifier, id, Ct));
+        }
+
+        await Compare("batch", r => ServedPageRead.OfDigestsAsync(r, verifier, [small["pq"].Digest, small["pa2r"].Digest, small["chain12"].Digest], Ct));
+        await Compare("question answers", r => ServedPageRead.OfQuestionAnswersAsync(r, verifier, Require(PostId.Parse(small["pq"].Id, "post_id")), Ct));
+        foreach (var board in new[] { "pb0", "pb1", "b" })
+            await Compare("board " + board, r => ServedPageRead.OfBoardPageAsync(r, verifier, SearchEquivalence.Rules, Require(BoardName.Parse(board)), null, 0, 5, Ct));
+
+        Assert.True(problems.Count == 0, string.Join("; ", problems));
+    }
+
     /// <summary>RB10: <c>OnBoard</c> returns exactly the posts whose payload <c>board</c> is the name, byte for byte: a board that differs only in case, one with a trailing space and the empty name are other boards.</summary>
     [Fact]
     public async Task RB10_OnBoardReturnsExactlyThePostsOfTheNamedBoard()
@@ -155,7 +211,8 @@ public sealed class ServedPagePostgresTests(PostgresDatabaseFixture fixture)
             (ReadClause.ThreadOf(["e3"]), "events_post_parent"),
             (ReadClause.ThreadOf(["e3"]), "events_post_prev"),
             (ReadClause.Heads(), "event_type"),
-            (ReadClause.PostStreamsBy(["actor3", "actor4"]), "events_post_actor"),
+            (ReadClause.CorrectionsOf(["e3", "e6"]), "events_post_prev"),
+            (ReadClause.ChainOf(["e12", "e24"]), "events_post_digest"),
             (ReadClause.PostsBy("actor3"), "events_post_actor"),
         ];
 
@@ -405,6 +462,182 @@ public sealed class ServedPagePostgresTests(PostgresDatabaseFixture fixture)
         await using var connection = await fixture.AdminDataSource.OpenConnectionAsync(Ct);
         await using var vacuum = new NpgsqlCommand($"VACUUM (ANALYZE) \"{schema}\".events;", connection);
         await vacuum.ExecuteNonQueryAsync(Ct);
+    }
+
+    /// <summary>The plan under the default settings (a sequential scan allowed: the planner is asked to choose and is not told).</summary>
+    private async Task<string> DefaultPlanAsync(string sql, NpgsqlParameter? parameter)
+    {
+        await using var connection = await fixture.AdminDataSource.OpenConnectionAsync(Ct);
+        await using var command = new NpgsqlCommand("EXPLAIN (FORMAT JSON) " + sql.TrimEnd(';'), connection);
+        if (parameter is not null) command.Parameters.Add(new NpgsqlParameter(parameter.ParameterName, parameter.NpgsqlDbType) { Value = parameter.Value });
+        return (string)(await command.ExecuteScalarAsync(Ct))!;
+    }
+
+    /// <summary>The nodes of a JSON plan that read a relation: (node type, relation, index), read from the planner's own tree and not from a word it prints.</summary>
+    private static List<(string Type, string Relation, string Index)> NodesOf(string json)
+    {
+        var found = new List<(string, string, string)>();
+        using var doc = JsonDocument.Parse(json);
+
+        void Walk(JsonElement element)
+        {
+            if (element.ValueKind == JsonValueKind.Object)
+            {
+                if (element.TryGetProperty("Node Type", out var type))
+                    found.Add((type.GetString()!, element.TryGetProperty("Relation Name", out var rel) ? rel.GetString()! : string.Empty, element.TryGetProperty("Index Name", out var idx) ? idx.GetString()! : string.Empty));
+                foreach (var property in element.EnumerateObject()) Walk(property.Value);
+            }
+            else if (element.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var item in element.EnumerateArray()) Walk(item);
+            }
+        }
+
+        Walk(doc.RootElement);
+        return found;
+    }
+
+    /// <summary>
+    /// BW6 (RL7's shape, errata G93): the statements of <c>CorrectionsOf</c> and <c>ChainOf</c> are served by the indexes they name, read from the planner's own tree (its nodes, never a word it prints) over thirteen thousand
+    /// events with sequential scans disabled, as RB7 asks of every clause: no node reads the log whole and an index the statement was written for is named. The sketch of the statement, a join of the named posts to the log on the
+    /// two values, was planned as a sequential scan of the log under the DEFAULT settings (3,174 buffers against 146 on thirteen thousand events with three and a half thousand revisions, measured on a real log), which this
+    /// disabled-scan test cannot show: it shows that the shipped text CAN be served by <c>events_post_prev</c> and that a text without the md5 key (the FAW17 patch) names none. What the planner chooses on a real log is
+    /// recorded in the stage's evidence (Task 0), and the default-settings nodes here are reported, not asserted: at this table's size a sequential scan is the planner's cheaper choice.
+    /// </summary>
+    [Fact]
+    public async Task BW6_TheCorrectionsAndChainStatementsAreServedByTheirIndexes()
+    {
+        var schema = await fixture.CreateIsolatedSchemaAsync(Ct);
+        await using (var connection = await fixture.AdminDataSource.OpenConnectionAsync(Ct))
+        await using (var fill = new NpgsqlCommand(
+            $$"""
+            INSERT INTO "{{schema}}".events (event_id, event_type, aggregate_id, actor_id, payload, leaf_hash)
+            SELECT 'e' || g, CASE WHEN g % 3 = 0 THEN 'post.accepted' WHEN g % 3 = 1 THEN 'agent.enrolled' ELSE 'log.head' END,
+                   CASE WHEN g % 3 = 0 THEN 'e' || g ELSE 'agg' || (g % 4000) END, 'actor' || (g % 50),
+                   CASE WHEN g % 3 = 0 THEN jsonb_build_object('post_id', 'e' || g, 'digest', 'sha256:' || g, 'kind', CASE WHEN g % 6 = 0 THEN 'revision' ELSE 'comment' END, 'parent', NULL,
+                                           'prev', CASE WHEN g % 6 = 0 THEN 'sha256:' || (g - 6) ELSE NULL END, 'board', 'b' || (g % 40))
+                        ELSE jsonb_build_object('kid', 'k' || g) END,
+                   decode(md5('x' || g) || md5('y' || g), 'hex')
+            FROM generate_series(1, 13000) g;
+            """, connection))
+            await fill.ExecuteNonQueryAsync(Ct);
+        await Vacuum(schema);
+
+        var table = $"\"{schema}\".events";
+        var many = Enumerable.Range(1, 40).Select(i => "e" + (i * 33)).ToArray();
+        foreach (var (clause, index) in new[]
+        {
+            (ReadClause.CorrectionsOf(["e3", "e6"]), "events_post_prev"),
+            (ReadClause.CorrectionsOf(many), "events_post_prev"),
+            (ReadClause.ChainOf(["e12", "e24"]), "events_post_digest"),
+            (ReadClause.ChainOf(many), "events_post_digest"),
+        })
+        {
+            var (sql, parameter) = PostgresPlanReader.Statement(clause, table, "seq");
+            Assert.DoesNotContain("md5(actor_id)", sql, StringComparison.Ordinal);
+            Assert.DoesNotContain("events_post_actor", sql, StringComparison.Ordinal);
+            var nodes = NodesOf(await PlanOfAsync(sql, parameter, analyze: false));
+            Assert.True(!nodes.Any(n => n.Type == "Seq Scan" && n.Relation == "events"), $"a sequential scan of the log with sequential scans disabled: {sql[..100]}...");
+            Assert.Contains(nodes, n => n.Index == index);
+            Assert.DoesNotContain(nodes, n => n.Index == "events_post_actor");
+            TestContext.Current.SendDiagnosticMessage($"BW6: {sql[..30]}... under the default settings at 13,000 small rows: " + string.Join(", ", NodesOf(await DefaultPlanAsync(sql, parameter)).Where(n => n.Relation == "events").Select(n => n.Type)));
+        }
+
+        // The statement text names the md5 key of the prev (the corrections) and the digest (the chain); a text that compares the bare member is no statement of this clause.
+        var (corrections, _) = PostgresPlanReader.Statement(ReadClause.CorrectionsOf(["e3"]), table, "seq");
+        Assert.Contains("md5(y.payload->>'prev')", corrections, StringComparison.Ordinal);
+        var (chain, _) = PostgresPlanReader.Statement(ReadClause.ChainOf(["e12"]), table, "seq");
+        Assert.Contains("(x.payload->>'digest') = c.prev", chain, StringComparison.Ordinal);
+        Assert.Contains("UNION SELECT", chain, StringComparison.Ordinal);
+        Assert.DoesNotContain("UNION ALL", chain, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// BW6 (RL1's shape): the Postgres reader's rows for <c>CorrectionsOf</c> and <c>ChainOf</c> are the reference reader's, for every post of the prolific log (a chain of twelve with a fork, a flood of foreign namers, a digest stored twice, a
+    /// cycle, a post that is its own parent, withheld posts), one post at a time and in groups, over a log with burnt identity values; then again after rows are written that the statement's predicate alone would treat differently from
+    /// the reference's reading of payload members (an actor that is not the author, a null actor, a <c>prev</c> that names its own digest): a reference made to copy the statement's predicate passes the first half and fails the second.
+    /// </summary>
+    [Fact]
+    public async Task BW6_TheCorrectionsAndChainClausesOverPostgresEqualTheReferenceRowForRow()
+    {
+        var schema = await fixture.CreateIsolatedSchemaAsync(Ct);
+        var store = new PostgresEventStore(fixture.AppRoleDataSource, TimeProvider.System, fixture.PermissiveLifecycleGate(), schema);
+
+        async Task Burn()
+        {
+            await using var connection = await fixture.AdminDataSource.OpenConnectionAsync(Ct);
+            await using var command = new NpgsqlCommand($"SELECT nextval(pg_get_serial_sequence('\"{schema}\".events', 'seq'));", connection);
+            await command.ExecuteScalarAsync(Ct);
+        }
+
+        var built = await ServedPageProlific.BuildAsync(store, 41, padding: 200, Ct, Burn);
+
+        async Task CompareAllAsync(string label)
+        {
+            var all = Require(await store.ReadAllAsync(Ct));
+            var ids = all.Where(e => e.Event.Type.Value == PostProjector.PostAcceptedType).Select(e => e.AggregateId.Value).Distinct(StringComparer.Ordinal).ToArray();
+            var plans = new List<(string Name, ReadPlan Plan)>();
+            foreach (var id in ids.Take(900))
+            {
+                plans.Add(("CorrectionsOf " + id, ReadPlan.Of(ReadClause.CorrectionsOf([id]))));
+                plans.Add(("ChainOf " + id, ReadPlan.Of(ReadClause.ChainOf([id]))));
+            }
+
+            foreach (var group in ids.Chunk(25))
+            {
+                plans.Add(("CorrectionsOf group", ReadPlan.Of(ReadClause.CorrectionsOf(group))));
+                plans.Add(("ChainOf group", ReadPlan.Of(ReadClause.ChainOf(group))));
+            }
+
+            plans.Add(("CorrectionsOf unknown", ReadPlan.Of(ReadClause.CorrectionsOf(["nothing", string.Empty]))));
+            plans.Add(("ChainOf unknown", ReadPlan.Of(ReadClause.ChainOf(["nothing", string.Empty]))));
+            var nonEmpty = 0;
+            foreach (var (name, plan) in plans)
+            {
+                var expected = WholeLogPlanReader.Answer(all, plan);
+                var actual = await store.ReadAsync(plan, Ct);
+                Assert.True(
+                    expected.Rows.Select(r => $"{r.LogIndex}:{r.Event.Event.Id.Value}").SequenceEqual(actual.Rows.Select(r => $"{r.LogIndex}:{r.Event.Event.Id.Value}")),
+                    $"{label}: {name}: the reader's rows are not the reference's");
+                if (actual.Rows.Count > 1) nonEmpty++;
+
+                // The scope each reader returns is the same account of what was read.
+                foreach (var id in ids.Take(60))
+                    Assert.True(
+                        expected.Scope.CoversCorrectionsOf(id) == actual.Scope.CoversCorrectionsOf(id) && expected.Scope.CoversChainOf(id) == actual.Scope.CoversChainOf(id) && expected.Scope.CoversAggregate(id) == actual.Scope.CoversAggregate(id),
+                        $"{label}: {name}: the scope of {id} differs");
+            }
+
+            Assert.True(nonEmpty > 150, $"{label}: NOT REACHED: only {nonEmpty} plans returned more than the named post");
+        }
+
+        await CompareAllAsync("the generated log");
+        Assert.True(built.Foreign.Count > 100);
+
+        // Rows the statement and the reference could read differently: a revision whose actor is not its author, one with no actor, and one that names its own digest.
+        var pq = built["pq"];
+        await using (var connection = await fixture.AdminDataSource.OpenConnectionAsync(Ct))
+        await using (var fill = new NpgsqlCommand(
+            $$"""
+            INSERT INTO "{{schema}}".events (event_id, event_type, aggregate_id, actor_id, payload)
+            VALUES ('bw6a', 'post.accepted', 'bw6a', 'someone-else', jsonb_build_object('post_id', 'bw6a', 'digest', 'sha256:' || repeat('1', 64), 'author', @author, 'kind', 'revision', 'prev', @digest, 'board', 'pb0')),
+                   ('bw6b', 'post.accepted', 'bw6b', NULL, jsonb_build_object('post_id', 'bw6b', 'digest', 'sha256:' || repeat('2', 64), 'author', @author, 'kind', 'revision', 'prev', @digest, 'board', 'pb0')),
+                   ('bw6c', 'post.accepted', 'bw6c', @author, jsonb_build_object('post_id', 'bw6c', 'digest', 'sha256:' || repeat('3', 64), 'author', @author, 'kind', 'revision', 'prev', 'sha256:' || repeat('3', 64), 'board', 'pb0')),
+                   ('bw6d', 'post.accepted', 'bw6d', @author, jsonb_build_object('post_id', 'bw6d', 'digest', 'sha256:' || repeat('4', 64), 'author', @author, 'kind', 'comment', 'prev', @digest, 'board', 'pb0')),
+                   ('bw6e', 'post.accepted', 'bw6e', @author, jsonb_build_object('post_id', 'bw6e', 'digest', 'sha256:' || repeat('5', 64), 'author', @author, 'kind', 'revision', 'prev', @digest, 'board', 'pb0'));
+            """, connection))
+        {
+            fill.Parameters.AddWithValue("author", built.Prolific);
+            fill.Parameters.AddWithValue("digest", pq.Digest);
+            await fill.ExecuteNonQueryAsync(Ct);
+        }
+
+        await CompareAllAsync("after the rows the two readings could differ on");
+
+        // The row with the author as its actor is a correction of the question; the others are not.
+        var after = await store.ReadAsync(ReadPlan.Of(ReadClause.CorrectionsOf([pq.Id])), Ct);
+        Assert.Contains(after.Rows, r => r.Event.Event.Id.Value == "bw6e");
+        Assert.DoesNotContain(after.Rows, r => r.Event.Event.Id.Value is "bw6a" or "bw6b" or "bw6d");
     }
 
     private async Task<string> PlanOfAsync(string sql, NpgsqlParameter? parameter, bool analyze)

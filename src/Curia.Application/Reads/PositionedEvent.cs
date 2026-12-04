@@ -80,7 +80,7 @@ public sealed record LeafRead(ImmutableArray<ImmutableArray<byte>> Leaves, int R
 /// What a read was for: the aggregates whose every row was read, whether the three published-key types were, the actors whose posts and acceptances were, and the values the payload clauses
 /// named. A row not named here may be in the slice (a clause reads whole rows) and is not thereby read for.
 /// </summary>
-public sealed class ReadScope
+public sealed class ReadScope : Curia.Application.Projections.ICorrectionCoverage
 {
     private readonly HashSet<string> _aggregates;
     private readonly HashSet<string> _postActors;
@@ -93,6 +93,8 @@ public sealed class ReadScope
     private readonly HashSet<string> _threads;
     private readonly HashSet<string> _prevs;
     private readonly HashSet<string> _boardDiscussion;
+    private readonly HashSet<string> _correctionsOf;
+    private readonly HashSet<string> _chainOf;
 
     internal ReadScope(
         HashSet<string> aggregates,
@@ -109,8 +111,12 @@ public sealed class ReadScope
         bool heads = false,
         HashSet<string>? prevs = null,
         HashSet<string>? boardDiscussion = null,
-        bool moderationSubjects = false)
+        bool moderationSubjects = false,
+        HashSet<string>? correctionsOf = null,
+        HashSet<string>? chainOf = null)
     {
+        _correctionsOf = correctionsOf ?? [];
+        _chainOf = chainOf ?? [];
         _prevs = prevs ?? [];
         _boardDiscussion = boardDiscussion ?? [];
         ModerationSubjectsRead = moderationSubjects;
@@ -135,7 +141,7 @@ public sealed class ReadScope
 
         var added = new HashSet<string>(_aggregates, StringComparer.Ordinal);
         added.UnionWith(aggregates);
-        return new ReadScope(added, PublishedKeys, _postActors, _acceptanceActors, _digests, _signalTargets, _flagEvents, LegacyFlags, _parents, _boards, _threads, HeadsRead, _prevs, _boardDiscussion, ModerationSubjectsRead) { IsWhole = IsWhole };
+        return new ReadScope(added, PublishedKeys, _postActors, _acceptanceActors, _digests, _signalTargets, _flagEvents, LegacyFlags, _parents, _boards, _threads, HeadsRead, _prevs, _boardDiscussion, ModerationSubjectsRead, _correctionsOf, _chainOf) { IsWhole = IsWhole };
     }
 
     /// <summary>The scope of a whole read: everything.</summary>
@@ -187,6 +193,15 @@ public sealed class ReadScope
 
     /// <summary>Whether the first discussion post of board <paramref name="board"/> outside the moderated posts was read (<see cref="ReadClause.BoardDiscussionOutside"/>).</summary>
     public bool CoversBoardDiscussion(string board) => IsWhole || _boardDiscussion.Contains(board);
+
+    /// <summary>Whether every row of the post <paramref name="postId"/>'s own stream was read (the aggregate of a post is its id).</summary>
+    public bool CoversStreamOf(string postId) => CoversAggregate(postId);
+
+    /// <summary>Whether the corrections of the post <paramref name="postId"/> (one hop, <see cref="ReadClause.CorrectionsOf"/>) and their streams were read.</summary>
+    public bool CoversCorrectionsOf(string postId) => IsWhole || _correctionsOf.Contains(postId);
+
+    /// <summary>Whether the correction chain of the post <paramref name="postId"/> back to its root (<see cref="ReadClause.ChainOf"/>) and its streams were read: a post named, and every hop the walk reached from one (a hop's chain is the rest of the walk).</summary>
+    public bool CoversChainOf(string postId) => IsWhole || _chainOf.Contains(postId);
 
     /// <summary>Whether every <c>log.head</c> row was read.</summary>
     public bool CoversHeads => IsWhole || HeadsRead;

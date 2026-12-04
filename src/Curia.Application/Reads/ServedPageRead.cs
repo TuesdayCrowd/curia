@@ -20,10 +20,11 @@ namespace Curia.Application.Reads;
 /// <para><b>It decides from what was read and says so when it cannot.</b> Every post the slice holds has its own stream and its author's stream read whole; a post that has not fails the read
 /// (<see cref="OutOfScopeException"/>, a fault of the Forum and a <c>500</c>), never a page that is silently short. Nothing is carried to the next request.</para>
 ///
-/// <para><b>The stages.</b> Stage 1 finds the seed posts by what names them (an id, digests, a thread's closure, a board). Stage 2 reads, for the posts so far: their authors and the
-/// authors' posts with each post's stream (<see cref="ReadClause.PostStreamsBy"/>: corrections, successors, moderation, acceptances), the signals on them, the answers to each question, and the
-/// parent an answer is attached to. Stage 3 reads what those named: the stream of every post and author not yet read whole, the thread an answer or a correction chain belongs to, and the posts of the
-/// authors an acceptance or a question's revision turns on.</para>
+/// <para><b>The stages.</b> Stage 1 finds the seed posts by what names them (an id, digests, a thread's closure, a board). Stage 2 reads, for the posts so far: their own streams (moderation, and for a question its
+/// acceptances), the corrections of each (<see cref="ReadClause.CorrectionsOf"/>, with their streams, and of the question an answer is attached to), the chain of each revision back to its root
+/// (<see cref="ReadClause.ChainOf"/>), the signals on them, the answers to each question and the parent an answer is attached to. Stage 3 reads what those named: the stream of every post not yet read whole, each author's
+/// lifecycle, the thread an answer or a correction chain belongs to, the corrections of the accepted answers and of the originals a revision is a fork of. <b>No clause names an author's posts</b> (errata G93): a
+/// page is decided from the rows of the posts it serves, and what its authors wrote elsewhere is read by no page.</para>
 /// </summary>
 public sealed class ServedPageRead
 {
@@ -82,7 +83,7 @@ public sealed class ServedPageRead
     /// <summary>Whether the read asked for the leaves (the serving routes do; an acceptance's target resolution does not).</summary>
     public bool HasActa { get; }
 
-    /// <summary>Every post row the read holds, in <c>seq</c> order: the seeds, their authors' posts, their answers, their signals, and what those named.</summary>
+    /// <summary>Every post row the read holds, in <c>seq</c> order: the seeds, their corrections and chains, their answers, their signals, and what those named.</summary>
     public ImmutableArray<PostView> Posts => _folds.Posts;
 
     /// <summary>
@@ -117,7 +118,7 @@ public sealed class ServedPageRead
         throw new OutOfScopeException("the event row of a post the page rendered");
     }
 
-    /// <summary>The page for the post <paramref name="postId"/>: its row and stream, its author's lifecycle and posts, its signals, its answers when it is a question, and what each names. It renders the post when it is served.</summary>
+    /// <summary>The page for the post <paramref name="postId"/>: its row and stream, its author's lifecycle, its corrections and chain, its signals, its answers when it is a question, and what each names. It renders the post when it is served.</summary>
     public static Task<ServedPageRead> OfPostAsync(IPositionedEventReader reader, LifecycleVerifier verifier, PostId postId, bool withActa, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(postId);
@@ -130,7 +131,10 @@ public sealed class ServedPageRead
     public static Task<ServedPageRead> OfQuestionAnswersAsync(IPositionedEventReader reader, LifecycleVerifier verifier, PostId question, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(question);
-        return ReadAsync(reader, verifier, _ => [ReadClause.Aggregates([question.Value]), ReadClause.Keys()], withActa: true, ctx => RenderedSet.Of(Rendering.AnswersOf(ctx, question.Value)), cancellationToken);
+
+        // The refusal renders the answers, each with its provenance envelope, so the answers are seeds: read with the question in stage 1 (the clause is keyed by the question's id, known before anything is read), so that their signals,
+        // streams and corrections are asked in stage 2 and what those name in stage 3. Read in stage 2 as the page of a question reads its answers, an answer's level was decided from signals nobody read (errata G93, the brief's lead 1).
+        return ReadAsync(reader, verifier, _ => [ReadClause.Aggregates([question.Value]), ReadClause.Keys(), ReadClause.ChildrenOf([question.Value])], withActa: true, ctx => RenderedSet.Of(Rendering.AnswersOf(ctx, question.Value)), cancellationToken);
     }
 
     /// <summary>The page for the posts whose digest is one of <paramref name="digests"/> (the batch route): it renders each post a digest resolves to.</summary>
@@ -152,7 +156,7 @@ public sealed class ServedPageRead
     /// <summary>
     /// A page of the board <paramref name="board"/>, exactly as written (errata G92, R9.85, R11.113 (rev. 6); a name no post can bear, R11.34's rule, is no <see cref="BoardName"/> and names no page): the first
     /// <paramref name="limit"/> served discussion posts of the board with <c>after &lt; seq &lt;= bound</c>, in <c>seq</c> order. The docs index chooses the candidates in stage 1 (the first <paramref name="limit"/> + 1 it
-    /// does not name for moderation, and every one it does); stage 2 reads the candidates' authors' posts with their streams, the signals and the answers; stage 3 what those named. <paramref name="bound"/> null is a first
+    /// does not name for moderation, and every one it does); stage 2 reads the candidates' streams, corrections and chains, the signals and the answers; stage 3 what those named. <paramref name="bound"/> null is a first
     /// page (the log as it stands). The bound fixes which posts are candidates and nothing else: moderation, key lifecycle, standing and acceptance are the log as it stands at this read (a cursor is stateless and can be kept, so a
     /// continuation pinned to the first page's moderation would serve a withheld post to whoever holds it).
     /// </summary>
@@ -189,11 +193,11 @@ public sealed class ServedPageRead
         ArgumentNullException.ThrowIfNull(reader);
         ArgumentNullException.ThrowIfNull(verifier);
 
-        // The authors whose posts stage 2 reads with their streams, remembered for stage 3: this plan is made for this one request and its stages run once, in order.
+        // The posts whose own streams stage 2 reads, remembered for stage 3: this plan is made for this one request and its stages run once, in order.
         var streamed = new HashSet<string>(StringComparer.Ordinal);
         var mayServe = new HashSet<string>(StringComparer.Ordinal);
-        // A page of a board (errata G92) is made for its candidates alone: stage 2 reads the candidates' authors, signals and answers. Stage 3 also decides the answers a candidate question lists (the question states how many it
-        // serves, R9.69), so its seed holds the answers to a candidate question as well: their own streams and their authors' posts are read, as the whole board's read read them. Every other route is made for every post
+        // A page of a board (errata G92) is made for its candidates alone: stage 2 reads the candidates' streams, corrections, chains, signals and answers. Stage 3 also decides the answers a candidate question lists (the question states how many it
+        // serves, R9.69), so its seed holds the answers to a candidate question as well: their own streams and their authors' lifecycles are read. Every other route is made for every post
         // the first stage read.
         var questions = new HashSet<string>(StringComparer.Ordinal);
         Func<PostView, bool>? secondSeed = candidates is null ? null : p => candidates.Contains(p.PostId);
@@ -236,39 +240,47 @@ public sealed class ServedPageRead
 
     /// <summary>
     /// Stage 2. <paramref name="seed"/> is the search route's (errata G88, amendment 1): the posts the render context is made for, a page's hits and not the four hundred candidates ranking read. Absent, every post
-    /// the earlier stage returned is a seed, as every other route reads it, byte for byte.
+    /// the earlier stage returned is a seed, as every other route reads it, byte for byte. <paramref name="streamed"/> receives the id of every post whose own stream this stage reads.
     /// </summary>
     internal static IReadOnlyList<ReadClause> Second(IReadOnlyList<AppendedEvent> rows, HashSet<string> streamed, Func<PostView, bool>? seed = null)
     {
         var posts = PostsOf(rows);
         if (seed is not null) posts = [.. posts.Where(seed)];
-        var authors = posts.Select(p => p.Author).Distinct(StringComparer.Ordinal).ToArray();
-        streamed.UnionWith(authors);
+        var answerParents = posts.Where(p => IsKind(p, PostKind.Answer) && p.Parent is not null).Select(p => p.Parent!).ToArray();
+        streamed.UnionWith(posts.Select(p => p.PostId));
+        streamed.UnionWith(answerParents);
         return
         [
-            // The stream of the thread an answer is attached to (its acceptance, R8.68). The authors' own streams (lifecycle, standing) are read in stage 3 with every other author the read found.
-            ReadClause.Aggregates(posts.Where(p => IsKind(p, PostKind.Answer) && p.Parent is not null).Select(p => p.Parent!)),
+            // The seeds' own streams: the moderation of each (R10.36), and for a question the acceptances in it (R9.36).
+            ReadClause.Aggregates(posts.Select(p => p.PostId)),
 
-            // Every post of these authors, each with its own stream: the corrections and successors (R9.28), the moderation of each (R10.36), the acceptances in each question's stream (R9.36).
-            ReadClause.PostStreamsBy(authors),
+            // The stream of the thread an answer is attached to (its acceptance, R8.68). The authors' own streams (lifecycle, standing) are read in stage 3 with every other author the read found.
+            ReadClause.Aggregates(answerParents),
 
             // The votes and verifications that target any of these digests (R8.57), and the answers to each question (R9.69).
             ReadClause.SignalsOn(posts.Select(p => p.Digest)),
             ReadClause.ChildrenOf(posts.Where(p => IsKind(p, PostKind.Question)).Select(p => p.PostId)),
+
+            // The corrections of each seed and of the question an answer is attached to, one hop, with their streams: superseded_by (R9.28, R9.32) and whether the question was revised before the answer (R9.71).
+            ReadClause.CorrectionsOf(posts.Select(p => p.PostId).Concat(answerParents)),
+
+            // The chain of each revision back to its root, with its streams: revises (R9.70), the thread an accepted flag is decided in (R9.46) and where a revision is placed in a thread (R8.75, R9.48).
+            ReadClause.ChainOf(posts.Where(p => IsKind(p, PostKind.Revision)).Select(p => p.PostId)),
         ];
     }
 
     /// <summary>
-    /// Stage 3. For the search route (errata G88, amendment 2, c1), <paramref name="seed"/> limits what the stage names to the posts the page was read for, and <paramref name="readAnswerAuthors"/> false leaves out the
-    /// authors of the answers a question's page lists: a search hit states how many answers a question has and never lists them, so their corrections are no part of it. Every other route passes neither.
+    /// Stage 3. For the search route (errata G88, amendment 2, c1), <paramref name="seed"/> limits what the stage names to the posts the page was read for.
     /// </summary>
-    internal static IReadOnlyList<ReadClause> Third(IReadOnlyList<AppendedEvent> rows, HashSet<string> streamed, HashSet<string> mayServe, Func<PostView, bool>? seed = null, bool readAnswerAuthors = true, bool coverContextAuthors = false)
+    internal static IReadOnlyList<ReadClause> Third(IReadOnlyList<AppendedEvent> rows, HashSet<string> streamed, HashSet<string> mayServe, Func<PostView, bool>? seed = null, bool coverContextAuthors = false)
     {
         var everything = PostsOf(rows);
         var posts = seed is null ? everything : [.. everything.Where(seed)];
         mayServe.UnionWith(posts.Select(p => p.PostId));
         var corrections = CorrectionIndex.Fold(everything, static _ => true);
         var byId = everything.GroupBy(p => p.PostId, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+        var byDigest = new Dictionary<string, PostView>(StringComparer.Ordinal);
+        foreach (var post in everything) byDigest.TryAdd(post.Digest, post);
 
         // The thread each post belongs to: an answer's parent, and for a correction chain that ends at an answer the answer's parent (R9.46).
         var threadRoots = posts
@@ -292,20 +304,42 @@ public sealed class ServedPageRead
             .Where(p => IsKind(p, PostKind.Answer) && p.Parent is not null && byId.ContainsKey(p.Parent))
             .Select(p => byId[p.Parent!].Author);
 
-        // The authors of the answers a question's page holds (stage 2 read them as the question's children): their posts are the corrections of each answer (R9.28), which the question's page lists beside it (R9.32), and the
-        // duplicate refusal's thread is this page (errata G87, sixth part, R9.80). Read here, in the stage that learned who they are.
-        var answerAuthors = readAnswerAuthors ? posts.Where(p => IsKind(p, PostKind.Answer)).Select(p => p.Author) : [];
-
         // A page of a board (errata G92) is made for a few of the board's posts, so the question an answer is attached to, and the actor of an acceptance, may be by an author none of the page's seeds is: their lifecycle
         // is read too, or their posts (the question's revisions, R9.71) would be left out of the folds as uncovered and "not revised" said of a question that was.
         // The same for the votes and verifications on the page's digests (R8.57): each caster's standing, and the signal's own moderation, decide the level the page states.
         var signals = coverContextAuthors ? everything.Where(p => PostKinds.TryParse(p.Kind, out var k) && !PostKinds.IsDiscussion(k)).ToArray() : [];
         var authors = posts.Select(p => p.Author).Concat(coverContextAuthors ? questionAuthors.Concat(acceptanceActors).Concat(signals.Select(p => p.Author)) : []).Distinct(StringComparer.Ordinal).ToArray();
+
+        // The originals the revisions among the seeds (the posts stage 2 read the streams of) correct, those stage 2 did not ask the corrections of: the post a revision names as its predecessor is read by its chain, and its successors decide the fork the revision is one branch of (R9.43).
+        var originals = everything
+            .Where(p => streamed.Contains(p.PostId) && IsKind(p, PostKind.Revision) && p.Prev is not null && byDigest.TryGetValue(p.Prev, out var original) && CorrectionIndex.IsCorrection(p, original))
+            .Select(p => byDigest[p.Prev!].PostId)
+            .Where(id => !streamed.Contains(id));
+
+        // The posts stage 2's clauses read whole, each with its stream, and that stage 3 therefore asks nothing of: the corrections of a seed (a revision by its author naming its digest) and the chain of a revision among them.
+        // They are named here by the same rule the clauses read by, so that a clause that left a stream out is a page that says so (FAW3, FAW5) and not a page another request of this stage happened to complete.
+        var readByClauses = new HashSet<string>(StringComparer.Ordinal);
+        var asked = everything.Where(p => streamed.Contains(p.PostId)).Select(p => (p.Digest, p.Author)).ToHashSet();
+        foreach (var p in everything)
+            if (IsKind(p, PostKind.Revision) && p.Prev is { } prev && asked.Contains((prev, p.Author))) readByClauses.Add(p.PostId);
+
+        foreach (var seed0 in everything.Where(p => streamed.Contains(p.PostId) && IsKind(p, PostKind.Revision)))
+        {
+            var current = seed0;
+            while (current.Prev is { } prev && byDigest.TryGetValue(prev, out var next) && CorrectionIndex.IsCorrection(current, next) && readByClauses.Add(next.PostId))
+                current = next;
+        }
+
         return
         [
-            // Every post and author the read holds only in part, whole: the stream of each post an author's own reads did not bring in, and each author's lifecycle.
-            ReadClause.Aggregates(posts.Where(p => !streamed.Contains(p.Author)).Select(p => p.PostId).Concat(signals.Select(p => p.PostId)).Concat(authors).Concat(threadRoots).Concat(acceptedAnswers.Values.Select(a => a.AnswerId))),
-            ReadClause.PostStreamsBy(acceptanceActors.Concat(questionAuthors).Concat(answerAuthors).Where(a => !streamed.Contains(a))),
+            // Every post the read holds only in part, whole: the stream of each post stage 2 did not read (the signals and the answers), and each author's lifecycle, the threads, and the answers an acceptance names.
+            ReadClause.Aggregates(posts.Where(p => !streamed.Contains(p.PostId) && !readByClauses.Contains(p.PostId)).Select(p => p.PostId).Concat(signals.Select(p => p.PostId)).Concat(authors).Concat(threadRoots).Concat(acceptedAnswers.Values.Select(a => a.AnswerId))),
+
+            // The corrections of what stage 2's rows named: the accepted answers (R9.41: the member lists the answer's corrections), the originals of the seeds' revisions (R9.43) (the answers a page renders are seeds, so their corrections were asked in stage 2).
+            ReadClause.CorrectionsOf(acceptedAnswers.Values.Select(a => a.AnswerId).Concat(originals)),
+
+            // The chain of each accepted answer back to its root: an accepted revision is a post of the page's context, and where a thread is placed (R8.75, R9.48) every revision the read holds is asked its chain root.
+            ReadClause.ChainOf(acceptedAnswers.Values.Select(a => a.AnswerId)),
         ];
     }
 
@@ -343,8 +377,8 @@ public sealed class ServedPageRead
             built,
             disputed,
             VerificationProjector.Fold(posts, built, Servable, disputed),
-            CorrectionIndex.Fold(posts, Servable),
-            AcceptedAnswerIndex.Fold([.. slice.Rows.Select(r => r.Event)], posts, Servable),
+            CorrectionIndex.Fold(posts, Servable, slice.Scope),
+            AcceptedAnswerIndex.Fold([.. slice.Rows.Select(r => r.Event)], posts, Servable, slice.Scope),
             null);
     }
 }

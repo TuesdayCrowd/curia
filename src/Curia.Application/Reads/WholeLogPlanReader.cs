@@ -157,7 +157,8 @@ public static class WholeLogPlanReader
                 && o.Members.Any(m => m.Key == AgentStandingProjector.KeyIdField && m.Value is JsonValue.String s && s.Value == kid),
             roots => type == PostProjector.PostAcceptedType && InThreads(roots, log, e, memo),
             () => type == LogEntries.HeadType,
-            actors => InPostStreams(actors, log, e, memo),
+            ids => InCorrectionsOf(ids, log, e, memo),
+            ids => InChainOf(ids, log, e, memo),
             () => type == FlagProjector.ModerationAppliedType,
             (board, subjects, limit) => InBoardDiscussion(board, subjects, limit, log, e, memo),
             _ => false);
@@ -224,17 +225,61 @@ public static class WholeLogPlanReader
     }
 
 
-    /// <summary>Whether <paramref name="e"/> is a row of the stream of a post one of <paramref name="actors"/> wrote (the reference of <c>PostStreamsBy</c>).</summary>
-    private static bool InPostStreams(IReadOnlyList<string> actors, IReadOnlyList<AppendedEvent> log, AppendedEvent e, Dictionary<string, HashSet<string>> cache)
+    /// <summary>
+    /// Whether <paramref name="e"/> is a row of the stream of one of the corrections of a named post, or the named post's own row (the reference of <c>CorrectionsOf</c>, computed from payload members and never from an index): a correction is a post of kind
+    /// <c>revision</c> whose <c>prev</c> is the named post's <c>digest</c> and whose actor is the named post's actor, one hop.
+    /// </summary>
+    private static bool InCorrectionsOf(IReadOnlyList<string> ids, IReadOnlyList<AppendedEvent> log, AppendedEvent e, Dictionary<string, HashSet<string>> cache)
     {
-        var key = "streams\u001f" + string.Join('\u001f', actors);
+        var key = "corrections\u001f" + string.Join('\u001f', ids);
         lock (cache)
         {
             if (!cache.TryGetValue(key, out var streams))
             {
-                streams = new HashSet<string>(
-                    log.Where(r => r.Event.Type.Value == PostProjector.PostAcceptedType && r.Event.Actor is { } a && actors.Contains(a.Value, StringComparer.Ordinal)).Select(r => r.AggregateId.Value),
-                    StringComparer.Ordinal);
+                var posts = log.Where(r => r.Event.Type.Value == PostProjector.PostAcceptedType).ToArray();
+                var named = posts.Where(r => ids.Contains(r.AggregateId.Value, StringComparer.Ordinal)).ToArray();
+                streams = new HashSet<string>(StringComparer.Ordinal);
+                var asked = new HashSet<(string Digest, string Actor)>();
+                foreach (var n in named)
+                    if (PayloadText(n, "digest") is { } digest && n.Event.Actor is { } actor) asked.Add((digest, actor.Value));
+
+                foreach (var r in posts)
+                    if (PayloadText(r, "kind") == PostKinds.Wire(PostKind.Revision) && PayloadText(r, "prev") is { } prev && r.Event.Actor is { } by && asked.Contains((prev, by.Value)))
+                        streams.Add(r.AggregateId.Value);
+
+                cache[key] = streams;
+            }
+
+            return streams.Contains(e.AggregateId.Value) || (e.Event.Type.Value == PostProjector.PostAcceptedType && ids.Contains(e.AggregateId.Value, StringComparer.Ordinal));
+        }
+    }
+
+    /// <summary>
+    /// Whether <paramref name="e"/> is a row of the stream of a named post or of a post on its correction chain (the reference of <c>ChainOf</c>): from each named post, while the post reached is a <c>revision</c>, the posts whose
+    /// <c>digest</c> is its <c>prev</c> and whose actor is its actor. A set, so a <c>prev</c> cycle ends.
+    /// </summary>
+    private static bool InChainOf(IReadOnlyList<string> ids, IReadOnlyList<AppendedEvent> log, AppendedEvent e, Dictionary<string, HashSet<string>> cache)
+    {
+        var key = "chain\u001f" + string.Join('\u001f', ids);
+        lock (cache)
+        {
+            if (!cache.TryGetValue(key, out var streams))
+            {
+                var posts = log.Where(r => r.Event.Type.Value == PostProjector.PostAcceptedType).ToArray();
+                var byDigest = posts.Where(r => PayloadText(r, "digest") is not null).ToLookup(r => PayloadText(r, "digest")!, StringComparer.Ordinal);
+                streams = new HashSet<string>(StringComparer.Ordinal);
+                var queue = new Queue<AppendedEvent>();
+                foreach (var r in posts)
+                    if (ids.Contains(r.AggregateId.Value, StringComparer.Ordinal) && streams.Add(r.AggregateId.Value)) queue.Enqueue(r);
+
+                while (queue.Count > 0)
+                {
+                    var current = queue.Dequeue();
+                    if (PayloadText(current, "kind") != PostKinds.Wire(PostKind.Revision) || PayloadText(current, "prev") is not { } prev || current.Event.Actor is not { } actor) continue;
+                    foreach (var original in byDigest[prev])
+                        if (original.Event.Actor is { } by && by.Value == actor.Value && streams.Add(original.AggregateId.Value)) queue.Enqueue(original);
+                }
+
                 cache[key] = streams;
             }
 
@@ -271,7 +316,7 @@ public static class WholeLogPlanReader
         }
     }
 
-    private static string? PayloadText(AppendedEvent e, string name) =>
+    internal static string? PayloadText(AppendedEvent e, string name) =>
         e.Event.Payload is JsonValue.Object o && o.Members.FirstOrDefault(m => m.Key == name).Value is JsonValue.String s ? s.Value : null;
 
     /// <summary>What a payload clause compares: the post's <c>digest</c>, or the <c>target</c> of a vote's or verification's signed envelope (null for a post of another kind).</summary>
@@ -317,7 +362,8 @@ public sealed class ScopeBuilder
     private bool _keys;
     private bool _legacyFlags;
     private bool _heads;
-    private readonly HashSet<string> _postStreamActors = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _correctionsOf = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _chainOf = new(StringComparer.Ordinal);
     private readonly HashSet<string> _prevs = new(StringComparer.Ordinal);
     private readonly HashSet<string> _boardDiscussion = new(StringComparer.Ordinal);
     private bool _moderationSubjects;
@@ -351,27 +397,60 @@ public sealed class ScopeBuilder
             _ => 0,
             roots => { _threads.UnionWith(roots); _parents.UnionWith(roots); return 0; },
             () => { _heads = true; return 0; },
-            actors => { _postStreamActors.UnionWith(actors); _postActors.UnionWith(actors); return 0; },
+            ids => { _correctionsOf.UnionWith(ids); return 0; },
+            ids => { _chainOf.UnionWith(ids); return 0; },
             () => { _moderationSubjects = true; return 0; },
             (board, _, _) => { _boardDiscussion.Add(board); return 0; },
             _ => 0);
     }
 
     /// <summary>
-    /// The scope of what was noted, once the rows are known: the stream of every post a <see cref="ReadClause.PostStreamsBy"/> actor wrote was read whole, so each such post's id is an aggregate the read covers.
+    /// The scope of what was noted, once the rows are known: the stream of every correction a <see cref="ReadClause.CorrectionsOf"/> id has, and of every post on the chain of a <see cref="ReadClause.ChainOf"/> id, was read whole,
+    /// so each such post's id is an aggregate the read covers. It is derived from the rows the read returned with the clause's own rule, so both adapters share it.
     /// </summary>
     public ReadScope Build(IEnumerable<AppendedEvent> rows)
     {
         ArgumentNullException.ThrowIfNull(rows);
 
-        if (_postStreamActors.Count > 0)
-            foreach (var row in rows)
-                if (row.Event.Type.Value == PostProjector.PostAcceptedType && row.Event.Actor is { } a && _postStreamActors.Contains(a.Value))
-                    _aggregates.Add(row.AggregateId.Value);
+        if (_correctionsOf.Count > 0 || _chainOf.Count > 0)
+        {
+            var posts = rows.Where(r => r.Event.Type.Value == PostProjector.PostAcceptedType).ToArray();
+            if (_correctionsOf.Count > 0)
+            {
+                var asked = new HashSet<(string Digest, string Actor)>();
+                foreach (var named in posts.Where(r => _correctionsOf.Contains(r.AggregateId.Value)))
+                {
+                    if (WholeLogPlanReader.PayloadText(named, "digest") is { } digest && named.Event.Actor is { } actor) asked.Add((digest, actor.Value));
+                }
+
+                foreach (var r in posts)
+                    if (WholeLogPlanReader.PayloadText(r, "kind") == PostKinds.Wire(PostKind.Revision) && WholeLogPlanReader.PayloadText(r, "prev") is { } prev && r.Event.Actor is { } by && asked.Contains((prev, by.Value)))
+                        _aggregates.Add(r.AggregateId.Value);
+            }
+
+            if (_chainOf.Count > 0)
+            {
+                var byDigest = posts.Where(r => WholeLogPlanReader.PayloadText(r, "digest") is not null).ToLookup(r => WholeLogPlanReader.PayloadText(r, "digest")!, StringComparer.Ordinal);
+                var queue = new Queue<AppendedEvent>();
+                var reached = new HashSet<string>(StringComparer.Ordinal);
+                foreach (var r in posts)
+                    if (_chainOf.Contains(r.AggregateId.Value) && reached.Add(r.AggregateId.Value)) queue.Enqueue(r);
+
+                while (queue.Count > 0)
+                {
+                    var current = queue.Dequeue();
+                    _aggregates.Add(current.AggregateId.Value);
+                    _chainOf.Add(current.AggregateId.Value);
+                    if (WholeLogPlanReader.PayloadText(current, "kind") != PostKinds.Wire(PostKind.Revision) || WholeLogPlanReader.PayloadText(current, "prev") is not { } prev || current.Event.Actor is not { } actor) continue;
+                    foreach (var original in byDigest[prev])
+                        if (original.Event.Actor is { } by && by.Value == actor.Value && reached.Add(original.AggregateId.Value)) queue.Enqueue(original);
+                }
+            }
+        }
 
         return Build();
     }
 
     /// <summary>The scope of what was noted.</summary>
-    public ReadScope Build() => new(_aggregates, _keys, _postActors, _acceptanceActors, _digests, _signalTargets, _flagEvents, _legacyFlags, _parents, _boards, _threads, _heads, _prevs, _boardDiscussion, _moderationSubjects);
+    public ReadScope Build() => new(_aggregates, _keys, _postActors, _acceptanceActors, _digests, _signalTargets, _flagEvents, _legacyFlags, _parents, _boards, _threads, _heads, _prevs, _boardDiscussion, _moderationSubjects, _correctionsOf, _chainOf);
 }

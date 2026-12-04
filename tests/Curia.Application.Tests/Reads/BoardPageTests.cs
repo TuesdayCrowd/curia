@@ -132,6 +132,7 @@ public sealed class BoardPageTests
     [InlineData("restore-ahead")]
     [InlineData("declare")]
     [InlineData("revision")]
+    [InlineData("revision-ahead")]
     [InlineData("accept")]
     public async Task BP3_TheLogMovesBetweenPagesAndEachPageIsTheReferenceAtItsOwnRead(string move)
     {
@@ -326,6 +327,7 @@ public static class BoardPageChecks
         "restore-ahead" => built.LateRestoreAhead(),
         "declare" => built.LateDeclare(),
         "revision" => built.LateRevision(),
+        "revision-ahead" => built.LateRevisionAhead(),
         "accept" => built.LateAccept(),
         _ => throw new InvalidOperationException(move),
     };
@@ -361,6 +363,17 @@ public static class BoardPageChecks
             Assert.Contains(built.Roles["main-c2"].Id, before.Ids);
             Assert.DoesNotContain(built.Roles["main-c2"].Id, second.Ids);
             Assert.Equal(BoardPageScene.Limit, second.Ids.Count);
+        }
+
+        // Errata G93: a successor appended after the cursor's bound is the log as it stands, so it is on the continuation page's superseded_by of the post it corrects, when that post is on the page (asserted, and not assumed: the
+        // target is a post the page renders), and the page is the whole log's read at the same instant (above), which the successor is read for by the page's own corrections clause and not by its author's posts.
+        if (move == "revision-ahead")
+        {
+            var index = second.Ids.ToList().IndexOf(built.Roles["main-c2"].Id);
+            Assert.True(index >= 0, "the corrected post is on the continuation page");
+            Assert.Contains(built.Roles["late-revision-ahead"].Digest, second.Described[index], StringComparison.Ordinal);
+            Assert.DoesNotContain(built.Roles["late-revision-ahead"].Digest, before.Described[before.Ids.ToList().IndexOf(built.Roles["main-c2"].Id)], StringComparison.Ordinal);
+            Assert.DoesNotContain(built.Roles["late-revision-ahead"].Id, second.Ids);
         }
 
         // A compromise declaration for a later page's author marks that author's post disputed at this read, and the post said otherwise before it.

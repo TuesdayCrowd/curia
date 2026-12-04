@@ -26,7 +26,7 @@ namespace Curia.Application.Tests.Reads;
 [SuppressMessage("Design", "CA1515:Consider making public types internal", Justification = "Shared by the Application and Infrastructure test assemblies.")]
 public sealed record BoardPageBuilt(
     IReadOnlyDictionary<string, SceneMade> Roles, IReadOnlyList<string> Agents,
-    Func<Task> LateAppend, Func<Task> LateAppendShort, Func<Task> LateOtherBoard, Func<Task> LateWithholdLater, Func<Task> LateWithholdReturned, Func<Task> LateRestoreAhead, Func<Task> LateDeclare, Func<Task> LateRevision, Func<Task> LateAccept);
+    Func<Task> LateAppend, Func<Task> LateAppendShort, Func<Task> LateOtherBoard, Func<Task> LateWithholdLater, Func<Task> LateWithholdReturned, Func<Task> LateRestoreAhead, Func<Task> LateDeclare, Func<Task> LateRevision, Func<Task> LateAccept, Func<Task> LateRevisionAhead);
 
 /// <summary>
 /// The generator of the board's page (errata G92, R14.20): the boards a walk is compared on, appended to a search scene's log through the store port and the writers the Forum runs, each class counted from the log's own
@@ -258,6 +258,7 @@ public static class BoardPageScene
         Task LateWithholdReturned() => Late(nameof(LateWithholdReturned), () => Withhold(roles["main-c1"]));
         Task LateRestoreAhead() => Late(nameof(LateRestoreAhead), () => Restore(roles["main-a2"]));
         Task LateRevision() => Late(nameof(LateRevision), async () => { await Submit("revision", A(0), "pg-main", null, "revised after page one", parent: roles["main-q"].Id, prev: roles["main-r2"].Digest, role: "late-revision").ConfigureAwait(false); });
+        Task LateRevisionAhead() => Late(nameof(LateRevisionAhead), async () => { await Submit("revision", roles["main-c2"].Author, "pg-main", null, "a correction of a post on page two, appended after page one was read", parent: roles["main-q"].Id, prev: roles["main-c2"].Digest, role: "late-revision-ahead").ConfigureAwait(false); });
         Task LateAccept() => Late(nameof(LateAccept), () => Accept(roles["main-q"], roles["main-a1"]));
 
         // A compromise declaration after the first page: A(4)'s key is declared compromised from the post its second comment is, so the post of A(4) on a later page is disputed and the first page is not.
@@ -282,6 +283,6 @@ public static class BoardPageScene
                 .DeclareAsync(Typed.Agent(A(4)), Typed.Kid($"q{seed}-k4"), fromIndex, CompromiseReason.OwnerReported, declarer, Require(ActorId.Create("operator:ops")), ct).ConfigureAwait(false));
         }
 
-        return new BoardPageBuilt(roles, agents, LateAppend, LateAppendShort, LateOtherBoard, LateWithholdLater, LateWithholdReturned, LateRestoreAhead, LateDeclare, LateRevision, LateAccept);
+        return new BoardPageBuilt(roles, agents, LateAppend, LateAppendShort, LateOtherBoard, LateWithholdLater, LateWithholdReturned, LateRestoreAhead, LateDeclare, LateRevision, LateAccept, LateRevisionAhead);
     }
 }
