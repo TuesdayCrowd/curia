@@ -131,3 +131,65 @@ No `ci.yml` change; if one is needed, stop, it is the owner's.
 
 Accepted, with one correction: Task 8 does **not** edit `IMPLEMENTATION_PLAN.md`. It carries #205's catch-up, which waits on #161, so this stage's register text goes only into the held patch `impl-plan-class.md`, applied after `impl-plan-enr.md` and `impl-plan-words.md`, as the two previous stages did. Non-property (b) is accepted as the architect states it: the new standing opens squatting of the log key only before its own publication, and the owner publishes each key before announcing it.
 
+
+## Amendment 1 (2026-12-04, from Task 0)
+
+Task 0 returned GO and no stop rule fired. I read `task-0-report.md` and `Program.cs:680-692`. These rulings replace the plan's text where they differ. I edited no file.
+
+**Ruling 1 (Rust `Published::read` divergence): close it in this stage.**
+- Task 0 found `lifecycle.rs` `Published::read` applying no operator-class standing, so it diverges from C# `PublishedKeys.Decide` on three operator-class logs. Example: operator key, then a declaration key with the same bytes, then a declaration signed by it. C# skips the declaration and Rust honours it. No vector pins this, so the differential is green.
+- The standard here is that C# and `curia-testis` agree, and alpha allows the vectors to move.
+- I am already editing that function for R6.75. Leaving it half-mirrored would repeat the defect class this stage closes: a rule written in one decider of three.
+- C# is the side R6.66 specifies, so Rust moves to C#, never the reverse.
+- **Rust change:** `Published::read` reads `log.operator-key` entries with `OperatorKeys::read_key`, which already exists. A `log.key` or `log.declaration-key` entry that clashes (same `kid` or same public key) with an earlier held operator entry holds no position, per R6.66. The R6.75 standing is applied after it.
+- **Vectors:** one honoured vector for each of the three logs in `task-0-report.md` lines 41-45 (`cases/`, `raw/s5-*`). Their expected verdicts are written from R6.66's construction and never by running Rust. The control (declaration key, then operator key, same bytes) stays as a fourth vector and stays honoured.
+- Honoured therefore goes 66 to 72. That is three R6.75 vectors, three operator-class vectors, and the reshaped `declaration-key-is-also-a-log-key` unchanged in count.
+- **Falsification row FKC13:** revert only the operator-class half of `Published::read`. The three operator-class vectors and the differential go red, and the R6.75 vectors stay green.
+- This reverses the plan's non-property (f). I discard "filed as item 420's lead". Item 420 keeps only its other leads.
+
+**Ruling 2 (pin sites and `LRV42_B`).**
+- Task 2 adds **KC6b**: `DeclareCompromiseTests.cs:361` (`LRV42_B`) is rewritten. It currently asserts `declaration-key-is-log-key` after a log key under another `kid` is planted after the declaration key.
+  - New expectation: the verb signs and appends.
+  - A new sibling `LRV42_C` keeps the refusal for the case that is still refused: the log key published before the declaration key.
+  - `LRV42_B` is red on the new tree by design. Task 3 does not "fix" it back.
+- Task 4.3's pin list gains `HonouredVectorTests.cs:104`, `vectors.rs:786`, `:846` and `:851`, and `conformance/README.md:633`.
+- `ReaderVectorAgreementTests` does not pin 66, so it is removed from Task 4.3's list.
+- Every site moves to 72. Find them by grepping `66` and the honoured literal, not by this list alone.
+
+**Ruling 3 (`sign-head` order).**
+- The refusal `curia/keys/log-key-is-declaration-key` goes before `Program.cs:687-689`, the `if (!acta.Keys.Any(kid))` first-use append. Put it beside the existing operator refusal at `:654`.
+- After R6.75, a log key that is a declaration key is never in `acta.Keys`. Without the early refusal every run would append another `log.key` row.
+- **KC9 gains a second assertion:** after the refusal the `events` row count is unchanged across **two** consecutive runs. FKC10 (the refusal after the append) is red by KC9's count.
+
+**Ruling 4 (`lifecycle-audit` reports the lever): yes, as a warning that does not move the exit.**
+- Task 0 shows the audit exits 0 after the republication, so the owner has no signal that the lever was pulled. R6.75 makes that row inert, but the owner should still learn that an `INSERT` of that kind happened.
+- **Change:** `lifecycle-audit` prints one line for each key entry that holds no position and whose standing is a class standing (`OperatorKeyClass`, `FirstPublishedElsewhere` or the new `DeclarationKeyClass`). The line gives log index, entry type and the standing's name. It names no key material beyond `kid`. A `RepeatsAKid` entry also holds no position, but it is out of this line's scope.
+- **The exit code is unchanged.** It is not a finding that exits 7, and it does not make `sign-head --if-grown` withhold a head. Otherwise a holder of the credential could stall the unattended signer with the same `INSERT` (item 377's shape). It is a warning that exits 0, as item 401's lead already describes.
+- This is C# only and the Rust verifier is unchanged. `Decided` is `internal` to Application. Task 3 exposes one public accessor on `PublishedKeys` for the entries that hold no position, with their standing.
+- **Stop:** if the audit change needs more than that accessor and one printed line, drop it and file it as item 420 (g). It is not a gate.
+- **Probes:**
+  - KA1: the audit prints the line after a republication.
+  - KA2: the audit prints nothing on a log with no such row.
+  - KA3: the exit stays 0 and `sign-head --if-grown` still signs.
+  - **Falsification row FKC14:** delete the line (KA1 red). **Row FKC15:** make it exit 7 (KA3 red).
+- **Words:** this is a printed sentence, so the plan's Task 7 applies. Run a three-reader cold read on the line, and read it against the operator's `--help`.
+
+**Ruling 5 (KC8 recipe).** KC8 is built as a verb on a twin: the harness appends a declaration through the real verb on a twin log that omits the republication, then replays that row onto the log that holds it. This is the shape `harness/ScratchT0Tests.cs` already works in. It avoids hand-signing in the test, which would derive the signature from the same generator the fold reads.
+
+**Changed requirement text.**
+- R6.75 gains one sentence: "The log's own key entry that holds no position because of this rule SHALL be reported by the operator's audit, and SHALL NOT change its exit code or stop a head."
+- The rest of the text stands.
+- Add to the errata Revisions table: `R6.66 (rev.)` for the declaration key against a later `log.key`, as the plan says, and `R6.64 (rev.)` for Rust's operator-class standing, which the specification already required of both deciders.
+
+**Changes to the plan's other sections.**
+- Non-property (f) is deleted. Non-property (b) stands as written.
+- Gates: the Rust three commands now include the new vectors, and the differential's honoured partition is recorded at 72.
+- The four-states claim for the operator-class standing is C# implemented and discharged by the three vectors read by both readers. It is falsified by FKC13.
+- Files-written inventory adds `src/Curia.Operator/Program.cs` (the audit line) and `src/Curia.Application/Credentials/PublishedKeys.cs`'s accessor.
+
+**Files written by me for this amendment:** none. **Commands I ran that changed state:** none.
+
+The complete plan for register item 296 was delivered in my earlier handback.
+
+**Controller's note on the count.** Ruling 1 states honoured 66 to 72 and also keeps a control as a fourth operator-class vector, which would make 73. The implementer counts from the vectors actually added, moves every pin to that figure, and records the arithmetic in its report. The figure is not typed from this amendment.
+
