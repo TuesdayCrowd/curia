@@ -25,7 +25,8 @@ Checks (the runbook docs/runbooks/hosted-instance.md says what each is for):
       at or below the warning figure; an unreadable size is NOT CHECKED, never PASS
   R13 enrolment at the edge is as --expect-enrolment says (default closed: POST /v1/agents answers 403 curia/edge/enrolment-closed
       in two spellings of the route; open: the Forum's own 400 curia/enroll/proof-required to a well-formed body with no proof);
-      appends no row to the log
+      a 403 curia/enrol/closed is the Forum's own gate (errata G95) and FAILs in both modes, saying which control is the one that
+      is open or closed; appends no row to the log
   R14 the Acta's stored subtrees cover the log and agree with it (errata G89, R12.21): by psql (--db-admin-url) the count of
       acta_nodes equals the formula for the log's length (the sum over L of floor(n / 2^L)); and the operator's lifecycle-audit prints
       no stored node that differs or that the log's tree does not have. Anything less than both being read is NOT CHECKED, never PASS
@@ -61,6 +62,7 @@ FOREIGN_HOST = "not-this-forum.invalid"
 HOST_NOT_SERVED = "curia/request/host-not-served"
 ENROLMENT_CLOSED = "curia/edge/enrolment-closed"
 PROOF_REQUIRED = "curia/enroll/proof-required"
+FORUM_CLOSED = "curia/enrol/closed"  # the Forum's own gate (errata G95, R7.37): not the edge's type
 # R13's request: the route's own shape (agent_id, alg, kid and a public key that is a P-256 SubjectPublicKeyInfo) and no `proof`. An empty body is
 # `curia/request/unreadable`, `{}` is `curia/enroll/invalid`, and a made-up key is `curia/enroll/invalid-key`: only a well-formed body shows that an
 # open route is open on purpose. The key is a public key generated for this probe; its private half was discarded. R4.46 refuses a request with no
@@ -553,6 +555,8 @@ def check_r13(t, args):
         if args.expect_enrolment == "closed":
             if status == 403 and kind == ENROLMENT_CLOSED:
                 continue
+            if status == 403 and kind == FORUM_CLOSED:
+                return FAIL, f"POST {path} answered 403 {FORUM_CLOSED}: the edge is open and the Forum's own gate answered, so the closure is the Forum's alone; list no address and close the edge too (a window opens both controls and closes both)"
             if status == 403:
                 return FAIL, f"POST {path} answered 403 of another type than {ENROLMENT_CLOSED}: not the edge's closure"
             return FAIL, f"POST {path} answered {status}, not the edge's 403 {ENROLMENT_CLOSED}: it reached the Forum's enrolment route (status {status}), or another answer closed it"
@@ -560,6 +564,8 @@ def check_r13(t, args):
             continue
         if status == 403 and kind == ENROLMENT_CLOSED:
             return FAIL, f"POST {path} was closed by the edge and --expect-enrolment open was given"
+        if status == 403 and kind == FORUM_CLOSED:
+            return FAIL, f"POST {path} answered 403 {FORUM_CLOSED}: the Forum is closed; restart it with CURIA_ENROLMENT=open (a window opens both controls, the Forum's setting and the edge's allow list)"
         return FAIL, f"POST {path} answered {status}, not the Forum's own 400 {PROOF_REQUIRED}"
     if args.expect_enrolment == "closed":
         return PASS, f"POST {' and '.join(ENROL_SPELLINGS)} were each answered 403 {ENROLMENT_CLOSED} by the edge"

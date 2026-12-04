@@ -302,4 +302,43 @@ public sealed class EnrolProofClientTests
         Assert.Equal(4, run.Exit);
         Assert.False(PublishedClientWords.Says(run.Text, PublishedEnrolWords.EdgeClosed), $"a 403 of another type was worded as the edge's closure: {run.Text}");
     }
+
+    /// <summary>
+    /// G95_ENRC1 (errata G95, R7.37, R11.107 words): the Forum's own <c>403</c> of type <c>curia/enrol/closed</c> <b>at the nonce fetch</b> (the client always fetches the nonce first, so every closed enrolment is refused there and the
+    /// refusal is <c>NothingSent</c>) is worded as the errata's <c>Forum closed</c> span says, exit 4, with no request sent but the one <c>GET</c>; not as the edge's span, and not by the generic line with its empty <c>((none))</c> reason.
+    /// </summary>
+    [Fact]
+    public async Task G95_ENRC1_TheForumsClosedEnrolmentAtTheNonceFetchIsWordedByTheErrata()
+    {
+        using var host = new AgentHost();
+        host.OnOther = _ => ScriptedForum.Problem(403, "curia/enrol/closed");
+
+        var run = await host.RunAsync(Enrol("enrc1"));
+
+        Assert.Equal(4, run.Exit);
+        Assert.Equal("GET /v1/enroll/nonce", Requests(run));
+        AssertSays(run, PublishedEnrolWords.Span("Forum closed"));
+        Assert.False(PublishedClientWords.Says(run.Text, PublishedEnrolWords.EdgeClosed), $"the Forum's closure was worded as the edge's: {run.Text}");
+        Assert.DoesNotContain("((none))", run.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain("Retrying will not change this", run.Text, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// G95_ENRC1b, the controls: a <c>403</c> of another type at the nonce fetch, and the <c>404</c> of a Forum that predates the nonce, are not worded as the closure (the span is for the closed type alone; the <c>404</c> keeps
+    /// the <c>Nonce, absent</c> span). Green on the tree.
+    /// </summary>
+    [Fact]
+    public async Task G95_ENRC1b_AnotherRefusalAtTheNonceFetchIsNotWordedAsClosure()
+    {
+        using var other = new AgentHost();
+        other.OnOther = _ => ScriptedForum.Problem(403, "curia/authz/some-other-denial");
+        var denied = await other.RunAsync(Enrol("enrc1b"));
+        Assert.False(PublishedClientWords.Says(denied.Text, PublishedEnrolWords.Span("Forum closed")), $"a 403 of another type was worded as the Forum's closure: {denied.Text}");
+
+        using var predates = new AgentHost();
+        predates.OnOther = new EnrolForum { NoNonceRoute = true }.Handle;
+        var absent = await predates.RunAsync(Enrol("enrc1c"));
+        AssertSays(absent, PublishedEnrolWords.NonceAbsent);
+        Assert.False(PublishedClientWords.Says(absent.Text, PublishedEnrolWords.Span("Forum closed")), $"a 404 was worded as the Forum's closure: {absent.Text}");
+    }
 }

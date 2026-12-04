@@ -286,4 +286,43 @@ public sealed partial class ReadinessScriptTests
             separate.Status("R6") == "FAIL" && doubled.Status("R6") == "FAIL" && joined.Status("R6") == "FAIL",
             $"R6 for a kid beginning with a hyphen, separate / doubled / joined: {separate.Status("R6")} (exit {separate.Exit}) / {doubled.Status("R6")} (exit {doubled.Exit}) / {joined.Status("R6")} (exit {joined.Exit}); {separate.Raw}");
     }
+
+    private const string ForumClosedType = "curia/enrol/closed";
+
+    /// <summary>
+    /// ENRR1 (errata G95, R11.110 (add.)): with <c>--expect-enrolment closed</c> (the default), a <c>403</c> of the Forum's own <c>curia/enrol/closed</c> is a FAIL that says the edge is open and the Forum's own gate answered, so the
+    /// closure is the Forum's alone: it is not the edge's type and not a pass. Red on the tree: R13 words it as "a 403 of another type".
+    /// </summary>
+    [Fact]
+    public async Task G95_ENRR1_AClosedForumBehindAnOpenEdgeIsNamedAsTheForumsClosureAlone()
+    {
+        var r = await EnrolmentCheckAsync(ctx => Answer(ctx, 403, ForumClosedType));
+        Assert.True(r.Status("R13") == "FAIL", $"R13 passed the Forum's own closure as the edge's: {r.Raw}");
+        var reason = r.Checks["R13"].Reason;
+        Assert.True(reason.Contains("the edge is open and the Forum's own gate answered", StringComparison.Ordinal) && reason.Contains("the closure is the Forum's alone", StringComparison.Ordinal), $"R13's words: {reason}");
+    }
+
+    /// <summary>
+    /// ENRR2: with <c>--expect-enrolment open</c>, a <c>403</c> of <c>curia/enrol/closed</c> is a FAIL that says the Forum is closed and names the restart with <c>CURIA_ENROLMENT=open</c>. Red on the tree: R13 words it as "not the
+    /// Forum's own 400".
+    /// </summary>
+    [Fact]
+    public async Task G95_ENRR2_AnOpenWindowOnAClosedForumNamesTheRestart()
+    {
+        var r = await EnrolmentCheckAsync(ctx => Answer(ctx, 403, ForumClosedType), "--expect-enrolment", "open");
+        Assert.True(r.Status("R13") == "FAIL", $"R13 passed a closed Forum for an open window: {r.Raw}");
+        var reason = r.Checks["R13"].Reason;
+        Assert.True(reason.Contains("the Forum is closed", StringComparison.Ordinal) && reason.Contains("CURIA_ENROLMENT=open", StringComparison.Ordinal), $"R13's words: {reason}");
+    }
+
+    /// <summary>ENRR3: the two passing answers are unchanged (the edge's <c>403</c> when closed is expected, the Forum's own <c>400</c> <c>proof-required</c> when open is), and the type the checks read is the errata's. Green on the tree.</summary>
+    [Fact]
+    public async Task G95_ENRR3_TheTwoPassingAnswersAreUnchanged()
+    {
+        var closed = await EnrolmentCheckAsync(ClosedEdge());
+        var open = await EnrolmentCheckAsync(ctx => IsEnrolmentPath(ctx) ? ForumEnrolment(ctx) : Answer(ctx, 404, "curia/request/no-route"), "--expect-enrolment", "open");
+        Assert.True(closed.Status("R13") == "PASS" && open.Status("R13") == "PASS", $"closed edge expected closed / open Forum expected open: {closed.Status("R13")} / {open.Status("R13")}");
+        var errata = await File.ReadAllTextAsync(Path.Combine(PublishedEdge.RepoRoot(), "curia-whitepaper-ERRATA-AND-ADDENDUM.md"), Ct);
+        Assert.Contains("`" + ForumClosedType + "`", errata, StringComparison.Ordinal);
+    }
 }

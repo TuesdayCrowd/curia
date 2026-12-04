@@ -676,10 +676,10 @@ public static class ForumEndpoints
         // Every route carries its P22 classification here, at the registration, because R14.9's
         // gate is derived from these and fails by name for a route that carries none. The seven
         // that serve agent-authored content are exactly the seven that reach ToResponse.
-        app.MapPost("/v1/agents", EnrollAsync).Serves(ServedContent.None);
+        app.MapPost("/v1/agents", EnrollAsync).Serves(ServedContent.None).ClosedUnlessOpen();
 
         // R4.47 (errata G79): the nonce an enrollment proof carries. Anonymous: there is no identity yet. It reads no query name (a route that takes no parameter has no parameter to be mistaken for a filter), so a query string is ignored.
-        app.MapGet("/v1/enroll/nonce", GetEnrollmentNonceAsync).Serves(ServedContent.None);
+        app.MapGet("/v1/enroll/nonce", GetEnrollmentNonceAsync).Serves(ServedContent.None).ClosedUnlessOpen();
 
         // R4.18 (rev.), R4.39: an identity's own key acts. Each handler's first act is the guard's gate
         // (R4.38 (add.)), so a Forum that has not lifted the guard answers 403 before anything else.

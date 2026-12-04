@@ -931,6 +931,49 @@ public sealed partial class DeploymentDocsTests
     [GeneratedRegex(@"AllowedHosts[^.]{0,200}\b(unset|not set|left unset)\b|\b(unset|not set|left unset)\b[^.]{0,200}AllowedHosts")]
     private static partial Regex AllowedHostsUnset();
 
+    // ---------------------------------------------------------------- ENRD (errata G95)
+
+    /// <summary>
+    /// ENRD1 (errata G95, R11.128): the runbooks name <c>CURIA_ENROLMENT</c>, say that opening it is a restart, and name <b>both controls in one paragraph</b>: the Forum's setting and the edge's allow file
+    /// (<c>curia-enrolment-allow.conf</c>). Red on the tree: no runbook knows the variable.
+    /// </summary>
+    [Fact]
+    public void G95_ENRD1_TheRunbooksNameTheSettingTheRestartAndBothControlsInOneParagraph()
+    {
+        var problems = new List<string>();
+        foreach (var name in new[] { "hosted-instance", "reverse-proxy" })
+        {
+            var text = Runbook(name);
+            if (!text.Contains("CURIA_ENROLMENT", StringComparison.Ordinal)) problems.Add($"{name}.md does not name CURIA_ENROLMENT");
+        }
+
+        var paragraphs = Regex.Split(Runbook("hosted-instance").Replace("\r\n", "\n", StringComparison.Ordinal), "\n\\s*\n", RegexOptions.None, TimeSpan.FromSeconds(5));
+        var both = paragraphs.Where(p => p.Contains("CURIA_ENROLMENT", StringComparison.Ordinal) && p.Contains("curia-enrolment-allow.conf", StringComparison.Ordinal) && p.Contains("restart", StringComparison.OrdinalIgnoreCase)).ToList();
+        if (both.Count == 0) problems.Add("no paragraph of hosted-instance.md names CURIA_ENROLMENT, curia-enrolment-allow.conf and the restart together");
+        Assert.True(problems.Count == 0, string.Join("; ", problems));
+    }
+
+    /// <summary>ENRD2: <c>forum.env.example</c> names <c>CURIA_ENROLMENT</c> with <c>closed</c> and sets no value of <c>open</c>. Red on the tree: the variable is not named.</summary>
+    [Fact]
+    public void G95_ENRD2_TheEnvironmentExampleNamesTheSettingClosed()
+    {
+        var lines = Text("deploy/systemd/forum.env.example").Split('\n').Select(l => l.Trim()).ToList();
+        Assert.True(lines.Any(l => l.Contains("CURIA_ENROLMENT", StringComparison.Ordinal) && l.Contains("closed", StringComparison.Ordinal)), "forum.env.example does not name CURIA_ENROLMENT with closed");
+        Assert.DoesNotContain(lines, l => Regex.IsMatch(l, "^CURIA_ENROLMENT\\s*=\\s*open", RegexOptions.None, TimeSpan.FromSeconds(5)));
+    }
+
+    /// <summary>ENRD3: no unit, example or recipe under <c>deploy/</c> sets <c>CURIA_ENROLMENT</c> to <c>open</c> (an assignment, in the forms <c>NAME=open</c> and <c>NAME: open</c>): an unattended Forum starts closed. Green on the tree.</summary>
+    [Fact]
+    public void G95_ENRD3_NoDeployFileOpensEnrolment()
+    {
+        var problems = new List<string>();
+        foreach (var file in Directory.EnumerateFiles(Path.Combine(Root, "deploy"), "*", SearchOption.AllDirectories))
+            foreach (var (line, number) in File.ReadAllLines(file).Select((l, i) => (l, i + 1)))
+                if (Regex.IsMatch(line, "^\\s*[^#\\s][^#]*CURIA_ENROLMENT\\s*[=:]\\s*['\"]?open\\b", RegexOptions.IgnoreCase, TimeSpan.FromSeconds(5)) || Regex.IsMatch(line, "^\\s*CURIA_ENROLMENT\\s*=\\s*['\"]?open\\b", RegexOptions.IgnoreCase, TimeSpan.FromSeconds(5)))
+                    problems.Add($"{Path.GetRelativePath(Root, file)}:{number}: {line.Trim()}");
+        Assert.True(problems.Count == 0, string.Join("; ", problems));
+    }
+
     [GeneratedRegex(@"throw new InvalidOperationException\((?:[^;]*?)\);", RegexOptions.Singleline)]
     private static partial Regex StartRefusal();
 

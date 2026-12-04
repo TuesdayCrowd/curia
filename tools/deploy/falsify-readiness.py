@@ -62,6 +62,10 @@ ROWS = [
     ("FRDY22", "default", READINESS, ('"--event-ceiling", type=int, default=13029', '"--event-ceiling", type=int, default=5006'), "ReadinessScriptTests.G86_RDY19"),
     ("FRDY23", "default", READINESS, ('"--expect-enrolment", choices=("closed", "open"), default="closed"', '"--expect-enrolment", choices=("closed", "open"), default="open"'), "ReadinessScriptTests.G86_RDY19"),
     ("FRDY24", "R6", READINESS, ("    return p.parse_args(join_kid_values(argv, p))", "    return p.parse_args(argv)"), "ReadinessScriptTests.G86_RDY21"),
+    # errata G95: R13 tells the Forum's own gate from the edge's
+    ("FRDY40", "R13", READINESS, ("            if status == 403 and kind == FORUM_CLOSED:\n                return FAIL, f\"POST {path} answered 403 {FORUM_CLOSED}: the edge is open", "            if False:\n                return FAIL, f\"POST {path} answered 403 {FORUM_CLOSED}: the edge is open"), "ReadinessScriptTests.G95_ENRR1"),
+    ("FRDY41", "R13", READINESS, ("        if status == 403 and kind == FORUM_CLOSED:\n            return FAIL, f\"POST {path} answered 403 {FORUM_CLOSED}: the Forum is closed", "        if False:\n            return FAIL, f\"POST {path} answered 403 {FORUM_CLOSED}: the Forum is closed"), "ReadinessScriptTests.G95_ENRR2"),
+    ("FRDY42", "R13", READINESS, ('FORUM_CLOSED = "curia/enrol/closed"', 'FORUM_CLOSED = "curia/enrol/closedx"'), "ReadinessScriptTests.G95_ENRR1|ReadinessScriptTests.G95_ENRR2"),
     # errata G88: R15 (the log's discussion posts against the keyword index's)
     ("FRDY25", "R15", READINESS, ("payload->>'kind' NOT IN ('vote', 'verification')", "payload->>'kind' NOT IN ('verification')"), "ReadinessScriptTests.G88_RDY28"),
     ("FRDY26", "R15", READINESS, kill("r15"), "ReadinessScriptTests.G88_RDY29|ReadinessScriptTests.G88_RDY30"),
