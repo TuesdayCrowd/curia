@@ -1,0 +1,133 @@
+# A key's class is fixed at its first publication: register item 296 (errata G97)
+
+Suggested name: `docs/superpowers/plans/2026-12-04-a-key-class-is-fixed-at-first-publication.md`. I wrote no file and ran no state-changing command. I used only reads (`grep`, `sed`, `git diff --stat`, `ls`, one `python3 -c` print).
+
+## Corrections and findings from reading (these change the item's own closure)
+- **The register's closure is not the right one.** Item 296 (`IMPLEMENTATION_PLAN.md:7788`) proposes "R6.62's class fixed at first publication for the declaration key too, which moves vector 29, `LifecycleFold` and the Rust verifier". R6.66 (errata line 13403) already fixes the class at first publication for the operator key: a `log.key` or `log.declaration-key` entry that publishes a key an earlier operator entry lists "holds no position", and "none of the three SHALL be published in a class it was not first published in". The declaration key against a later `log.key` is the one pair that rule leaves out. `PublishedKeys.cs`'s own comment says so: "The relation between a log key and a declaration key is not changed (PR N's vector 29; register item 296)".
+- **The fix is one more standing, in the one function every C# path calls.** `PublishedKeys.Decide` (`PublishedKeys.cs:110-143`) is called by `ActaProjector.cs:328` (which feeds `DeclareCompromise`'s `wholeLog.Keys`), `ActaRouteRead.cs:104`, `LifecycleVerifier.cs:77` and `:98`, and the publishers. A `log.key` that repeats an earlier declaration key's `kid` or public key holds no position, so it is not in `keys`. The verb's check (`DeclareCompromise.cs:96-99`) and the fold's check (`LifecycleFold.cs:302`) then see no such log key. Neither needs an edit.
+- **There are two Rust re-implementations of that decision, not one.** `rust/curia-testis/src/lifecycle.rs:1098-1122` (`Published::read`) and `operator_acts.rs:452-495` (`OperatorKeys::read`) both read the log's key entries themselves. C# has `Decide` alone. A divergence between them is the thing the differential gate catches.
+- **Both folds already read log keys positionally.** `LifecycleFold.cs:302` and `lifecycle.rs:1136-1141` use `LogIndex < index`, so a republication after a declaration already does nothing (vector `declaration-key-is-a-log-key-published-after-it`). The harm is the span between the declaration key's publication and a declaration. In that span the verb refuses, and a hand-signed declaration appended later is skipped `declaration-key-is-log-key`.
+- **One existing honoured vector flips by design.** `conformance/honoured/declaration-key-is-also-a-log-key` is the declaration key at 2, a log key at 3 and a declaration at 4, expected `skipped`. Under the fix it is `honoured`. The generator (`tools/GenerateEnvelopeFixtures/LifecycleCases.Honoured.cs:507-515`) is reshaped to log key first, declaration key second. That still skips, which keeps the relation the item leaves alone. The new vectors carry the republication.
+- **The stack's files overlap this stage's.** `git diff --stat origin/main..the-words-say-what-happened` shows the stack touching `PublishedKeys.cs`, `Curia.Operator/Program.cs` and `conformance/index.json`. `main` is therefore not safe, and the errata, `CLAUDE.md` and `IMPLEMENTATION_PLAN.md` are edited by every PR in the stack.
+
+---
+
+Written 2026-12-04 by the architect from the working tree. **Base: branch `the-words-say-what-happened` (#212, errata G96), the top of the stack #212 -> #209 -> #203 -> ... -> #189.** New branch `a-key-class-is-fixed`, from #212's tip. Stage directory `.superpowers/sdd/2026-12-04-a-key-class-is-fixed/`. The register patch is `impl-plan-class.md` there, held and never applied by this plan. Alpha, so nothing migrates.
+
+## What this is
+One rule. A key's class is fixed at first publication, and a `log.key` entry that republishes a declaration key's public half holds no position (R6.75). It closes the one-`INSERT` lever on `curia-operator compromise`.
+
+| layer | today (file:line read) | after |
+|---|---|---|
+| `curia-operator compromise` | refuses `curia/keys/declaration-key-is-log-key`, appends nothing, if any log key in the whole log matches the signer by `kid` or bytes (`DeclareCompromise.cs:96-99`) | decided from the listed log keys, which no longer include a republication |
+| C# fold | skips a declaration if a log key at an index below its own matches (`LifecycleFold.cs:302`) | unchanged text; the republication is not a log key |
+| Rust folds | `lifecycle.rs:1136-1141`; `Published::read` lists every `log.key` that repeats no earlier `log.key` kid (`:1115`) | `Published::read` skips a `log.key` that clashes with an earlier listed declaration key |
+| `sign-head` | refuses a log key that is an operator key (`Program.cs:654`) and nothing for a declaration key | refuses a log key already published as a declaration key |
+
+**Not taken:** D127, R7.38, R10.106, R11.130 and EventId 7038 (no Forum route, no client words, no log row). **Take:** `G97`, `R6.75`, `item 420`, trap 324 (candidate). The first-free line after the two held patches is `D127, G97, R7.38, R10.106, R11.130, EventId 7038, item 420, trap 324`. R6.75 is the first free R6 number (errata's highest is R6.74; the register's first-free line, `IMPLEMENTATION_PLAN.md:15`, says R6.75). Task 1 re-greps immediately before writing; if another writer holds one, stop and renumber in place.
+
+## Task 0 (measure before building; `task-0-report.md`; changes no tracked file)
+Build the harness in the scratchpad or under `.superpowers/`. Never in the tree.
+1. **The harm on the current tree, verb.** Use `DeclareCompromiseTests`'s `ChainAsync` and `DeclareAsync` scaffold (`DeclareCompromiseTests.cs:31`, `:101-115`). Publish a declaration key D, append a `log.key` carrying D's public half under D's `kid` (then a second variant: D's bytes under another `kid`; a third: D's `kid` with other bytes). Call the verb. Record exit, error type, and that the stream is unchanged. Expected: `declaration-key-is-log-key` every time.
+2. **Which rule decides, by fold.** Append a declaration by hand after the republication (the honoured generator's `AddHonouredDeclaration`). Run the C# fold (`LifecycleVerifier`), the Rust `honoured` (through a vector export) and `curia-testis` over the same log. Record each verdict and predicate. Also record a declaration appended before the republication (expected honoured, as vector 48 says).
+3. **Live, real process.** Run in an export with the guard lifted in the export only, against a throwaway Postgres: `publish-declaration-key`, a direct `INSERT` of the `log.key` row as the credential holder, then `curia-operator compromise`. Record exit 2 and `count(*)` of `events` before and after. Then `GET /v1/log/jwks`: record `keys` listing the republication at its `log_index` and `declaration_keys` listing D.
+4. **Who can do it.** Confirm no route appends `log.key` (read `ForumEndpoints.cs`); the lever is the database credential's `INSERT`, which R12.18 already says can append any entry. Record that no signature is needed (item 273: `log.*` rows are unsigned).
+5. **The Rust and C# key deciders, before the change.** On one generated log, compare C# `PublishedKeys.Decide` against `Published::read` and `OperatorKeys::read` for a `log.key` that matches an earlier operator key. `Published::read` does not apply operator-class standing at all. Record whether a divergence exists today; if so it is a separate lead (item 420), not this stage's work.
+6. **Which tests pin the old relation.** Grep and list: `PublishedKeysTests.cs`, `OperatorKeysProbes.cs`, the honoured corpus readers (`HonouredFamilyTests.cs`, `rust/curia-testis/tests/honoured.rs`), `DeclarationKeyConformanceTests.cs`, the count pins (`conformance/index.json` honoured 66).
+
+**Stop rule.** Stop and report, changing nothing, if:
+- (a) step 1 does not refuse in some variant, or step 2 shows a fold honouring a declaration after the republication (the premise is wrong);
+- (b) any route appends `log.key` without the database credential (the harm is then larger and the owner is asked);
+- (c) a head that verifies today stops verifying under the planned rule on the pinned vectors (the rule would unlist a real log key);
+- (d) step 5 shows the two Rust deciders and C# disagree on a case this rule must touch, so the three cannot be brought to agree in this stage;
+- (e) another writer holds an identifier above.
+
+## Design (rulings)
+1. **One standing, not three edits.** `PublishedKeys.Decide` gains `Standing.DeclarationKeyClass`. A `log.key` entry that reads as a key holds no position when an earlier `log.declaration-key` entry that holds a position has the same `kid` or public key. Checks run in the existing order: repeats a `kid`, then operator class, then declaration class. A positionless entry is not added to the held lists, so it blocks nothing later. The relation the other way is unchanged: a declaration key published after a log key stays listed and fails R6.62's check (vector 29, the publishers' refusal).
+2. **The Rust deciders mirror it.** `Published::read` skips such a `log.key`. `OperatorKeys::read` keeps declaration keys in their own list and skips such a `log.key`, so no later operator entry clashes with a key that holds no position.
+3. **`sign-head` refuses, like the operator case.** A log key already first published as a declaration key is refused before anything is appended or signed, exit 2, error type `curia/keys/log-key-is-declaration-key`. Without it, publishing such a key would append a `log.key` row that holds no position, and heads under it would verify under no listed key.
+4. **Readers of a served key set are not changed.** They read the listing as the Forum serves it. A set that lists the key as a log key at a position below a declaration still fails the declaration, as R6.62 says. This is a non-property (a).
+5. **The wire does not change.** No log row, event type, envelope, `db/` or client word changes.
+6. **Vectors.** Alpha, so the existing case is regenerated in place, and never from a clean directory (errata G78: a clean run re-signs 24 ES256 cases). The new cases are in the honoured family, because a family is decided from the log's own rows.
+
+**Requirement text (drafted; Task 1 re-reads the errata immediately before writing):**
+
+```
+**R6.75** A `log.key` entry that reads as a key SHALL hold no position, and so publish no key, when an earlier `log.declaration-key` entry that holds a position lists a key with the same `kid` or the same public key (R6.62's closed form, compared as R6.66 compares them). A log key and a declaration key are then never the same key by a later entry: the class is the one under which the log first published the key. R6.62's check that a declaration key is not a log key, and the relation of a declaration key published after a log key, are unchanged. The operator's tool SHALL refuse to publish a log key that the log first published as a declaration key, before it appends or signs anything, exit 2, `curia/keys/log-key-is-declaration-key`. The reason: a declaration key is what an owner reaches for in an emergency, and one `INSERT` of its public half must not be able to refuse that declaration; the class is fixed at first publication, as R6.66 already fixes it for the operator key, so that republishing a key in another class cannot retroactively unmake what it signed or prevent what it would sign.
+```
+
+`R6.66 (rev.)`: its last sentence "none of the three SHALL be published in a class it was not first published in" is now true for the declaration key against a later log key as it was for the operator key.
+
+## Tasks
+
+**Task 1: the numbers and the errata skeleton.** Re-grep immediately before writing: `G97`, `R6.75`, `item 420` and `trap 324` in the errata, the register, `README.md`, `CLAUDE.md` and both held patches. Write G97's entry (Location, how it surfaced, argument, requirement text, Revisions table, Status placeholder) after `## G96` (errata line 14918). Changes only the errata. `python3 tools/spec-checks/check-spec.py` and `falsify-spec-checks.py` exit 0.
+
+**Task 2: probes red first, on the unchanged tree.** Add to `tests/Curia.Application.Tests/Credentials/`:
+- `PublishedKeysTests`: KC1 a log key repeating a declaration key's bytes holds no position; KC2 by `kid`; KC3 a log key with a different `kid` and bytes holds one (a distinct key is not touched); KC4 the reverse order is still listed (a declaration key after a log key, unchanged); KC5 a positionless log key does not block a later operator key with its other bytes.
+- `DeclareCompromiseTests`: KC6 the verb signs and appends after a republication, in the three variants of Task 0 step 1; KC7 it still refuses a declaration key that was a log key first.
+- `LifecycleVerifier`-level KC8: a hand-signed declaration after the republication is honoured.
+- Operator tests: KC9 `sign-head` refuses a log key that is a declaration key, exit 2, nothing appended.
+Run on the unchanged tree and record each red for its own reason (KC4 and KC7 green by design). Task 3 turns the rest green.
+
+**Task 3: the implementation.** `PublishedKeys.cs` (the standing and its summary comment, which stops saying the relation is unchanged), `Curia.Operator/Program.cs` near `:654` with `KeyActErrors.LogKeyIsDeclarationKey` in `KeyActs.cs` beside `LogKeyIsOperatorKey`, and its mapping in the operator and `ForumEndpoints.cs:3802` lists if a 5xx/4xx mapping table names the sibling. `dotnet build Curia.sln` warning-free; the Application, Architecture (`WholeLogReadFenceTests.cs:156` keeps `PublishedKeys.Decide(` in the route's source) and Operator tests pass.
+
+**Task 4: vectors, C#, Rust and the differential gate.**
+1. `LifecycleCases.Honoured.cs`: reshape `HDeclarationKeyIsAlsoALogKey` (log key at 2, declaration key at 3, declaration at 4, still `skipped declaration-key-is-log-key`). Add, from the construction and never by running a verifier: `log-key-republishing-the-declaration-key-holds-no-position` (declaration key 2, `log.key` same bytes and `kid` at 3, declaration at 4, `honoured`), `log-key-with-the-declaration-keys-kid-holds-no-position` and `log-key-with-the-declaration-keys-bytes-under-another-kid-holds-no-position`. Honoured goes 66 to 69. Regenerate in place; the 139+ existing case directories stay byte-identical except the reshaped one.
+2. One `conformance/operator-acts/` case: an operator key whose bytes only a positionless log key listed, which holds a position (the Rust `OperatorKeys::read` mirror, ruling 2). Only if Task 0 step 5 shows the two readers could disagree on it.
+3. Move the count pins (`conformance/index.json`, `HonouredFamilyTests.cs`, `rust/curia-testis/tests/honoured.rs`, `ReaderVectorAgreementTests.cs`) and the comments that state a count. Find every site by grepping the old figure and the family's literal, as G80 did.
+4. Rust: `lifecycle.rs` `Published::read` and `operator_acts.rs` `OperatorKeys::read`. First `rustup update stable` (CI's clippy is the newest stable). Then in `rust/curia-testis`: `cargo fmt --check`, `cargo clippy --all-targets --locked -- -D warnings`, `cargo test --locked`. Add the named reader fact in `tests/honoured.rs`, as NKA3 was.
+5. Build both differential endpoints (`dotnet build tools/Curia.Differential/Curia.Differential.csproj -c Release`; `cargo build --release --bin curia-differential`), then `node tools/differential-oracle/compare.mjs --fail-on-divergence`. Exit 0. Read the honoured partitions it prints and record the new counts.
+
+**Task 5: falsification (rows FKC1 and on; each has a named killing probe, red for its own reason, restore by plain copy and rebuild `--no-incremental`, then an unpatched run).**
+- FKC1 the standing deleted (KC1, KC6, KC8 and the three new vectors red).
+- FKC2 the kid arm deleted (KC2 and the kid vector red).
+- FKC3 the bytes arm deleted (KC1 and the bytes vector red).
+- FKC4 the standing applied to a declaration-key entry after a log key, the wrong direction (KC4, the reshaped vector and vector 29 red).
+- FKC5 the standing applied to a log key unconditionally, whatever came before (KC3 red).
+- FKC6 a positionless entry still added to the held list (KC5 red).
+- FKC7 Rust `Published::read` unchanged (the new honoured vectors and the differential red).
+- FKC8 Rust `OperatorKeys::read` unchanged (the Task 4.2 vector, if built, red).
+- FKC9 the `sign-head` refusal deleted (KC9 red).
+- FKC10 the refusal placed after the append (KC9's row count red).
+- FKC11 the new standing placed before the repeat check (a probe that a repeated declaration-key `kid` is not double listed).
+- FKC12 R6.62's check in the verb deleted, so `declaration-key-is-log-key` is never refused (KC7 red; this shows KC6 cannot pass vacuously).
+Expect an equivalent or survivor to be named, not hidden; close it with a probe or record it as item 420.
+
+**Task 6: the live run (LKC1 and on; export with the guard lifted in the export only, the tree untouched).** Repeat Task 0 step 3 on the built tree: the republication is inserted, `GET /v1/log/jwks` no longer lists it in `keys`, `curia-operator compromise` appends the declaration (exit 0), `curia keys` and `curia verify` of a post by the compromised key exit 9 (disputed), and `curia-testis log author` exits 4 on the same documents. Then `sign-head` with a log key that is the declaration key exits 2 and appends nothing. Record `count(*)` before and after each step. Then drop every `curia_e2e_*` database and role.
+
+**Task 7: no cold read.** No word a reader sees changes: the one new error is an operator refusal and the readers' words are untouched. If Task 3 adds any printed sentence beyond the error's title and detail, run a three-reader cold read on it and amend this plan.
+
+**Task 8: docs and the register patch.** Update `CLAUDE.md` (the status paragraph: one paragraph for G97 in the file's own style, including its non-properties), `README.md`, G97's Status (the four states, falsification, the live run) and `IMPLEMENTATION_PLAN.md`'s "Current work" in the same branch. Write `.superpowers/sdd/2026-12-04-a-key-class-is-fixed/impl-plan-class.md`, a patch to apply after the two held ones: item 296 closed in place, new item 420 (leads), trap 324 candidate, and the first-free line (`D127, G97+1 = G98, R6.76, ...`). Scrub username-bearing scratchpad paths from every doc before committing.
+
+## The four states, claimed before the run
+- **R6.75, specified:** yes, once Task 1 writes it. **Implemented:** `PublishedKeys.Decide`, the two Rust deciders and the `sign-head` refusal. **Discharged:** KC1 to KC9 and the honoured vectors read by C#, by Rust and by the differential. The vectors are written from the construction and the readers are two independent implementations. **Falsified:** FKC1 to FKC12.
+- **Weakest link.** KC1 to KC8 are Application tests that derive from `PublishedKeys` itself (vacuity question 4). The vectors are the independent check, so the falsification must show the vectors alone go red when the Rust deciders are reverted (FKC7).
+
+## Vacuity check on the plan itself
+- **Question 3:** a missing standing must not read as a deliberate "this log key is fine". KC1 and KC6 together fail if the republication is listed.
+- **Question 2:** the reshaped vector keeps the "log key first" ordering green, so the relation the item leaves alone cannot pass vacuously because the new rule swallowed it (FKC4).
+- A declaration after the republication being honoured is asserted by two readers and the verb.
+
+## Gates (Task 9; in this order)
+1. `dotnet build Curia.sln` in Release and in Debug, 0 warnings.
+2. `dotnet test tests/Curia.Architecture.Tests --no-build --configuration Release`, then the same with `--configuration Debug` (CS-15 reads Debug output).
+3. The touched suites: `Curia.Application.Tests` (credentials, operator acts), `Curia.Operator` tests, `Curia.Canon.Tests` vector tests, `Curia.Client.Tests` conformance readers.
+4. `python3 tools/spec-checks/check-spec.py` and `falsify-spec-checks.py`.
+5. The three cargo commands (Task 4.4) and the differential gate (Task 4.5).
+6. `python3 tools/ci/api-legs.py check`.
+7. An Api run with `CURIA_EMBEDDING_MODEL_DIR` unset, the classes that touch key listing or the operator (jwks, heads, `HeadsSignedUnattendedTests.cs`, the lifecycle routes). CI's Api job has no model directory.
+8. `python3 tools/preflight/preflight.py` last, immediately before the push (about 4 minutes).
+No `ci.yml` change; if one is needed, stop, it is the owner's.
+
+## Out of scope and non-properties
+- **(a)** A reader of a served key set that lists a declaration key's public half as a log key between the two entries reads it as a log key and fails the declaration. Only a Forum that serves such a set does that; the Forum built here does not. Not changed.
+- **(b)** **Class squatting is not closed and not made worse by kind.** A holder of the database credential who knows a key's public half before its owner publishes it can publish it first in a class of their choosing. For a log key the new standing is the first lever on the log's own head key: a `log.declaration-key` row carrying the head key's public half, appended before that key's `log.key` row, makes the log key hold no position. R6.62's "first declaration key published is the declarer" (G68 non-property (b)) is the same class. The defence is the owner publishing each key before announcing it, and `sign-head` refusing, not this rule. Record as a lead, not a gate.
+- **(c)** The declaration key published after a log key stays a declaration key that fails its check (R6.62, vector 29). It is not made positionless; that would move six lifecycle vectors for no harm the item measured.
+- **(d)** The rule is over `kid` and public key as R6.66 compares them; an off-curve key is compared as written.
+- **(e)** Item 273 (`log.*` rows are unsigned), item 293 (the planted root), the guard's lift, and items 362 and 364 are not touched.
+- **(f)** Whether the Rust `Published::read` lacks the operator class's standing (Task 0 step 5) is a separate finding, filed as item 420's lead if found.
+
+## Controller's gate (2026-12-04)
+
+Accepted, with one correction: Task 8 does **not** edit `IMPLEMENTATION_PLAN.md`. It carries #205's catch-up, which waits on #161, so this stage's register text goes only into the held patch `impl-plan-class.md`, applied after `impl-plan-enr.md` and `impl-plan-words.md`, as the two previous stages did. Non-property (b) is accepted as the architect states it: the new standing opens squatting of the log key only before its own publication, and the owner publishes each key before announcing it.
+
