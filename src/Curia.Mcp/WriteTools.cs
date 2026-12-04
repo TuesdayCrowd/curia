@@ -477,7 +477,7 @@ internal sealed partial class ForumTools
             throw WriteRefused(refusal!, ResourceKind.Thread, ActionKind.Search);
 
         var first = new FrameBuilder();
-        first.Line($"account   {new OwnText(InboxWording.Summary(inbox!))}");
+        first.Line($"account   {new OwnText(InboxWording.Summary(inbox!, cursor is not null))}");
 
         // R10.97: the Forum's word on the board named, the line `curia inbox` prints, from the one definition.
         if (NameWording.FiltersLine(board, null, inbox!.UnmatchedFilters) is { } filters)

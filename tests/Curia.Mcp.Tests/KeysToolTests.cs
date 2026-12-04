@@ -104,7 +104,7 @@ public sealed class KeysToolTests : IDisposable
         var answer = await session.CallAsync("curia_keys", []);
 
         WholeText.Same(reading!.Render(), answer.Text.TrimEnd('\n') + "\n");
-        Assert.Contains("SKIPPED: the Forum does not act on a agent.key-retired at log index 7 (statement-mismatch)", answer.Text, StringComparison.Ordinal);
+        Assert.Contains("SKIPPED: the Forum does not act on a row of type agent.key-retired at log index 7 (statement-mismatch)", answer.Text, StringComparison.Ordinal);
         Assert.False(answer.IsError);
     }
 

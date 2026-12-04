@@ -302,7 +302,7 @@ public sealed class KeyPagesExitEightTests
         var second = await Observe(scene, act, "iv");
         var secondPending = scene.Rig.Profile().Pending;
         Check(second.Exit == 8 && second.LifecyclePosts == 1 && second.TokenPosts == 1, $"[iv] exit {second.Exit}, lifecycle POSTs {second.LifecyclePosts}, token POSTs {second.TokenPosts}");
-        Check(second.Stdout.StartsWith(dropped, StringComparison.Ordinal), $"[iv] stdout does not begin with {dropped}: {second.Stdout.Trim()}");
+        Check(PublishedClientWords.Says(second.Stderr, dropped) && !OnALine(second.Stdout, dropped), $"[iv] the {dropped} line is not on stderr alone: stdout {second.Stdout.Trim()}");   // errata G96, R11.99 words (rev. 2): on stderr
         Check(secondPending.Length == 1 && secondPending[0].Kind == (rotation ? "rotation" : "retirement") && secondPending[0].SentAt > firstSent, $"[iv] pending {second.Pending}, the earlier act was sent {firstSent:o}");
         Check(secondPending.Length == 1 && PublishedClientWords.Says(second.Stderr, $"sent at {UnheardWords.Instant(secondPending[0].SentAt)}"), $"[iv] stderr does not say the new act's instant");
         if (rotation && secondPending.Length == 1)
@@ -322,7 +322,7 @@ public sealed class KeyPagesExitEightTests
         var third = await Observe(scene, act, "iv-b");
         var thirdPending = scene.Rig.Profile().Pending;
         Check(third.Exit == 8 && third.LifecyclePosts == 1 && third.TokenPosts == 1, $"[iv-b] exit {third.Exit}, lifecycle POSTs {third.LifecyclePosts}, token POSTs {third.TokenPosts}");
-        Check(third.Stdout.StartsWith(dropped, StringComparison.Ordinal), $"[iv-b] stdout does not begin with {dropped}: {third.Stdout.Trim()}");
+        Check(PublishedClientWords.Says(third.Stderr, dropped) && !OnALine(third.Stdout, dropped), $"[iv-b] the {dropped} line is not on stderr alone: stdout {third.Stdout.Trim()}");   // errata G96, R11.99 words (rev. 2): on stderr
         Check(thirdPending.Length == 1 && secondPending.Length == 1 && thirdPending[0].SentAt > secondPending[0].SentAt, $"[iv-b] pending {third.Pending}, the earlier act was {second.Pending}");
         Biconditional(third);
 

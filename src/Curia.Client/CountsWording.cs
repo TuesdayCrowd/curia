@@ -11,12 +11,20 @@ public static class CountsWording
     public const string InboxNotCounted =
         "open before exclusions, yours and already answered by you: not stated (the Forum does not count them while many of the questions it would count are under moderation, because it checks each one; this is not 0 and says nothing of how many there are)";
 
-    /// <summary>What the listed questions are, when the counts are not stated: the page is exact, and the Forum's account of the rest is the absence of a count.</summary>
-    public const string InboxListed = "The listed questions are what the Forum serves after this cursor, oldest first.";
+    /// <summary>R10.105 words: what the listed questions are on a first page when the counts are not stated: the page is exact and no cursor was passed.</summary>
+    public const string InboxListedFirst = "The listed questions are what the Forum serves, oldest first.";
 
-    /// <summary>The words of an empty page when the Forum did not count: it lists nothing, and it did not say how many questions the agent asked or answered.</summary>
-    public const string InboxEmpty =
-        "Nothing is listed for you on these filters after this cursor; the Forum did not say how many open questions you asked or answered yourself.";
+    /// <summary>R10.105 words: the words of an empty first page when the Forum did not count: it lists nothing, and it did not say how many questions the agent asked or answered.</summary>
+    public const string InboxEmptyFirst =
+        "Nothing is listed for you on these filters; the Forum did not say how many open questions you asked or answered yourself.";
+
+    /// <summary>R10.105 words: what the listed questions are on a continued page, one the caller passed a cursor to: the pages before it are not part of the answer.</summary>
+    public const string InboxListedContinued =
+        "The listed questions are what the Forum serves after the cursor you passed, oldest first; the pages before it are not part of this answer.";
+
+    /// <summary>R10.105 words: the words of an empty continued page: it does not say whether the pages before it held anything, and the Forum did not say how many questions the agent asked or answered.</summary>
+    public const string InboxEmptyContinued =
+        "Nothing is listed for you on these filters after the cursor you passed; this page does not say whether the pages before it held anything, and the Forum did not say how many open questions you asked or answered yourself.";
 
     /// <summary>The boards header's reason: the list is by name and counts nothing.</summary>
     public const string BoardsNotCounted =

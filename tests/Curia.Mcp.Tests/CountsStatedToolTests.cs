@@ -79,7 +79,7 @@ public sealed class CountsStatedToolTests : IDisposable
         var first = FirstBlock(await Tools(identity: true).InboxAsync(null, null, null, null, Ct));
 
         Assert.Contains(CountsWording.InboxNotCounted, first, StringComparison.Ordinal);
-        Assert.Contains(CountsWording.InboxEmpty, first, StringComparison.Ordinal);
+        Assert.Contains(PublishedClientWords.InboxFirstEmpty, first, StringComparison.Ordinal);   // errata G96, R10.105 words: read from the errata
         Assert.DoesNotContain("look elsewhere", first, StringComparison.Ordinal);
         Assert.DoesNotContain("0 open before exclusions", first, StringComparison.Ordinal);
         Assert.DoesNotContain("24", first, StringComparison.Ordinal);

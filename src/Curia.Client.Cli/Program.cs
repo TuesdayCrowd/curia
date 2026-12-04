@@ -881,6 +881,9 @@ internal static class Program
             if (!read.TryGetValue(out var inbox, out var refusal))
                 return await RefusedAsAgentAsync(client, agent.Profile, refusal, ct).ConfigureAwait(false);
 
+            // R10.105 (errata G96): a page is continued if and only if a cursor was sent and the read succeeded; the Forum refuses a cursor it did not mint, so no wire member says it.
+            var continued = args.Has("cursor");
+
             // R10.97: the Forum's word on the board named, before anything else.
             if (NameWording.FiltersLine(args.Value("board"), null, inbox!.UnmatchedFilters) is { } filters)
                 Output.Line($"{new OwnText(filters)}");
@@ -897,7 +900,7 @@ internal static class Program
                     if (InboxWording.StatesNoneOpen(inbox))
                         Output.Line($"{new OwnText(NameWording.InboxEmptySentence(args.Value("board"), inbox.UnmatchedFilters)!)}");
                     else
-                        Output.Line($"{new OwnText(Summary(inbox))}");
+                        Output.Line($"{new OwnText(Summary(inbox, continued))}");
                 }
 
                 return ExitCode.Ok;
@@ -916,7 +919,7 @@ internal static class Program
             }
 
             Output.Blank();
-            Output.Line($"{new OwnText(Summary(inbox))}");
+            Output.Line($"{new OwnText(Summary(inbox, continued))}");
 
             if (inbox.NextCursor is { Length: > 0 } next)
                 Output.Line($"more: {Hints.More("curia inbox ...", next)}");
@@ -926,7 +929,7 @@ internal static class Program
     }
 
     /// <summary>What the inbox left out, in the agent's own terms: the open set before exclusions, two counts of it, and how many are listed.</summary>
-    internal static string Summary(InboxPage inbox) => InboxWording.Summary(inbox);
+    internal static string Summary(InboxPage inbox, bool continued) => InboxWording.Summary(inbox, continued);
 
     /// <summary>
     /// Table 10's <c>answer</c>/<c>accept</c>: <c>curia resolve &lt;post-id&gt;</c>.
@@ -2369,7 +2372,7 @@ internal static class Program
             {
                 if (reading.State == KeyActState.Unknown)
                 {
-                    Output.Error(KeyActWords.RefusedInsideWindow(reading.Act));
+                    Output.Error(KeyActWords.RefusedInsideWindow(reading.Act, profile.Slug));
                     return (ExitCode.ForumFault, profile);
                 }
             }
@@ -2384,7 +2387,7 @@ internal static class Program
                 else
                 {
                     store.DropPending(fresh, reading.Act);
-                    Output.Frame(KeyActWords.Dropped(reading.Act));
+                    Output.Error(KeyActWords.Dropped(reading.Act));
                 }
             }
         }

@@ -59,7 +59,7 @@ public sealed class CountsStatedReaderTests
         var stated = ForumDocuments.ReadInbox(Parse(Inbox("\"counts_stated\":true," + ThreeCounts)));
         Assert.True(stated.TryGetValue(out var a, out _));
         Assert.Equal(CountsStanding.Stated, a!.Counts);
-        Assert.Equal("5 open before exclusions, of which 1 yours and 2 already answered by you; 0 listed.", InboxWording.Summary(a));
+        Assert.Equal("5 open before exclusions, of which 1 yours and 2 already answered by you; 0 listed.", InboxWording.Summary(a, continued: false));
 
         var notCounted = ForumDocuments.ReadInbox(Parse(Inbox("\"counts_stated\":false")));
         Assert.True(notCounted.TryGetValue(out var b, out _));
@@ -73,7 +73,7 @@ public sealed class CountsStatedReaderTests
 
         var olderAbsent = ForumDocuments.ReadInbox(Parse(Inbox(string.Empty)));
         Assert.True(olderAbsent.TryGetValue(out var d, out _));
-        Assert.Equal("not stated open before exclusions, of which not stated yours and not stated already answered by you; 0 listed.", InboxWording.Summary(d!));
+        Assert.Equal("not stated open before exclusions, of which not stated yours and not stated already answered by you; 0 listed.", InboxWording.Summary(d!, continued: false));
     }
 
     [Fact]
@@ -81,12 +81,12 @@ public sealed class CountsStatedReaderTests
     {
         var read = ForumDocuments.ReadInbox(Parse(Inbox("\"counts_stated\":false")));
         Assert.True(read.TryGetValue(out var page, out _));
-        var summary = InboxWording.Summary(page!);
+        var summary = InboxWording.Summary(page!, continued: false);
         Assert.Contains(CountsWording.InboxNotCounted, summary, StringComparison.Ordinal);
-        Assert.Contains(CountsWording.InboxEmpty, summary, StringComparison.Ordinal);
+        Assert.Contains(Curia.Tests.Shared.PublishedClientWords.InboxFirstEmpty, summary, StringComparison.Ordinal);   // errata G96, R10.105 words: the first page's words, read from the errata
         Assert.DoesNotContain(" 0 open", summary, StringComparison.Ordinal);
         Assert.DoesNotContain("24", summary, StringComparison.Ordinal);
-        Assert.Equal(summary, Program.Summary(page!));
+        Assert.Equal(summary, Program.Summary(page!, continued: false));
     }
 
     private static string Boards(string members, string rows) => "{\"boards\":[" + rows + "]," + members + ",\"corpus_bound\":7}";

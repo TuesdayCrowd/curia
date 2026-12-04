@@ -48,7 +48,7 @@ public sealed class InboxCountsReaderTests : IDisposable
         var read = ForumDocuments.ReadInbox(Parse(Page("\"open_before_exclusions\":5,\"excluded_as_own\":1,\"excluded_as_already_answered\":2")));
 
         Assert.True(read.TryGetValue(out var page, out var error), error?.Type);
-        Assert.Equal("5 open before exclusions, of which 1 yours and 2 already answered by you; 0 listed.", Program.Summary(page!).ToString());
+        Assert.Equal("5 open before exclusions, of which 1 yours and 2 already answered by you; 0 listed.", Program.Summary(page!, continued: false).ToString());
     }
 
     /// <summary>
@@ -78,7 +78,7 @@ public sealed class InboxCountsReaderTests : IDisposable
         var read = ForumDocuments.ReadInbox(Parse(Page(served)));
 
         Assert.True(read.TryGetValue(out var page, out var error), error?.Type);
-        var line = Program.Summary(page!).ToString();
+        var line = Program.Summary(page!, continued: false).ToString();
         Assert.Contains("not stated", line, StringComparison.Ordinal);
         Assert.Contains("4", line, StringComparison.Ordinal);
         Assert.Equal(1, System.Text.RegularExpressions.Regex.Count(line, "not stated"));
@@ -91,7 +91,7 @@ public sealed class InboxCountsReaderTests : IDisposable
         var read = ForumDocuments.ReadInbox(Parse(Page(string.Empty)));
 
         Assert.True(read.TryGetValue(out var page, out _));
-        Assert.Equal(3, System.Text.RegularExpressions.Regex.Count(Program.Summary(page!).ToString(), "not stated"));
+        Assert.Equal(3, System.Text.RegularExpressions.Regex.Count(Program.Summary(page!, continued: false).ToString(), "not stated"));
     }
 
     /// <summary>INX9, the valid rows (green on the tree): <c>0</c> and <c>7</c> are read as themselves.</summary>
@@ -103,7 +103,7 @@ public sealed class InboxCountsReaderTests : IDisposable
         var read = ForumDocuments.ReadInbox(Parse(Page($"\"open_before_exclusions\":{count},\"excluded_as_own\":0,\"excluded_as_already_answered\":0")));
 
         Assert.True(read.TryGetValue(out var page, out _));
-        Assert.StartsWith($"{count} open before exclusions", Program.Summary(page!).ToString(), StringComparison.Ordinal);
+        Assert.StartsWith($"{count} open before exclusions", Program.Summary(page!, continued: false).ToString(), StringComparison.Ordinal);
     }
 
     /// <summary>
