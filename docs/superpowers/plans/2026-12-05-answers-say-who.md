@@ -184,3 +184,56 @@ Stated so no later reading takes them for guarantees.
 
 Accepted, with one correction: Task 6 writes no `IMPLEMENTATION_PLAN.md`; the register text goes only to the held patch `impl-plan-answers.md`, applied after `impl-plan-edge.md`, as for G95 to G100. Ruling 6's default (has_answer split off, not built) stands unless Task 0's stop rule's three conditions all hold.
 
+
+## Amendment 1 (2026-12-05, from Task 0)
+
+Task 0 is `.superpowers/sdd/2026-12-05-answers-say-who/task-0-report.md`. It ran 0a on a real Forum and real pty, and read 0b and 0c. 0d ran on a synthetic 20,000-event log. Rulings 1 to 5 change the plan above. Rulings 6 to 11 amend its Tasks and gates.
+
+1. **`has_answer` is split off as "the answer filter" and not built in G101.**
+   - All three stop-rule conditions failed.
+   - (i) The board-filtered probe is cheap (3.4 ms), but only through a PostgreSQL 18 skip scan on the author-led `events_post_answer_parent`. The forms a reader wants cost 31 to 36 ms for the whole corpus and 338 ms for NOT EXISTS, over the 25 ms rule. With the index dropped the whole-corpus form is a seq scan.
+   - (ii) A withheld answer names the answer, not its question. A question whose only answer is withheld stays unnamed, so a docs statement would call it answered.
+   - (iii) The inbox shows 18 unanswered questions among 22 rows, each as `answers 0 served`. Item 199's reopen condition is unmet.
+   - Task 0d's log is synthetic (`live/seed20k.sql`), so it models the planner and not the real data.
+   - Register sentence: *the withheld-answer partition cannot be decided from the rows the plan reads, because the statement partitions by the post a record names and a withheld answer names the answer, not its question.*
+
+2. **Item 357 is confirmed live.** Q1 (five answers by one author) and Q5 (five by five) print byte-identical `answers` lines on `curia read`, `curia_read`, the default hit, `--titles`, the inbox row and the H6. An answer's author shows only in a thread's passages.
+
+3. **The identity sentence moves out of the shared row.** `; an author is one identity, not a person` was planned for `Statement`. It would make the H6's `forum says` line 3 rows, and the window would be 24 of 24 with no spare row.
+   - **Rows** (`Row`, `CountRow`, `HitCount`, so the H6, titled index, inbox row and default hit) carry only the short clause `from N authors` or `from 1 author`. That is at most 14 characters, which keeps the `forum says` line at 2 rows.
+   - **The sentence** goes in `PassageLine` (the passage frame, which `curia read`, `thread` and `curia_read` print) and once in each listing's own statement (`curia_inbox`'s first block under R10.101, and the search page's statement). Both are outside the span.
+   - One constant, `AnswerStanding.AuthorIdentity`, holds the sentence. The short clause is `AnswerStanding.AuthorsClause`. No form words either alone (R10.74).
+
+4. **R10.106 is amended to match.** Every form that prints the count SHALL state the authors clause. The sentence that an author is one identity and not a person SHALL appear once in the passage frame and once in each listing's statement, not in every row. A form that prints no passage frame and no listing statement (the H6, the default hit line) does not carry it. Everything else in R10.106 stands.
+
+5. **ANA20 asserts the measured case.**
+   - It runs in a real 80x24 pty (the `curia browse` harness).
+   - An unaccepted question with `served` 5 from 5 authors has header rows + 8 content rows + the status row at most 23 of 24, with at most 2 rows for the `forum says` line.
+   - It does not assert eight content rows for the accepted-and-superseded case, which already declines at 80x24 today (it needs 32 rows and 72 columns).
+   - **New ANA24:** that the Q2-type needs at most 32 rows with the short clause (pty-measured in Task 2). If it measures 33, shorten to `by N authors` and re-measure; do not raise the bound.
+   - The plan's "H6 keeps eight content rows at 80x24" is retired as stated.
+
+6. **The equivalence compare already reaches the answers.**
+   - `ServedPageScene.Describe` (`tests/Curia.Application.Tests/Reads/ServedPageScene.cs:192-226`, line 209) appends `ServedAnswersTo(p)` and the served answers' ids. `SearchEquivalence.cs:192`, `ClassCEquivalence.cs:210,216` and `DifferencesAsync` call it.
+   - Task 1 therefore adds `ServedAuthorsTo(p)` to that one line and adds no second compare.
+   - The `answers-one-author` scene class and its manifest minimum stay, because no existing question has several answers by one author. Without it, FANS1 would not go red in the equivalence run.
+   - ANA6 to ANA9 keep holding the wire member over the real Forum, with the thread's `author` members as their oracle.
+
+7. **The Task 1 file list is corrected.**
+   - `tests/Curia.Client.Tests/AnswersMemberReaderTests.cs`, `AnswersLinesTests.cs` and `tests/Curia.Api.Tests/AnswersServedEndpointTests.cs` already exist and are extended.
+   - Also extend `tests/Shared/StubLog.cs`, which builds the member for the Client and MCP stubs.
+   - In `ServedPageScene.cs`, change line 209 only.
+
+8. **The new member has a default.** `AnswersMember(int Served, int? DistinctAuthors = null)` and `AnswersResponse(..., int? DistinctAuthors = null)`. About 22 files name these types, including `ReadCost/ServedRoutesReadCostTests.cs` and `StubFidelityTests.cs`, so positional uses must keep compiling.
+   - A Forum serves the member whenever it serves `served`. The default is for older Forums and old call sites. `ReadAnswers` keeps its R9.91 validation.
+   - The 22 call sites are not edited unless one asserts on the member.
+
+9. **Falsification rows change.**
+   - FANS1 to FANS4 (distinct removed, withheld author counted, case-folded, authors read from `Parent`) go red in the three equivalence suites through the `Describe` edit, as well as in ANA1 to ANA9.
+   - **Add FANS12:** the identity sentence placed back into the shared `Statement`. ANA20 and ANA24 go red (the header overflows or the Q2-type needs 33).
+   - **Add FANS13:** `Describe` stops reading `ServedAuthorsTo`. The equivalence goes green where it should be red, so ANA6 to ANA9 and the scene-class manifest are the probes that must catch it. A row that survives is recorded, not skipped.
+   - **Add FANS14:** `CountRow` or `HitCount` prints the clause at `served` 1 (ANA16).
+
+10. **The live run (Task 4) reuses the Task 0 scripts.** Reuse `live/scene.py`, `scene2.py`, `seed.py`, `filler.py`, `start.sh`, `lib.py`, `cap.py`, `browse.py` and `mcp.py`. T1 needs three clean questions asked as well as the owner attestation and the 3-day backdate in the throwaway DB. `curia-mcp`'s read tool takes `postId` and its search takes `criteria: {...}`.
+
+11. **Gates.** The differential stays out: `grep -rn '"answers"' conformance rust tools` found nothing, so no vector holds `provenance.answers`. `api-legs.py check` stays in. Cargo commands stay out because `rust/` does not move. The cold read adds a reader question on the H6 and the inbox row: does the short `from 1 author` clause alone suffice, where the sentence is absent?
