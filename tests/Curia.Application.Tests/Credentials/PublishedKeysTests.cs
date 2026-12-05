@@ -156,6 +156,26 @@ public sealed class PublishedKeysTests
             string.Join("; ", PublishedKeys.PositionlessByClass(log).Select(e => $"{e.LogIndex} {e.Type} {e.Kid} {e.Standing}")));
     }
 
+    /// <summary>
+    /// KC11 (falsification FKC11): the repeat check runs before the R6.75 standing. A log key republishing a declaration key under a kid it then lists again is one entry of the declaration class and one repeat;
+    /// the repeat is not reported by the accessor, so the audit does not count one republished key twice.
+    /// </summary>
+    [Fact]
+    public void KC11_ARepeatedRepublicationIsReportedOnce()
+    {
+        var d = FreshKey.Jwk("decl-1");
+        var log = new[]
+        {
+            KeyEntry(0, LogEntries.DeclarationKeyType, "decl-1", d),
+            KeyEntry(1, LogEntries.KeyType, "republished", FreshKey.Under(d, "republished")),
+            KeyEntry(2, LogEntries.KeyType, "republished", FreshKey.Under(d, "republished")),
+        };
+
+        WholeText.Same(
+            "1 log.key republished declaration-key-class",
+            string.Join("; ", PublishedKeys.PositionlessByClass(log).Select(e => $"{e.LogIndex} {e.Type} {e.Kid} {e.Standing}")));
+    }
+
     private static string Kids(IEnumerable<(long Index, string Kid)> keys) => string.Join(",", keys.OrderBy(k => k.Index).Select(k => $"{k.Index}:{k.Kid}"));
 
     /// <summary>
