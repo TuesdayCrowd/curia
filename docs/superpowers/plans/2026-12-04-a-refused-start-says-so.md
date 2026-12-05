@@ -148,3 +148,64 @@ Each is red first. Start refusals need a real process (DEV4b's reason: `WebAppli
 
 Accepted. Task 8 writes no `IMPLEMENTATION_PLAN.md`; the register text goes to the held patch `impl-plan-start.md`, applied after `impl-plan-size.md`. The architect's unchecked list (the embedding and read-index start refusals, `IssuerSigningKey.FromPem`'s text, whether the host wraps a hosted service's `StartAsync` exception, ENR7's observation, `DeploymentDocsTests`) is Task 0's to measure before any design ruling is built on it.
 
+
+## Amendment 1 (2026-12-04, from Task 0)
+
+Task 0 ran 38 rows on macOS with a Release process. No stop rule fired. Six premises of the plan were wrong, and the rulings below replace them. Rulings 1 to 6 replace plan Rulings 1, 2, 3 and 6 where they differ. Where this amendment is silent, the plan stands.
+
+**Corrections to the plan's text**
+- `DeploymentDocsTests` is in `tests/Curia.Architecture.Tests`, not the Api project. SR7 goes there, beside DPK9 and DPK10, which read the runbook and the unit and start nothing.
+- Of the seven `Program.cs` throws, only the following are start sites: the origin, the guard, the enrolment setting, the lifecycle gate and the embedding directory at `Build`, and the connection string, which fires in a hosted service's `StartAsync`.
+- Lines 67 (dedupe), 243 (floors) and 356 (issuer key) are lazy singletons and request-time faults today. The Forum starts and `/health` is 200.
+- A missing `db/0009` starts and logs EventId 7020 at Error.
+- Every refusal and every fault exits -6 (SIGABRT, 134 in a shell). The exit code separates nothing today, and no probe asserts it.
+
+**Rulings**
+
+1. **Resolve the issuer key, the floors and the dedupe thresholds eagerly, so a bad one refuses the start.** This decides finding 1 for "resolve", not for "drop `a key` from R11.130".
+   - *Why:* a hosted Forum with no usable key is a Forum that answers 500 at the first token request. Failing the start is what the key's own comment at `Program.cs:350` already argues ("an intermittent outage waiting for its first restart").
+   - *Where:* `Build` resolves all three after the embedding check at `Program.cs:437`, because the dedupe row is keyed by the served model id.
+   - *Key wording:* `IssuerSigningKey.FromPem` is wrapped. The site catches the library exception and throws `StartRefusedException` with its own words (the key setting's name, "is not a PEM-encoded ECDSA P-256 private key"). It has no inner exception and no library text, although Task 0 found no key byte in any of four variants. Never take `e.Message`.
+   - *Floors wording:* the floors site composes its words from the closed set of surfaces (`rest-search`, `mcp-search`) and floors (`V0` to `V2`). It does not echo a configured surface name, which `error.Detail` carries (`surface=nonsense`).
+   - *Cost:* a fixture that never configured a key or a valid threshold now fails to start. Task 3 runs the whole Api suite once to find them, as G85 found six fixtures by one whole run and not by grep.
+2. **A refusal is `StartRefusedException`; a fault is not.**
+   - Every start site that is a refusal throws it.
+   - `SearchIndexStartCheck` branches on `error.Type` and nothing else. `curia/search-index/not-applied` is a refusal. `curia/store/unavailable` is a fault and stays a bare exception with its stack.
+   - `EmbeddingReconcileService:61` has the same shape and gets the same branch (not run in Task 0; it needs an indexed log and a store fault after the checks, so SR9 builds one).
+   - The embedded-resource throws in `EmbeddingManifest` are build defects, not operator mistakes, and stay faults.
+3. **The double print is removed at its source.** The host logs a hosted-service refusal at Critical on stdout ("Hosting failed to start", with the full stack) before it reaches `Main`. `Main`'s catch alone cannot remove that copy.
+   - `Build` filters the one log category `Microsoft.Extensions.Hosting.Internal.Host` to `LogLevel.None`.
+   - A fault's stack is not lost. It still prints through the unhandled exception on stderr. The Critical log was only a duplicate.
+   - The refusal's own words reach the operator on stderr, and a check's own Error line (7014, 7018, 7026 and so on) stays: it holds words and no frames.
+   - Hosted services start in sequence and abort on the first failure, so one refusal is reported at a time. State that in G99. Do not promise a list.
+4. **A missing `db/0011` is worded as `db/0011`.** `EventsSeqWritableCheck`'s column test includes `moderated_author_md5`, a `db/0011` column. Move that column's test to `PostureStartCheck` (where it belongs and where the `db/0011` words already are). `EventsSeqWritableCheck` tests only the `db/0007` columns. SR8 renders three databases, each omitting one of `db/0007`, `db/0010` and `db/0011` (as `render/` already does), and each must name its own migration and no other.
+5. **A missing `db/0009` stays a start.** It logs 7020 at Error and fails readiness R11 (R11.117, R12.20). That is a designed degradation and R11.130 does not reach it. Say so in G99's non-properties, so a reader does not find the one start that is not refused and call it a gap.
+6. **The line quotes no secret, and no longer promises it quotes nothing supplied.** Task 0 shows the origin refusals echo the supplied origin (`The value was "HTTP://127.0.0.1:p/"`) and the Development refusal quotes it.
+   - The grammar guarantees no user part only after a successful parse. R11.109's non-canonical branch quotes a value that did not parse.
+   - That branch quotes the value only when it contains none of `@`, `?` and `#`. Otherwise it omits the value and names the form. DEV4b's `FilledOrMissing` reads the quoted guard origin, which is unchanged, because the guard runs after a successful parse.
+   - SR3 holds the sentinel rows (userinfo, a query, a fragment, a path).
+   - If the Development refusal ever quotes a value that did not parse, the same omission applies. Task 0 says it does not today.
+7. **Exit codes.** A refusal exits 78. A fault keeps the unhandled-exception exit (-6, 134 in a shell), and G99 says plainly that a fault is the abort it was. The unit sets `RestartPreventExitStatus=78` and keeps `StartLimitBurst` and `LimitCORE=0`, because a fault still aborts and a core still holds the environment. The runbook states both exits.
+
+**Revised R11.130** (replaces the plan's text; still continues R11 after R11.129):
+
+> **R11.130** A start the Forum refuses for the operator's configuration, its origin, its hosting environment, its enrolment setting, the issuer key, the retrieval floors or dedupe thresholds, a connection string or a migration not applied, SHALL end the process with one line on standard error, beginning `curia-forum: start refused:`, and the exit code 78, and SHALL print no stack trace on either standard stream. The line is composed by the refusing site and SHALL NOT carry a key, a connection string, a variable's value or any text of a library exception. A value the operator supplied appears in it only where the grammar already refuses it any user part, query or fragment, and never otherwise. A start that fails for any other cause is a fault, SHALL NOT be worded as a refusal, and keeps its exception. A migration not applied is named by its own number and no other. The Forum that is missing `db/0009` starts and says so (R11.117). The issuer key, the floors and the dedupe thresholds are resolved at start, so a Forum that cannot sign a token or serve a search does not start.
+
+**Probe and falsification changes**
+- **SR1:** the enumerated refusals now include the issuer key (absent, not a PEM, truncated, valid armour with garbage body), bad floors and bad dedupe thresholds. Each exits 78, with one stderr line, no `   at ` frame in either stream, and the Critical `Hosting failed to start` absent from stdout.
+- **SR2:** the fault rows are the unreachable database (`curia/store/unavailable`), one of the checks' faults and, if reachable, a model file that cannot be read. Each exits -6 and keeps its stack.
+- **SR3:** the sentinel rows are a password in a connection string, a key body line, userinfo, and a query, fragment and path on the origin. None appears in any output, and the origin refusal omits the value for a query or fragment row.
+- **SR4:** a refusal thrown from `StartAsync` (a missing `db/0010`, then the missing connection string) matches a `Build`-time one in line, exit and absence of frames. This is where Ruling 3 is held.
+- **SR8** (new): the three omitted-migration databases each name their own migration. **SR9** (new): the `EmbeddingReconcileService` branch, refusal against fault by type.
+- **SR10** (new): a missing `db/0009` starts, `/health` is 200, EventId 7020 is logged, and R11.130 is not claimed. This holds the non-refusal as designed.
+- **SR7** is moved to `Curia.Architecture.Tests` and also reads the runbook's two exits against the source's constants.
+- **DEV4b** keeps its rows and now asserts the exit code (78 for the refused rows, and not 78 for the rows that fail later for their own reasons). **DEV5, DEV10 and ENR7** are in-process and unchanged except that DEV10 and ENR7 may see the new type name in `Chain`; they stay green or are moved by that reason alone, as Task 0 found.
+- **FSR8** (new): remove the key's eager resolve. SR1's key rows must go red (the Forum starts).
+- **FSR9:** remove the log filter. SR1 and SR4 must go red (the stdout stack returns).
+- **FSR10:** put the `db/0011` column test back in `EventsSeqWritableCheck`. SR8 must go red.
+- **FSR11:** let the origin refusal quote a query-bearing value. SR3 must go red.
+- **FSR12:** `SearchIndexStartCheck` branches by message text instead of `error.Type`. SR2 and SR9 must go red.
+- FSR1 to FSR7 stand, and FSR3's patch is now the key site's `e.Message`.
+- Any row that survives is recorded with its reason, and a probe is added if one would have caught it.
+
+**Not decided here, and not settled by reading:** whether the eager dedupe resolve changes which fixtures start. Task 3's whole Api run answers that, and a fixture it breaks is moved for its own reason, not edited to pass.
