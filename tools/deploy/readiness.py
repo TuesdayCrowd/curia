@@ -4,8 +4,9 @@
     python3 -I tools/deploy/readiness.py --origin https://forum.example [options]
 
 Every check prints one line, `<id>  PASS|FAIL|NOT CHECKED  <reason>`, and the exit code says the worst:
-0 only if every check PASSed, 1 if any FAILed, 8 if none FAILed and any was NOT CHECKED (a check that could not
-run is never reported as passed). 2 is a usage error and nothing ran. A reason names no secret and echoes no
+0 only if every check PASSed with no warning, 1 if any FAILed, 8 if none FAILed and any was NOT CHECKED (a check that could not
+run is never reported as passed), 9 if none FAILed, none was NOT CHECKED and at least one PASS carries a warning (errata G98, R11.110 (rev. 5);
+readiness's own code, ranked below 1 and 8, so a partial run with --only, whose other checks are NOT CHECKED, never exits 9). 2 is a usage error and nothing ran. A reason names no secret and echoes no
 response body: it says what was sent, what status came back and what was compared.
 
 Checks (the runbook docs/runbooks/hosted-instance.md says what each is for):
@@ -21,8 +22,10 @@ Checks (the runbook docs/runbooks/hosted-instance.md says what each is for):
   R10 lifecycle-audit exits 0 (needs CURIA_EVENTS_POSTGRES and the operator tool)
   R11 the app role's grants and the db/0002 tables, by psql (--db-admin-url)
   R12 the log holds no more than --event-ceiling events (default 13,029, errata G90 (R11.110 (rev. 4)); a warning above --event-warn, 9,772):
-      counted by psql (--db-admin-url), else read from the latest head's tree_size, which understates and so certifies only a size
-      at or below the warning figure; an unreadable size is NOT CHECKED, never PASS
+      counted by psql (--db-admin-url, the rows at seq > 0), else the exact current_tree_size the head route states (the Forum's own, unsigned
+      word, said so in the reason), else, for a Forum that states none, the signed head's tree_size, which understates (the count minus one,
+      lagging by every row since) and so certifies only a size at or below the warning figure; a configured source that fails is NOT CHECKED
+      and never answered by a weaker one; an unreadable size is NOT CHECKED, never PASS
   R13 enrolment at the edge is as --expect-enrolment says (default closed: POST /v1/agents answers 403 curia/edge/enrolment-closed
       in two spellings of the route; open: the Forum's own 400 curia/enroll/proof-required to a well-formed body with no proof);
       a 403 curia/enrol/closed is the Forum's own gate (errata G95) and FAILs in both modes, saying which control is the one that
@@ -57,6 +60,7 @@ import sys
 import urllib.parse
 
 PASS, FAIL, NOT_CHECKED = "PASS", "FAIL", "NOT CHECKED"
+WARNING = "warning: "  # the one spelling of the marker: a PASS whose reason begins with it makes a full report exit 9 (errata G98); both producers build from it
 ALL_CHECKS = ["R1", "R2", "R3", "R4", "R5", "R6", "R7", "R8", "R9", "R10", "R11", "R12", "R13", "R14", "R15", "R16"]
 FOREIGN_HOST = "not-this-forum.invalid"
 HOST_NOT_SERVED = "curia/request/host-not-served"
@@ -74,7 +78,7 @@ ENROL_BODY = json.dumps({
     "public_key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEDUwxV4LhSCHH44gGzVvcuzh9b/oHXZC/5VMhxKEkHcx7wCRltha3CcBJ5UKDtS5to1j/nZdyVQGoGf+TTfF5/g==",
 }).encode("utf-8")
 ENROL_SPELLINGS = ("/v1/agents", "/V1/AGENTS")
-COUNT_SQL = "SELECT count(*) FROM events"
+COUNT_SQL = "SELECT count(*) FROM events WHERE seq > 0"  # the log's rows are those at positions above zero (R6.47)
 # A ceiling above the closed beta's 1,500 is a measured figure for a Forum whose db/0007 to db/0010 are applied and whose stored nodes cover the log (errata G90, R11.110 (rev. 4)): R11 and R14 are what hold that, so a PASS above the beta's figure says so.
 BETA_CEILING = 1500
 CERTIFIED_WITH = " (certified for a Forum with db/0007 to db/0010 applied and the stored nodes covering the log: read R11 and R14 beside this line)"
@@ -139,6 +143,8 @@ class Report:
             return 1
         if NOT_CHECKED in statuses:
             return 8
+        if any(s == PASS and r.startswith(WARNING) for _, s, r in self.rows):
+            return 9
         return 0
 
 
@@ -406,14 +412,14 @@ def check_r11(args):
 
 
 def size_verdict(count, args, source, certain):
-    """R12's verdict for a count. `certain` is true for an exact count (psql) and false for a head's tree_size, which can only understate."""
+    """R12's verdict for a count. `certain` is true for an exact count (psql, or the head route's current_tree_size) and false for a head's tree_size, which can only understate."""
     depends = CERTIFIED_WITH if args.event_ceiling > BETA_CEILING else ""
     if count > args.event_ceiling:
         return FAIL, f"{count} events ({source}), above the {args.event_ceiling} the beta is sized for: close enrolment and read register item 278"
     if count <= args.event_warn:
         return PASS, f"{count} events ({source}), within the ceiling of {args.event_ceiling}{depends}"
     if certain:
-        return PASS, f"warning: {count} events ({source}), above {args.event_warn}; the ceiling is {args.event_ceiling}: stop inviting{depends}"
+        return PASS, f"{WARNING}{count} events ({source}), above {args.event_warn}; the ceiling is {args.event_ceiling}: stop inviting{depends}"
     return NOT_CHECKED, f"the latest head counts {count} events, between {args.event_warn} and {args.event_ceiling}, and the head lags the log: use --db-admin-url"
 
 
@@ -435,6 +441,13 @@ def check_r12(t, args):
     size = head.get("tree_size") if isinstance(head, dict) else None
     if status != 200 or isinstance(size, bool) or not isinstance(size, int) or size < 0:
         return NOT_CHECKED, f"no event count: --db-admin-url was not given and GET /v1/log/head answered {status} with no readable tree_size"
+    if isinstance(doc, dict) and "current_tree_size" in doc:
+        current = doc["current_tree_size"]
+        if isinstance(current, bool) or not isinstance(current, int) or current < 0:
+            return NOT_CHECKED, "no event count: GET /v1/log/head's current_tree_size is not a count"
+        if current < size:
+            return NOT_CHECKED, f"no event count: GET /v1/log/head's current_tree_size ({current}) is below the head's own tree_size ({size})"
+        return size_verdict(current, args, "the Forum's own count, from GET /v1/log/head, unsigned", True)
     return size_verdict(size, args, "the latest head's tree_size, which understates", False)
 
 
@@ -536,7 +549,7 @@ def check_r16(args):
                 return FAIL, f"{mismatched} moderation record(s) carry a key that is not the md5 of their stream root's author and {rootless} rootless record(s) carry one: curia-operator lifecycle-audit lists them; a key is never repaired"
         elif line.startswith("moderated-posts") and "WARNING" in line:
             f = audit_fields(line)
-            warning = f"warning: one agent holds {f.get('max', '?')} moderated posts, above 25; each of its decisions checks one signature per post; "
+            warning = f"{WARNING}one agent holds {f.get('max', '?')} moderated posts, above 25; each of its decisions checks one signature per post; "
     if audit.returncode not in (0, 7):
         return NOT_CHECKED, f"lifecycle-audit exit {audit.returncode}: the ledger was not compared with the log"
     return PASS, (f"{warning}the posture ledger covers the log ({last} events), agrees with it and {moderation} moderation records are keyed; moderated open questions {open_questions}, largest board {board_docs}, largest author {author_docs}; "
@@ -609,7 +622,7 @@ def parse(argv):
     p.add_argument("--expect-enrolment", choices=("closed", "open"), default="closed", help="R13: closed (the default, edge refuses) or open (the Forum's own refusal of a proofless body)")
     p.add_argument("--max-head-age", type=int, default=7200)
     p.add_argument("--operator-cmd", default="curia-operator", help="R10 only: no operator verb counts events, so R12 does not use it")
-    p.add_argument("--only", help="comma list of check ids; every other check reports NOT CHECKED")
+    p.add_argument("--only", help="comma list of check ids; every other check reports NOT CHECKED; a partial run never exits 9: every check not selected is NOT CHECKED, and 8 outranks 9")
     p.add_argument("--timeout", type=float, default=10.0)
     return p.parse_args(join_kid_values(argv, p))
 
@@ -647,6 +660,8 @@ def main(argv):
     code = report.exit_code()
     counts = {s: sum(1 for _, x, _ in report.rows if x == s) for s in (PASS, FAIL, NOT_CHECKED)}
     print(f"result: {counts[PASS]} PASS, {counts[FAIL]} FAIL, {counts[NOT_CHECKED]} NOT CHECKED; exit {code}")
+    if code == 9:
+        print(f"{WARNING}stop inviting; nothing failed and every check ran")
     return code
 
 
