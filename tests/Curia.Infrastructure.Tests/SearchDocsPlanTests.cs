@@ -50,8 +50,7 @@ public sealed class SearchDocsPlanTests(PostgresDatabaseFixture fixture)
             """, connection))
             await fill.ExecuteNonQueryAsync(Ct);
 
-        await using (var analyze = new NpgsqlCommand($"VACUUM (ANALYZE) \"{schema}\".events, \"{schema}\".search_docs, \"{schema}\".search_terms;", connection))
-            await analyze.ExecuteNonQueryAsync(Ct);
+        await fixture.VacuumAnalyzeAsync(schema, ["events", "search_docs", "search_terms"], Ct);
 
         return (schema, built);
     }

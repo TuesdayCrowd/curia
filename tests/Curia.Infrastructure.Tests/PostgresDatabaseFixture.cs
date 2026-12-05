@@ -248,6 +248,60 @@ public sealed class PostgresDatabaseFixture : IAsyncLifetime
     }
 
     /// <summary>
+    /// <c>VACUUM (ANALYZE)</c> of <paramref name="tables"/> in <paramref name="schema"/>, and the proof that it did what a plan or a buffer count taken afterwards depends on (errata G103). A vacuum marks a page all-visible only
+    /// when no transaction older than the page's newest row is open in the database: with one open (measured: a REPEATABLE READ snapshot held beside the test turns SS7 red, <c>events_moderation_subject</c> is no longer chosen),
+    /// an index-only scan fetches heap pages, the planner prices it so, and the buffers a statement reads are those of a heap walk (PL35: 780 against 81 in one preflight run, 46 against 20 otherwise). So this repeats the vacuum
+    /// until every table's <c>relallvisible</c> equals its <c>relpages</c>, for up to a minute, and fails naming the transactions that hold the horizon when it cannot: the property asserted afterwards is then a property of the plan
+    /// and never of whatever else the cluster was doing.
+    /// </summary>
+    [SuppressMessage("Security", "CA2100:Review SQL queries for security vulnerabilities", Justification = "The interpolated text is QuoteIdentifier of a schema this fixture generated and of table names the caller wrote as literals.")]
+    public async Task VacuumAnalyzeAsync(string schema, string[] tables, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(schema);
+        ArgumentNullException.ThrowIfNull(tables);
+        var deadline = DateTime.UtcNow.AddSeconds(60);
+        while (true)
+        {
+            var notVisible = new List<string>();
+            await using var connection = await AdminDataSource.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+            foreach (var table in tables)
+            {
+                await using (var vacuum = new NpgsqlCommand($"VACUUM (ANALYZE) {QuoteIdentifier(schema)}.{QuoteIdentifier(table)};", connection))
+                    await vacuum.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+                await using var check = new NpgsqlCommand("SELECT relpages, relallvisible FROM pg_class WHERE oid = (@t)::regclass;", connection);
+                check.Parameters.AddWithValue("t", $"{QuoteIdentifier(schema)}.{QuoteIdentifier(table)}");
+                await using var reader = await check.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+                if (await reader.ReadAsync(cancellationToken).ConfigureAwait(false) && reader.GetInt32(1) < reader.GetInt32(0)) notVisible.Add($"{table} ({reader.GetInt32(1)} of {reader.GetInt32(0)} pages all-visible)");
+            }
+
+            if (notVisible.Count == 0) return;
+
+            // A session that stayed idle in a transaction for longer than any test of this collection runs holds the horizon for the rest of the run. Measured (errata G103): in a full Release run one pooled session of the
+            // agent write gate, left idle in transaction after `pg_try_advisory_xact_lock` during the BRB gate tests (about 7 minutes in; never seen by those tests alone), held it for 23 minutes and turned PL35 (780 buffers
+            // against 81) and SS7, SA13 and SS8 red. The collection runs its tests one at a time and the callers of this helper hold no transaction of their own, so a session this old is a leak of an earlier test, not a
+            // participant; it is ended here (the database is a throwaway one) and the vacuum repeated. The leak itself is register item 428 (h).
+            await using (var end = new NpgsqlCommand("SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity WHERE datname = current_database() AND state = 'idle in transaction' AND now() - xact_start > interval '5 seconds' AND pid <> pg_backend_pid();", connection))
+                await end.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false);
+            if (DateTime.UtcNow > deadline)
+            {
+                var holders = await HoldersOfTheHorizonAsync(connection, cancellationToken).ConfigureAwait(false);
+                throw new InvalidOperationException("VACUUM left pages not all-visible (" + string.Join(", ", notVisible) + "), so plans and buffer counts are not those of a vacuumed table; transactions holding the horizon: " + string.Join(" | ", holders));
+            }
+
+            await Task.Delay(1000, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    private static async Task<List<string>> HoldersOfTheHorizonAsync(NpgsqlConnection connection, CancellationToken cancellationToken)
+    {
+        var holders = new List<string>();
+        using var activity = new NpgsqlCommand("SELECT pid, state, xact_start, left(query, 80) FROM pg_stat_activity WHERE datname = current_database() AND backend_xmin IS NOT NULL AND pid <> pg_backend_pid();", connection);
+        using var rows = await activity.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        while (await rows.ReadAsync(cancellationToken).ConfigureAwait(false)) holders.Add($"pid {rows.GetInt32(0)} {rows.GetString(1)} since {rows.GetValue(2)}: {rows.GetString(3)}");
+        return holders;
+    }
+
+    /// <summary>
     /// Provisions a brand-new Postgres schema holding db/0002's operational tables -- the replay
     /// cache, the DPoP nonces, and the Registrar's key store -- with their own grants to the
     /// fixture's throwaway application role, and returns the schema name for the adapters'
