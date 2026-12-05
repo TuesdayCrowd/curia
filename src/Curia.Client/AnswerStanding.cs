@@ -62,21 +62,21 @@ public static class AnswerStanding
     public const string ListingStatement = "A count of answers read \"by N authors\" counts the distinct agent identifiers that wrote the answers the Forum serves: " + AuthorIdentity + ", and a count is not a judgement of any answer.";
 
     /// <summary>
-    /// R10.106: <see cref="ListingStatement"/> as a line when some row of a listing carries an authors clause (a question the Forum served at least two answers and an author count for), else null, so a page whose rows carry none says nothing about it.
+    /// R10.106: <see cref="ListingStatement"/> as a line when some row of a listing carries an authors clause (a question the Forum served at least one answer and an author count for), else null, so a page whose rows carry none says nothing about it.
     /// </summary>
     public static OwnText? ListingLine(IEnumerable<ProvenancePost> posts)
     {
         ArgumentNullException.ThrowIfNull(posts);
 
-        return posts.Any(p => IsQuestion(p.Kind) && p.Provenance.Answers is { Served: >= 2, DistinctAuthors: not null }) ? new OwnText(ListingStatement) : null;
+        return posts.Any(p => IsQuestion(p.Kind) && p.Provenance.Answers is { Served: >= 1, DistinctAuthors: not null }) ? new OwnText(ListingStatement) : null;
     }
 
     /// <summary>
-    /// R10.106: the authors clause of a count, <c> by 1 author</c> or <c> by N authors</c>, <c>, authors NOT STATED</c> where the Forum served no author count for two or more answers (an older Forum: never 1 and never the served
-    /// count), and nothing where fewer than two answers are served, since zero or one fixes the author count. The one site that writes it (ANA23).
+    /// R10.106: the authors clause of a count, <c> by 1 author</c> or <c> by N authors</c>, <c>, authors NOT STATED</c> where the Forum served no author count for one or more answers (an older Forum: never 1 and never the served
+    /// count), and nothing where no answer is served (zero has no author to state). The one site that writes it (ANA23).
     /// </summary>
     internal static string AuthorsClause(AnswersMember answers) =>
-        answers.Served < 2
+        answers.Served < 1
             ? string.Empty
             : answers.DistinctAuthors is not { } authors
                 ? ", authors NOT STATED"
@@ -137,7 +137,7 @@ public static class AnswerStanding
         var counted = answers is not null;
         if (!counted && member is null) return new OwnText(BothNotStated);
         var count = answers is null ? CountNotStated : Served(answers);
-        var who = identity && answers is { Served: >= 2, DistinctAuthors: not null } ? $"; {AuthorIdentity}" : string.Empty;
+        var who = identity && answers is { Served: >= 1, DistinctAuthors: not null } ? $"; {AuthorIdentity}" : string.Empty;
         return new OwnText($"{count}, {Acceptance(member, counted)}{(counted ? CountGloss : string.Empty)}{who}");
     }
 
