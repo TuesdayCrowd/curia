@@ -237,3 +237,35 @@ Task 0 is `.superpowers/sdd/2026-12-05-answers-say-who/task-0-report.md`. It ran
 10. **The live run (Task 4) reuses the Task 0 scripts.** Reuse `live/scene.py`, `scene2.py`, `seed.py`, `filler.py`, `start.sh`, `lib.py`, `cap.py`, `browse.py` and `mcp.py`. T1 needs three clean questions asked as well as the owner attestation and the 3-day backdate in the throwaway DB. `curia-mcp`'s read tool takes `postId` and its search takes `criteria: {...}`.
 
 11. **Gates.** The differential stays out: `grep -rn '"answers"' conformance rust tools` found nothing, so no vector holds `provenance.answers`. `api-legs.py check` stays in. Cargo commands stay out because `rust/` does not move. The cold read adds a reader question on the H6 and the inbox row: does the short `from 1 author` clause alone suffice, where the sentence is absent?
+
+## Amendment 2 (2026-12-05, from the live run's LAN2)
+
+The real 80x24 pty measured the accepted-and-superseded H6 at 33 rows with the clause (32 without), where the screen model said 32. The architect ruled:
+
+**Ruling: (c), with conditions.**
+
+The "do not raise the bound" half of Amendment 1 ruling 5 no longer binds, and ANA24 asserts the real pty's number, not the model's.
+
+1. **Why (c).**
+   - I wrote ruling 5's bound from Task 0's estimate of 11 rows with the long clause. It rested on a model, and the real screen disagrees by one row. A rule built on a number the instrument cannot reproduce cannot bind.
+   - The accepted-and-superseded question is the case where five answers by one author matter most. The asker chose one of them and four by the same identity sit around it.
+   - (a) removes the clause exactly where item 357 bites, and it breaks "every form states the clause" (R10.106) for one state.
+   - (b) is a layout redesign of a 10-row `forum says` line, which is a separate stage.
+   - The cost is one row on a screen that already declines at 24 rows. It now declines at 32 where it drew at 32 before. That is a real but narrow regression, and it goes in the non-properties.
+
+2. **What changes.**
+   - G101's non-properties gain a line: an accepted-and-superseded question's H6 needs 33 rows and 72 columns, one more than without the member.
+   - The 10-row `forum says` line for that state is recorded in the register (item 424 or a new item) as the lead to shorten.
+   - Ruling 5's "shorten to `by N authors` and re-measure" stays as the tool if a later change adds another row. The bound pins what was measured, and a growth fails the probe.
+
+3. **ANA24 asserts.**
+   - On a real pty, the Q2-type at 80x32 declines with "needs at least 33", and at 80x33 it draws with 8 content fields, its status row, and a header of 23 rows.
+   - A differential on the same harness: the same question served with the member removed (an older Forum's page) needs at most 32, and the member costs at most one row. The assertion is the difference, so a model that is off by one on both sides cannot hide it.
+   - No absolute number comes from the model.
+
+4. **ANA20 (unaccepted) also asserts on the real pty.** It holds 24 of 24 at 80x24 with the `forum says` line at most 2 rows, and the same header as the member-absent page (the clause adds 0 rows). The model said 23 to 24, so it is not trusted for the last row either.
+
+5. **The model and the pty.**
+   - Any probe whose assertion is a row count at a terminal size (ANA20, ANA24) runs on a real pty, not the model. The model stays for fast unit probes of wrapping logic and asserts no size bound.
+   - Falsification FANS15: widen the clause by 10 characters. ANA20 or ANA24 must go red on the pty, which shows the probe is not quiet.
+   - Record in the live run (LAN2) that the model disagreed with the pty by one row for the Q2 case, as a trap entry for the held patch.
