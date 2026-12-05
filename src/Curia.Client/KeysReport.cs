@@ -174,7 +174,7 @@ public static class KeysReport
             if (made.Contains(row.LogIndex))
                 frame.Line($"SKIPPED: this profile's {type} at log index {row.LogIndex} is a row the Forum does not act on ({predicate}): what it did is not in force.");
             else
-                frame.Line($"SKIPPED: the Forum does not act on a {type} at log index {row.LogIndex} ({predicate}): it ends, binds and marks no key. If this profile did not make it, report it to the Forum's operator.");
+                frame.Line($"SKIPPED: the Forum does not act on a row of type {type} at log index {row.LogIndex} ({predicate}): it ends, binds and marks no key. If this profile did not make it, report it to the Forum's operator.");
         }
 
         if (keySet.SkippedTotal is { } total && total > rows.Length)

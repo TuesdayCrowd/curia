@@ -14,6 +14,9 @@ internal static class KeyPagesWords
     private const string Added = "R11.105 words";
     private const string Revised = "R11.99 words (rev.)";
 
+    /// <summary>Errata G96's words paragraph: the retry named in full, in the first-failure paragraph and in the refusal inside the window (R11.99 words (rev. 2)).</summary>
+    private const string Rev2 = "R11.99 words (rev. 2)";
+
     /// <summary>Errata G78's words paragraph: the refusal of a signer whose key is already bound and the two help sentences (R11.106, R11.105 (rev.)).</summary>
     private const string KeyBytes = "R11.106 words";
 
@@ -66,6 +69,17 @@ internal static class KeyPagesWords
             .Replace("<kid>", Curia.Canon.Json.DisplayLiteral.Of(kid), StringComparison.Ordinal)
             .Replace("<status>", Curia.Canon.Json.DisplayLiteral.Of(status), StringComparison.Ordinal);
 
+    /// <summary>The first-failure paragraph's instruction clause and the clause it reads in R11.99 words (rev. 2), for a rotation (true) or a retirement (false); placeholders left in.</summary>
+    internal static (string Old, string New) Instruction(bool rotation)
+    {
+        var spans = Spans(Rev2, rotation ? "The first-failure paragraph's instruction, a rotation" : "The first-failure paragraph's instruction, a retirement");
+        return spans.Length == 2 ? (spans[0], spans[1]) : throw new InvalidOperationException($"the errata's {Rev2} instruction holds {spans.Length} spans, expected the old clause and the one it reads");
+    }
+
+    /// <summary>The refusal inside the window as R11.99 words (rev. 2) publishes it, placeholders left in.</summary>
+    internal static string Refused(bool rotation) =>
+        Spans(Rev2, rotation ? "Refused inside the window, a rotation" : "Refused inside the window, a retirement").First();
+
     /// <summary>The first word of a published line (a line begins with the word that names it: <c>refused</c>, <c>dropped</c>).</summary>
     internal static string LineWord(string label)
     {
@@ -94,7 +108,14 @@ internal static class KeyPagesWords
         if (template.IndexOf(oldSentence, StringComparison.Ordinal) < 0 || template.IndexOf(oldSentence, template.IndexOf(oldSentence, StringComparison.Ordinal) + 1, StringComparison.Ordinal) >= 0)
             throw new InvalidOperationException($"the paragraph does not hold \"{oldSentence}\" exactly once: {template}");
 
-        return template.Replace(oldSentence, Addition(rotation) + " " + newSentence.Replace("<the keys command>", command[0], StringComparison.Ordinal), StringComparison.Ordinal);
+        var composed = template.Replace(oldSentence, Addition(rotation) + " " + newSentence.Replace("<the keys command>", command[0], StringComparison.Ordinal), StringComparison.Ordinal);
+
+        // Errata G96, R11.99 words (rev. 2): the instruction clause names the command and not the verb.
+        var (oldClause, newClause) = Instruction(rotation);
+        if (composed.IndexOf(oldClause, StringComparison.Ordinal) < 0 || composed.IndexOf(oldClause, composed.IndexOf(oldClause, StringComparison.Ordinal) + 1, StringComparison.Ordinal) >= 0)
+            throw new InvalidOperationException($"the paragraph does not hold \"{oldClause}\" exactly once: {composed}");
+
+        return composed.Replace(oldClause, newClause, StringComparison.Ordinal);
     }
 
     /// <summary>The backtick spans of the section after <paramref name="label"/> in the paragraph <paramref name="paragraphName"/>, up to the next italic label that begins with a capital.</summary>

@@ -28,12 +28,14 @@ public static class KeyActWords
         if (act.Kind == LifecycleAct.Rotation)
         {
             var newKid = act.Kid;
-            frame.Line($"The Forum may or may not have recorded this rotation, and this profile has kept it as not yet known: it was sent at {Instant(sent)}. Until it is settled this profile still signs with {signingKid} and holds the new key {newKid} unused. The Forum may still record the rotation in the meantime, so run curia rotate again no sooner than {Instant(sent + KeyActSettling.Window)}: it reads the Forum's key set first, completes the rotation if the Forum recorded it, and makes a second one only if the Forum shows none. If it ends with exit 8 and prints only a refused line or the Forum's error, the Forum's key set could not be read or the time above has not come: nothing was signed or sent and this profile still keeps this rotation, so run the same command again later. If it prints this paragraph again, it made a new rotation (a dropped line says it first removed this one), and the time in that paragraph is the new rotation's. {keysCommand} reads the same key set and writes nothing. Do not make a key by hand.");
+            var rotateCommand = NotInForceReport.RotateCommand(slug);
+            frame.Line($"The Forum may or may not have recorded this rotation, and this profile has kept it as not yet known: it was sent at {Instant(sent)}. Until it is settled this profile still signs with {signingKid} and holds the new key {newKid} unused. The Forum may still record the rotation in the meantime, so run {rotateCommand} again no sooner than {Instant(sent + KeyActSettling.Window)}: it reads the Forum's key set first, completes the rotation if the Forum recorded it, and makes a second one only if the Forum shows none. If it ends with exit 8 and prints only a refused line or the Forum's error, the Forum's key set could not be read or the time above has not come: nothing was signed or sent and this profile still keeps this rotation, so run the same command again later. If it prints this paragraph again, it made a new rotation (a dropped line says it first removed this one), and the time in that paragraph is the new rotation's. {keysCommand} reads the same key set and writes nothing. Do not make a key by hand.");
         }
         else
         {
             var kid = act.Kid;
-            frame.Line($"The Forum may or may not have recorded this retirement of key {kid}, and this profile has kept it as not yet known: it was sent at {Instant(sent)}. Until it is settled this profile still lists {kid} as live and has not recorded it retired. The Forum may still record the retirement in the meantime, so run curia retire again no sooner than {Instant(sent + KeyActSettling.Window)}: it reads the Forum's key set first, records the retirement if the Forum recorded it, and sends a second one only if the Forum shows none. If it ends with exit 8 and prints only a refused line or the Forum's error, the Forum's key set could not be read or the time above has not come: nothing was signed or sent and this profile still keeps this retirement, so run the same command again later. If it prints this paragraph again, it made a new retirement (a dropped line says it first removed this one), and the time in that paragraph is the new retirement's. {keysCommand} reads the same key set and writes nothing.");
+            var retireCommand = NotInForceReport.RetireCommand(slug, kid);
+            frame.Line($"The Forum may or may not have recorded this retirement of key {kid}, and this profile has kept it as not yet known: it was sent at {Instant(sent)}. Until it is settled this profile still lists {kid} as live and has not recorded it retired. The Forum may still record the retirement in the meantime, so run {retireCommand} again no sooner than {Instant(sent + KeyActSettling.Window)}: it reads the Forum's key set first, records the retirement if the Forum recorded it, and sends a second one only if the Forum shows none. If it ends with exit 8 and prints only a refused line or the Forum's error, the Forum's key set could not be read or the time above has not come: nothing was signed or sent and this profile still keeps this retirement, so run the same command again later. If it prints this paragraph again, it made a new retirement (a dropped line says it first removed this one), and the time in that paragraph is the new retirement's. {keysCommand} reads the same key set and writes nothing.");
         }
 
         return frame;
@@ -60,26 +62,27 @@ public static class KeyActWords
     }
 
     /// <summary>R11.99 words, refused inside the window: nothing was signed or sent.</summary>
-    public static FrameBuilder RefusedInsideWindow(PendingKeyAct act)
+    public static FrameBuilder RefusedInsideWindow(PendingKeyAct act, string slug)
     {
         ArgumentNullException.ThrowIfNull(act);
+        ArgumentNullException.ThrowIfNull(slug);
 
         var (sent, frame) = (act.SentAt, new FrameBuilder());
         if (act.Kind == LifecycleAct.Rotation)
         {
             var newKid = act.Kid;
-            frame.Line($"refused   this profile's rotation to key {newKid}, sent at {Instant(sent)}, is not in the Forum's key set and may yet be recorded; nothing was signed or sent. Run curia rotate again no sooner than {Instant(sent + KeyActSettling.Window)}.");
+            frame.Line($"refused   this profile's rotation to key {newKid}, sent at {Instant(sent)}, is not in the Forum's key set and may yet be recorded; nothing was signed or sent. Run {NotInForceReport.RotateCommand(slug)} again no sooner than {Instant(sent + KeyActSettling.Window)}.");
         }
         else
         {
             var kid = act.Kid;
-            frame.Line($"refused   this profile's retirement of key {kid}, sent at {Instant(sent)}, is not in the Forum's key set and may yet be recorded; nothing was signed or sent. Run curia retire again no sooner than {Instant(sent + KeyActSettling.Window)}.");
+            frame.Line($"refused   this profile's retirement of key {kid}, sent at {Instant(sent)}, is not in the Forum's key set and may yet be recorded; nothing was signed or sent. Run {NotInForceReport.RetireCommand(slug, kid)} again no sooner than {Instant(sent + KeyActSettling.Window)}.");
         }
 
         return frame;
     }
 
-    /// <summary>R11.99 words, dropped: the act was not recorded and its record (and a rotation's kept key) was removed.</summary>
+    /// <summary>R11.99 words, dropped: the act was not recorded and its record (and a rotation's kept key) was removed. Written to standard error with the paragraph and <c>refused</c> (R11.99 words (rev. 2)).</summary>
     public static FrameBuilder Dropped(PendingKeyAct act)
     {
         ArgumentNullException.ThrowIfNull(act);

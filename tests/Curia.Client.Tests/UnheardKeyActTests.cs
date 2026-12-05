@@ -829,7 +829,7 @@ public sealed class UnheardKeyActTests
                 output = settled.Stdout + "\n" + settled.Stderr;
                 break;
             default:
-                template = UnheardWords.Span(UnheardWords.Settling, $"Refused inside the window, a {kindWord}");
+                template = KeyPagesWords.Refused(rotation);   // errata G96: R11.99 words (rev. 2) names the command in full
                 var refused = rotation ? await held.RotateAsync(Ct) : await held.RetireAsync(Ct);
                 output = refused.Stdout + "\n" + refused.Stderr;
                 break;
