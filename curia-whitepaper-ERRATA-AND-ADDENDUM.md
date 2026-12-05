@@ -15060,13 +15060,13 @@ The figures of R11.110 (rev. 4), 13,029 and 9,772, are unchanged.
 
 ### Requirement text
 
-**R11.130** A start the Forum refuses for the operator's configuration, its origin, its hosting environment, its enrolment setting, the issuer key, the retrieval floors or dedupe thresholds, a connection string or a migration not applied, SHALL end the process with one line on standard error, beginning `curia-forum: start refused:`, and the exit code 78, and SHALL print no stack trace on either standard stream. The line is composed by the refusing site and SHALL NOT carry a key, a connection string, a variable's value or any text of a library exception. A value the operator supplied appears in it only where the grammar already refuses it any user part, query or fragment, and never otherwise. A start that fails for any other cause is a fault, SHALL NOT be worded as a refusal, and keeps its exception. A migration not applied is named by its own number and no other. The Forum that is missing `db/0009` starts and says so (R11.117). The issuer key, the floors and the dedupe thresholds are resolved at start, so a Forum that cannot sign a token or serve a search does not start.
+**R11.130** A start the Forum refuses for the operator's configuration, its origin, its hosting environment, its enrolment setting, the issuer key, the retrieval floors or dedupe thresholds, a connection string or a migration not applied, SHALL end the process with one line on standard error, beginning `curia-forum: start refused:`, and the exit code 78, and SHALL print no stack trace on either standard stream. The line is composed by the refusing site and SHALL NOT carry a key, a connection string, a variable's value or any text of a library exception. A value the operator supplied appears in it only where the grammar already refuses it any user part, path, query or fragment, and never otherwise. A start that fails for any other cause is a fault, SHALL NOT be worded as a refusal, and keeps its exception. A migration not applied is named by its own number and no other. The Forum that is missing `db/0009` starts and says so (R11.117). The issuer key, the floors and the dedupe thresholds are resolved at start, so a Forum that cannot sign a token or serve a search does not start.
 
 ### Revisions this entry carries
 
 | Where | Old | New |
 |---|---|---|
-| R11.109 | a non-canonical origin's refusal quotes the value | quotes it only when it holds none of `@`, `?` and `#`; otherwise it names the form |
+| R11.109 | a non-canonical origin's refusal quotes the value | quotes it only when it holds no `@` and, after the scheme's `://`, none of `/`, `?` and `#`; otherwise it names the form |
 | G85 "still an unhandled exception" | a refused start is an unhandled exception | a refusal is one line and exit 78; a fault is still an unhandled exception |
 
 ### Non-properties (stated so that no later reading takes them for guarantees)

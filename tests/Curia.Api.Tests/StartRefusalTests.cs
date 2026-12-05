@@ -196,8 +196,24 @@ public sealed partial class StartRefusalTests
             if (name.StartsWith("origin", StringComparison.Ordinal)) ExpectRefusal(failures, name, o);
         }
 
-        var path = await RunAsync(new() { ["CURIA_PUBLIC_ORIGIN"] = "HTTP://127.0.0.1:{PORT}/somepath" });
-        ExpectRefusal(failures, "origin path", path);
+        // Amendment 2: a path carries a secret as readily as a query: omitted, the form named, 78, the sentinel in neither stream.
+        foreach (var (name, origin, sentinel) in new[]
+        {
+            ("origin path", "https://forum.example/PATHSECRET5", "PATHSECRET5"),
+            ("origin deeper path", "https://forum.example/a/PATHSECRET6", "PATHSECRET6"),
+            ("origin trailing slash only", "https://forum.example/", "forum.example/"),
+        })
+        {
+            var o = await RunAsync(new() { ["CURIA_PUBLIC_ORIGIN"] = origin });
+            ExpectRefusal(failures, name, o);
+            if ((o.Out + o.Err).Contains(sentinel, StringComparison.Ordinal)) failures.Add($"{name}: '{sentinel}' is in the process's output");
+            if (!o.Err.Contains("scheme://host[:port]", StringComparison.Ordinal)) failures.Add($"{name}: the line does not name the form: {Clip(o.Err)}");
+        }
+
+        // The accepting side: a clean origin that is only not canonical (an upper-case scheme) still has its value quoted, so the omission cannot pass by omitting everything.
+        var clean = await RunAsync(new() { ["CURIA_PUBLIC_ORIGIN"] = "HTTP://127.0.0.1:{PORT}" });
+        ExpectRefusal(failures, "clean origin", clean);
+        if (!clean.Err.Contains("The value was \"HTTP://127.0.0.1:", StringComparison.Ordinal)) failures.Add($"clean origin: the value was not quoted: {Clip(clean.Err)}");
         NoFailures(failures, "R11.130: nothing secret in a refusal and no value that carries a user part, query or fragment");
     }
 
