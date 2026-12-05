@@ -258,3 +258,16 @@ The cold read passed 3 of 3 on "holds no position" and on "exit 0 is no finding"
 
 **Controller's note.** The owner has delegated wording decisions to the architect, so a round-2 shortfall goes back to the architect rather than to the owner.
 
+
+## As run
+
+Built on branch `a-key-class-is-fixed` (stacked on #212), PR #<pr>. Records: `.superpowers/sdd/2026-12-04-a-key-class-is-fixed/`.
+- **Task 0** returned GO (the verb refuses in all three variants; live, one `INSERT` made `compromise` exit 2, 4 rows to 4). It found the Rust `Published::read` divergence, which Amendment 1 closed in this stage.
+- **Amendment 2 corrected the plan's premise.** `Decide` is not the list the verb and the jwks read (`ActaLog.Keys`, `ActaRouteFacts.Keys` filtered it inline), so `ListedLogKeys` and `ListedDeclarationKeys` now sit beside it; KC10 and BKF1 hold them.
+- **Counts as built:** honoured 66 to 73 (Amendment 1's 72 was a miscount), operator-acts 76 to 77, corpus 388 directories and 394 vectors.
+- **The differential gate asserts nothing about these vectors**; `cargo test` (73 cases) and `LRV3` carry the agreement.
+- **Falsification:** FKC1 to FKC22 all killed; FKC11 survived once and KC11 closed it; FKC10's first form was a patch error.
+- **Live:** LKC1 to LKC6 and the control pass; LKC4's `curia keys` exits 6 as in the control (the profile's own key is the compromised one), `curia verify` 9, `curia-testis` 4.
+- **Cold read** (Task 7, run after all): round 1 0 of 3 on the third clause, Amendment 3, round 2 3 of 3.
+- **Not run:** the whole Api suite, `preflight.py`, the Debug Application run after the vectors, Linux. Task 8 left `IMPLEMENTATION_PLAN.md` alone; its text is `impl-plan-class.md`.
+- **Leads (item 420):** class squatting (b), `lifecycle-audit --help` refused, `curia keys` exit 6 over 9, a reader's "is it a legitimate setup row?", and (g).

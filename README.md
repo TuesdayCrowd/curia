@@ -281,6 +281,11 @@ and exits 7 when any row is skipped. Run it without the flag for a log-key rotat
 after a rotation has no head signed under the new key and measures from the start of the log.
 `GET /v1/log/head` shows the latest head and how far the log has grown past it.
 
+`curia-operator lifecycle-audit` also prints a `positionless  log_index=<i>  type=<t>  kid=...  standing=...` line for a key entry that holds no position
+because an earlier entry published the same key in another class (errata G97, R6.75), then one `positionless-note` line; the entry changes no verdict, the exit
+stays 0 and `sign-head --if-grown` still signs, but the tools never write such an entry, so it was written to the log directly with the database credential and is
+to be looked into. `sign-head` refuses, exit 2 (`curia/keys/log-key-is-declaration-key`), a log key that the log first published as the declaration key.
+
 The key that signs a **compromise declaration** is a different one (errata G67, R6.62): the declaration key,
 `CURIA_DECLARATION_SIGNING_KEY_PEM`, generated the same way and held by a person, never by the host that signs heads. The log key and
 the declaration key are never in one environment: `sign-head` refuses one that holds the declaration key, and `publish-declaration-key`
