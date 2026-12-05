@@ -1362,7 +1362,15 @@ internal static class ForumDocuments
             return Result<AnswersMember?>.Fail(ClientErrors.ResponseMalformed("provenance.answers is on a post that is not a question (R9.69)"));
 
         if (member is JsonValue.Object counted && Count(counted, "served") is { } served && ClientJson.Member(counted, "served") is JsonValue.Number)
-            return Result<AnswersMember?>.Ok(new AnswersMember(served));
+        {
+            // R9.91 (errata G101): absent is an older Forum's (null, never 1 and never served); present, it is a whole number that cannot exceed what it is a count of authors of, is at least 1 where an answer is served and is 0 only where none is.
+            if (ClientJson.Member(counted, "distinct_authors") is not { } authorsMember) return Result<AnswersMember?>.Ok(new AnswersMember(served));
+
+            if (authorsMember is JsonValue.Number && Count(counted, "distinct_authors") is { } authors && authors <= served && (served == 0) == (authors == 0))
+                return Result<AnswersMember?>.Ok(new AnswersMember(served, authors));
+
+            return Result<AnswersMember?>.Fail(ClientErrors.ResponseMalformed("provenance.answers.distinct_authors is not a whole number from 1 to served (0 where served is 0) (R9.91)"));
+        }
 
         return Result<AnswersMember?>.Fail(ClientErrors.ResponseMalformed("provenance.answers is not {\"served\": n} with n a non-negative whole number (R9.69)"));
     }

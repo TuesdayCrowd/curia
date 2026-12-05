@@ -161,6 +161,7 @@ public static class SearchWording
         if (TallyLine(page) is { } tally) lines.Add(tally);
         lines.Add(DiversifiedLine(page));
         lines.Add(page.KeywordIgnored is null ? Gloss : KeywordGloss);
+        if (AnswerStanding.ListingLine(page.Results.Select(r => r.Post)) is { } authors) lines.Add(authors.Text);
         lines.Add(ScoreSentence);
 
         return lines.ToImmutable();

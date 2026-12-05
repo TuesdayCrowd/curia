@@ -18,10 +18,10 @@ public static class SearchSceneManifest
         ["ties"] = 300, ["depth"] = 450, ["title-repeat"] = 2, ["twins"] = 1, ["twins-named"] = 2, ["restored"] = 1, ["withheld"] = 1, ["named-large"] = namedLarge, ["revision"] = 1, ["stranger-revision"] = 1,
         ["signals"] = 6, ["annotation"] = 2, ["boards"] = 1, ["case-boards"] = 3, ["prolific-author"] = 300, ["tag-case"] = 1, ["tag-equals-token"] = 1, ["dotless-i"] = 1, ["supplementary-letter"] = 1,
         ["long-term"] = 1, ["twin-heavy"] = (twinHeavy / 12) + 1, ["twin-slack"] = 100,
-        ["disputed"] = 3, ["disputed-prefix"] = 1, ["unhonoured-record"] = 2, ["cap-exact"] = 1, ["cap-over"] = 1, ["board-changes"] = 24, ["forged-key"] = 1, ["withheld-signal"] = 1, ["acceptance"] = 1, ["question-revision"] = 1, ["author-changes"] = 6, ["board-of-votes"] = 1,
+        ["disputed"] = 3, ["disputed-prefix"] = 1, ["unhonoured-record"] = 2, ["cap-exact"] = 1, ["cap-over"] = 1, ["board-changes"] = 24, ["forged-key"] = 1, ["withheld-signal"] = 1, ["acceptance"] = 1, ["question-revision"] = 1, ["author-changes"] = 6, ["board-of-votes"] = 1, ["answers-one-author"] = 1,
     };
 
-    private sealed record Row(string Id, string Digest, string Kind, string Author, string Board, string? Title, string Body, string[] Tags, string? Prev, bool Annotated);
+    private sealed record Row(string Id, string Digest, string Kind, string Author, string Board, string? Title, string Body, string[] Tags, string? Prev, bool Annotated, string? Parent);
 
     private static IEnumerable<Row> PostsOf(IReadOnlyList<AppendedEvent> log)
     {
@@ -34,7 +34,7 @@ public static class SearchSceneManifest
             yield return new Row(
                 Str("post_id"), Str("digest"), c.GetProperty("kind").GetString()!, c.GetProperty("author").GetString()!, c.GetProperty("board").GetString()!,
                 c.TryGetProperty("title", out var t) ? t.GetString() : null, c.TryGetProperty("body", out var b) ? b.GetString()! : string.Empty,
-                [.. c.GetProperty("tags").EnumerateArray().Select(x => x.GetString()!)], c.TryGetProperty("prev", out var prev) ? prev.GetString() : null, payload.Members.Any(m => m.Key == "possible_duplicate"));
+                [.. c.GetProperty("tags").EnumerateArray().Select(x => x.GetString()!)], c.TryGetProperty("prev", out var prev) ? prev.GetString() : null, payload.Members.Any(m => m.Key == "possible_duplicate"), c.TryGetProperty("parent", out var par) ? par.GetString() : null);
         }
     }
 
@@ -106,6 +106,16 @@ public static class SearchSceneManifest
             ["question-revision"] = posts.Count(p => p.Kind == "revision" && p.Prev is not null && posts.Any(q => q.Kind == "question" && q.Digest == p.Prev && q.Author == p.Author)),
             ["author-changes"] = discussion.Count(p => p.Board is "authshift" or "authnamed"),
             ["board-of-votes"] = posts.Where(p => p.Kind == "vote").Select(p => p.Board).Distinct(StringComparer.Ordinal).Count(b => !discussion.Any(d => d.Board == b)),
+            // answers-one-author (R9.91), from the canonical bytes and the moderation rows: a question whose served answers (those no record names) hold one author five times and at least one other author, and under which a
+            // named answer's author has no served answer. A count that read the served list and the author list from one place would restate it; this one reads the posts' own parents and authors.
+            ["answers-one-author"] = posts.Where(p => p.Kind == "answer" && p.Parent is not null).GroupBy(p => p.Parent!, StringComparer.Ordinal).Count(g =>
+            {
+                var served = g.Where(p => !subjects.ContainsKey(p.Id)).ToArray();
+                var named = g.Where(p => subjects.TryGetValue(p.Id, out var n) && n % 2 == 1);
+                return served.GroupBy(p => p.Author, StringComparer.Ordinal).Any(a => a.Count() >= 5)
+                    && served.Select(p => p.Author).Distinct(StringComparer.Ordinal).Count() >= 2
+                    && named.Any(p => !served.Any(o => o.Author == p.Author));
+            }),
             ["twin-slack"] = byDigest.Count(g => g.Count() == 2 && g.All(p => Occurrences(p.Body, "mildword") == 2)),
         };
     }

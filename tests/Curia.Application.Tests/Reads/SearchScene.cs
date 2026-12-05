@@ -50,7 +50,7 @@ public static class SearchScene
     [
         "ties", "depth", "twins", "twins-named", "withheld", "restored", "revision", "stranger-revision", "signals", "annotation", "boards", "case-boards", "prolific-author",
         "tag-case", "tag-equals-token", "dotless-i", "supplementary-letter", "long-term", "title-repeat", "twin-heavy", "twin-slack", "named-large",
-        "disputed", "disputed-prefix", "unhonoured-record", "cap-exact", "cap-over", "board-changes", "forged-key", "withheld-signal", "acceptance", "question-revision", "author-changes", "board-of-votes",
+        "disputed", "disputed-prefix", "unhonoured-record", "cap-exact", "cap-over", "board-changes", "forged-key", "withheld-signal", "acceptance", "question-revision", "author-changes", "board-of-votes", "answers-one-author",
     ];
 
     private static T Require<T>(Result<T> result) => result.Match(v => v, e => throw new InvalidOperationException($"{e.Type}: {e.Title} ({e.Detail})"));
@@ -378,6 +378,18 @@ public static class SearchScene
             var dropped = await Submit("answer", A(3), "alpha", null, Text(4, 83, "accanswer"), parent: accepted.Id, role: "acc-withheld-answer").ConfigureAwait(false);
             await Withhold(dropped).ConfigureAwait(false);
             await Accept(accepted, answer).ConfigureAwait(false);
+        }
+
+        // answers-one-author (errata G101, R9.91): a question with five answers by one agent, one by a second, and one by a third that moderation withholds and that has no other answer under it, so the served count (6) and the
+        // distinct authors (2) differ and a withheld author must not be counted.
+        if (On("answers-one-author"))
+        {
+            var many = await Submit("question", A(4), "alpha", "onewho question", Text(4, 90, "onewho"), role: "one-author-question").ConfigureAwait(false);
+            for (var i = 0; i < 5; i++)
+                await Submit("answer", A(0), "alpha", null, Text(4, 91 + i, "onewho", $"first{i}"), parent: many.Id, role: $"one-author-answer{i}").ConfigureAwait(false);
+            await Submit("answer", A(1), "alpha", null, Text(4, 97, "onewho", "second"), parent: many.Id, role: "one-author-other").ConfigureAwait(false);
+            var only = await Submit("answer", A(2), "alpha", null, Text(4, 98, "onewho", "third"), parent: many.Id, role: "one-author-withheld").ConfigureAwait(false);
+            await Withhold(only).ConfigureAwait(false);
         }
 
         // question-revision (R9.71): an answer posted before the question's author revised it, and one posted after.

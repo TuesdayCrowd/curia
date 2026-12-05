@@ -1126,7 +1126,17 @@ internal sealed class StubLog : IDisposable
     /// </summary>
     internal int? AnswersServed { get; set; }
 
-    private string AnswersServedJson() => AnswersServed is { } n ? ",\"answers\":{\"served\":" + n.ToString(System.Globalization.CultureInfo.InvariantCulture) + "}" : string.Empty;
+    private string AnswersServedJson() =>
+        AnswersServed is { } n
+            ? ",\"answers\":{\"served\":" + n.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                + ",\"distinct_authors\":" + (AnswersDistinctAuthors ?? n).ToString(System.Globalization.CultureInfo.InvariantCulture) + "}"
+            : string.Empty;
+
+    /// <summary>
+    /// Errata G101 (R9.91): the <c>distinct_authors</c> the stub's question serves beside <see cref="AnswersServed"/>; null (the default) serves one author per answer, as a Forum whose answers each have an author of their own
+    /// would. The stub is a current Forum; an older Forum's member (no <c>distinct_authors</c>) is a probe's rewrite of the served JSON.
+    /// </summary>
+    internal int? AnswersDistinctAuthors { get; set; }
 
     /// <summary>
     /// PR 9 (R9.71 (b)): what the stub's answer carries as <c>provenance.question_revised</c>: not at all (the default, a Forum that predates it), <c>null</c>

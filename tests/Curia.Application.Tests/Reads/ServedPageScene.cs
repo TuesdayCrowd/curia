@@ -206,7 +206,7 @@ public static class ServedPageScene
         if (isQuestion)
         {
             var standingAnswer = accepted.StandingOf(p);
-            sb.Append("|Q:").Append(standingAnswer).Append(accepted.ServedAnswersTo(p)).Append(string.Join(",", accepted.ServedAnswersOf(p).Select(a => a.PostId)));
+            sb.Append("|Q:").Append(standingAnswer).Append(accepted.ServedAnswersTo(p)).Append('/').Append(accepted.ServedAuthorsTo(p)).Append(string.Join(",", accepted.ServedAnswersOf(p).Select(a => a.PostId)));
         }
 
         sb.Append('|').Append(accepted.RevisesOf(p)).Append('|').Append(p.Kind == PostKinds.Wire(PostKind.Answer) ? accepted.QuestionRevisedOf(p).ToString() : "-");

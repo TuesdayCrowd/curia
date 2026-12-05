@@ -907,6 +907,10 @@ internal static class Program
             }
 
             Output.Line($"{new OwnText(InboxWording.Banner)}");
+
+            // R10.106: the listing's own statement of what an authors clause counts, where a row carries one.
+            if (AnswerStanding.ListingLine(inbox.Results) is { } authors) Output.Line($"{authors}");
+
             Output.Blank();
 
             // R10.101: each row is the post id, its author and, on a question, the count of answers the Forum serves (R10.100's words, one definition with the adapter's rows).

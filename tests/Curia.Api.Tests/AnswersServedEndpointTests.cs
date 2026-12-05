@@ -227,4 +227,114 @@ public sealed partial class AnswersServedEndpointTests(ForumFixture forum) : ICl
         Assert.Equal(2, single);
         Assert.Equal([2, 2, 2, 2], [onThread, onBoard, onSearch, onInbox]);
     }
+
+    // ---- ANA6 to ANA9 (errata G101, R9.91) ------------------------------------------------------------------------------------------------------------------------------
+
+    private static int DistinctAuthorsOf(JsonElement post, string where)
+    {
+        Assert.True(post.GetProperty("provenance").TryGetProperty("answers", out var answers), $"Expected: provenance.answers ({where}) Actual: absent");
+        Assert.True(answers.TryGetProperty("distinct_authors", out var n) && n.ValueKind == JsonValueKind.Number, $"Expected: answers.distinct_authors is a number ({where}) Actual: {answers.GetRawText()}");
+        return n.GetInt32();
+    }
+
+    private sealed record AuthorsThread(string Board, ScenePost Question, SceneActor First, SceneActor Second, ScenePost SecondAnswer);
+
+    /// <summary>A question with five answers by one T1 agent and one answer by a second: the hand count is 6 served and 2 authors.</summary>
+    private async Task<AuthorsThread> AuthorsThreadAsync(CancellationToken ct)
+    {
+        var board = "ana-" + Guid.NewGuid().ToString("N")[..8];
+        var asker = await Scene.EnrolAsync(forum, "asker", ct);
+        var question = await Scene.PostAsync(forum, asker, asker.Agent.SignQuestion(board, "How is ana settled " + Guid.NewGuid().ToString("N"), "A question with answers by few authors", forum.Now), ct);
+        var first = await Scene.T1Async(forum, board, ct);
+        for (var i = 0; i < 5; i++)
+            await Scene.PostAsync(forum, first, first.Agent.SignAnswer(board, $"The answer number {i} by the first author {Guid.NewGuid():N}.", question.PostId, forum.Now), ct);
+        var second = await Scene.T1Async(forum, board, ct);
+        var other = await Scene.PostAsync(forum, second, second.Agent.SignAnswer(board, "The answer by the second author.", question.PostId, forum.Now), ct);
+        return new AuthorsThread(board, question, first, second, other);
+    }
+
+    /// <summary>The hand count from the thread read: the distinct <c>author</c> members of the posts of kind answer under the question (a different artifact from the index).</summary>
+    private async Task<(int Answers, int Authors)> ThreadCountAsync(string questionId, CancellationToken ct)
+    {
+        var thread = await forum.Client.GetFromJsonAsync<JsonElement>(new Uri($"/v1/threads/{questionId}", UriKind.Relative), ct);
+        var answers = thread.EnumerateArray().Where(p => p.GetProperty("kind").GetString() == "answer").ToArray();
+        return (answers.Length, answers.Select(p => p.GetProperty("provenance").GetProperty("author").GetString()).Distinct(StringComparer.Ordinal).Count());
+    }
+
+    /// <summary>ANA6. Five answers by one T1 agent and one by another read <c>served</c> 6 and <c>distinct_authors</c> 2, the hand count of the thread's own <c>author</c> members.</summary>
+    [Fact]
+    public async Task R9_91_ANA6_AQuestionCarriesTheDistinctAuthorsOfItsServedAnswers()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var thread = await AuthorsThreadAsync(ct);
+
+        var (answers, authors) = await ThreadCountAsync(thread.Question.PostId, ct);
+        Assert.Equal((6, 2), (answers, authors));
+
+        var post = await GetPostAsync(thread.Question.PostId, ct);
+        Assert.Equal(6, ServedOf(post, "the single read"));
+        Assert.Equal(authors, DistinctAuthorsOf(post, "the single read"));
+    }
+
+    /// <summary>ANA7. Every route that serves the question carries the same <c>distinct_authors</c>: the single read, the batch, the thread, the board page, search and the inbox.</summary>
+    [Fact]
+    public async Task R9_91_ANA7_EveryRouteCarriesTheSameDistinctAuthors()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var scene = await AuthorsThreadAsync(ct);
+        var id = scene.Question.PostId;
+        var http = forum.Client;
+        var term = "ana";
+
+        var single = DistinctAuthorsOf(await GetPostAsync(id, ct), "the single read");
+
+        using var batchResponse = await http.PostAsJsonAsync("/v1/posts/batch", new { digests = new[] { scene.Question.Digest } }, ct);
+        var batchItem = JsonDocument.Parse(await batchResponse.Content.ReadAsStringAsync(ct)).RootElement.GetProperty("items").EnumerateArray().Single().GetProperty("post");
+        var onBatch = DistinctAuthorsOf(batchItem, "the batch");
+
+        var onThread = DistinctAuthorsOf(
+            (await http.GetFromJsonAsync<JsonElement>(new Uri($"/v1/threads/{id}", UriKind.Relative), ct)).EnumerateArray().Single(p => p.GetProperty("post_id").GetString() == id), "the thread");
+
+        var onBoard = DistinctAuthorsOf(
+            (await http.GetFromJsonAsync<JsonElement>(new Uri($"/v1/boards/{scene.Board}/posts", UriKind.Relative), ct)).GetProperty("posts").EnumerateArray().Single(p => p.GetProperty("post_id").GetString() == id), "the board page");
+
+        var onSearch = DistinctAuthorsOf(
+            (await http.GetFromJsonAsync<JsonElement>(new Uri($"/v1/search?q={term}&board={scene.Board}&limit=50", UriKind.Relative), ct)).GetProperty("results").EnumerateArray()
+                .Select(r => r.GetProperty("post")).Single(p => p.GetProperty("post_id").GetString() == id), "a search hit");
+
+        var reader = await Scene.EnrolAsync(forum, "reader", ct);
+        using var inbox = JsonDocument.Parse(await InboxBodyAsync(reader.Dpop, scene.Board, ct));
+        var onInbox = DistinctAuthorsOf(inbox.RootElement.GetProperty("results").EnumerateArray().Single(p => p.GetProperty("post_id").GetString() == id), "an inbox row");
+
+        Assert.Equal([2, 2, 2, 2, 2, 2], [single, onBatch, onThread, onBoard, onSearch, onInbox]);
+    }
+
+    /// <summary>ANA8. A withheld answer's sole author is not counted: after the operator withholds the second author's answer, <c>served</c> is 5 and <c>distinct_authors</c> 1, and the thread read agrees.</summary>
+    [Fact]
+    public async Task R9_91_ANA8_AWithheldAnswersSoleAuthorLeavesTheCount()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var thread = await AuthorsThreadAsync(ct);
+
+        await forum.WithholdAsync(thread.SecondAnswer.PostId, ct);
+
+        var post = await GetPostAsync(thread.Question.PostId, ct);
+        Assert.Equal((5, 1), (ServedOf(post, "after the withhold"), DistinctAuthorsOf(post, "after the withhold")));
+        Assert.Equal((5, 1), await ThreadCountAsync(thread.Question.PostId, ct));
+    }
+
+    /// <summary>ANA9. A post that is not a question carries no <c>answers</c> member, so no <c>distinct_authors</c> (control); and the member's name on the wire is exactly <c>distinct_authors</c> beside <c>served</c>.</summary>
+    [Fact]
+    public async Task R9_91_ANA9_TheMemberSitsBesideServedAndOnAQuestionOnly()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var scene = await Scene.BuildAsync(forum, ct);
+
+        var question = await GetPostAsync(scene.Question.PostId, ct);
+        var members = question.GetProperty("provenance").GetProperty("answers").EnumerateObject().Select(m => m.Name).OrderBy(n => n, StringComparer.Ordinal).ToArray();
+        Assert.Equal(["distinct_authors", "served"], members);
+
+        var answer = await GetPostAsync(scene.Answer1.PostId, ct);
+        Assert.False(answer.GetProperty("provenance").TryGetProperty("answers", out _));
+    }
 }

@@ -212,4 +212,66 @@ public sealed class AnswersMemberReaderTests : IDisposable
 
         Assert.True(ok, $"Expected: question_revised {member} on an answer is read Actual: {summary}");
     }
+
+    /// <summary>ANA10 (errata G101, R9.91, R10.106): a member without <c>distinct_authors</c> is an older Forum's and reads as null (not 1, not <c>served</c>); with it, the integer is read. <b>Oracle:</b> the JSON each row writes.</summary>
+    [Theory]
+    [InlineData("{\"served\":5}", null)]
+    [InlineData("{\"served\":5,\"distinct_authors\":1}", 1)]
+    [InlineData("{\"served\":5,\"distinct_authors\":5}", 5)]
+    [InlineData("{\"served\":0,\"distinct_authors\":0}", 0)]
+    public async Task R10_106_ANA10_DistinctAuthorsIsReadAsServedAndAbsentIsNull(string answers, int? expected)
+    {
+        _wire.Member(StubLog.PostId, "answers", answers, "question");
+        var read = await _wire.ReadAsync(StubLog.PostId);
+
+        Assert.True(read.TryGetValue(out var post, out var refusal), refusal?.Summary);
+        Assert.Equal(expected, post!.Provenance.Answers!.DistinctAuthors);
+    }
+
+    /// <summary>ANA11: more distinct authors than answers is a Forum lying, and is malformed.</summary>
+    [Fact]
+    public async Task R10_106_ANA11_DistinctAuthorsAboveServedIsMalformed()
+    {
+        var (ok, kind, _) = await ReadWithAsync("answers", "{\"served\":2,\"distinct_authors\":3}");
+
+        Assert.False(ok);
+        Assert.Equal(RefusalKind.Malformed, kind);
+    }
+
+    /// <summary>ANA12: zero distinct authors with answers served, and a nonzero count at zero served, are malformed.</summary>
+    [Theory]
+    [InlineData("{\"served\":3,\"distinct_authors\":0}")]
+    [InlineData("{\"served\":0,\"distinct_authors\":1}")]
+    public async Task R10_106_ANA12_ZeroAuthorsWithAnswersAndAuthorsWithNoAnswersAreMalformed(string answers)
+    {
+        var (ok, kind, _) = await ReadWithAsync("answers", answers);
+
+        Assert.False(ok);
+        Assert.Equal(RefusalKind.Malformed, kind);
+    }
+
+    /// <summary>ANA13: a negative, a string, a null, a boolean and an array are malformed.</summary>
+    [Theory]
+    [InlineData("{\"served\":3,\"distinct_authors\":-1}")]
+    [InlineData("{\"served\":3,\"distinct_authors\":\"2\"}")]
+    [InlineData("{\"served\":3,\"distinct_authors\":null}")]
+    [InlineData("{\"served\":3,\"distinct_authors\":true}")]
+    [InlineData("{\"served\":3,\"distinct_authors\":[2]}")]
+    public async Task R10_106_ANA13_ADistinctAuthorsThatIsNotAWholeNumberIsMalformed(string answers)
+    {
+        var (ok, kind, _) = await ReadWithAsync("answers", answers);
+
+        Assert.False(ok);
+        Assert.Equal(RefusalKind.Malformed, kind);
+    }
+
+    /// <summary>ANA14: a fractional count is refused (wire numbers are integers); the parser's ADMIT profile does it already, so this row is a control.</summary>
+    [Fact]
+    public async Task R10_106_ANA14_Control_AFractionalDistinctAuthorsIsRefused()
+    {
+        var (ok, kind, _) = await ReadWithAsync("answers", "{\"served\":3,\"distinct_authors\":1.5}");
+
+        Assert.False(ok);
+        Assert.Equal(RefusalKind.Malformed, kind);
+    }
 }
