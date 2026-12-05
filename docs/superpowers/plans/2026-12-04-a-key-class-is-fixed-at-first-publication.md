@@ -193,3 +193,35 @@ The complete plan for register item 296 was delivered in my earlier handback.
 
 **Controller's note on the count.** Ruling 1 states honoured 66 to 72 and also keeps a control as a fourth operator-class vector, which would make 73. The implementer counts from the vectors actually added, moves every pin to that figure, and records the arithmetic in its report. The figure is not typed from this amendment.
 
+
+## Amendment 2 (2026-12-04, from Task 3)
+
+I read `task-1-4-report.md`, `ActaProjector.cs:327-340` and `ActaRouteRead.cs:104-112`. I edited no file.
+
+**Ruling 1 (the deviation): choose (b), in its smallest form.**
+- My premise was wrong. `PublishedKeys.Decide` is the one function that decides which key entries hold a position, but it is not the list the verb and the jwks read. `ActaLog.Keys` (via `ActaProjector.cs:328-337`) and `ActaRouteFacts.Keys` (`ActaRouteRead.cs:104-112`) are built from the Acta's own key reading, then filtered by `Decide`'s standing.
+- Option (a) is rejected. Each site spells the operator-class filter inline today, and the implementer added the declaration-class one beside it. Two copies of one filter is the defect class this stage closes, and a probe that holds copies equal is a restatement of the copies (vacuity question 4).
+- **The change:** `Decide` already carries the rule. Move the filter beside it, in `PublishedKeys.cs`:
+  - `internal static ImmutableArray<T> ListedLogKeys<T>(IEnumerable<T> keys, ImmutableArray<Decided> decided, Func<T, long> index)` drops an entry whose index `Decide` gave `OperatorKeyClass` or `DeclarationKeyClass`.
+  - `ListedDeclarationKeys<T>(...)` drops `OperatorKeyClass` only.
+- Both sites call these two and name no `Standing` member. The two sets and two predicates in `ActaProjector.cs` and `ActaRouteRead.cs` are deleted. The `ForumEndpoints.cs` 409 mapping line stays; it is a wire mapping and not the rule.
+- **Probe KC10 (the rule held by a source the implementation does not write).** An Application test builds the logs of KC1 to KC6, the three operator-class logs of Amendment 1 and the control. For each it asserts that the kids and indexes of `ActaLog.Fold(log).Keys`, of `ActaRouteRead`'s keys and of `PublishedKeys.OfLog(log).LogKeys` are equal, and likewise for declaration keys. All three read `Decide` through a different path, so the equality fails if any one site drops the filter.
+- **Fence BKF1.** An Architecture test (source, in the manner of `WholeLogReadFenceTests.cs:156`) asserts that `ActaProjector.cs` and `ActaRouteRead.cs` contain no `Standing.OperatorKeyClass` or `Standing.DeclarationKeyClass`, and do contain `ListedLogKeys(`. Run it in Release and in Debug.
+- **Falsification rows:**
+  - FKC16: delete the call at `ActaProjector.cs`. KC10, KC6, KC8 and the jwks property go red.
+  - FKC17: delete the call at `ActaRouteRead.cs`. The route property and KC10's route leg go red, and KC6 stays green because it reads the projector.
+  - FKC18: restore the inline filter in one site. BKF1 goes red.
+  - FKC19: have `ListedLogKeys` drop only `OperatorKeyClass`. KC1 and KC6 go red.
+
+**Ruling 2 (confirmations).**
+- The refusal sibling is named `LRV42_Cb`, because `LRV42_C` already exists. Amendment 1's `LRV42_C` reads `LRV42_Cb` from here on.
+- The audit line's form is `positionless  log_index=<i>  type=<t>  kid=<display literal>  standing=<operator-key-class|first-published-elsewhere|declaration-key-class>`. The `kid` is written as a display literal as every value the tool did not compose is. The line's words still need Task 7's cold read, which was not run.
+- Honoured is **73**: 66, plus three for R6.75, plus four for the operator class (three logs and the control). Amendment 1 said 72 and counted three, not four; 73 replaces it at every pin site. Operator-acts is **77** (76 plus the mirror of KC5).
+- **Correction to Amendment 1, the gates and the four-states claim.** The differential gate compares canonicalization and admit only. It has no honoured or lifecycle partition. It did not catch the Rust operator-class divergence, which is why the divergence stood.
+  - The honoured agreement is carried by `cargo test` over the honoured family (73 cases) and by `LRV3` on the C# side.
+  - Falsification rows FKC7 and FKC13 are killed by those, not by the differential.
+  - Gate 5 keeps running the differential, but it asserts nothing about this stage. Do not cite it for the new vectors.
+
+**Non-property added (g).** `ListedLogKeys` is generic over the two list types and could be called with a list whose index it does not read the way `Decide` does. KC10 holds the two real call sites equal; a third caller would need its own row in BKF1.
+
+**Files written by me for this amendment:** none. **Commands I ran that changed state:** none.
