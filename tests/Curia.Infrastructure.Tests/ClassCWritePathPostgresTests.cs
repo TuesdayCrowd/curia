@@ -70,11 +70,12 @@ public sealed class ClassCWritePathPostgresTests(PostgresDatabaseFixture fixture
         (ReadClause Clause, string Index)[] clauses =
         [
             (ReadClause.PostsWithPrev([prev]), "events_post_prev"),
-            (ReadClause.ModerationSubjects(), "events_moderation_subject"),
-            (ReadClause.BoardDiscussionOutside(board, 1), "events_post_board"),
-            (ReadClause.BoardDiscussionStreams(board), "events_post_board"),
         ];
 
+        // Errata G103 (F1): the two board clauses are no longer asserted on this tiny log. With db/0001's (event_type, seq) index present (the fixture lacked it), the planner walks that index in seq order for an
+        // ORDER BY seq LIMIT 1 over a table of a few hundred rows, as it does for any table that small; the index they were written for is named where the planner's choice is a deployment's, at twenty
+        // thousand events in the next test, which now asserts it. A relocation of the assertion to the size at which it is true, not a weaker assertion.
+        _ = board;
         var report = new List<string>();
         foreach (var (clause, index) in clauses)
         {
@@ -162,7 +163,7 @@ public sealed class ClassCWritePathPostgresTests(PostgresDatabaseFixture fixture
     }
 
     /// <summary>
-    /// Rule PC (the brief's section 6): each new clause, on a log of twenty thousand events and the planner's own choice (no setting), answers in under 10 ms at the median, and the two payload clauses use their index (no <c>Seq Scan</c> of the events table); <c>ModerationSubjects</c> is a type-index clause, which the planner reads sequentially at this size (stated, with its cost).
+    /// Rule PC (the brief's section 6): each new clause, on a log of twenty thousand events and the planner's own choice (no setting), answers in under 10 ms at the median, and the clauses use their index (no <c>Seq Scan</c> of the events table; the board clauses name <c>events_post_board</c>). The clause that read every moderation record was in this list and is removed (errata G103).
     /// The medians are written to <c>CURIA_PC_OUT</c> when it is set, for the stage's report.
     /// </summary>
     [Fact]
@@ -183,7 +184,6 @@ public sealed class ClassCWritePathPostgresTests(PostgresDatabaseFixture fixture
             INSERT INTO "{{schema}}".events (event_id, event_type, aggregate_id, actor_id, payload)
             SELECT 'm' || g, 'moderation.applied', 'p' || (g * 5), 'operator:test', jsonb_build_object('post_id', 'p' || (g * 5))
             FROM generate_series(1, 20) g;
-            CREATE INDEX ON "{{schema}}".events (aggregate_id, seq);
             ANALYZE "{{schema}}".events;
             """, connection))
             await fill.ExecuteNonQueryAsync(Ct);
@@ -192,7 +192,6 @@ public sealed class ClassCWritePathPostgresTests(PostgresDatabaseFixture fixture
         (string Name, ReadClause Clause)[] clauses =
         [
             ("PostsWithPrev", ReadClause.PostsWithPrev(["sha256:" + 39960])),
-            ("ModerationSubjects", ReadClause.ModerationSubjects()),
             ("BoardDiscussionOutside(limit 1)", ReadClause.BoardDiscussionOutside("board3", 1)),
             ("BoardDiscussionStreams", ReadClause.BoardDiscussionStreams("board3")),
         ];
@@ -221,9 +220,11 @@ public sealed class ClassCWritePathPostgresTests(PostgresDatabaseFixture fixture
             lines.Add($"{name}: p50 {median:F2} ms; seq scan: {plan.Contains("\"Seq Scan\"", StringComparison.Ordinal)}; plan: {(plan.Contains("events_post_prev", StringComparison.Ordinal) ? "events_post_prev" : plan.Contains("events_post_board", StringComparison.Ordinal) ? "events_post_board" : "event_type index")}");
             if (median >= 10) report.Add($"{name} answered in {median:F2} ms at the median");
 
-            // The type-index clauses (Keys, Heads, ModerationSubjects) are served by (event_type, seq), which the planner leaves for a sequential scan of a table this small when the type is rare and its statistics say otherwise
-            // (RS7's first probe names the index with sequential scans disabled, as RC13 does for Keys): the cost is what is asserted for them, and the plan is stated.
-            if (plan.Contains("\"Seq Scan\"", StringComparison.Ordinal) && name != "ModerationSubjects") report.Add($"{name}: a sequential scan");
+            // Errata G103: the board clauses name events_post_board at the planner's own choice on a log of this size (moved here from the small-log test, whose planner prefers the type index below a few thousand rows).
+            if (name.StartsWith("BoardDiscussion", StringComparison.Ordinal) && !plan.Contains("events_post_board", StringComparison.Ordinal)) report.Add($"{name}: the planner's own plan at twenty thousand events names no events_post_board");
+
+            // No clause of this list is a type-index clause (errata G103: the one that was, ModerationSubjects, is removed, and its sequential scan was a plan over a table that lacked db/0001's type index, F1): none scans.
+            if (plan.Contains("\"Seq Scan\"", StringComparison.Ordinal)) report.Add($"{name}: a sequential scan");
         }
 
         if (Environment.GetEnvironmentVariable("CURIA_PC_OUT") is { Length: > 0 } path)

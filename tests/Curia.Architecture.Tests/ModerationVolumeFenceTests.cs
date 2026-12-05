@@ -5,38 +5,39 @@ using Xunit;
 namespace Curia.Architecture.Tests;
 
 /// <summary>
-/// PL29 (errata G94, amendment 3): no reader's cost has a coefficient on the number of moderation records as such. Search, the inbox and the duplicate refusal do not name the clause that reads every record
-/// (<c>ReadClause.ModerationSubjects</c>); the docs statements take no list of the posts a record names and the store has no method that reads one; the serving rule is the guarded one and no overload of it takes a
-/// subject set; the index the probes ride is among the indexes the Forum checks at start. Held on the IL of the shipped assemblies, so a call written as a method group, a lambda or across
-/// a type is found. The list of boards (<c>BoardsRead</c>) was the one reader left that read every record (measured: +26.7 ms at 100 records, amendment 3's register item) and is converted by the same remedy, so there is no exception.
+/// PL29 (errata G94, amendment 3) and MOD1 (errata G103): no reader's cost has a coefficient on the number of moderation records as such. The closed clause list holds no clause that reads every record (MOD1, by reflection:
+/// the name test PL29 had passes for any clause nothing names and was removed with the clause it named); the docs statements take no list of the posts a record names and the store has no method that reads one; the serving rule is
+/// the guarded one and no overload of it takes a subject set; the index the probes ride is among the indexes the Forum checks at start. The cost itself is held by PL30, PL35 and MOD3, which derive from the database.
 /// </summary>
 [SuppressMessage("Naming", "CA1707:Identifiers should not contain underscores", Justification = "Test names carry the requirement IDs they enforce verbatim.")]
 public sealed class ModerationVolumeFenceTests
 {
     private const string ReadClauseType = "Curia.Application.Reads.ReadClause";
     private const string SearchRead = "Curia.Application.Reads.SearchRead";
-    private const string InboxRead = "Curia.Application.Reads.InboxRead";
-    private const string DuplicateRead = "Curia.Application.Reads.DuplicateRead";
-    private const string BoardsRead = "Curia.Application.Reads.BoardsRead";
-
-    private static IEnumerable<(string CallerType, string CallerMethod, string CalleeType, string CalleeMember)> Sites() =>
-        Shipped.ShippedAssemblies().SelectMany(path => IlCallSites.CallSites(path));
 
     private static Type Load(string assemblyName, string typeName) =>
         Assembly.LoadFrom(Path.Combine(AppContext.BaseDirectory, assemblyName + ".dll")).GetType(typeName, throwOnError: true)!;
 
+    /// <summary>
+    /// MOD1 (errata G103, R11.113 (rev. 9)): the closed list of read clauses holds no clause that reads every moderation record. Held by reflection over the shipped assembly and not by a call-site name, so a clause that is
+    /// not named by anything cannot be put back by a rename the name test above would pass. The positive control is that the clauses a reader does name exist, so a scan over nothing is red.
+    /// </summary>
     [Fact]
-    public void PL29_NoReaderNamesTheClauseThatReadsEveryRecord()
+    public void MOD1_TheClauseListHoldsNoClauseThatReadsEveryModerationRecord()
     {
-        var sites = Sites().ToArray();
+        var clause = Load("Curia.Application", ReadClauseType);
+        var scope = Load("Curia.Application", "Curia.Application.Reads.ReadScope");
+        const BindingFlags all = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.Instance | BindingFlags.DeclaredOnly;
 
-        // The positive control: the scan sees the clause's own constructor call sites at all (the clause is a factory the scan can name), so a scan that read nothing is red.
-        Assert.Contains(sites, s => s.CalleeType == ReadClauseType && s.CalleeMember == "Heads");
+        // Positive controls: the scan sees the factories and the nested clause types, and the scope's coverage members.
+        Assert.Contains(clause.GetMethods(all), m => m.Name == "Heads");
+        Assert.Contains(clause.GetMethods(all), m => m.Name == "BoardDiscussionOutside");
+        Assert.Contains(clause.GetNestedTypes(all), t => t.Name == "HeadsClause");
+        Assert.Contains(scope.GetProperties(all), p => p.Name == "CoversHeads");
 
-        // The clause is read by no reader (search, the inbox, the duplicate refusal and, since amendment 3's remedy, the list of boards): a plan that names it grows with the number of moderation records.
-        var namers = sites.Where(s => s.CalleeType == ReadClauseType && s.CalleeMember == "ModerationSubjects").Select(s => s.CallerType).Distinct().Order(StringComparer.Ordinal).ToArray();
-        Assert.True(namers.Length == 0, "ReadClause.ModerationSubjects is named by " + string.Join(", ", namers));
-        _ = (SearchRead, InboxRead, DuplicateRead, BoardsRead);
+        Assert.DoesNotContain(clause.GetMethods(all), m => m.Name == "ModerationSubjects");
+        Assert.DoesNotContain(clause.GetNestedTypes(all), t => t.Name == "ModerationSubjectsClause");
+        Assert.DoesNotContain(scope.GetProperties(all), p => p.Name == "CoversModerationSubjects");
     }
 
     [Fact]

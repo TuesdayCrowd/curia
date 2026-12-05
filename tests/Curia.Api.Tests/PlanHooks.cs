@@ -33,11 +33,11 @@ internal static class PlanKinds
         // not the checks' (SubmitRead's) or the near-duplicate check's, and it is told by the ledger clause only that read has.
         if (clauses.Any(c => c.AsPayload() is { Member: ReadClause.PayloadMember.Ledger })) return PlanKind.Other;
 
-        var digest = clauses.Any(c => c.Match(_ => false, () => false, _ => false, _ => false, (member, _) => member == ReadClause.PayloadMember.Digest, _ => false, () => false, _ => false, _ => false, () => false, _ => false, _ => false, () => false, (_, _) => false, _ => false));
+        var digest = clauses.Any(c => c.Match(_ => false, () => false, _ => false, _ => false, (member, _) => member == ReadClause.PayloadMember.Digest, _ => false, () => false, _ => false, _ => false, () => false, _ => false, _ => false, (_, _) => false, _ => false));
         if (!digest) return PlanKind.Other;
 
-        var keys = clauses.Any(c => c.Match(_ => false, () => true, _ => false, _ => false, (_, _) => false, _ => false, () => false, _ => false, _ => false, () => false, _ => false, _ => false, () => false, (_, _) => false, _ => false));
-        var aggregates = clauses.Any(c => c.Match(_ => true, () => false, _ => false, _ => false, (_, _) => false, _ => false, () => false, _ => false, _ => false, () => false, _ => false, _ => false, () => false, (_, _) => false, _ => false));
+        var keys = clauses.Any(c => c.Match(_ => false, () => true, _ => false, _ => false, (_, _) => false, _ => false, () => false, _ => false, _ => false, () => false, _ => false, _ => false, (_, _) => false, _ => false));
+        var aggregates = clauses.Any(c => c.Match(_ => true, () => false, _ => false, _ => false, (_, _) => false, _ => false, () => false, _ => false, _ => false, () => false, _ => false, _ => false, (_, _) => false, _ => false));
         return !keys ? PlanKind.Twin : aggregates ? PlanKind.Submit : PlanKind.Duplicate;
     }
 }

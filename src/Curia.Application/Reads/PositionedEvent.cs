@@ -169,7 +169,6 @@ public sealed class ReadScope : Curia.Application.Projections.ICorrectionCoverag
         bool heads = false,
         HashSet<string>? prevs = null,
         HashSet<string>? boardDiscussion = null,
-        bool moderationSubjects = false,
         HashSet<string>? correctionsOf = null,
         HashSet<string>? chainOf = null,
         HashSet<string>? posture = null)
@@ -179,7 +178,6 @@ public sealed class ReadScope : Curia.Application.Projections.ICorrectionCoverag
         _chainOf = chainOf ?? [];
         _prevs = prevs ?? [];
         _boardDiscussion = boardDiscussion ?? [];
-        ModerationSubjectsRead = moderationSubjects;
         _parents = parents ?? [];
         _boards = boards ?? [];
         _threads = threads ?? [];
@@ -201,7 +199,7 @@ public sealed class ReadScope : Curia.Application.Projections.ICorrectionCoverag
 
         var added = new HashSet<string>(_aggregates, StringComparer.Ordinal);
         added.UnionWith(aggregates);
-        return new ReadScope(added, PublishedKeys, _postActors, _acceptanceActors, _digests, _signalTargets, _flagEvents, LegacyFlags, _parents, _boards, _threads, HeadsRead, _prevs, _boardDiscussion, ModerationSubjectsRead, _correctionsOf, _chainOf, _posture) { IsWhole = IsWhole };
+        return new ReadScope(added, PublishedKeys, _postActors, _acceptanceActors, _digests, _signalTargets, _flagEvents, LegacyFlags, _parents, _boards, _threads, HeadsRead, _prevs, _boardDiscussion, _correctionsOf, _chainOf, _posture) { IsWhole = IsWhole };
     }
 
     /// <summary>The scope of a whole read: everything.</summary>
@@ -245,11 +243,6 @@ public sealed class ReadScope : Curia.Application.Projections.ICorrectionCoverag
 
     /// <summary>Whether every post whose payload <c>prev</c> is <paramref name="digest"/> was read (<see cref="ReadClause.PostsWithPrev"/>).</summary>
     public bool CoversPrev(string digest) => IsWhole || _prevs.Contains(digest);
-
-    /// <summary>Whether every <c>moderation.applied</c> row was read (<see cref="ReadClause.ModerationSubjects"/>).</summary>
-    public bool CoversModerationSubjects => IsWhole || ModerationSubjectsRead;
-
-    private bool ModerationSubjectsRead { get; }
 
     /// <summary>Whether the first discussion post of board <paramref name="board"/> outside the moderated posts was read (<see cref="ReadClause.BoardDiscussionOutside"/>).</summary>
     public bool CoversBoardDiscussion(string board) => IsWhole || _boardDiscussion.Contains(board);

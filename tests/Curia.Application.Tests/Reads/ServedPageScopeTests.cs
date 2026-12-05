@@ -38,9 +38,9 @@ public sealed class ServedPageScopeTests
         }
     }
 
-    private static bool IsCorrectionsOf(ReadClause c) => c.Match(_ => false, () => false, _ => false, _ => false, (_, _) => false, _ => false, () => false, _ => false, _ => false, () => false, _ => true, _ => false, () => false, (_, _) => false, _ => false);
+    private static bool IsCorrectionsOf(ReadClause c) => c.Match(_ => false, () => false, _ => false, _ => false, (_, _) => false, _ => false, () => false, _ => false, _ => false, () => false, _ => true, _ => false, (_, _) => false, _ => false);
 
-    private static bool IsChainOf(ReadClause c) => c.Match(_ => false, () => false, _ => false, _ => false, (_, _) => false, _ => false, () => false, _ => false, _ => false, () => false, _ => false, _ => true, () => false, (_, _) => false, _ => false);
+    private static bool IsChainOf(ReadClause c) => c.Match(_ => false, () => false, _ => false, _ => false, (_, _) => false, _ => false, () => false, _ => false, _ => false, () => false, _ => false, _ => true, (_, _) => false, _ => false);
 
     private static string DescribeAll(ServedPageRead page, string root)
     {
@@ -69,7 +69,7 @@ public sealed class ServedPageScopeTests
         Assert.Throws<OutOfScopeException>(() => DescribeAll(ServedPageRead.OfThreadAsync(noCorrections, verifier, pq, Ct).GetAwaiter().GetResult(), pq.Value));
 
         // The corrections of the question an answer is attached to are not read: whether the question was revised before the answer is not decided.
-        var noParentCorrections = new WithoutClauses(store, (stage, c) => stage == 1 && c.Match(_ => false, () => false, _ => false, _ => false, (_, _) => false, _ => false, () => false, _ => false, _ => false, () => false, ids => ids.Contains(built["pq"].Id, StringComparer.Ordinal), _ => false, () => false, (_, _) => false, _ => false));
+        var noParentCorrections = new WithoutClauses(store, (stage, c) => stage == 1 && c.Match(_ => false, () => false, _ => false, _ => false, (_, _) => false, _ => false, () => false, _ => false, _ => false, () => false, ids => ids.Contains(built["pq"].Id, StringComparer.Ordinal), _ => false, (_, _) => false, _ => false));
         Assert.Throws<OutOfScopeException>(() => DescribeAll(ServedPageRead.OfPostAsync(noParentCorrections, verifier, pa1, withActa: false, Ct).GetAwaiter().GetResult(), string.Empty));
 
         // The chain is not read: revises, the accepted flag and a revision's place in a thread are not decided.

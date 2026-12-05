@@ -185,6 +185,10 @@ public sealed class PostgresDatabaseFixture : IAsyncLifetime
     /// regardless, so an unused schema here is run-duration clutter inside a database that is
     /// about to disappear, not a leak.
     ///
+    /// The two indexes db/0001 creates by the statements below (errata G103, item 428) are written here as db/0001 writes them, because the
+    /// table without them is one no deployment has: Task 0 measured 20,415 heap tuples a doc on it where production reads about 5. The set is held
+    /// equal to the migrated table's by <c>IsolatedSchemaIndexTests</c>, derived from <c>db/</c>.
+    ///
     /// Known duplication, not an oversight: the <c>events</c> table columns below are a second
     /// copy of db/0001_create_events.sql's DDL rather than a re-render of that same template (the
     /// <c>INSERT</c> grant is not: it is db/0006 itself, because a hand-typed grant here was a copy that
@@ -221,6 +225,8 @@ public sealed class PostgresDatabaseFixture : IAsyncLifetime
               payload         JSONB NOT NULL,
               server_ts       TIMESTAMPTZ NOT NULL DEFAULT now()
             );
+            CREATE INDEX ON {quotedSchema}.events (aggregate_id, seq);
+            CREATE INDEX ON {quotedSchema}.events (event_type, seq);
             GRANT USAGE ON SCHEMA {quotedSchema} TO {quotedRole};
             GRANT SELECT ON {quotedSchema}.events TO {quotedRole};
             SET search_path TO {quotedSchema};

@@ -128,14 +128,14 @@ public sealed class OperatorActsFenceTests
         ("Curia.Application.Ingest.LogFacts", "the delta trigger: a moderation row in an appended delta is what makes ServableAfter decide the delta's acts again"),
         ("Curia.Application.Reads.DocsReference", "the reference of a docs clause: the rows of the moderation type name the posts whose docs are the named side (errata G88); moderation is decided by the verifier"),
         ("Curia.Infrastructure.PostgresDocsReader", "the statement of the named side: the posts a moderation row names, by (event_type, seq); a statement never decides moderation (R11.119)"),
-        ("Curia.Application.Reads.WholeLogPlanReader", "the reference of the ModerationSubjects clause: the rows of the moderation type"),
+        ("Curia.Application.Reads.WholeLogPlanReader", "the reference of the clauses that ask whether a record names a post: the moderated-author key's rows and the set of aggregates a moderation row names, for BoardDiscussionOutside (errata G103: the clause that read every record is removed)"),
         ("Curia.Application.Credentials.VerifiedLog", "the counted standing's live pass reads the moderation records of the agent's own moderated posts and decides them by the verifier's own ModerationOf (errata G94)"),
         ("Curia.Application.Reads.AgentRead", "the counted read names the moderation type to keep only the records of streams whose root post is the agent's, before the verifier decides them (errata G94)"),
         ("Curia.Infrastructure.PostgresEventStore", "the append derives the moderation record's key column from the stream root's author, and names the type to do so (errata G94, Q-E)"),
         ("Curia.Infrastructure.PostgresLeafBackfill", "the owner's backfill keys a moderation record written before db/0011 with the database's md5 of the stream root's author, once and never replacing a key (errata G94, Q-E)"),
         ("Curia.Infrastructure.PostgresEventsPositionGrant", "the start check counts the moderation records on a rooted stream that hold no key, by the type, and decides nothing (errata G94, R11.126)"),
         ("Curia.Infrastructure.PostgresPostureAuditStore", "the audit reads every moderation record's key against the database's recomputation, by the type, and decides nothing (errata G94, R11.126)"),
-        ("Curia.Infrastructure.PostgresPlanReader", "the statement of the ModerationSubjects clause: the rows of the moderation type, by (event_type, seq)"),
+        ("Curia.Infrastructure.PostgresPlanReader", "the statements that ask the log whether a record names a post: the moderated-author key's rows and the NOT EXISTS probe of events_moderation_subject (errata G103: the clause that read every record is removed)"),
     ];
 
     private static (string Assembly, string Type, string Method, string Literal)[] ActLiterals() =>
