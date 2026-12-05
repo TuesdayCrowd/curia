@@ -48,8 +48,6 @@ public sealed class ClassCReadsPostgresTests(PostgresDatabaseFixture fixture)
             await using var connection = await fixture.AdminDataSource.OpenConnectionAsync(Ct);
             await using (var fill = new NpgsqlCommand(
                 $$"""
-                CREATE INDEX ON "{{schema}}".events (aggregate_id, seq);   -- db/0001's two indexes, which the fixture's re-typed events table lacks and a deployment has
-                CREATE INDEX ON "{{schema}}".events (event_type, seq);
                 INSERT INTO "{{schema}}".events (event_id, event_type, aggregate_id, actor_id, payload)
                 SELECT 'f' || g, 'post.accepted', 'f' || g, 'filler-author-' || (g % 400),
                        jsonb_build_object('post_id', 'f' || g, 'digest', 'sha256:f' || md5(g::text) || md5((g + 1)::text), 'board', 'board' || (g % 8), 'kind', 'question', 'canonical', '{}')
@@ -147,7 +145,7 @@ public sealed class ClassCReadsPostgresTests(PostgresDatabaseFixture fixture)
             foreach (var board in new string?[] { null, "alpha", "mb-003", "lw", "ntb", "cr", "nosuch" })
             {
                 var clause = ReadClause.BoardTally(rules, board);
-                var plan = ReadPlan.Staged(_ => [ReadClause.Keys(), ReadClause.ModerationSubjects(), clause]);
+                var plan = ReadPlan.Staged(_ => [ReadClause.Keys(), clause]);
                 await SameAsync(bound is { } b ? plan.AsOf(b) : plan, clause, $"boards {board} as of {bound}");
             }
 
@@ -157,7 +155,7 @@ public sealed class ClassCReadsPostgresTests(PostgresDatabaseFixture fixture)
                 {
                     var tagKeys = tag.Select(t => SearchIndex.Key(rules.Fold.Fold(t))).ToImmutableArray();
                     var clause = ReadClause.InboxDocs(rules, board, tagKeys, built.Reader, after, limit);
-                    await SameAsync(ReadPlan.Of(ReadClause.Keys(), ReadClause.ModerationSubjects(), clause), clause, $"inbox {board} {string.Join('+', tag)} after {after} limit {limit}");
+                    await SameAsync(ReadPlan.Of(ReadClause.Keys(), clause), clause, $"inbox {board} {string.Join('+', tag)} after {after} limit {limit}");
                 }
 
         // The board's page (errata G92): the first limit + 1 unnamed docs after the cursor's position, in seq order, and every named one, for each board, bound, position and limit (a statement that lists comments the
@@ -167,7 +165,7 @@ public sealed class ClassCReadsPostgresTests(PostgresDatabaseFixture fixture)
                 foreach (var (after, limit) in new[] { (0L, 2), (0L, 25), (all[all.Count / 3].Seq.Value, 3) })
                 {
                     var clause = ReadClause.BoardPageDocs(rules, board, bound, after, limit);
-                    await SameAsync(ReadPlan.Of(ReadClause.Keys(), ReadClause.ModerationSubjects(), clause), clause, $"page {board} as of {bound} after {after} limit {limit}");
+                    await SameAsync(ReadPlan.Of(ReadClause.Keys(), clause), clause, $"page {board} as of {bound} after {after} limit {limit}");
                 }
 
         Assert.True(compared >= 28 + 54 + 54, $"the run compared {compared} clauses");

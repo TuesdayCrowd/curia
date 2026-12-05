@@ -145,7 +145,7 @@ public sealed class ServedPageThreadClosureTests
         var (store, built) = await SceneAsync(1);
 
         // A plan that omits the authors' lifecycle and every post's own stream of stage 3: the posts the first two stages held are no longer covered.
-        var spy = new SpyReader(store, plan => ReadPlan.Staged(plan.Stages[0], plan.Stages[1], rows => [.. plan.Stages[2](rows).Where(c => !c.Match(_ => true, () => false, _ => false, _ => false, (_, _) => false, _ => false, () => false, _ => false, _ => false, () => false, _ => false, _ => false, () => false, (_, _) => false, _ => false))]).WithActa(plan.ActaRendered!));
+        var spy = new SpyReader(store, plan => ReadPlan.Staged(plan.Stages[0], plan.Stages[1], rows => [.. plan.Stages[2](rows).Where(c => !c.Match(_ => true, () => false, _ => false, _ => false, (_, _) => false, _ => false, () => false, _ => false, _ => false, () => false, _ => false, _ => false, (_, _) => false, _ => false))]).WithActa(plan.ActaRendered!));
         var broken = await ServedPageRead.OfThreadAsync(spy, ReadScene.Verifier, Typed.Post(built.Question), Ct);
         Assert.Throws<OutOfScopeException>(() => broken.Context);
 

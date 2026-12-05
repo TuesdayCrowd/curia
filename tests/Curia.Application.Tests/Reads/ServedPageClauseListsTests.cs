@@ -52,7 +52,6 @@ public sealed class ServedPageClauseListsTests
         () => "Heads",
         ids => $"CorrectionsOf:{ids.Count}",
         ids => $"ChainOf:{ids.Count}",
-        () => "ModerationSubjects",
         (board, limit) => $"BoardDiscussionOutside:{limit}",
         _ => "Docs");
 
@@ -84,6 +83,40 @@ public sealed class ServedPageClauseListsTests
     }
 
     private static T Require<T>(Result<T> result) => result.Match(v => v, e => throw new InvalidOperationException(e.Type));
+
+    /// <summary>
+    /// MOD2 (errata G103, vacuity question 3): the closed list of clause kinds is the arity of <c>ReadClause.Match</c>, and each kind has one row of <see cref="Describe"/>. One sample clause per kind is built through the public
+    /// factories; the count of samples must equal the arity (a kind added to or removed from <c>Match</c> without a sample fails here, in either direction) and each sample must land on its own row (a row shared by two samples, or a kind
+    /// described as nothing, fails). The dead clause had a row, so a list held by rows alone stayed green with it present; this one is red on a tree where the arity is not the fourteen kinds the samples name.
+    /// </summary>
+    [Fact]
+    public void MOD2_EveryClauseKindHasOneSampleAndOneDescribeRowAndTheArityIsTheirCount()
+    {
+        ReadClause[] samples =
+        [
+            ReadClause.Aggregates(["a"]),
+            ReadClause.Keys(),
+            ReadClause.PostsBy("a"),
+            ReadClause.AcceptancesBy("a"),
+            ReadClause.PostsWithDigest(["d"]),
+            ReadClause.Entries(["e"]),
+            ReadClause.LegacyFlags(),
+            ReadClause.LifecycleNaming("k"),
+            ReadClause.ThreadOf(["r"]),
+            ReadClause.Heads(),
+            ReadClause.CorrectionsOf(["c"]),
+            ReadClause.ChainOf(["c"]),
+            ReadClause.BoardDiscussionOutside("b", 1),
+            ReadClause.BoardTally(SearchEquivalence.Rules, null),
+        ];
+
+        var arity = typeof(ReadClause).GetMethod("Match")!.GetParameters().Length;
+        Assert.Equal(arity, samples.Length);
+
+        var rows = samples.Select(Describe).ToArray();
+        Assert.All(rows, row => Assert.False(string.IsNullOrWhiteSpace(row)));
+        Assert.Equal(rows.Length, rows.Distinct(StringComparer.Ordinal).Count());
+    }
 
     [Fact]
     public async Task SA5_TheFiveServingRoutesPlansHaveTheClauseListsTheBriefDerivesFromWhatEachMemberNeeds()

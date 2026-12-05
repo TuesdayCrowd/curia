@@ -181,7 +181,6 @@ public static class WholeLogPlanReader
             () => type == LogEntries.HeadType,
             ids => InCorrectionsOf(ids, log, e, memo),
             ids => InChainOf(ids, log, e, memo),
-            () => type == FlagProjector.ModerationAppliedType,
             (board, limit) => InBoardDiscussion(board, limit, log, e, memo),
             _ => false);
     }
@@ -506,7 +505,6 @@ public sealed class ScopeBuilder
     private readonly HashSet<string> _chainOf = new(StringComparer.Ordinal);
     private readonly HashSet<string> _prevs = new(StringComparer.Ordinal);
     private readonly HashSet<string> _boardDiscussion = new(StringComparer.Ordinal);
-    private bool _moderationSubjects;
     private readonly HashSet<string> _posture = new(StringComparer.Ordinal);
 
     /// <summary>
@@ -559,7 +557,6 @@ public sealed class ScopeBuilder
             () => { _heads = true; return 0; },
             ids => { _correctionsOf.UnionWith(ids); return 0; },
             ids => { _chainOf.UnionWith(ids); return 0; },
-            () => { _moderationSubjects = true; return 0; },
             (board, _) => { _boardDiscussion.Add(board); return 0; },
             _ => 0);
     }
@@ -612,5 +609,5 @@ public sealed class ScopeBuilder
     }
 
     /// <summary>The scope of what was noted.</summary>
-    public ReadScope Build() => new(_aggregates, _keys, _postActors, _acceptanceActors, _digests, _signalTargets, _flagEvents, _legacyFlags, _parents, _boards, _threads, _heads, _prevs, _boardDiscussion, _moderationSubjects, _correctionsOf, _chainOf, _posture);
+    public ReadScope Build() => new(_aggregates, _keys, _postActors, _acceptanceActors, _digests, _signalTargets, _flagEvents, _legacyFlags, _parents, _boards, _threads, _heads, _prevs, _boardDiscussion, _correctionsOf, _chainOf, _posture);
 }

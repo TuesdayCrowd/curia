@@ -238,7 +238,17 @@ public sealed class CountsCostPostgresTests(PostgresDatabaseFixture fixture)
             var request = ReadClause.InboxDocs(rules, null, [], reader, 0, 25).AsDocs()!;
             var statements = PostgresDocsReader.AggregateStatements($"\"{schema}\".", request, null)!.Value;
             await using (var connection = await fixture.AdminDataSource.OpenConnectionAsync(Ct))
-                await using (var analyze = new NpgsqlCommand($"ANALYZE \"{schema}\".events; ANALYZE \"{schema}\".search_docs;", connection)) await analyze.ExecuteNonQueryAsync(Ct);
+            {
+                // Errata G103 (F1): with db/0001's type index present the planner reads the moderation rows of a log of a few hundred rows through that index (it is the cheaper plan at that size); the statements are written for
+                // events_moderation_subject and are asserted where the planner's choice is a deployment's, on a log of twenty thousand events (filler rows only: a plan reads statistics and indexes, not meaning).
+                await using (var fill = new NpgsqlCommand(
+                    $"INSERT INTO \"{schema}\".events (event_id, event_type, aggregate_id, actor_id, payload) SELECT 'f' || g, 'post.accepted', 'f' || g, 'filler-author-' || (g % 400), jsonb_build_object('post_id', 'f' || g, 'digest', 'sha256:f' || md5(g::text), 'board', 'board' || (g % 8), 'kind', 'question', 'canonical', '{{}}') FROM generate_series(1, 20000) g;", connection))
+                    await fill.ExecuteNonQueryAsync(Ct);
+                // VACUUM (ANALYZE), as the certification grid's templates are: right after a bulk insert the visibility map is empty, an index-only scan then fetches heap pages, and the buffers a statement reads depend on whether
+                // autovacuum got there first (one full run read 799 buffers where three alone read 138; a preflight run 780 against 81). The fixture's helper repeats the vacuum until the pages are all-visible and says who holds the horizon when they cannot be.
+                await fixture.VacuumAnalyzeAsync(schema, ["events", "search_docs"], Ct);
+            }
+
             return [await AnalyzeAsync(statements.Counts, statements.Parameters), await AnalyzeAsync(statements.Named, statements.Parameters)];
         }
 

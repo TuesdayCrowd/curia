@@ -325,7 +325,10 @@ public sealed class PostgresAgentWriteGateContractTests : AgentWriteGatePortCont
         var yEntry = await gate.EnterAsync(Agent("y"), Ct).WaitAsync(TimeSpan.FromSeconds(5), Ct);
         var y = Outcome(yEntry);
         if (yEntry.TryGetValue(out var yHold, out _)) await yHold!.DisposeAsync();
-        var z = Outcome(await gate.EnterAsync(Agent("z"), Ct).WaitAsync(TimeSpan.FromSeconds(5), Ct));
+        var zEntry = await gate.EnterAsync(Agent("z"), Ct).WaitAsync(TimeSpan.FromSeconds(5), Ct);
+        var z = Outcome(zEntry);
+        // Z's hold is released too: left open, its session stayed idle in a transaction holding the lock until the process exited (item 428 (h)).
+        if (zEntry.TryGetValue(out var zHold, out _)) await zHold!.DisposeAsync();
         await drain.CancelAsync();
         await holder.DisposeAsync();
 

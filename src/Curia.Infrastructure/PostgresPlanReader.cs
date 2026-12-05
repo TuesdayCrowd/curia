@@ -32,7 +32,7 @@ internal static class PostgresPlanReader
         ArgumentNullException.ThrowIfNull(clause);
 
         // A plan read as of a bound (R11.122) adds `seq <= @bound` to every statement it makes. The thread closure's recursion has no bound in its edges, so a plan with one is refused: only the plans of the class C list are read as of a bound.
-        if (bounded && clause.Match(_ => false, () => false, _ => false, _ => false, (_, _) => false, _ => false, () => false, _ => false, roots => true, () => false, _ => true, _ => true, () => false, (_, _) => false, _ => false))
+        if (bounded && clause.Match(_ => false, () => false, _ => false, _ => false, (_, _) => false, _ => false, () => false, _ => false, roots => true, () => false, _ => true, _ => true, (_, _) => false, _ => false))
             throw new InvalidOperationException("A plan read as of a bound names no thread closure, no corrections and no chain.");
 
         string[] keyTypes = [LogEntries.KeyType, LogEntries.DeclarationKeyType, LogEntries.OperatorKeyType];
@@ -122,7 +122,6 @@ internal static class PostgresPlanReader
                 + $"WHERE c.kind = '{PostKinds.Wire(PostKind.Revision)}' AND c.prev IS NOT NULL) "
                 + $"SELECT {columns} FROM {table} WHERE seq > 0 AND aggregate_id = ANY(ARRAY(SELECT aid FROM chain));",
                 Array("p", Storable(ids))),
-            () => ($"{select}event_type = '{FlagProjector.ModerationAppliedType}';", null),
             (board, limit) => (
                 // The first `limit` discussion posts of the board that no moderation record names, in seq order, by events_post_board (md5 of the board, then seq) with an equality recheck, and for each candidate one probe of
                 // events_moderation_subject (SB4): no list of the posts a record names is read or sent, so the cost is the board's moderated posts that precede the first unmoderated one and not the number of records. The kinds and the limit are constants of this text.
@@ -694,7 +693,6 @@ internal static class PostgresPlanReader
         () => false,
         ids => Storable(ids).Length == 0,
         ids => Storable(ids).Length == 0,
-        () => false,
         (board, _) => Storable([board]).Length == 0,
         _ => false);
 
