@@ -220,7 +220,7 @@ The live run found an origin refused for carrying a path quoted whole (`.../PATH
 
 ## As run
 
-Built 2026-12-04 on branch `a-refused-start-says-so` (PR #<pr>), Amendments 1 and 2 governing; records under `.superpowers/sdd/2026-12-04-a-refused-start-says-so/`, register text held in `impl-plan-start.md`.
+Built 2026-12-04 on branch `a-refused-start-says-so` (PR #215), Amendments 1 and 2 governing; records under `.superpowers/sdd/2026-12-04-a-refused-start-says-so/`, register text held in `impl-plan-start.md`.
 - **Task 0** (38 rows, real Release process, macOS) found three wrong premises: the issuer key, floors and dedupe thresholds were not start refusals; the host logged a hosted service's refusal twice; `db/0011` was worded as `db/0007`.
 - **Amendments:** 1 resolved those three at start, told refusal from fault by type, filtered the host's duplicate and chose exit 78; 2 omits a path-bearing origin from the refusal (the live run's finding).
 - **Deviation:** an `AppDomain.UnhandledException` handler, not a catch in `Main`, because a catch made `WebApplicationFactory` swallow refusals.
