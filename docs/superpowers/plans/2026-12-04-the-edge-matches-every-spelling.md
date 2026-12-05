@@ -164,3 +164,10 @@ Pass is 3 of 3 naming the unit, the IPv6 form, the meaning of 9 and the file. A 
 
 Accepted, with one correction: Task 7 writes no `IMPLEMENTATION_PLAN.md`. As for G95 to G99, the register text goes only to the held patch `impl-plan-edge.md`, applied after `impl-plan-start.md`. R2 (the token route) is accepted as conditional on Task 0's measurement.
 
+
+## Task 0 result and controller's notes (2026-12-04)
+
+Task 0 ran through nginx 1.28.0 at the pinned digest (already present; nothing pulled), the shipped includes byte for byte. **Nonce route: 11 of 22 accepted spellings leak, exactly the plan's predicted 11. Token route: the Forum accepts 20 spellings directly (400 `invalid_request`); 9 leak. R2 applies:** both locations become `~*` with `/?$`. No stop condition held. Notes for the build, all within the rulings:
+- PXY14's token rows send a form body (`grant_type=x`) so a spelling reaches the Forum's 400.
+- The probe does not require the `404` controls to be unlimited: six spellings nginx normalises to the canonical path are limited while the Forum answers `404`, which is harmless over-limiting and is stated as a non-property.
+- LEDGE1 re-checks `/nonce/.` and `/nonce/%2e` (and the token's `/token/.` and `/token/%2e`) after the change, since nginx normalises them before location selection.
