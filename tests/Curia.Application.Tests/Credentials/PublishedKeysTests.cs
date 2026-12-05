@@ -155,4 +155,43 @@ public sealed class PublishedKeysTests
             "1 log.key republished declaration-key-class",
             string.Join("; ", PublishedKeys.PositionlessByClass(log).Select(e => $"{e.LogIndex} {e.Type} {e.Kid} {e.Standing}")));
     }
+
+    private static string Kids(IEnumerable<(long Index, string Kid)> keys) => string.Join(",", keys.OrderBy(k => k.Index).Select(k => $"{k.Index}:{k.Kid}"));
+
+    /// <summary>
+    /// KC10 (Amendment 2, R6.66, R6.75): the three readers of one log's keys agree. <c>PublishedKeys.OfLog</c> (the verifier's), <c>ActaLog.Fold</c> (the projector the verb and the Acta read) and
+    /// <c>ActaRouteFacts.Read</c> (the route's) each compose the log keys and declaration keys by a path of their own from <c>Decide</c>; each is held to the other two over the logs of KC1 to KC5, the operator-class
+    /// logs and a control, so a site that drops the filter fails here by its own leg.
+    /// </summary>
+    [Fact]
+    public void KC10_TheVerifiersTheProjectorsAndTheRoutesKeyListsAgree()
+    {
+        var d = FreshKey.Jwk("decl-1");
+        var op = FreshKey.Jwk("op-1");
+        var logs = new Dictionary<string, AppendedEvent[]>
+        {
+            ["republished bytes"] = [KeyEntry(0, LogEntries.DeclarationKeyType, "decl-1", d), KeyEntry(1, LogEntries.KeyType, "republished", FreshKey.Under(d, "republished"))],
+            ["republished kid"] = [KeyEntry(0, LogEntries.DeclarationKeyType, "decl-1", d), KeyEntry(1, LogEntries.KeyType, "decl-1", FreshKey.Jwk("decl-1"))],
+            ["distinct log key"] = [KeyEntry(0, LogEntries.DeclarationKeyType, "decl-1", d), KeyEntry(1, LogEntries.KeyType, "log-1", FreshKey.Jwk("log-1"))],
+            ["declaration after log key"] = [KeyEntry(0, LogEntries.KeyType, "shared", FreshKey.Under(d, "shared")), KeyEntry(1, LogEntries.DeclarationKeyType, "decl-republished", FreshKey.Under(d, "decl-republished"))],
+            ["operator then declaration bytes"] = [KeyEntry(0, LogEntries.OperatorKeyType, "op-1", op), KeyEntry(1, LogEntries.DeclarationKeyType, "decl-2", FreshKey.Under(op, "decl-2"))],
+            ["operator then log key kid"] = [KeyEntry(0, LogEntries.OperatorKeyType, "op-1", op), KeyEntry(1, LogEntries.KeyType, "op-1", FreshKey.Jwk("op-1"))],
+            ["declaration then operator bytes (control)"] = [KeyEntry(0, LogEntries.DeclarationKeyType, "decl-1", d), KeyEntry(1, LogEntries.OperatorKeyType, "op-2", FreshKey.Under(d, "op-2"))],
+        };
+
+        var disagreements = new List<string>();
+        foreach (var (name, log) in logs)
+        {
+            var published = PublishedKeys.OfLog(log);
+            var acta = Curia.Application.Projections.ActaLog.Fold(log).Match(a => a, e => throw new InvalidOperationException($"{name}: {e.Type}"));
+            var route = Curia.Application.Reads.ActaRouteFacts.Read([.. log.Select((e, i) => new Curia.Application.Reads.PositionedEvent(i, e))]).Match(f => f, e => throw new InvalidOperationException($"{name}: {e.Type}"));
+            var verifier = (Kids(published.LogKeys.Select(k => (k.LogIndex, k.Kid))), Kids(published.DeclarationKeys.Select(k => (k.LogIndex, k.Kid))));
+            var projector = (Kids(acta.Keys.Select(k => (k.LogIndex, k.Kid))), Kids(acta.DeclarationKeys.Select(k => (k.LogIndex, k.Kid))));
+            var routed = (Kids(route.Keys.Select(k => (k.LogIndex, k.Kid))), Kids(route.DeclarationKeys.Select(k => (k.LogIndex, k.Kid))));
+            if (verifier != projector || verifier != routed)
+                disagreements.Add($"{name}: verifier {verifier}; projector {projector}; route {routed}");
+        }
+
+        WholeText.Same("none", disagreements.Count == 0 ? "none" : string.Join(" | ", disagreements));
+    }
 }

@@ -164,6 +164,23 @@ public sealed class PublishedKeys
         return decided.ToImmutable();
     }
 
+    /// <summary>
+    /// The log keys an Acta serves and a verb checks (R6.66, R6.75): <paramref name="keys"/> without the entries <see cref="Decide"/> gave the operator class or the declaration class, matched by log index.
+    /// The one place that filter is spelled; the projector and the route's facts both call it.
+    /// </summary>
+    internal static ImmutableArray<T> ListedLogKeys<T>(IEnumerable<T> keys, ImmutableArray<Decided> decided, Func<T, long> index)
+    {
+        var dropped = decided.Where(d => d.Standing is Standing.OperatorKeyClass or Standing.DeclarationKeyClass).Select(d => d.Index).ToHashSet();
+        return [.. keys.Where(k => !dropped.Contains(index(k)))];
+    }
+
+    /// <summary>The declaration keys an Acta serves: <paramref name="keys"/> without the entries <see cref="Decide"/> gave the operator class (R6.66). The declaration class never applies to a declaration key.</summary>
+    internal static ImmutableArray<T> ListedDeclarationKeys<T>(IEnumerable<T> keys, ImmutableArray<Decided> decided, Func<T, long> index)
+    {
+        var dropped = decided.Where(d => d.Standing == Standing.OperatorKeyClass).Select(d => d.Index).ToHashSet();
+        return [.. keys.Where(k => !dropped.Contains(index(k)))];
+    }
+
     /// <summary>The entries of <paramref name="log"/> that hold no position by a class standing, in log order (see <see cref="PositionlessKey"/>).</summary>
     public static ImmutableArray<PositionlessKey> PositionlessByClass(IReadOnlyList<AppendedEvent> log) =>
         [.. Decide(log).Where(d => d.Standing is Standing.OperatorKeyClass or Standing.FirstPublishedElsewhere or Standing.DeclarationKeyClass)
