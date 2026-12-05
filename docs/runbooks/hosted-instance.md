@@ -89,11 +89,12 @@ setting lifts it. A Forum run for local work names itself `http://localhost[:por
 
 ## What a refused start looks like
 
-A Forum that is misconfigured **does not print a tidy error and stop**: the refusal is an unhandled exception (G83,
-non-property (d)), a stack trace and an abnormal exit. **Read the first line of the exception message**: it names the setting
-and, for the origin, the form it must have. Measured on macOS the process exits 134 (SIGABRT); under systemd the unit reports
-`code=dumped, status=6/ABRT`, which is **read and not measured on a Linux host**. The bad origins the pack measured, and
-the words each is refused in (the Forum's own, quoted from its source):
+A Forum that is misconfigured prints one line on standard error beginning `curia-forum: start refused:`, followed by the refusing site's own words, and exits 78
+(G99, R11.130); it prints no stack trace, and the unit does not restart it (`RestartPreventExitStatus=78`). **Read that line**: it names the setting and, for the
+origin, the form it must have. A start that fails with a stack trace is a fault (the database cannot be reached, a file cannot be read) and is not a refusal: it keeps
+its exception and aborts (134 in a shell on macOS, `code=dumped, status=6/ABRT` under systemd, which is **read and not measured on a Linux host**), and the unit's start limit bounds its restarts.
+Hosted services start in sequence, so one refusal is printed at a time and fixing it may reveal the next. The bad origins the pack measured, and the words each is refused in
+(the Forum's own, quoted from its source, after the prefix):
 
 1. No origin set at all:
 

@@ -131,9 +131,19 @@ public sealed class PublicOrigin
     {
         if (text is null) return new Error(ErrorType, ErrorTitle, $"{ConfigurationKey} {why}.");
 
-        // A value that carries an @ is never quoted: it may hold a password, and the start log is read by more people than the secret is (R10.27's shape).
+        // A value that carries an @ is never quoted (nor one with a path, ? or #, below): it may hold a password, and the start log is read by more people than the secret is (R10.27's shape).
         if (text.Contains('@', StringComparison.Ordinal))
             return new Error(ErrorType, ErrorTitle, $"{ConfigurationKey} is refused: the value has a user or password part, or an @, which an origin does not carry. Configure the origin as scheme://host[:port] with no user part.");
+
+        // Nor a value that carries a query or a fragment (R11.130): a token is often passed there, and the one line goes where the log goes. The form is named instead.
+        // Nor one with a path (R11.130, amendment 2): after the scheme's "://" any of / ? # means something past the authority, and a path carries a secret as readily as a query does.
+        var afterScheme = text.IndexOf("://", StringComparison.Ordinal) is var at and >= 0 ? text[(at + 3)..] : text;
+        if (afterScheme.AsSpan().IndexOfAny('/', '?', '#') >= 0)
+        {
+            // The hint is built from the scheme, host and port before the first / ? or #, so it holds none of what is omitted.
+            var form = CanonicalHint(text) is { } hint ? $" {ConfigurationKey} must read exactly {Quote(hint)}." : string.Empty;
+            return new Error(ErrorType, ErrorTitle, $"{ConfigurationKey} is refused: the value has a path, a query or a fragment, which an origin does not carry. Configure the origin as scheme://host[:port] with no path, query or fragment.{form}");
+        }
 
         var detail = $"{ConfigurationKey} is refused: {why}. The value was {Quote(text)}.";
         var canonical = CanonicalHint(text);

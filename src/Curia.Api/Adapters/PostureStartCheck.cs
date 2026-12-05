@@ -7,7 +7,7 @@ namespace Curia.Api.Adapters;
 /// both (EventId 7032): every question and every acceptance appends a ledger row, so a database without them would refuse the first write, and a decision reads the ledger. It says at Error (7033) and starts when the role also holds UPDATE,
 /// DELETE or TRUNCATE on either table or UPDATE on the key column (a superuser's connection cannot be revoked of them, errata G69's precedent). Otherwise it starts and, at Warning (7034), says how many events the ledger's cursor is behind the
 /// log (the Forum serves a decision by the fold meanwhile and appends no ledger row, and <c>curia-operator backfill-posture</c> fills it) and how many moderation records on a rooted stream hold no key (decided by their streams, and
-/// <c>curia-operator backfill-leaves</c> keys them); at Warning (7035) that it could not ask. The messages carry no connection string and no role name. The column's absence is refused by the leaf check (it asks for INSERT on the column).
+/// <c>curia-operator backfill-leaves</c> keys them); at Warning (7035) that it could not ask. The messages carry no connection string and no role name. The key column's absence is refused here and not by the db/0007 check (errata G99: a database missing db/0011 is named db/0011).
 /// </summary>
 public sealed partial class PostureStartCheck(IEventsPositionGrant grant, ILogger<PostureStartCheck> log) : IHostedService
 {
@@ -23,13 +23,13 @@ public sealed partial class PostureStartCheck(IEventsPositionGrant grant, ILogge
         if (!held!.ServerEncodingIsUtf8)
         {
             NotUtf8(log);
-            throw new InvalidOperationException("The database's server_encoding is not UTF8: the list of boards orders names by the code points of their UTF-8 bytes, and in another encoding the database would order a different list (errata G94, fourth part, R9.90). Create the database with UTF8; see the runbook.");
+            throw new StartRefusedException("The database's server_encoding is not UTF8: the list of boards orders names by the code points of their UTF-8 bytes, and in another encoding the database would order a different list (errata G94, fourth part, R9.90). Create the database with UTF8; see the runbook.");
         }
 
-        if (!held.TablesExist || !held.CanSelectAndInsert)
+        if (!held.TablesExist || !held.CanSelectAndInsert || !held.ModeratedAuthorColumnWritable)
         {
-            NotHeld(log, held.TablesExist ? "the role does not hold SELECT and INSERT" : "a table is absent");
-            throw new InvalidOperationException("db/0011 is not applied to this database as the Forum needs it: agent_posture or agent_posture_cursor is absent or the role holds no SELECT and INSERT on it (errata G94, R11.126). The owner applies it; see the runbook.");
+            NotHeld(log, !held.TablesExist ? "a table is absent" : !held.CanSelectAndInsert ? "the role does not hold SELECT and INSERT" : "events.moderated_author_md5 is absent or not insertable");
+            throw new StartRefusedException("db/0011 is not applied to this database as the Forum needs it: agent_posture or agent_posture_cursor is absent or the role holds no SELECT and INSERT on it, or events.moderated_author_md5 is absent or the role holds no INSERT on it (errata G94, R11.126). The owner applies it; see the runbook.");
         }
 
         if (held.ExtraPrivileges.Count > 0)

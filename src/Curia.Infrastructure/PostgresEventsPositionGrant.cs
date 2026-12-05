@@ -50,9 +50,9 @@ public sealed class PostgresEventsPositionGrant : IEventsPositionGrant
         {
             await using var connection = await _dataSource.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
             // Each column is looked up first and its privilege asked only where it exists: has_column_privilege raises on a column that is not there, and "not there" is the answer.
-            // Both columns db/0007 adds are written by every append (the leaf, and the signal target of a vote or verification, R11.6 (add.)).
+            // Both columns db/0007 adds are written by every append (the leaf, and the signal target of a vote or verification, R11.6 (add.)). db/0011's key column is PostureStartCheck's (errata G99).
             await using var command = new NpgsqlCommand(
-                "SELECT " + Writable("leaf_hash") + " AND " + Writable("signal_target") + " AND " + Writable("moderated_author_md5") + ";",
+                "SELECT " + Writable("leaf_hash") + " AND " + Writable("signal_target") + ";",
                 connection);
             command.Parameters.AddWithValue("table", _qualifiedTable);
             return Result<bool>.Ok((bool)(await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false))!);
@@ -134,11 +134,12 @@ public sealed class PostgresEventsPositionGrant : IEventsPositionGrant
                 "COALESCE(has_table_privilege(current_user, to_regclass(@ledger), 'TRUNCATE') OR has_table_privilege(current_user, to_regclass(@cursor), 'TRUNCATE'), false), " +
                 "(CASE WHEN EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = @table::regclass AND attname = 'moderated_author_md5' AND NOT attisdropped) " +
                 "THEN has_column_privilege(current_user, @table::regclass, 'moderated_author_md5', 'UPDATE') ELSE false END), " +
-                "current_setting('server_encoding') = 'UTF8';", connection);
+                "current_setting('server_encoding') = 'UTF8', " +
+                Writable("moderated_author_md5") + ";", connection);
             command.Parameters.AddWithValue("ledger", _quotedSchema + ".agent_posture");
             command.Parameters.AddWithValue("cursor", _quotedSchema + ".agent_posture_cursor");
             command.Parameters.AddWithValue("table", _qualifiedTable);
-            bool exists, canUse, utf8;
+            bool exists, canUse, utf8, keyWritable;
             var extra = new List<string>(4);
             await using (var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false))
             {
@@ -150,9 +151,10 @@ public sealed class PostgresEventsPositionGrant : IEventsPositionGrant
                 if (reader.GetBoolean(4)) extra.Add("TRUNCATE");
                 if (reader.GetBoolean(5)) extra.Add("UPDATE on events.moderated_author_md5");
                 utf8 = reader.GetBoolean(6);
+                keyWritable = reader.GetBoolean(7);
             }
 
-            if (!exists || !canUse) return Result<PostureStanding>.Ok(new PostureStanding(exists, canUse, extra, 0, 0, utf8));
+            if (!exists || !canUse) return Result<PostureStanding>.Ok(new PostureStanding(exists, canUse, extra, 0, 0, utf8, keyWritable));
 
             await using var lag = new NpgsqlCommand(
                 $"SELECT (SELECT count(*) FROM {_qualifiedTable} WHERE seq > (SELECT COALESCE(max(seq), 0) FROM {_quotedSchema}.agent_posture_cursor)), " +
@@ -160,7 +162,7 @@ public sealed class PostgresEventsPositionGrant : IEventsPositionGrant
                 $"AND (SELECT r.event_type = 'post.accepted' AND r.actor_id IS NOT NULL FROM {_qualifiedTable} r WHERE r.aggregate_id = m.aggregate_id AND r.seq > 0 ORDER BY r.seq LIMIT 1));", connection);
             await using var counted = await lag.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
             await counted.ReadAsync(cancellationToken).ConfigureAwait(false);
-            return Result<PostureStanding>.Ok(new PostureStanding(true, true, extra, counted.GetInt64(0), counted.GetInt64(1), utf8));
+            return Result<PostureStanding>.Ok(new PostureStanding(true, true, extra, counted.GetInt64(0), counted.GetInt64(1), utf8, keyWritable));
         }
         catch (Exception e) when (e is not OperationCanceledException && PostgresStoreFaults.Is(e))
         {

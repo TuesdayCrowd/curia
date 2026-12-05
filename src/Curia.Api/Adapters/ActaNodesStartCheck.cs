@@ -39,7 +39,7 @@ public sealed partial class ActaNodesStartCheck(IEventsPositionGrant grant, IEve
         if (!held!.Exists || !held.CanSelectAndInsert)
         {
             NotHeld(log, held.Exists ? "the role does not hold SELECT and INSERT" : "the table is absent");
-            throw new InvalidOperationException("db/0010 is not applied to this database as the Forum needs it: acta_nodes is absent or the role holds no SELECT and INSERT on it (errata G89, R11.120). The owner applies it; see the runbook.");
+            throw new StartRefusedException("db/0010 is not applied to this database as the Forum needs it: acta_nodes is absent or the role holds no SELECT and INSERT on it (errata G89, R11.120). The owner applies it; see the runbook.");
         }
 
         // A node is write-once, so the role should hold nothing more. A superuser or the table's owner holds every privilege and cannot be revoked of it (errata G69's precedent: a refusal would break a developer's own connection), so

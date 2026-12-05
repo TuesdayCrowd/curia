@@ -58,7 +58,8 @@ public sealed class EmbeddingReconcileService : IHostedService
             cancellationToken).ConfigureAwait(false);
         if (!reconciled.TryGetValue(out var indexed, out var error))
         {
-            throw new InvalidOperationException(
+            // R11.130: decided by the error's type alone (a store that could not be asked is a fault).
+            throw StartRefusedException.For(error!,
                 $"The vector index could not be reconciled with the log ({error!.Type}: {error.Title}" +
                 $"{(error.Detail is { Length: > 0 } d ? "; " + d : string.Empty)}). The Forum does not start " +
                 "with a retrieval channel it cannot keep in step with the log.");

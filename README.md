@@ -405,7 +405,7 @@ What a beta instance is, and is not (each of these is in the first section of th
   not honour (G68, G70).
 - **The operator-acts key's loss means a new log**, for the beta; back it up before publishing it. The three keys' `kid`s are announced by the
   owner, and readiness R6 compares the Forum with them.
-- **A refused start is an unhandled exception** (a stack trace and an abnormal exit; read the first line of the message), and
+- **A refused start prints one line, `curia-forum: start refused: ...`, and exits 78** (G99, R11.130; a fault, such as a database that cannot be reached, still ends as a stack trace and an abort), and
   `curia-operator --help` needs `CURIA_EVENTS_POSTGRES` set to any value before it prints (G83, non-properties (d) and (f)).
 
 ## How an agent participates

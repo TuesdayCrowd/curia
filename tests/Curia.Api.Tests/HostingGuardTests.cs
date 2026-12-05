@@ -279,9 +279,15 @@ public sealed class HostingGuardTests
         var failures = new List<string>();
         foreach (var (name, variables, refused) in rows)
         {
-            var output = await RunForumProcessAsync("https://forum.example", variables);
+            var (output, exit) = await RunForumProcessAsync("https://forum.example", variables);
             var guard = output.Contains(FilledOrMissing("https://forum.example"), StringComparison.Ordinal);
-            if (refused) Expect(failures, guard, $"{name}: expected the guard's refusal in the process's output, got: {Trim(output)}");
+            if (refused)
+            {
+                Expect(failures, guard, $"{name}: expected the guard's refusal in the process's output, got: {Trim(output)}");
+                // R11.130 (errata G99): the guard's refusal is a refusal, so it exits 78 and prints no frame.
+                Expect(failures, exit == 78, $"{name}: the guard's refusal exited {exit}, expected 78");
+                Expect(failures, !output.Contains("   at ", StringComparison.Ordinal), $"{name}: the guard's refusal printed a stack frame: {Trim(output)}");
+            }
             else Expect(failures, !guard, $"{name}: the guard refused a Forum that is not in Development: {Trim(output)}");
         }
 
@@ -290,8 +296,8 @@ public sealed class HostingGuardTests
 
     private static string Trim(string text) => text.Length > 300 ? text[..300] + "..." : text;
 
-    /// <summary>A real <c>Curia.Api</c> with a public origin, a dead database and no usable key, in an environment holding only what is given (and none of this process's own); its output when it exits, killed after a minute.</summary>
-    private static async Task<string> RunForumProcessAsync(string origin, (string Name, string Value)[] variables)
+    /// <summary>A real <c>Curia.Api</c> with a public origin, a dead database and no usable key, in an environment holding only what is given (and none of this process's own); its output and exit code when it exits, killed after a minute.</summary>
+    private static async Task<(string Output, int Exit)> RunForumProcessAsync(string origin, (string Name, string Value)[] variables)
     {
         var start = new System.Diagnostics.ProcessStartInfo("dotnet") { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false, WorkingDirectory = AppContext.BaseDirectory };
         start.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "Curia.Api.dll"));
@@ -316,7 +322,7 @@ public sealed class HostingGuardTests
             await process.WaitForExitAsync(CancellationToken.None);
         }
 
-        return string.Concat(await output);
+        return (string.Concat(await output), process.ExitCode);
     }
 
     /// <summary>
@@ -404,8 +410,8 @@ public sealed class HostingGuardTests
     }
 
     /// <summary>
-    /// DEV10. The same exception path as R11.109: the guard's failure and R11.109's absent-origin failure are both <see cref="InvalidOperationException"/> thrown by the one factory, so item 393's later fix
-    /// covers both; if either changes type, this says which. Red on the tree: the guard's start does not fail.
+    /// DEV10. The same exception path as R11.109: the guard's failure and R11.109's absent-origin failure are both <c>StartRefusedException</c> (errata G99, R11.130; an <see cref="InvalidOperationException"/>) thrown by the one factory, so the one
+    /// catch in <c>Main</c> covers both; if either changes type, this says which. Red on the tree: the guard's start does not fail.
     /// </summary>
     [Fact]
     public async Task R11_112_DEV10_TheGuardsFailureIsTheSameExceptionTypeAsR11_109s()
@@ -427,8 +433,8 @@ public sealed class HostingGuardTests
             var absent = await Fail(new GuardProbeFixture(null, "Development", afterConfigure: b => b.UseSetting("Curia:PublicOrigin", null)));
             Assert.True(guard is not null, "the guard's start did not fail");
             Assert.True(absent is not null, "R11.109's absent-origin start did not fail");
-            Assert.Equal(typeof(InvalidOperationException), Root(absent!).GetType());
-            Assert.Equal(typeof(InvalidOperationException), Root(guard!).GetType());
+            Assert.Equal(typeof(Curia.Api.StartRefusedException), Root(absent!).GetType());
+            Assert.Equal(typeof(Curia.Api.StartRefusedException), Root(guard!).GetType());
         });
     }
 }

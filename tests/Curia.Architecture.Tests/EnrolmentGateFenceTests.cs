@@ -27,6 +27,8 @@ public sealed class EnrolmentGateFenceTests
     {
         var builder = WebApplication.CreateBuilder();
         builder.Configuration[Curia.Api.PublicOrigin.ConfigurationKey] = "http://localhost";
+        // R11.130 (errata G99): the issuer key is resolved at start, so a host built here holds one (a key the fence never uses).
+        builder.Configuration["Curia:IssuerSigningKeyPem"] = Curia.Api.Issuer.IssuerSigningKey.GeneratePem();
         builder.Services.AddSingleton<Curia.Application.Ports.ITextEmbedder, Curia.Application.Retrieval.HashedNGramEmbedder>();
         var app = Curia.Api.Program.Build(builder);
         return (app, [.. ((IEndpointRouteBuilder)app).DataSources.SelectMany(d => d.Endpoints).OfType<RouteEndpoint>()]);

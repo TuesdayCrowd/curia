@@ -43,7 +43,7 @@ public interface IEventsPositionGrant
 }
 
 /// <summary>What the role may do with the counted standing's tables and column, whether the database's <c>server_encoding</c> is UTF8 (errata G94, fourth part: the board list's code-point order is the order of UTF-8 bytes), and how far the ledger and the key column lag the log (each lag is a notice, never a refusal: the Forum serves exactly meanwhile).</summary>
-public sealed record PostureStanding(bool TablesExist, bool CanSelectAndInsert, IReadOnlyList<string> ExtraPrivileges, long EventsBehind, long UnkeyedRooted, bool ServerEncodingIsUtf8 = true)
+public sealed record PostureStanding(bool TablesExist, bool CanSelectAndInsert, IReadOnlyList<string> ExtraPrivileges, long EventsBehind, long UnkeyedRooted, bool ServerEncodingIsUtf8 = true, bool ModeratedAuthorColumnWritable = true)
 {
     /// <summary>True when the tables are there, are read and inserted into, and nothing more is granted.</summary>
     public bool Holds => TablesExist && CanSelectAndInsert && ExtraPrivileges.Count == 0;

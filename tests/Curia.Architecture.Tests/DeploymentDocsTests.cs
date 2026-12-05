@@ -866,6 +866,38 @@ public sealed partial class DeploymentDocsTests
     [GeneratedRegex(@"no bound of its own( on a request body)?( until D125)?|has no body bound of its own|the only 1 MiB bound", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 5000)]
     private static partial Regex NoBoundOfItsOwn();
 
+    // ---------------------------------------------------------------- SR7 (errata G99)
+
+    /// <summary>
+    /// SR7 (errata G99, R11.130). The unit does not restart a refusal (<c>RestartPreventExitStatus=78</c>, the source's <c>StartRefusedException.ExitCode</c>) and still bounds a fault, and the hosting runbook's section on a refused
+    /// start states the prefix and the code read from the source's constants, and the fault's abort. Red on the tree: the source has no constants and the unit and the runbook say a refusal is a stack and 134.
+    /// </summary>
+    [Fact]
+    public void R11_130_SR7_TheUnitAndTheRunbookStateTheRefusalsLineAndExitCode()
+    {
+        var problems = new List<string>();
+        var source = Text("src/Curia.Api/StartRefusedException.cs");
+        var prefix = Regex.Match(source, "const string Prefix = \"([^\"]+)\"");
+        var code = Regex.Match(source, "const int ExitCode = (\\d+)");
+        if (!prefix.Success || !code.Success) problems.Add("StartRefusedException does not declare Prefix and ExitCode as constants");
+        else
+        {
+            var service = Unit("deploy/systemd/curia-forum.service");
+            var prevent = service.GetValueOrDefault("RestartPreventExitStatus")?.FirstOrDefault();
+            if (prevent != code.Groups[1].Value) problems.Add($"RestartPreventExitStatus is '{prevent}', not the source's exit code {code.Groups[1].Value}");
+            var raw = Runbook("hosted-instance");
+            var start = raw.IndexOf("What a refused start looks like", StringComparison.Ordinal);
+            var end = start < 0 ? -1 : raw.IndexOf("\n## ", start, StringComparison.Ordinal);
+            var section = Flat(start < 0 ? string.Empty : end < 0 ? raw[start..] : raw[start..end]);
+            if (!section.Contains(prefix.Groups[1].Value, StringComparison.Ordinal)) problems.Add($"the section does not quote the prefix '{prefix.Groups[1].Value}'");
+            if (!section.Contains("exits " + code.Groups[1].Value, StringComparison.Ordinal)) problems.Add($"the section does not say the process exits {code.Groups[1].Value}");
+            if (!section.Contains("a fault", StringComparison.Ordinal) || !section.Contains("134", StringComparison.Ordinal)) problems.Add("the section does not say what a fault is and that it still aborts (134)");
+            if (section.Contains("does not print a tidy error", StringComparison.Ordinal)) problems.Add("the section still says a refusal does not print a tidy error");
+        }
+
+        Assert.True(problems.Count == 0, string.Join("; ", problems));
+    }
+
     // ---------------------------------------------------------------- DPK9
 
     /// <summary>The text of every string literal in a C# file, concatenated in order, with the two origin constants expanded and any other interpolation replaced by a marker.</summary>
@@ -997,7 +1029,7 @@ public sealed partial class DeploymentDocsTests
         Assert.True(problems.Count == 0, string.Join("; ", problems));
     }
 
-    [GeneratedRegex(@"throw new InvalidOperationException\((?:[^;]*?)\);", RegexOptions.Singleline)]
+    [GeneratedRegex(@"throw new (?:InvalidOperationException|StartRefusedException)\((?:[^;]*?)\);", RegexOptions.Singleline)]
     private static partial Regex StartRefusal();
 
     [GeneratedRegex(@"const string EnvironmentVariable = ""(CURIA_[A-Z_]+)""")]

@@ -22,7 +22,7 @@ public sealed partial class EventsSeqWritableCheck(IEventsPositionGrant grant, I
         else if (!canWrite)
         {
             LeafColumnMissing(log);
-            throw new InvalidOperationException("db/0007 is not applied to this database: events.leaf_hash or events.signal_target is missing or the role holds no INSERT on it (R6.69, R11.6 (add.)). The owner applies it; see the README.");
+            throw new StartRefusedException("db/0007 is not applied to this database: events.leaf_hash or events.signal_target is missing or the role holds no INSERT on it (R6.69, R11.6 (add.)). The owner applies it; see the README.");
         }
     }
 

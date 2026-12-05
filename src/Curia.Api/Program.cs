@@ -55,30 +55,75 @@ public sealed class Program
     {
     }
 
+    private const string DedupeWords = "Curia:Retrieval:Dedupe thresholds must be numbers in [0, 1] with AnnotateCosine at or below RefuseCosine (R8.21, R11.130).";
+
     /// <summary>R8.21: a row's thresholds with the configuration's overrides laid over them, or the host stops at startup, with the slug (errata G10).</summary>
     private static DuplicateThresholds ConfiguredThresholds(IConfigurationSection section, DuplicateThresholds row)
     {
-        var thresholds = new DuplicateThresholds(
-            section.GetValue("RefuseCosine", row.RefuseCosine),
-            section.GetValue("RefuseLexicalOverlap", row.RefuseOverlap),
-            section.GetValue("AnnotateCosine", row.AnnotateCosine));
+        DuplicateThresholds thresholds;
+        try
+        {
+            thresholds = new DuplicateThresholds(
+                section.GetValue("RefuseCosine", row.RefuseCosine),
+                section.GetValue("RefuseLexicalOverlap", row.RefuseOverlap),
+                section.GetValue("AnnotateCosine", row.AnnotateCosine));
+        }
+        catch (InvalidOperationException)
+        {
+            // The binder's message quotes the value it could not convert; the refusal is the site's own words (R11.130).
+            throw new StartRefusedException(DedupeWords);
+        }
+
         return thresholds.IsValid
             ? thresholds
-            : throw new InvalidOperationException(
-                "Curia:Retrieval:Dedupe thresholds must lie in [0, 1] with AnnotateCosine at or below RefuseCosine (R8.21).");
+            : throw new StartRefusedException(DedupeWords);
     }
 
+    /// <summary>
+    /// Errata G99, R11.130: a refused start is one line on standard error and the exit code 78, and nothing else; a fault is left alone and keeps its exception. Only <see cref="StartRefusedException"/> is
+    /// answered, whether <see cref="Build"/> or a hosted service's start threw it (the host rethrows it as the type it was). It is answered as the process's unhandled-exception event and not by a
+    /// <c>catch</c> here, because a test host (<c>WebApplicationFactory</c>) runs this entry point in-process and must receive the refusal as an exception: a catch would swallow it and a start that
+    /// was refused would look started. An event no test host raises for an exception it handles is the same behaviour in a real process (the exception is unhandled there) and none in a test.
+    /// </summary>
     public static void Main(string[] args)
     {
+        AppDomain.CurrentDomain.UnhandledException -= AnswerARefusedStart;
+        AppDomain.CurrentDomain.UnhandledException += AnswerARefusedStart;
         var builder = WebApplication.CreateBuilder(args);
         var app = Build(builder);
         app.Run();
+    }
+
+    private static void AnswerARefusedStart(object? sender, UnhandledExceptionEventArgs e)
+    {
+        if (e.ExceptionObject is not StartRefusedException refusal) return;
+        Console.Error.WriteLine($"{StartRefusedException.Prefix} {refusal.Message.ReplaceLineEndings(" ")}");
+        Environment.Exit(StartRefusedException.ExitCode);
+    }
+
+    /// <summary>The issuer key from its PEM, or a refusal in the site's own words: <c>IssuerSigningKey.FromPem</c>'s library exceptions are caught and none of their text is kept (R11.130).</summary>
+    private static IssuerSigningKey ReadIssuerKey(string pem)
+    {
+        try
+        {
+            return IssuerSigningKey.FromPem(pem);
+        }
+        catch (Exception e) when (e is ArgumentException or System.Security.Cryptography.CryptographicException or InvalidOperationException or FormatException)
+        {
+            throw new StartRefusedException(
+                "Curia:IssuerSigningKeyPem (or CURIA_ISSUER_SIGNING_KEY_PEM) is not a PEM-encoded ECDSA P-256 private key (ES256 is P-256 and nothing else; R11.130). " +
+                "Generate one with `openssl ecparam -genkey -name prime256v1 -noout | openssl pkcs8 -topk8 -nocrypt`.");
+        }
     }
 
     /// <summary>Separated from <see cref="Main"/> so tests can host the same wiring in-process.</summary>
     public static WebApplication Build(WebApplicationBuilder builder)
     {
         ArgumentNullException.ThrowIfNull(builder);
+
+        // R11.130: the host logs a hosted service's failed start at Critical, with its stack, before it reaches Main: the same words twice and a stack for a refusal. That one category is silenced; a fault's
+        // stack still reaches the operator through the unhandled exception on standard error, and a check's own Error line (7014, 7018...) is another category and stays.
+        builder.Logging.AddFilter("Microsoft.Extensions.Hosting.Internal.Host", LogLevel.None);
 
         builder.Services.AddSingleton(TimeProvider.System);
         builder.Services.AddSingleton<IAuthorizationAlertSink, LoggingAlertSink>();
@@ -110,7 +155,7 @@ public sealed class Program
         {
             var connectionString = builder.Configuration.GetConnectionString("Events")
                 ?? Environment.GetEnvironmentVariable("CURIA_EVENTS_POSTGRES")
-                ?? throw new InvalidOperationException(
+                ?? throw new StartRefusedException(
                     "No events database configured. Set ConnectionStrings:Events or " +
                     "CURIA_EVENTS_POSTGRES. The Forum does not run without one: R11.6's " +
                     "append-only guarantee is a database grant, not application code.");
@@ -126,7 +171,7 @@ public sealed class Program
         builder.Services.AddSingleton<ILifecycleAppendGate>(_ =>
             EmbeddedLifecycleAppendGate.FromEmbedded(builder.Configuration["Curia:Lifecycle:Enabled"]).Match(
                 gate => gate,
-                error => throw new InvalidOperationException(
+                error => throw new StartRefusedException(
                     $"Curia:Lifecycle:Enabled is refused ({error.Type}: {error.Title}; {error.Detail}). " +
                     "The lifecycle guard is on until the owner lifts it (R4.38 (add.)); the opt-in is none " +
                     "until then.")));
@@ -240,9 +285,9 @@ public sealed class Program
                 .Select(c => new KeyValuePair<string, string?>(c.Key, c.Value));
             return RetrievalFloors.Parse(entries).Match(
                 floors => floors,
-                error => throw new InvalidOperationException(
-                    $"Curia:Retrieval:Floors is not usable ({error.Type}: {error.Title}; {error.Detail}). " +
-                    "Each entry names a modelled surface (rest-search, mcp-search) and a floor (V0, V1, V2)."));
+                // The words are the site's, from the closed set; error.Detail names the configured surface and is not echoed (R11.130).
+                _ => throw new StartRefusedException(
+                    "Curia:Retrieval:Floors is not usable (R10.2, R11.130). Each entry names a modelled surface (rest-search, mcp-search) and a floor (V0, V1, V2)."));
         });
         // Errata G66, R11.102: the served model's row of retrieval numbers (the near-duplicate thresholds and the vector floor), or none. An id with no row refuses nothing and removes nothing; the Forum says
         // so, and says when a row's thresholds are carried and not derived, once at start (RetrievalRowNote).
@@ -253,10 +298,13 @@ public sealed class Program
             sp.GetRequiredService<IVectorIndex>(),
             sp.GetRequiredService<RetrievalFloors>(),
             sp.GetRequiredService<ServedRetrievalRow>().Row));
+        // R11.130: the configured thresholds are their own singleton so that Build resolves them at start without building the store behind DuplicateCheck.
+        builder.Services.AddSingleton(sp => new ServedDedupeThresholds(
+            sp.GetRequiredService<ServedRetrievalRow>().Row?.Thresholds is { } row ? ConfiguredThresholds(builder.Configuration.GetSection("Curia:Retrieval:Dedupe"), row) : null));
         builder.Services.AddSingleton(sp => new DuplicateCheck(
             sp.GetRequiredService<ITextEmbedder>(),
             sp.GetRequiredService<IVectorIndex>(),
-            sp.GetRequiredService<ServedRetrievalRow>().Row?.Thresholds is { } row ? ConfiguredThresholds(builder.Configuration.GetSection("Curia:Retrieval:Dedupe"), row) : null));
+            sp.GetRequiredService<ServedDedupeThresholds>().Value));
 
         builder.Services.AddSingleton<IIngestPipeline>(sp => new IngestPipeline(
             sp.GetRequiredService<ILiveKeyResolver>(),
@@ -350,10 +398,10 @@ public sealed class Program
         // stop being able to verify is not a working prototype with a caveat, it is an
         // intermittent outage waiting for its first restart. See IssuerSigningKey for the whole
         // argument, including why this is configuration rather than a fifth database table.
-        builder.Services.AddSingleton(_ => IssuerSigningKey.FromPem(
+        builder.Services.AddSingleton(_ => ReadIssuerKey(
             builder.Configuration["Curia:IssuerSigningKeyPem"]
             ?? Environment.GetEnvironmentVariable("CURIA_ISSUER_SIGNING_KEY_PEM")
-            ?? throw new InvalidOperationException(
+            ?? throw new StartRefusedException(
                 "No issuer signing key configured. Set Curia:IssuerSigningKeyPem or " +
                 "CURIA_ISSUER_SIGNING_KEY_PEM to a PEM-encoded ECDSA P-256 private key. " +
                 "Generate one with `openssl ecparam -genkey -name prime256v1 -noout | " +
@@ -371,17 +419,17 @@ public sealed class Program
         {
             var origin = PublicOrigin.Read(builder.Configuration).Match(
                 origin => origin,
-                error => throw new InvalidOperationException(error.Detail ?? error.Title));
+                error => throw new StartRefusedException(error.Detail ?? error.Title));
             return HostingGuard.Check(builder.Environment.EnvironmentName, origin).Match(
                 checkedOrigin => checkedOrigin,
-                error => throw new InvalidOperationException(error.Detail ?? error.Title));
+                error => throw new StartRefusedException(error.Detail ?? error.Title));
         });
 
         // R11.128 (errata G95): whether enrolment is open, read from Curia:Enrolment then CURIA_ENROLMENT, absent closed, any other value refused. Resolved right after Build, below, with the origin, so a bad value
         // stops the start before a store or a key is read; the gate (R7.37) and the start line read this singleton and never the configuration.
         builder.Services.AddSingleton(_ => EnrolmentSetting.Read(builder.Configuration).Match(
             setting => setting,
-            error => throw new InvalidOperationException(error.Detail ?? error.Title)));
+            error => throw new StartRefusedException(error.Detail ?? error.Title)));
         builder.Services.AddHostedService<EnrolmentStartNote>();
 
         // R5.27 (errata G82): first of all, on every route, before a store is read: a request not addressed to the Forum's name is refused in the Forum's own words.
@@ -434,7 +482,22 @@ public sealed class Program
         // A failure throws, naming the configuration key, the file or the canary; there is no fallback. A host that replaced the embedder (the test fixture's one explicit door) has
         // nothing to check.
         if (app.Services.GetRequiredService<ITextEmbedder>() is IStartupChecked startupChecked)
-            startupChecked.Check();
+        {
+            try
+            {
+                startupChecked.Check();
+            }
+            catch (InvalidOperationException refusal)
+            {
+                // The check's messages are its own words (the configuration key, the file or the canary, never a path or an exception's message: R11.91); the check is the operator's to fix.
+                throw new StartRefusedException(refusal.Message);
+            }
+        }
+
+        // R11.130 (errata G99): what used to fail at the first request that needed it fails the start. Resolved after the embedding check because the dedupe row is keyed by the served model's id.
+        _ = app.Services.GetRequiredService<IssuerSigningKey>();
+        _ = app.Services.GetRequiredService<RetrievalFloors>();
+        _ = app.Services.GetRequiredService<ServedDedupeThresholds>();
 
         // R11.71 (errata G52): outermost of the Forum's own middleware, before the status-code pages, so a fault of a store is answered by one rule on
         // every route and in every hosting environment (the developer exception page, which WebApplication adds in Development, sits above this).
@@ -497,3 +560,6 @@ public sealed partial class LoggingAlertSink(ILogger<LoggingAlertSink> logger) :
         ResourceKind resource,
         ActionKind action);
 }
+
+/// <summary>R11.130: the near-duplicate thresholds this Forum serves with (the row's, with the configuration laid over them), or none; a singleton of its own so the start can resolve them.</summary>
+public sealed record ServedDedupeThresholds(DuplicateThresholds? Value);
