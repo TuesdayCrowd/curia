@@ -103,10 +103,11 @@ public sealed class ActaRouteFacts
 
         var decided = PublishedKeys.Decide(keyRows);
         var operatorClass = new HashSet<long>(decided.Where(d => d.Standing == PublishedKeys.Standing.OperatorKeyClass).Select(d => d.Index));
+        var declarationClass = new HashSet<long>(decided.Where(d => d.Standing == PublishedKeys.Standing.DeclarationKeyClass).Select(d => d.Index));
         var operators = PublishedKeys.From(decided).OperatorKeys;
         return Result<ActaRouteFacts>.Ok(new ActaRouteFacts(
             heads.ToImmutable(),
-            [.. keys.Where(k => !operatorClass.Contains(k.LogIndex))],
+            [.. keys.Where(k => !operatorClass.Contains(k.LogIndex) && !declarationClass.Contains(k.LogIndex))],
             [.. declarations.Where(k => !operatorClass.Contains(k.LogIndex))],
             operators));
     }

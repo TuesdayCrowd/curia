@@ -10,8 +10,8 @@ namespace Curia.Canon.Tests.Vectors;
 /// </summary>
 public sealed class HonouredFamilyTests
 {
-    /// <summary>The number of cases, counted from the plan's table (vector 66 included, errata G80); the generator's count is the oracle, and this literal is the control.</summary>
-    private const int Cases = 66;
+    /// <summary>The number of cases, counted from the plan's table (vector 66 included, errata G80; 67 to 73 are errata G97's: three on R6.75 and four on R6.66's operator class); the generator's count is the oracle, and this literal is the control.</summary>
+    private const int Cases = 73;
 
     /// <summary>R6.64's predicates, by the names the Forum publishes and no others.</summary>
     private static readonly string[] Predicates =

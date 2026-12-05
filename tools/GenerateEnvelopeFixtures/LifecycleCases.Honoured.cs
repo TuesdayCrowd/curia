@@ -114,6 +114,13 @@ internal static partial class LifecycleCases
             HDeclarationHonoured(root, k0),
             HDeclarationSignedByLogKey(root, k0),
             HDeclarationKeyIsAlsoALogKey(root, k0),
+            HLogKeyRepublishingTheDeclarationKeyHoldsNoPosition(root, k0),
+            HLogKeyWithTheDeclarationKeysKidHoldsNoPosition(root, k0),
+            HLogKeyWithTheDeclarationKeysBytesUnderAnotherKidHoldsNoPosition(root, k0),
+            HOperatorKeyThenDeclarationKeyWithItsBytes(root, k0),
+            HOperatorKeyKidRepeatedByALogKey(root, k0),
+            HOperatorKeyBytesListedByALogKeyThenTheDeclarationKey(root, k0),
+            HDeclarationKeyThenOperatorKeyWithItsBytes(root, k0),
             HDeclarationKeyNeverPublished(root, k0),
             HDeclarationKeyPublishedAfterTheDeclaration(root, k0),
             HDeclarationUnderTheSecondDeclarationKey(root, k0),
@@ -504,15 +511,107 @@ internal static partial class LifecycleCases
             log, Agent_(rows: [HRow.Skipped(4, KeyCompromised, "declaration-key-unpublished")], keys: [(k0.Kid, "active")], bound: [k0.Kid]));
     }
 
+    /// <summary>
+    /// Reshaped by errata G97 (R6.75): the log key first, the declaration key second. The old shape (declaration key at 2, log key at 3) is now <c>log-key-republishing-the-declaration-key-holds-no-position</c> and is honoured.
+    /// This order is the one R6.75 leaves alone: a declaration key published after a log key stays listed beside it and fails R6.62's check.
+    /// </summary>
     private static HCase HDeclarationKeyIsAlsoALogKey(string root, Key k0)
+    {
+        var log = EnrolledAndBound(k0);
+        PublishLogKey(log, ConformanceLogKeys.Declaration);
+        PublishDeclarationKey(log, ConformanceLogKeys.Declaration);
+        AddHonouredDeclaration(log, new HonouredDeclaration(ConformanceLogKeys.Declaration, [k0.Kid], FromIndex: 1, Prev: 1), root, "declaration-key-is-also-a-log-key");
+        return new HCase("declaration-key-is-also-a-log-key",
+            "One key published at 2 as a log key and at 3 as a declaration key, and a declaration it signed at 4: the log first published the key as a log key, so a declaration key that is also a log key never declares (R6.62; R6.75 leaves this order alone).",
+            log, Agent_(rows: [HRow.Skipped(4, KeyCompromised, "declaration-key-is-log-key")], keys: [(k0.Kid, "active")], bound: [k0.Kid]));
+    }
+
+    /// <summary>Errata G97 (R6.75): the declaration key at 2, then a log key stating its kid and bytes at 3; the log key holds no position, so the declaration at 4 is honoured.</summary>
+    private static HCase HLogKeyRepublishingTheDeclarationKeyHoldsNoPosition(string root, Key k0)
     {
         var log = EnrolledAndBound(k0);
         PublishDeclarationKey(log, ConformanceLogKeys.Declaration);
         PublishLogKey(log, ConformanceLogKeys.Declaration);
-        AddHonouredDeclaration(log, new HonouredDeclaration(ConformanceLogKeys.Declaration, [k0.Kid], FromIndex: 1, Prev: 1), root, "declaration-key-is-also-a-log-key");
-        return new HCase("declaration-key-is-also-a-log-key",
-            "One key published at 2 as a declaration key and at 3 as a log key, and a declaration it signed at 4: a declaration key that is also a log key never declares.",
-            log, Agent_(rows: [HRow.Skipped(4, KeyCompromised, "declaration-key-is-log-key")], keys: [(k0.Kid, "active")], bound: [k0.Kid]));
+        AddHonouredDeclaration(log, new HonouredDeclaration(ConformanceLogKeys.Declaration, [k0.Kid], FromIndex: 1, Prev: 1), root, "log-key-republishing-the-declaration-key-holds-no-position");
+        return new HCase("log-key-republishing-the-declaration-key-holds-no-position",
+            "The declaration key is published at 2 as a declaration key; at 3 a log.key entry states the same kid and the same public key. The log first published the key as a declaration key (R6.75), so the log key holds no position and publishes no key, R6.62's check finds no log key, and the declaration at 4 signed by the declaration key is honoured.",
+            log, Agent_(rows: [HRow.Honoured(4, KeyCompromised)], keys: [(k0.Kid, "compromised")], bound: [k0.Kid]));
+    }
+
+    /// <summary>Errata G97 (R6.75): the log key carries the declaration key's kid over other bytes.</summary>
+    private static HCase HLogKeyWithTheDeclarationKeysKidHoldsNoPosition(string root, Key k0)
+    {
+        var log = EnrolledAndBound(k0);
+        PublishDeclarationKey(log, ConformanceLogKeys.Declaration);
+        PublishLogKey(log, Renamed(ConformanceLogKeys.Log, ConformanceLogKeys.Declaration.Kid));
+        AddHonouredDeclaration(log, new HonouredDeclaration(ConformanceLogKeys.Declaration, [k0.Kid], FromIndex: 1, Prev: 1), root, "log-key-with-the-declaration-keys-kid-holds-no-position");
+        return new HCase("log-key-with-the-declaration-keys-kid-holds-no-position",
+            "The declaration key is published at 2; at 3 a log.key entry carries the declaration key's kid over the log key's own, different, public key. Its kid is one an earlier declaration key that holds a position lists (R6.75), so it holds no position, and the declaration at 4 is honoured.",
+            log, Agent_(rows: [HRow.Honoured(4, KeyCompromised)], keys: [(k0.Kid, "compromised")], bound: [k0.Kid]));
+    }
+
+    /// <summary>Errata G97 (R6.75): the log key carries the declaration key's public key under another kid.</summary>
+    private static HCase HLogKeyWithTheDeclarationKeysBytesUnderAnotherKidHoldsNoPosition(string root, Key k0)
+    {
+        var log = EnrolledAndBound(k0);
+        PublishDeclarationKey(log, ConformanceLogKeys.Declaration);
+        PublishLogKey(log, Renamed(ConformanceLogKeys.Declaration, "conformance-republished-declaration-key"));
+        AddHonouredDeclaration(log, new HonouredDeclaration(ConformanceLogKeys.Declaration, [k0.Kid], FromIndex: 1, Prev: 1), root, "log-key-with-the-declaration-keys-bytes-under-another-kid-holds-no-position");
+        return new HCase("log-key-with-the-declaration-keys-bytes-under-another-kid-holds-no-position",
+            "The declaration key is published at 2; at 3 a log.key entry states the same public key under another kid. Its public key is one an earlier declaration key that holds a position lists (R6.75), so it holds no position, and the declaration at 4 is honoured.",
+            log, Agent_(rows: [HRow.Honoured(4, KeyCompromised)], keys: [(k0.Kid, "compromised")], bound: [k0.Kid]));
+    }
+
+    private const string OperatorClassKid = "conformance-operator-class-key";
+
+    /// <summary>Errata G78's R6.66 operator-class standing, which both deciders owe (Amendment 1 ruling 1): an operator key at 2 states the declaration key's bytes, so the declaration key at 3 holds no position and the declaration at 4 names no declaration key.</summary>
+    private static HCase HOperatorKeyThenDeclarationKeyWithItsBytes(string root, Key k0)
+    {
+        var log = EnrolledAndBound(k0);
+        log.PublishOaKey(OaOperatorKeyType, OaOperatorKeysAggregate, Renamed(ConformanceLogKeys.Declaration, OperatorClassKid));
+        PublishDeclarationKey(log, ConformanceLogKeys.Declaration);
+        AddHonouredDeclaration(log, new HonouredDeclaration(ConformanceLogKeys.Declaration, [k0.Kid], FromIndex: 1, Prev: 1), root, "operator-key-then-declaration-key-with-its-bytes");
+        return new HCase("operator-key-then-declaration-key-with-its-bytes",
+            "A log.operator-key at 2 states the declaration key's public key under another kid; at 3 a log.declaration-key states the same public key. The log first published the key as an operator key (R6.66), so the declaration key holds no position, and the declaration at 4 signed by it names no published declaration key.",
+            log, Agent_(rows: [HRow.Skipped(4, KeyCompromised, "declaration-key-unpublished")], keys: [(k0.Kid, "active")], bound: [k0.Kid]));
+    }
+
+    /// <summary>R6.66: a log key that repeats an earlier operator key's kid holds no position, so R6.62 finds no log key and the declaration is honoured.</summary>
+    private static HCase HOperatorKeyKidRepeatedByALogKey(string root, Key k0)
+    {
+        var log = EnrolledAndBound(k0);
+        log.PublishOaKey(OaOperatorKeyType, OaOperatorKeysAggregate, Renamed(ConformanceLogKeys.Unpublished, OperatorClassKid));
+        PublishLogKey(log, Renamed(ConformanceLogKeys.Declaration, OperatorClassKid));
+        PublishDeclarationKey(log, ConformanceLogKeys.Declaration);
+        AddHonouredDeclaration(log, new HonouredDeclaration(ConformanceLogKeys.Declaration, [k0.Kid], FromIndex: 1, Prev: 1), root, "operator-key-kid-repeated-by-a-log-key");
+        return new HCase("operator-key-kid-repeated-by-a-log-key",
+            "A log.operator-key at 2 lists a kid and a key of its own; at 3 a log.key entry lists the same kid over the declaration key's public key. The operator key's class is fixed (R6.66), so the log key holds no position and publishes the declaration key's bytes as no log key; the declaration key is published at 4 and the declaration at 5 is honoured.",
+            log, Agent_(rows: [HRow.Honoured(5, KeyCompromised)], keys: [(k0.Kid, "compromised")], bound: [k0.Kid]));
+    }
+
+    /// <summary>R6.66: both the log key and the declaration key state the operator key's bytes, so neither holds a position, and the declaration names no declaration key.</summary>
+    private static HCase HOperatorKeyBytesListedByALogKeyThenTheDeclarationKey(string root, Key k0)
+    {
+        var log = EnrolledAndBound(k0);
+        log.PublishOaKey(OaOperatorKeyType, OaOperatorKeysAggregate, Renamed(ConformanceLogKeys.Declaration, OperatorClassKid));
+        PublishLogKey(log, Renamed(ConformanceLogKeys.Declaration, "conformance-operator-class-log-key"));
+        PublishDeclarationKey(log, ConformanceLogKeys.Declaration);
+        AddHonouredDeclaration(log, new HonouredDeclaration(ConformanceLogKeys.Declaration, [k0.Kid], FromIndex: 1, Prev: 1), root, "operator-key-bytes-listed-by-a-log-key-then-the-declaration-key");
+        return new HCase("operator-key-bytes-listed-by-a-log-key-then-the-declaration-key",
+            "A log.operator-key at 2 states the declaration key's public key; a log.key at 3 states it under another kid and a log.declaration-key at 4 under its own. The operator key's class is fixed (R6.66): neither later entry holds a position, so the declaration at 5 names no published declaration key.",
+            log, Agent_(rows: [HRow.Skipped(5, KeyCompromised, "declaration-key-unpublished")], keys: [(k0.Kid, "active")], bound: [k0.Kid]));
+    }
+
+    /// <summary>The control of the three operator-class cases: the declaration key first, then an operator key with its bytes. The operator entry is the one that holds no position (R6.66), and the declaration is honoured.</summary>
+    private static HCase HDeclarationKeyThenOperatorKeyWithItsBytes(string root, Key k0)
+    {
+        var log = EnrolledAndBound(k0);
+        PublishDeclarationKey(log, ConformanceLogKeys.Declaration);
+        log.PublishOaKey(OaOperatorKeyType, OaOperatorKeysAggregate, Renamed(ConformanceLogKeys.Declaration, OperatorClassKid));
+        AddHonouredDeclaration(log, new HonouredDeclaration(ConformanceLogKeys.Declaration, [k0.Kid], FromIndex: 1, Prev: 1), root, "declaration-key-then-operator-key-with-its-bytes");
+        return new HCase("declaration-key-then-operator-key-with-its-bytes",
+            "The declaration key is published at 2; a log.operator-key at 3 states its public key under another kid. The operator entry holds no position (R6.66: the key was first published as a declaration key), the declaration key stays, and the declaration at 4 is honoured.",
+            log, Agent_(rows: [HRow.Honoured(4, KeyCompromised)], keys: [(k0.Kid, "compromised")], bound: [k0.Kid]));
     }
 
     private static HCase HDeclarationKeyNeverPublished(string root, Key k0)

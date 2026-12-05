@@ -3807,7 +3807,8 @@ public static class ForumEndpoints
             or KeyActErrors.OperatorKeyIsDeclarationKeyType
             or KeyActErrors.OperatorKeyAlreadyPublishedType
             or KeyActErrors.OperatorKeyNotPublishedType
-            or KeyActErrors.LogKeyIsOperatorKeyType => StatusCodes.Status409Conflict,
+            or KeyActErrors.LogKeyIsOperatorKeyType
+            or KeyActErrors.LogKeyIsDeclarationKeyType => StatusCodes.Status409Conflict,
 
         KeyActErrors.RotationBudgetExhaustedType => StatusCodes.Status429TooManyRequests,
         LogBoundKeys.LogUnreadableType or StoreFaults.StoreUnavailableType => StatusCodes.Status503ServiceUnavailable,

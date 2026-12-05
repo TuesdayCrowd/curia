@@ -56,4 +56,103 @@ public sealed class PublishedKeysTests
             "log keys [log-1]; declaration keys [declaration-1]",
             $"log keys [{string.Join(", ", published.LogKeys.Select(k => k.Kid))}]; declaration keys [{string.Join(", ", published.DeclarationKeys.Select(k => k.Kid))}]");
     }
+
+    private static AppendedEvent KeyEntry(long index, string type, string kid, JsonValue.Object jwk)
+    {
+        var aggregate = type == LogEntries.KeyType ? LogEntries.KeysAggregate
+            : type == LogEntries.DeclarationKeyType ? LogEntries.DeclarationKeysAggregate
+            : LogEntries.OperatorKeysAggregate;
+        var payload = new JsonValue.Object([new("kid", new JsonValue.String(kid)), new("jwk", jwk), new("valid_from", new JsonValue.String("2026-09-01T00:00:00Z"))]);
+        return LogEvents.At(index, aggregate, KeyActHarness.Start, $"key-entry-{index}", type, "operator:ops", payload);
+    }
+
+    private static string Lists(PublishedKeys p) =>
+        $"log [{string.Join(",", p.LogKeys.Select(k => $"{k.LogIndex}:{k.Kid}"))}]; declaration [{string.Join(",", p.DeclarationKeys.Select(k => $"{k.LogIndex}:{k.Kid}"))}]; operator [{string.Join(",", p.OperatorKeys.Select(k => $"{k.LogIndex}:{k.Kid}"))}]";
+
+    /// <summary>KC1 (R6.75): a <c>log.key</c> that states a declaration key's public key under another kid holds no position.</summary>
+    [Fact]
+    public void KC1_ALogKeyRepeatingADeclarationKeysBytesHoldsNoPosition()
+    {
+        var d = FreshKey.Jwk("decl-1");
+        var log = new[]
+        {
+            KeyEntry(0, LogEntries.DeclarationKeyType, "decl-1", d),
+            KeyEntry(1, LogEntries.KeyType, "republished", FreshKey.Under(d, "republished")),
+        };
+
+        WholeText.Same("log []; declaration [0:decl-1]; operator []", Lists(PublishedKeys.OfLog(log)));
+    }
+
+    /// <summary>KC2 (R6.75): a <c>log.key</c> that carries a declaration key's kid, whatever bytes, holds no position.</summary>
+    [Fact]
+    public void KC2_ALogKeyRepeatingADeclarationKeysKidHoldsNoPosition()
+    {
+        var log = new[]
+        {
+            KeyEntry(0, LogEntries.DeclarationKeyType, "decl-1", FreshKey.Jwk("decl-1")),
+            KeyEntry(1, LogEntries.KeyType, "decl-1", FreshKey.Jwk("decl-1")),
+        };
+
+        WholeText.Same("log []; declaration [0:decl-1]; operator []", Lists(PublishedKeys.OfLog(log)));
+    }
+
+    /// <summary>KC3 (R6.75): a log key that is neither the declaration key's kid nor its bytes holds a position; the rule touches the one key.</summary>
+    [Fact]
+    public void KC3_ADistinctLogKeyHoldsAPosition()
+    {
+        var log = new[]
+        {
+            KeyEntry(0, LogEntries.DeclarationKeyType, "decl-1", FreshKey.Jwk("decl-1")),
+            KeyEntry(1, LogEntries.KeyType, "log-1", FreshKey.Jwk("log-1")),
+        };
+
+        WholeText.Same("log [1:log-1]; declaration [0:decl-1]; operator []", Lists(PublishedKeys.OfLog(log)));
+    }
+
+    /// <summary>KC4 (R6.75, non-property (c)): the other order is unchanged. A declaration key published after a log key stays listed beside it (vector 29's relation, which R6.62's check then refuses).</summary>
+    [Fact]
+    public void KC4_ADeclarationKeyPublishedAfterALogKeyIsStillListed()
+    {
+        var k = FreshKey.Jwk("shared");
+        var log = new[]
+        {
+            KeyEntry(0, LogEntries.KeyType, "shared", k),
+            KeyEntry(1, LogEntries.DeclarationKeyType, "decl-republished", FreshKey.Under(k, "decl-republished")),
+        };
+
+        WholeText.Same("log [0:shared]; declaration [1:decl-republished]; operator []", Lists(PublishedKeys.OfLog(log)));
+    }
+
+    /// <summary>KC5 (R6.75): a positionless log key publishes no key, so it blocks no later entry: an operator key under the positionless entry's kid, with other bytes, holds its position.</summary>
+    [Fact]
+    public void KC5_APositionlessLogKeyDoesNotBlockALaterOperatorKey()
+    {
+        var d = FreshKey.Jwk("decl-1");
+        var log = new[]
+        {
+            KeyEntry(0, LogEntries.DeclarationKeyType, "decl-1", d),
+            KeyEntry(1, LogEntries.KeyType, "republished", FreshKey.Under(d, "republished")),
+            KeyEntry(2, LogEntries.OperatorKeyType, "republished", FreshKey.Jwk("republished")),
+        };
+
+        WholeText.Same("log []; declaration [0:decl-1]; operator [2:republished]", Lists(PublishedKeys.OfLog(log)));
+    }
+
+    /// <summary>KA (accessor): the entries that hold no position by a class standing are listed with the standing's name; a repeated kid is not one of them (Amendment 1, ruling 4).</summary>
+    [Fact]
+    public void KA0_TheAccessorNamesTheEntriesPositionlessByAClassStanding()
+    {
+        var d = FreshKey.Jwk("decl-1");
+        var log = new[]
+        {
+            KeyEntry(0, LogEntries.DeclarationKeyType, "decl-1", d),
+            KeyEntry(1, LogEntries.KeyType, "republished", FreshKey.Under(d, "republished")),
+            KeyEntry(2, LogEntries.KeyType, "log-1", FreshKey.Jwk("log-1")),
+            KeyEntry(3, LogEntries.KeyType, "log-1", FreshKey.Jwk("log-1")),
+        };
+
+        WholeText.Same(
+            "1 log.key republished declaration-key-class",
+            string.Join("; ", PublishedKeys.PositionlessByClass(log).Select(e => $"{e.LogIndex} {e.Type} {e.Kid} {e.Standing}")));
+    }
 }

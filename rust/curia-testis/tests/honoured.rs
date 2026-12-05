@@ -122,8 +122,8 @@ fn r6_64_every_honoured_case_reaches_its_rows_keys_and_bound() {
     let corpus = Corpus::load(&conformance_dir()).expect("the corpus loads");
     assert_eq!(
         corpus.honoured.len(),
-        66,
-        "conformance/honoured/ holds 66 cases"
+        73,
+        "conformance/honoured/ holds 73 cases"
     );
 
     let mut failures = Vec::new();
@@ -171,6 +171,57 @@ fn r6_64_every_skipped_predicate_is_one_of_the_twelve_names() {
             }
         }
     }
+}
+
+/// Errata G97 (R6.75, R6.66, R6.64 (rev.)): a key's class is the class the log first published it under, read by this reader's own `Published::read`.
+/// The three vectors on R6.75, the three on R6.66's operator class and the control are decided as their construction says (the fixed point of the
+/// named cases, so a reader that stops applying either standing fails here by name and not only in the family's sweep), and the one order R6.75 leaves
+/// alone, the log key first, still skips `declaration-key-is-log-key`.
+#[test]
+fn r6_75_a_key_class_is_fixed_at_its_first_publication() {
+    let corpus = Corpus::load(&conformance_dir()).expect("the corpus loads");
+    let verdict_at_declaration = |case: &str| -> String {
+        let vector = corpus
+            .honoured
+            .iter()
+            .find(|v| v.case == case)
+            .unwrap_or_else(|| panic!("{case} is in the family"));
+        let rows = honoured(&read_entries(&vector.dir), &vector.agent).rows;
+        let row = rows
+            .iter()
+            .find(|r| r.event_type == "agent.key-compromised")
+            .unwrap_or_else(|| panic!("{case}: a declaration row"));
+        match row.verdict {
+            Verdict::Honoured => "honoured".to_string(),
+            Verdict::Skipped(p) => format!("skipped {p}"),
+        }
+    };
+    let got: Vec<String> = [
+        "log-key-republishing-the-declaration-key-holds-no-position",
+        "log-key-with-the-declaration-keys-kid-holds-no-position",
+        "log-key-with-the-declaration-keys-bytes-under-another-kid-holds-no-position",
+        "declaration-key-is-also-a-log-key",
+        "operator-key-then-declaration-key-with-its-bytes",
+        "operator-key-kid-repeated-by-a-log-key",
+        "operator-key-bytes-listed-by-a-log-key-then-the-declaration-key",
+        "declaration-key-then-operator-key-with-its-bytes",
+    ]
+    .iter()
+    .map(|c| format!("{c}: {}", verdict_at_declaration(c)))
+    .collect();
+    assert_eq!(
+        got,
+        [
+            "log-key-republishing-the-declaration-key-holds-no-position: honoured",
+            "log-key-with-the-declaration-keys-kid-holds-no-position: honoured",
+            "log-key-with-the-declaration-keys-bytes-under-another-kid-holds-no-position: honoured",
+            "declaration-key-is-also-a-log-key: skipped declaration-key-is-log-key",
+            "operator-key-then-declaration-key-with-its-bytes: skipped declaration-key-unpublished",
+            "operator-key-kid-repeated-by-a-log-key: honoured",
+            "operator-key-bytes-listed-by-a-log-key-then-the-declaration-key: skipped declaration-key-unpublished",
+            "declaration-key-then-operator-key-with-its-bytes: honoured",
+        ]
+    );
 }
 
 /// The reader vectors' log: the entries on disk, and the log keys and declaration keys their `log-jwks.json` publishes,

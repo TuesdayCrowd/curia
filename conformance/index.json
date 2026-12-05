@@ -80,7 +80,7 @@
       "profiles": [
         "honoured-log"
       ],
-      "count": 66
+      "count": 73
     },
     {
       "name": "operator-acts",
@@ -89,7 +89,7 @@
       "profiles": [
         "operator-acts-log"
       ],
-      "count": 76
+      "count": 77
     },
     {
       "name": "lifecycle",

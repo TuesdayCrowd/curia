@@ -93,6 +93,9 @@ public sealed class PublishedKeys
 
         /// <summary>(c) A log key or declaration key entry whose key an earlier operator key already is, by <c>kid</c> or public key: the operator key's class is fixed.</summary>
         OperatorKeyClass,
+
+        /// <summary>(d) A log key entry whose key an earlier declaration key that holds a position already is, by <c>kid</c> or public key: the declaration key's class is fixed (R6.75).</summary>
+        DeclarationKeyClass,
     }
 
     /// <summary>One entry of a key class that reads as a key, with the decision about it.</summary>
@@ -103,7 +106,8 @@ public sealed class PublishedKeys
     /// when its payload is an object whose <c>kid</c> is a string and whose <c>jwk</c> is a key in R6.62's closed form carrying that same <c>kid</c>; one that does not holds no position and is not
     /// returned. Entries are taken in log order, and one that reads holds a position in its class's list unless (a) an earlier entry of its class that reads as a key lists the same <c>kid</c>; (b) it is
     /// an operator entry and an earlier log key or declaration key that holds a position has the same <c>kid</c> or public key; or (c) it is a log key or declaration key entry and an earlier operator key that
-    /// holds a position has the same <c>kid</c> or public key. The relation between a log key and a declaration key is not changed (PR N's vector 29; register item 296).
+    /// holds a position has the same <c>kid</c> or public key; or (d) it is a log key entry and an earlier declaration key that holds a position has the same <c>kid</c> or public key (R6.75, errata G97: a key's class is
+    /// fixed at its first publication). The checks run in that order. The other direction is not changed: a declaration key published after a log key stays listed beside it (PR N's vector 29), and R6.62's check refuses it.
     /// </summary>
     internal static ImmutableArray<Decided> Decide(IReadOnlyList<AppendedEvent> log)
     {
@@ -129,6 +133,7 @@ public sealed class PublishedKeys
             [LogEntries.OperatorKeyType] = new(StringComparer.Ordinal),
         };
         var heldLogOrDeclaration = new List<(string Kid, ClosedJwk Key)>();
+        var heldDeclaration = new List<(string Kid, ClosedJwk Key)>();
         var heldOperator = new List<(string Kid, ClosedJwk Key)>();
 
         for (var i = 0; i < rows.Count; i++)
@@ -143,15 +148,33 @@ public sealed class PublishedKeys
             var standing = !kids.Add(entry.Kid) ? Standing.RepeatsAKid
                 : type == LogEntries.OperatorKeyType
                     ? (heldLogOrDeclaration.Any(Same) ? Standing.FirstPublishedElsewhere : Standing.Holds)
-                    : (heldOperator.Any(Same) ? Standing.OperatorKeyClass : Standing.Holds);
+                    : heldOperator.Any(Same) ? Standing.OperatorKeyClass
+                    : type == LogEntries.KeyType && heldDeclaration.Any(Same) ? Standing.DeclarationKeyClass
+                    : Standing.Holds;
             if (standing == Standing.Holds)
+            {
                 (type == LogEntries.OperatorKeyType ? heldOperator : heldLogOrDeclaration).Add((entry.Kid, key));
+                if (type == LogEntries.DeclarationKeyType)
+                    heldDeclaration.Add((entry.Kid, key));
+            }
 
             decided.Add(new Decided(rows[i].LogIndex, type, entry.Kid, entry.Jwk, entry.ValidFrom, standing));
         }
 
         return decided.ToImmutable();
     }
+
+    /// <summary>The entries of <paramref name="log"/> that hold no position by a class standing, in log order (see <see cref="PositionlessKey"/>).</summary>
+    public static ImmutableArray<PositionlessKey> PositionlessByClass(IReadOnlyList<AppendedEvent> log) =>
+        [.. Decide(log).Where(d => d.Standing is Standing.OperatorKeyClass or Standing.FirstPublishedElsewhere or Standing.DeclarationKeyClass)
+            .Select(d => new PositionlessKey(d.Index, d.Class, d.Kid, d.Standing switch
+            {
+                Standing.OperatorKeyClass => "operator-key-class",
+                Standing.FirstPublishedElsewhere => "first-published-elsewhere",
+                Standing.DeclarationKeyClass => "declaration-key-class",
+                Standing.Holds or Standing.RepeatsAKid => throw new InvalidOperationException("filtered above"),
+                _ => throw new InvalidOperationException("a standing this accessor does not name"),
+            }))];
 
     /// <summary>The published keys in <paramref name="log"/>, in order, by log index (R6.64): what <see cref="Decide"/> says holds a position, each in its class's list.</summary>
     public static PublishedKeys OfLog(IReadOnlyList<AppendedEvent> log) => From(Decide(log));
@@ -206,3 +229,9 @@ public sealed class PublishedKeys
         return null;
     }
 }
+
+/// <summary>
+/// A key entry that holds no position because the key's class was fixed by an earlier publication (R6.66, R6.75): its log index, entry type, <c>kid</c> and the standing's name (<c>operator-key-class</c>,
+/// <c>first-published-elsewhere</c> or <c>declaration-key-class</c>). A kid listed twice in one class holds no position either and is not one of these. For the operator's audit; names no key material beyond the kid.
+/// </summary>
+public sealed record PositionlessKey(long LogIndex, string Type, string Kid, string Standing);

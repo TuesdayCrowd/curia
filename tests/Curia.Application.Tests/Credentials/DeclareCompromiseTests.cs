@@ -356,9 +356,12 @@ public sealed class DeclareCompromiseTests
         Assert.Equal($"curia/keys/before-binding field=from_index; {before}", $"{Describe(declared)}; {await LogSizeAsync(harness)}");
     }
 
-    /// <summary>LRV42 (b): the signing key's public key is also a <c>log.key</c> under another kid. The fold compares by kid or by public key; so does the writer. Nothing appended.</summary>
+    /// <summary>
+    /// LRV42 (b), rewritten by errata G97 (R6.75, KC6b): the signing key's public key is also a <c>log.key</c> under another kid, published after the declaration key. That entry holds no position (a key's class is
+    /// fixed at its first publication), so the verb signs and appends. It asserted the refusal before R6.75; the refusal that remains is <see cref="LRV42_Cb_ADeclarationKeyThatWasALogKeyUnderAnotherKidFirstIsStillRefused"/>.
+    /// </summary>
     [Fact]
-    public async Task LRV42_B_ADeclarationKeyThatIsALogKeyUnderAnotherKidIsRefused()
+    public async Task LRV42_B_ADeclarationKeyRepublishedAsALogKeyUnderAnotherKidIsStillDeclared()
     {
         var (harness, _, signer) = await ChainAsync(1);
         using var _ = signer;
@@ -367,7 +370,103 @@ public sealed class DeclareCompromiseTests
 
         var declared = await DeclareAsync(harness, signer, "alice-1", fromIndex: 1);
 
+        Assert.Equal($"ok; {before + 1}", $"{Describe(declared)}; {await LogSizeAsync(harness)}");
+    }
+
+    /// <summary>LRV42 (b) control (KC6b, R6.75): the log key under another kid was published before the declaration key, so the log first published the key as a log key and the verb refuses. Nothing appended.</summary>
+    [Fact]
+    public async Task LRV42_Cb_ADeclarationKeyThatWasALogKeyUnderAnotherKidFirstIsStillRefused()
+    {
+        var harness = new KeyActHarness();
+        await harness.EnrollAsync(Alice, TestIdentity.New("alice-1")).ConfigureAwait(true);
+        using var signer = new InMemoryLifecycleStatementSigner();
+        await PlantKeyAsync(harness, LogEntries.KeyType, LogEntries.KeysAggregate, "another-log-kid", JwkUnder(signer, "another-log-kid")).ConfigureAwait(true);
+        await PublishAsync(harness, signer).ConfigureAwait(true);
+        var before = await LogSizeAsync(harness);
+
+        var declared = await DeclareAsync(harness, signer, "alice-1", fromIndex: 1);
+
         Assert.Equal($"curia/keys/declaration-key-is-log-key the key's kid is published as a log key; {before}", $"{Describe(declared)}; {await LogSizeAsync(harness)}");
+    }
+
+    /// <summary>KC7 (R6.75, unchanged relation): a declaration key whose own kid and bytes were published as a log key first is still refused, and nothing is appended.</summary>
+    [Fact]
+    public async Task KC7_ADeclarationKeyThatWasALogKeyFirstIsStillRefused()
+    {
+        var harness = new KeyActHarness();
+        await harness.EnrollAsync(Alice, TestIdentity.New("alice-1")).ConfigureAwait(true);
+        using var signer = new InMemoryLifecycleStatementSigner();
+        await PlantKeyAsync(harness, LogEntries.KeyType, LogEntries.KeysAggregate, signer.Kid, signer.PublicJwk()).ConfigureAwait(true);
+        await PublishAsync(harness, signer).ConfigureAwait(true);
+        var before = await LogSizeAsync(harness);
+
+        var declared = await DeclareAsync(harness, signer, "alice-1", fromIndex: 1);
+
+        Assert.Equal($"curia/keys/declaration-key-is-log-key the key's kid is published as a log key; {before}", $"{Describe(declared)}; {await LogSizeAsync(harness)}");
+    }
+
+    /// <summary>The three ways a log key can republish a declaration key (R6.75): its kid and bytes, its bytes under another kid, its kid over other bytes.</summary>
+    private static (string Kid, JsonValue.Object Jwk) Republication(InMemoryLifecycleStatementSigner signer, string variant) => variant switch
+    {
+        "same-kid-same-bytes" => (signer.Kid, JwkUnder(signer, signer.Kid)),
+        "bytes-under-another-kid" => ("republished-kid", JwkUnder(signer, "republished-kid")),
+        _ => (signer.Kid, FreshKey.Jwk(signer.Kid)),
+    };
+
+    /// <summary>
+    /// KC6 (R6.75): after one <c>log.key</c> row states the declaration key's public half (the credential holder's one <c>INSERT</c>), in each of the three variants, the verb signs and appends. Red before R6.75:
+    /// <c>declaration-key-is-log-key</c> every time (Task 0, step 1), and the log unchanged.
+    /// </summary>
+    [Theory]
+    [InlineData("same-kid-same-bytes")]
+    [InlineData("bytes-under-another-kid")]
+    [InlineData("same-kid-other-bytes")]
+    public async Task KC6_TheVerbDeclaresAfterAKeyRepublishesTheDeclarationKey(string variant)
+    {
+        var (harness, _, signer) = await ChainAsync(1);
+        using var _ = signer;
+        var (kid, jwk) = Republication(signer, variant);
+        await PlantKeyAsync(harness, LogEntries.KeyType, LogEntries.KeysAggregate, kid, jwk).ConfigureAwait(true);
+        var before = await LogSizeAsync(harness);
+
+        var declared = await DeclareAsync(harness, signer, "alice-1", fromIndex: 1);
+
+        Assert.Equal($"ok; {before + 1}", $"{Describe(declared)}; {await LogSizeAsync(harness)}");
+    }
+
+    /// <summary>
+    /// KC8 (R6.75, Amendment 1 ruling 5): a declaration the real verb made on a twin log without the republication, replayed onto the log that holds it after the republication, is honoured by the fold: no row
+    /// is skipped and the key is compromised. Built as a verb on a twin so the test signs nothing itself. Red before R6.75: skipped <c>declaration-key-is-log-key</c>, the key still active.
+    /// </summary>
+    [Theory]
+    [InlineData("same-kid-same-bytes")]
+    [InlineData("bytes-under-another-kid")]
+    [InlineData("same-kid-other-bytes")]
+    public async Task KC8_ADeclarationAfterTheRepublicationIsHonoured(string variant)
+    {
+        var (twin, _, signer) = await ChainAsync(1);
+        using var _ = signer;
+        var (kid, jwk) = Republication(signer, variant);
+        Require(await DeclareAsync(twin, signer, "alice-1", fromIndex: 1).ConfigureAwait(true));
+        var twinLog = Require(await twin.Events.ReadAllAsync(Ct).ConfigureAwait(true));
+        var declaration = twinLog[^1];
+
+        var target = new KeyActHarness();
+        async Task ReplayAsync(AppendedEvent row) => Require(await target.Events.AppendAsync(
+            row.AggregateId,
+            Require(AggregateVersion.From(Require(await target.Events.ReadByAggregateAsync(row.AggregateId, Ct).ConfigureAwait(true)).Count)),
+            [row.Event],
+            Ct).ConfigureAwait(true));
+        foreach (var row in twinLog.Take(twinLog.Count - 1))
+            await ReplayAsync(row).ConfigureAwait(true);
+        await PlantKeyAsync(target, LogEntries.KeyType, LogEntries.KeysAggregate, kid, jwk).ConfigureAwait(true);
+        await ReplayAsync(declaration).ConfigureAwait(true);
+
+        var life = new LifecycleVerifier(target.Verifiers).OfLog(Require(await target.Events.ReadAllAsync(Ct).ConfigureAwait(true))).For(Typed.Agent(Alice));
+
+        Assert.Equal(
+            "skipped []; alice-1 Compromised",
+            $"skipped [{string.Join(",", life.Skipped.Select(r => $"{r.LogIndex}:{r.Predicate}"))}]; alice-1 {life.Honoured.StatusNow("alice-1")}");
     }
 
     /// <summary>LRV42 (c): two <c>log.declaration-key</c> entries are in the log and the signer is the second. R6.62 lets only the first declare: refused <c>declaration-key-not-first</c>, nothing appended.</summary>

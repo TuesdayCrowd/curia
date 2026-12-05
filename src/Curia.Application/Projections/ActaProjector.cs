@@ -327,12 +327,13 @@ public sealed class ActaLog : IActaView
         // R6.66, ruling 40: one function decides which key entries hold a position (the verifier's), and an entry of an operator key's class is no log key and no declaration key.
         var decided = PublishedKeys.Decide(log);
         var ofOperatorClass = decided.Where(d => d.Standing == PublishedKeys.Standing.OperatorKeyClass).Select(d => d.Index).ToHashSet();
+        var ofDeclarationClass = decided.Where(d => d.Standing == PublishedKeys.Standing.DeclarationKeyClass).Select(d => d.Index).ToHashSet();
 
         return Result<ActaLog>.Ok(new ActaLog(
             log,
             leaves.ToImmutable(),
             heads.ToImmutable(),
-            [.. keys.Where(k => !ofOperatorClass.Contains(k.LogIndex))],
+            [.. keys.Where(k => !ofOperatorClass.Contains(k.LogIndex) && !ofDeclarationClass.Contains(k.LogIndex))],
             [.. declarationKeys.Where(k => !ofOperatorClass.Contains(k.LogIndex))],
             PublishedKeys.From(decided).OperatorKeys,
             index.ToImmutable(),
