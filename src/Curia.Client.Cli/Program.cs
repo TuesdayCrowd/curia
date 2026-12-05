@@ -399,7 +399,7 @@ internal static class Program
 
         var check = await BoardCheck.CheckAsync(client, board, ct).ConfigureAwait(false);
         if (check.Outcome is BoardCheckOutcome.Unreadable)
-            return Output.Fail($"{new OwnText(BoardListWording.Unreadable(board, check.Fault!).TrimEnd('\n'))}", ExitCode.ForumFault);
+            return Output.Fail($"{new OwnText(BoardListWording.Unreadable(board, check.Fault!, forum).TrimEnd('\n'))}", ExitCode.ForumFault);
 
         if (check.Outcome is BoardCheckOutcome.NotOnList && !flagGiven)
         {

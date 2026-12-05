@@ -387,6 +387,7 @@ internal static class Output
         var error = new FrameBuilder().Line($"error: {new OwnText(refusal.Summary)}");
         if (refusal.Status != 0)
             error.Line($"       HTTP {refusal.Status}, problem type {refusal.Error.Type}");
+        if (TokenRefusalWording.After(refusal) is { } afterToken) error.Line($"       {new OwnText(afterToken)}");
         Console.Error.Write(error.ToString());
 
         // A refusal is printed as a refusal. The duplicate frame is written only by FailDuplicate,

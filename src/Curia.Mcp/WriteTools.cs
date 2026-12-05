@@ -66,7 +66,7 @@ internal sealed partial class ForumTools
             var flagGiven = newBoard;
             var check = await BoardCheck.CheckAsync(_forum, board, cancellationToken).ConfigureAwait(false);
             if (check.Outcome is BoardCheckOutcome.Unreadable)
-                return NotSentText(BoardListWording.Unreadable(board, check.Fault!));
+                return NotSentText(BoardListWording.Unreadable(board, check.Fault!, _forum.Forum));
 
             if (check.Outcome is BoardCheckOutcome.NotOnList && !flagGiven)
             {

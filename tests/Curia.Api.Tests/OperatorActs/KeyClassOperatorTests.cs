@@ -54,12 +54,12 @@ public sealed class KeyClassOperatorTests
         await api.InsertRowAsync("log.key", "log:keys", node.ToJsonString(), "operator:ops", forum.Now, Ct);
     }
 
-    /// <summary>The span of errata G97's <c>R6.75 words</c> after the italic label that begins with <paramref name="label"/>, read at test time (the words are typed in no probe).</summary>
+    /// <summary>The span of errata G102's <c>R6.75 words (rev.)</c> (which replaced G97's <c>R6.75 words</c>: the note and the help's sentence) after the italic label that begins with <paramref name="label"/>, read at test time (the words are typed in no probe).</summary>
     private static string ErrataSpan(string label)
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
         while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "curia-whitepaper-ERRATA-AND-ADDENDUM.md"))) dir = dir.Parent;
-        var paragraph = File.ReadAllLines(Path.Combine(dir!.FullName, "curia-whitepaper-ERRATA-AND-ADDENDUM.md")).Single(l => l.StartsWith("**R6.75 words.**", StringComparison.Ordinal));
+        var paragraph = File.ReadAllLines(Path.Combine(dir!.FullName, "curia-whitepaper-ERRATA-AND-ADDENDUM.md")).Single(l => l.StartsWith("**R6.75 words (rev.).**", StringComparison.Ordinal));
         var at = paragraph.IndexOf("*" + label, StringComparison.Ordinal);
         Assert.True(at >= 0, "label " + label);
         var open = paragraph.IndexOf('`', paragraph.IndexOf(":*", at, StringComparison.Ordinal));
@@ -88,6 +88,30 @@ public sealed class KeyClassOperatorTests
         WholeText.Same(
             "note printed: yes; help has the sentence: yes",
             $"note printed: {(audit.Out.Split('\n').Any(l => string.Equals(l.TrimEnd('\r'), note, StringComparison.Ordinal)) ? "yes" : "no")}; help has the sentence: {(Squash(help.Out + help.Err).Contains(Squash(sentence), StringComparison.Ordinal) ? "yes" : "no")}");
+    }
+
+    /// <summary>
+    /// KPG16 (errata G102, R6.75 words (rev.)): the note and the help's sentence say the entry was written directly or by two verbs run at the same time with the same key, and no longer say the Forum's tools never write one
+    /// (false for <c>sign-head</c> and <c>publish-declaration-key</c> run at once with one key: 8 of 8 trials). The clause is read from the errata and asserted present in the audit's output and in the help, and the old clause absent from both.
+    /// </summary>
+    [Fact]
+    public async Task R6_75_KPG16_TheNoteAndTheHelpNameTheTwoVerbsRunAtOnce()
+    {
+        var (forum, api, _) = await WithDeclarationKeyAsync();
+        await using var _f = forum;
+        await RepublishAsync(forum, api);
+
+        var audit = await api.OperatorAsync(Ct, "lifecycle-audit");
+        var help = await api.OperatorAsync(Ct, "lifecycle-audit", "--help");
+        var clause = "or by two verbs run at the same time with the same key";
+        var note = ErrataSpan("The audit's note");
+        var helpText = Squash(help.Out + help.Err);
+
+        WholeText.Same(
+            "errata: note and help carry the clause; audit: the note byte for byte, the clause, not the old words, no claim that no verb writes one; help: the clause, not the old words",
+            $"errata: {(note.Contains(clause, StringComparison.Ordinal) && Squash(ErrataSpan("The `lifecycle-audit` help's sentence")).Contains(clause, StringComparison.Ordinal) ? "note and help carry the clause" : "the clause is missing")}; "
+            + $"audit: {(audit.Out.Split('\n').Any(l => string.Equals(l.TrimEnd('\r'), note, StringComparison.Ordinal)) ? "the note byte for byte" : "not the note")}, {(audit.Out.Contains(clause, StringComparison.Ordinal) ? "the clause" : "no clause")}, {(audit.Out.Contains("the Forum's tools did not publish", StringComparison.Ordinal) ? "the old words" : "not the old words")}, {(audit.Out.Contains("none of", StringComparison.Ordinal) ? "a claim that no verb writes one" : "no claim that no verb writes one")}; "
+            + $"help: {(helpText.Contains(clause, StringComparison.Ordinal) ? "the clause" : "no clause")}, {(helpText.Contains("the tools never write such an entry", StringComparison.Ordinal) ? "the old words" : "not the old words")}");
     }
 
     /// <summary>KA5 (Amendment 3): the note is printed once after the last <c>positionless</c> line for one, two and three such rows, and not at all when there are none.</summary>

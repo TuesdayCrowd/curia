@@ -196,8 +196,8 @@ public static class OperatorCommands
               "positionless  log_index=<i>  type=<t>  kid=<kid>  standing=<name>", for each key entry
               that holds no position because its key's class was fixed by an earlier publication
               (R6.66, R6.75), and that changes no verdict, the exit or the head signer, and is still to be
-              looked into: the tools never write such an entry, so it was written to the log directly
-              with the database credential, and a line "positionless-note" after the last one says so. Run it before a
+              looked into: no tool writes such an entry when run on its own, so it was written to the log directly
+              with the database credential or by two verbs run at the same time with the same key, and a line "positionless-note" after the last one says so. Run it before a
               plain sign-head covers a row, and after a restore. It cannot see a row planted at a
               position the application role's grant refuses (R11.6 (add.)): that is the start-up
               check's. It also holds events.signal_target (R11.6 (add.)) to each vote's and
@@ -461,6 +461,13 @@ public static class OperatorCommands
         {
             await stdout.WriteLineAsync(Usage).ConfigureAwait(false);
             return args.Count == 0 ? ExitCode.Usage : ExitCode.Ok;
+        }
+
+        // R12.11 (add.): a verb's own --help or -h, given as its first argument, is that verb's paragraph of the overview and exit 0; every other argument is the verb's own to refuse.
+        if (args.Count >= 2 && (args[1] is "--help" or "-h") && VerbParagraph(args[0]) is { } paragraph)
+        {
+            await stdout.WriteLineAsync(paragraph).ConfigureAwait(false);
+            return ExitCode.Ok;
         }
 
         if (args[0] == "sign-head")
@@ -842,11 +849,11 @@ public static class OperatorCommands
         return ExitCode.HeadWithheld;
     }
 
-    /// <summary>Errata G97, R6.75 words: the one line after the last <c>positionless</c> line, which says the entry was written outside the tools. A probe reads the span from the errata and compares it with this.</summary>
+    /// <summary>Errata G97, R6.75 words, as errata G102's R6.75 words (rev.) amends it: the one line after the last <c>positionless</c> line, which says the entry was written outside the tools. A probe reads the span from the errata and compares it with this.</summary>
     private const string PositionlessNote =
         "positionless-note  no key was published by these rows: the log lists no key for them and they change no verdict. " +
-        "A key entry the Forum's tools did not publish was written to the log directly, which needs the Forum's database credential: " +
-        "find out who used it, and check that the operator's own keys are the ones the log lists (curia keys, GET /v1/log/jwks)";
+        "A key entry that no curia-operator verb run on its own publishes was written to the log directly, which needs the Forum's database credential, or by two verbs run at the same time with the same key: " +
+        "find out which, and check that the operator's own keys are the ones the log lists (curia keys, GET /v1/log/jwks)";
 
     /// <summary>How many skipped rows <c>lifecycle-audit</c> lists before it says how many more there are.</summary>
     private const int AuditListed = 100;
@@ -1666,6 +1673,21 @@ public static class OperatorCommands
     private const string DeclarationKeyHeldWithOperatorActsKeyWhy = "the declaration key and the operator-acts key are two powers, and a process that reads both holds both.";
 
     private const string LogKeyHeldWhy = "the log key is the one an unattended process holds, and a declaration key is published and used only where none can read it.";
+
+    /// <summary>
+    /// R12.11 (add.): the overview's paragraph of one verb, as the overview prints it: from the line that begins <c>  curia-operator &lt;verb&gt;</c> to the line before the next verb's, or before the first
+    /// unindented heading, without the blank lines that end it. Null where the overview holds no such verb. One definition, so a verb's help cannot differ from the overview.
+    /// </summary>
+    private static string? VerbParagraph(string verb)
+    {
+        var lines = Usage.Split('\n');
+        var start = Array.FindIndex(lines, l => l.StartsWith("  curia-operator ", StringComparison.Ordinal) && (l.Length == 17 + verb.Length ? l[17..] == verb : l.StartsWith("  curia-operator " + verb + " ", StringComparison.Ordinal)));
+        if (start < 0) return null;
+
+        var end = start + 1;
+        while (end < lines.Length && !lines[end].StartsWith("  curia-operator ", StringComparison.Ordinal) && (lines[end].Length == 0 || lines[end][0] == ' ')) end++;
+        return string.Join('\n', lines[start..end]).TrimEnd();
+    }
 
     private static async Task<int> UsageErrorAsync(TextWriter stderr, string message)
     {
