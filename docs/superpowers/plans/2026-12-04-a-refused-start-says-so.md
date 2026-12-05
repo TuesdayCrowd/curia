@@ -217,3 +217,15 @@ The live run found an origin refused for carrying a path quoted whole (`.../PATH
 - R11.130: "...any user part, query or fragment, and never otherwise" becomes "...any user part, path, query or fragment, and never otherwise".
 - SR3 adds `https://forum.example/PATHSECRET`, `https://forum.example/a/PATHSECRET` and `https://forum.example/` (the sentinel in neither stream, the form named, exit 78), plus one accepting-side row with a clean origin, so the omission cannot pass by omitting everything.
 - FSR11b restores the quote for a path-bearing value: SR3's path rows go red, the clean row stays green. The Development guard quotes only a parsed origin and is unmoved.
+
+## As run
+
+Built 2026-12-04 on branch `a-refused-start-says-so` (PR #<pr>), Amendments 1 and 2 governing; records under `.superpowers/sdd/2026-12-04-a-refused-start-says-so/`, register text held in `impl-plan-start.md`.
+- **Task 0** (38 rows, real Release process, macOS) found three wrong premises: the issuer key, floors and dedupe thresholds were not start refusals; the host logged a hosted service's refusal twice; `db/0011` was worded as `db/0007`.
+- **Amendments:** 1 resolved those three at start, told refusal from fault by type, filtered the host's duplicate and chose exit 78; 2 omits a path-bearing origin from the refusal (the live run's finding).
+- **Deviation:** an `AppDomain.UnhandledException` handler, not a catch in `Main`, because a catch made `WebApplicationFactory` swallow refusals.
+- **Built:** `StartRefusedException`, `Program.cs`, the start checks, the unit's `RestartPreventExitStatus=78`, the runbook, errata G99 (R11.130), CLAUDE.md and README. `curia-mcp` stays 0.13.1.
+- **Probes** SR1 to SR10 red first; without the model directory (CI) rows past the embedder assert the shape only and SR8 and SR10 return early. Falsification FSR1 to FSR12 and FSR11b: 13 of 13 killed.
+- **Whole Api run:** 2,229 of 2,231 (ORG2 moved and fixed; a pty flake that passes alone).
+- **Live run:** 45 PASS; not run: `systemd-analyze`, the wrong-password fault, nginx, Linux. **Cold read:** 3 of 3.
+- **Not run:** `preflight.py`, the Debug Api suite. No `.github/`, `db/`, wire or approval-record change; the guard is not lifted.
