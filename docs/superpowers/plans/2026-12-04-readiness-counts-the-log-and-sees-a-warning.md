@@ -145,3 +145,55 @@ Task 0 may change a ruling: write an **Amendment** at the end of this file (what
 
 Accepted. As in the last three stages, Task 8 writes no `IMPLEMENTATION_PLAN.md`: the register text goes into the held patch `impl-plan-size.md`, applied after `impl-plan-class.md`. Exit 9 for a warning is the architect's ruling under the owner's delegation; any consumer of readiness's exit code found in `deploy/`, the runbooks or `README.md` moves in the same stage, and Task 0 lists them.
 
+
+## Amendment 1 (2026-12-04, from Task 0)
+
+Task 0 ran with no stop rule firing (report: `.superpowers/sdd/2026-12-04-readiness-counts-the-log/task-0-report.md`). It confirmed `tree_size = count - 1` on a quiet log, lagging by every row since the head, and it refuted two premises of the plan. This amendment supersedes Design rulings 1, 2 and 4, Task 2, and the probes, rows and live cases named below. It changes nothing else.
+
+**A1. The rank stands, and exit 9 is probed on a full report, not under `--only`.**
+- Task 0 step 3 measured `--only R12` at a warning count: R12 PASS with `warning:`, `exit 8`. Every unselected check is NOT CHECKED, and R11.110 ranks 8 above 9 (`readiness.py:136-142`).
+- So no `--only` run can exit 9. G98_RDY1, G98_RDY3 and LRC2 as written could not pass.
+- **Ruled:** 8 keeps outranking 9, and `--only` semantics do not change. Option (ii) would rewrite R11.110's 8 clause and the existing 8-asserting tests (`ReadinessScriptTests.cs:153`, `test_deploy_tools.py:83`) to make one probe easier.
+- The `--only` help and the runbook say that a partial run never exits 9, because 8 outranks it.
+- Probes, replacing the plan's:
+  - **G98_RDY1:** under `--only R12` at the errata's `warn + 1`, R12 PASSes with `warning:` and the exit is 8. At `warn`, R12 PASSes without it, and the exit is also 8. This pins that a warning neither lowers nor raises a partial run's code.
+  - **G98_RDY1b (the rank):** a Python unit on `Report.exit_code` with rows built by hand covers four cases. Warning only gives 9. Warning plus NOT CHECKED gives 8. Warning plus FAIL gives 1. No warning gives 0.
+  - **G98_RDY1c (end to end):** an in-process `main([...])` with `check_r1` to `check_r16` except R12 patched to PASS. The runner table calls them through module globals, so patching works. R12 runs real against a real database at `warn + 1`. Expect `result: 16 PASS ... exit 9`, a process-visible 9, and `0` at `warn`.
+  - **G98_RDY3:** the same patched shape for R16's warning.
+- **LRC2** drops its "exit 9" claim at real defaults. It records R12's status and `warning:` under `--only` (exit 8), and records 9 only from the patched full run. A real full green run needs a provisioned instance, which the owner does, so it is said as not run.
+- **LRC3** (the `sh -c '... && echo ok'` wrapper) runs the patched full report, not `--only`. Task 0 step 3 shows "ok" printing at exit 0 today.
+- **Trap 325 is earned:** a `--only` run exits 8 whatever it checks, so an exit rule ranked below 8 cannot be probed through `--only`.
+
+**A2. The verb is dropped, and R12 reads the exact count the Forum already serves.**
+- Task 0 steps 1 and 2 show `GET /v1/log/head` serves `current_tree_size` anonymously and unsigned (`ActaEndpoints.cs:56`). It equalled `count(*) WHERE seq > 0` in every measured state, including 20 rows past the last head and a planted `seq = 0` row. `check_r12` never read it (`readiness.py:432-438`).
+- Step 5 shows the Forum's role counts 13,029 rows in about 2 ms, and `readiness.py --db-admin-url <app-role URL>` already works under that SELECT-only role. So the plan's rationale for the verb, "an admin credential an operator may not hold", is false.
+- Ruling 1's "a route is an anonymous probe" was already true of the head route.
+- **Ruled: `curia-operator log-size` is not built, and R12.23 is not taken.**
+  - It would add a verb, an Infrastructure class, help text, five probes and six rows to read a figure the Forum already serves.
+  - A verb's one real advantage is an independent source. `--db-admin-url` already is one, and the new reason line names which source was read.
+  - The verb stays a register lead under item 421.
+- **Ruling 4, source order, replaced:**
+  1. `--db-admin-url` (psql, independent of the Forum), counting `seq > 0` as before. Task 0 step 2 proved the `COUNT_SQL` fix a real correction, though only the database owner can plant such a row. A configured source that fails is NOT CHECKED and never falls through, as `G86_RDY15` holds.
+  2. Else the head's `current_tree_size`. It must be an integer, not a bool, and at least 0, and it must be at least the head's own `tree_size`; otherwise NOT CHECKED, naming the inconsistency. It is exact, so `certain` is true. The reason reads `(the Forum's own count, from GET /v1/log/head, unsigned)`.
+  3. Else the head's `tree_size`, which understates and certifies only at or below the warning figure. This is today's code and `G86_RDY16`, unchanged. It is reached only by a Forum that does not state `current_tree_size`, since the fake `HeadOf` there omits it. Alpha: no migration.
+  4. A head route that answers no head (a fresh Forum, a problem document) is NOT CHECKED, as today.
+- **R11.110 (rev. 5)'s second sentence is replaced by:** "R12's count SHALL be read from a source that states the size exactly, the database by the operator's connection when one is given and otherwise the size the Forum's head route states, naming which; a configured source that cannot be read SHALL be NOT CHECKED, never a fall back to a weaker one; only when neither exact source is available MAY the signed head's `tree_size` be read, and it certifies only at or below the warning figure. The reason: the signed head's `tree_size` is the log's count minus one and lags by every row since, and certifying a size from it alone would let a log past the warning read as inside it." R12.23 and its text are removed from G98.
+- **Non-property added:** the Forum's `current_tree_size` is the Forum's own word, not a signed one. It is the same system whose cost the ceiling bounds, so only `--db-admin-url` is independent of it. The report says which it read.
+- **Runbook paragraph (`hosted-instance.md:232-235`):** rewrite to give the three sources in order, say the signed head understates (count minus one, lagging) and `current_tree_size` does not, say a partial run never exits 9, and state exit 9. The line "there is no operator verb that counts events" stays true and is kept as stated. `:224`'s "0 only if every check passed" is reworded to the four codes, and `DeploymentDocsTests`' anchors (`## Readiness`, `## Start order`) are kept.
+
+**A3. Small items.** Tighten `ReadinessPostureTests.cs:99` to `Exit == 2`, since a 9 satisfies its first disjunct.
+
+**What the amendment changes elsewhere in the plan**
+- **Task 2 is deleted.** Nothing under `src/` changes, so Infrastructure, `Curia.Operator` and the operator's help are untouched.
+- **Task 1:** G98_LS1 is removed. G98_RDY4 and RDY5 become the head-source probes. RDY4 covers an exact `current_tree_size` at `warn`, `(warn + ceiling) / 2` and above `ceiling`. RDY5 covers `current_tree_size` below `tree_size`, a non-integer, a bool, and a missing member falling to the old band. G98_DPK drops the verb check.
+- **Task 4 rows:**
+  - Rows FRDY47 to FRDY52 are rewritten. FRDY47: the head's `current_tree_size` is ignored. FRDY48: a failed psql falls through to the head. FRDY49: `COUNT_SQL` without `seq > 0`, killed by a psql probe over a planted `seq = 0` row. FRDY50: the consistency check is deleted. FRDY51: `current_tree_size` is read as `certain = False`. FRDY52: a bool is accepted.
+  - FRDY43 to FRDY46 and FRDY53 are unchanged, except that FRDY43 to FRDY45 are killed by G98_RDY1b and G98_RDY1c.
+- **Task 5:** LRC1, LRC5 and LRC7 (the verb) are replaced by the head-source cases. They cover an exact `current_tree_size` against `psql` after appends past the last head, after a planted `seq = 0` row, and on a fresh Forum with no head.
+- **Task 6 cold read:** reader B becomes "You hold no database credential. Where does R12 read the size from, and is it exact?" Reader C is unchanged.
+- **Task 7 gate 3:** the Infrastructure and operator suites drop out.
+- **Numbers:** G98, R11.110 (rev. 5), item 421 and trap 325. R12.23 is not taken.
+
+**Not rechecked by this amendment:** I did not run anything. I read the Task 0 report and `ActaEndpoints.cs:56` only, and did not trace where `current_tree_size` is computed. Task 1 reads it before relying on "exact" and states it in G98.
+
+Files written: none. State-changing commands run: none (reads only).
