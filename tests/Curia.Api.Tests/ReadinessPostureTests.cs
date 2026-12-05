@@ -22,7 +22,7 @@ public sealed partial class ReadinessScriptTests
     /// A log of <paramref name="posts"/> posts by one author, each followed by <paramref name="keyed"/> keyed and <paramref name="unkeyed"/> unkeyed moderation records (on the first posts), and one moderation record on a stream with no root post
     /// (never counted as unkeyed); a ledger cursor at <paramref name="cursor"/> (a seq) or none.
     /// </summary>
-    private async Task<Report> PostureAsync(long? cursor, int keyed, int unkeyed, string? audit, int auditExit = 0, string[]? extra = null, int posts = 4, bool operatorEnvironment = true, bool searchTables = true)
+    private async Task<Report> PostureAsync(long? cursor, int keyed, int unkeyed, string? audit, int auditExit = 0, string[]? extra = null, int posts = 4, bool operatorEnvironment = true, bool searchTables = true, bool full = false)
     {
         forumConnection = forum.ConnectionString;
         var name = $"curia_rdy_p_{Guid.NewGuid():N}"[..28];
@@ -43,11 +43,14 @@ public sealed partial class ReadinessScriptTests
             sql.Append("INSERT INTO events (event_type, aggregate_id, actor_id) VALUES ('moderation.applied', 'rootless', 'operator:t'); ");
             if (cursor is { } c) sql.Append(System.Globalization.CultureInfo.InvariantCulture, $"INSERT INTO agent_posture_cursor VALUES ({c}); ");
             await using (var fill = target.CreateCommand(sql.ToString())) await fill.ExecuteNonQueryAsync(Ct);
-            string[] args = ["--origin", "http://127.0.0.1:1", "--only", "R16", "--db-admin-url", AdminUrl(forumConnection, name), .. extra ?? []];
+            string[] args = full
+                ? ["--origin", "http://127.0.0.1:1", "--db-admin-url", AdminUrl(forumConnection, name), .. extra ?? []]
+                : ["--origin", "http://127.0.0.1:1", "--only", "R16", "--db-admin-url", AdminUrl(forumConnection, name), .. extra ?? []];
             var env = operatorEnvironment ? new Dictionary<string, string> { ["CURIA_EVENTS_POSTGRES"] = "Host=unused" } : new Dictionary<string, string>();
+            var patched = full ? "R16" : null;
             return stub is null
-                ? await ReadinessAsync([.. args, "--operator-cmd", "/nonexistent/curia-operator"], env)
-                : await ReadinessAsync([.. args, "--operator-cmd", stub], env);
+                ? await ReadinessAsync([.. args, "--operator-cmd", "/nonexistent/curia-operator"], env, patched)
+                : await ReadinessAsync([.. args, "--operator-cmd", stub], env, patched);
         }
         finally
         {
@@ -96,7 +99,7 @@ public sealed partial class ReadinessScriptTests
         Assert.True(many.Status("R16") == "PASS" && many.Checks["R16"].Reason.Contains("201 moderation records", StringComparison.Ordinal), $"200 records: R16 was {many.Status("R16")}: {many.Raw}");
 
         var flag = await ReadinessAsync(["--origin", "http://127.0.0.1:1", "--only", "R16", "--moderation-ceiling", "3"]);
-        Assert.True(flag.Exit is not 0 and not 1 and not 8 || flag.Raw.Contains("unrecognized arguments", StringComparison.Ordinal), $"--moderation-ceiling was accepted: exit {flag.Exit}: {flag.Raw}");
+        Assert.True(flag.Exit == 2 && flag.Raw.Contains("unrecognized arguments", StringComparison.Ordinal), $"--moderation-ceiling was accepted: exit {flag.Exit}: {flag.Raw}");
     }
 
     [Fact]
@@ -129,6 +132,16 @@ public sealed partial class ReadinessScriptTests
         Assert.True(
             noOperator.Status("R16") == "NOT CHECKED" && noUrl.Status("R16") == "NOT CHECKED" && unreachable.Status("R16") == "NOT CHECKED" && failedAudit.Status("R16") == "NOT CHECKED" && noEnvironment.Status("R16") == "NOT CHECKED" && noOperator.Exit == 8 && noUrl.Exit == 8 && noEnvironment.Exit == 8,
             $"no operator / no URL / unreachable / a failed audit: R16 was {noOperator.Status("R16")} / {noUrl.Status("R16")} / {unreachable.Status("R16")} / {failedAudit.Status("R16")} (exits {noOperator.Exit}, {noUrl.Exit})");
+    }
+
+    /// <summary>G98_RDY3: R16's warning in a full report (every other check a PASS) exits 9, and the quiet control exits 0; the same warning under <c>--only R16</c> is exit 8 (RDY7 passes it).</summary>
+    [Fact]
+    public async Task G98_RDY3_R16sWarningExitsNineInAFullReport()
+    {
+        var warned = await PostureAsync(LogLast(1, 0), 1, 0, "honoured 0  skipped 0\nmoderated-posts  max 26  agent=\"a\"  WARNING above 25: each decision for this agent checks one signature per moderated post", full: true);
+        var quiet = await PostureAsync(LogLast(1, 0), 1, 0, "honoured 0  skipped 0\nmoderated-posts  max 3  agent=\"a\"", full: true);
+        Assert.True(warned.Exit == 9 && warned.Status("R16") == "PASS", $"R16 warning, full report: exit {warned.Exit}: {warned.Raw}");
+        Assert.True(quiet.Exit == 0, $"R16 quiet, full report: exit {quiet.Exit}: {quiet.Raw}");
     }
 
     [Fact]

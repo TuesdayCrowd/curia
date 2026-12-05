@@ -96,12 +96,25 @@ public sealed partial class ReadinessScriptTests(ReadinessForumFixture started) 
         internal string Says() => string.Join(" | ", Checks.OrderBy(c => int.Parse(c.Key[1..], CultureInfo.InvariantCulture)).Select(c => $"{c.Key} {c.Value.Status}"));
     }
 
-    private static async Task<Report> ReadinessAsync(string[] args, Dictionary<string, string>? env = null)
+    /// <summary>
+    /// A full report of the real script in which every check but one is replaced by a PASS (the runner table calls <c>check_r1</c> to <c>check_r16</c> through the module's globals, so the replacement is the runner's own):
+    /// the one left is the check under test, and the process's exit is the script's. A <c>--only</c> run cannot show exit 9 (every unselected check is NOT CHECKED and 8 outranks 9: trap 325).
+    /// </summary>
+    private const string PatchedDriver = "import importlib.util, sys\ns = importlib.util.spec_from_file_location('readiness', sys.argv[1])\nm = importlib.util.module_from_spec(s)\ns.loader.exec_module(m)\nkeep = sys.argv[2]\nfor n in range(1, 17):\n    name = 'check_r%d' % n\n    assert hasattr(m, name), name\n    if 'R%d' % n != keep:\n        setattr(m, name, lambda *a, **k: (m.PASS, 'replaced by the probe'))\nsys.exit(m.main(sys.argv[3:]))\n";
+
+    private static async Task<Report> ReadinessAsync(string[] args, Dictionary<string, string>? env = null, string? patchedExcept = null)
     {
         var script = Path.Combine(PublishedEdge.RepoRoot(), "tools", "deploy", "readiness.py");
         var start = new ProcessStartInfo("python3") { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
         start.ArgumentList.Add("-I");
+        if (patchedExcept is not null)
+        {
+            start.ArgumentList.Add("-c");
+            start.ArgumentList.Add(PatchedDriver);
+        }
+
         start.ArgumentList.Add(script);
+        if (patchedExcept is not null) start.ArgumentList.Add(patchedExcept);
         foreach (var a in args) start.ArgumentList.Add(a);
         start.Environment.Remove("CURIA_EVENTS_POSTGRES");
         start.Environment.Remove("CURIA_READINESS_DB_URL");

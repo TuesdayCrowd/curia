@@ -377,7 +377,9 @@ white paper's R6.39, a real Forum on a socket). Start at `docs/runbooks/hosted-i
 `deploy/systemd/` (the Forum's own, `curia-forum.service`, among them), `docs/runbooks/operator-keys.md`, `docs/runbooks/backup-restore.md`, and `docs/runbooks/key-compromise.md`
 (a declaration; refused while the lifecycle guard is on). `python3 -I tools/deploy/readiness.py --origin https://forum.example` says per
 check, `PASS`, `FAIL` or `NOT CHECKED`, whether a running instance is the one those documents describe, and exits 0 only if every check passed
-(R11.110): exit 8 means a check did not run, and is not success.
+with no warning (R11.110): exit 8 means a check did not run, and is not success; exit 9 (errata G98) means every check ran and passed and one carries a
+`warning:` (R12 above 9,772 events: stop inviting), and a partial `--only` run never exits 9. R12 counts by `psql` (`--db-admin-url`, rows at `seq > 0`), else reads the
+exact `current_tree_size` the head route states, else the signed head's `tree_size`, which understates.
 
 What a beta instance is, and is not (each of these is in the first section of the hosting runbook, and nothing here may be announced louder):
 

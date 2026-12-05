@@ -22,6 +22,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
 READINESS = os.path.join(HERE, "readiness.py")
 DRILL = os.path.join(HERE, "backup-drill.py")
+RUNBOOK = os.path.join(ROOT, "docs", "runbooks", "hosted-instance.md")
 
 
 def kill(check):
@@ -54,7 +55,7 @@ ROWS = [
     ("FRDY14", "R12", READINESS, ("    if count > args.event_ceiling:\n        return FAIL,", "    if count > args.event_ceiling:\n        return PASS,"), "ReadinessScriptTests.G86_RDY13|ReadinessScriptTests.G86_RDY16"),
     ("FRDY15", "R12", READINESS, kill("r12"), "ReadinessScriptTests.G86_RDY13|ReadinessScriptTests.G86_RDY14|ReadinessScriptTests.G86_RDY16"),
     ("FRDY16", "R12", READINESS, ('return NOT_CHECKED, f"psql could not count the events (exit {run.returncode})"', 'return PASS, f"psql could not count the events (exit {run.returncode})"'), "ReadinessScriptTests.G86_RDY15"),
-    ("FRDY17", "R12", READINESS, ("    if certain:\n        return PASS, f\"warning:", "    if True:\n        return PASS, f\"warning:"), "ReadinessScriptTests.G86_RDY16"),
+    ("FRDY17", "R12", READINESS, ("    if certain:\n        return PASS, f\"{WARNING}", "    if True:\n        return PASS, f\"{WARNING}"), "ReadinessScriptTests.G86_RDY16"),
     ("FRDY18", "R12", READINESS, ("    if count <= args.event_warn:", "    if count <= args.event_ceiling:"), "ReadinessScriptTests.G86_RDY14"),
     ("FRDY19", "R13", READINESS, kill("r13"), "ReadinessScriptTests.G86_RDY17|ReadinessScriptTests.G86_RDY18|ReadinessScriptTests.G86_RDY20"),
     ("FRDY20", "R13", READINESS, ('ENROL_SPELLINGS = ("/v1/agents", "/V1/AGENTS")', 'ENROL_SPELLINGS = ("/v1/agents",)'), "ReadinessScriptTests.G86_RDY17"),
@@ -79,14 +80,30 @@ ROWS = [
     ("FRDY34", "R16", READINESS, ('    if audit.returncode not in (0, 7):\n        return NOT_CHECKED, f"lifecycle-audit exit {audit.returncode}: the ledger was not compared with the log"', '    if False:\n        return NOT_CHECKED, f"lifecycle-audit exit {audit.returncode}: the ledger was not compared with the log"'), "ReadinessScriptTests.G94_RDY6"),
     ("FRDY35", "R16", READINESS, ("            if mismatched or unaccounted or ahead:\n                return FAIL,", "            if False:\n                return FAIL,"), "ReadinessScriptTests.G94_RDY5"),
     ("FRDY36", "R16", READINESS, ("            if mismatched or rootless:\n                return FAIL,", "            if False:\n                return FAIL,"), "ReadinessScriptTests.G94_RDY5"),
-    ("FRDY37", "R16", READINESS, ("warning = f\"warning: one agent holds {f.get('max', '?')} moderated posts, above 25; each of its decisions checks one signature per post; \"", "warning = \"\""), "ReadinessScriptTests.G94_RDY7"),
+    ("FRDY37", "R16", READINESS, ("warning = f\"{WARNING}one agent holds {f.get('max', '?')} moderated posts, above 25; each of its decisions checks one signature per post; \"", "warning = \"\""), "ReadinessScriptTests.G94_RDY7"),
     ("FRDY39", "R16", READINESS, ('"R14", "R15", "R16"]', '"R14", "R15"]'), "ReadinessScriptTests.G94_RDY8"),
+    # errata G98: exit 9, the head route's exact count, and rows at seq <= 0
+    ("FRDY43", "RDY1b|RDY1c", READINESS, ("        if any(s == PASS and r.startswith(WARNING) for _, s, r in self.rows):\n            return 9\n", ""), "python"),
+    ("FRDY44", "RDY1b", READINESS, ("        if NOT_CHECKED in statuses:\n            return 8\n        if any(s == PASS and r.startswith(WARNING) for _, s, r in self.rows):\n            return 9\n", "        if any(s == PASS and r.startswith(WARNING) for _, s, r in self.rows):\n            return 9\n        if NOT_CHECKED in statuses:\n            return 8\n"), "python"),
+    ("FRDY45", "RDY1b", READINESS, ("        if FAIL in statuses:\n            return 1\n        if NOT_CHECKED in statuses:\n            return 8\n        if any(s == PASS and r.startswith(WARNING) for _, s, r in self.rows):\n            return 9\n", "        if any(s == PASS and r.startswith(WARNING) for _, s, r in self.rows):\n            return 9\n        if FAIL in statuses:\n            return 1\n        if NOT_CHECKED in statuses:\n            return 8\n"), "python"),
+    ("FRDY46", "RDY6", READINESS, ("warning = f\"{WARNING}one agent holds", "warning = f\"warning: one agent holds"), "python"),
+    ("FRDY47", "G98_RDY4", READINESS, ("    if isinstance(doc, dict) and \"current_tree_size\" in doc:", "    if False:"), "ReadinessScriptTests.G98_RDY4"),
+    ("FRDY48", "G98_RDY5|G86_RDY15", READINESS, ("            return NOT_CHECKED, f\"psql could not count the events (exit {run.returncode})\"", "            args.db_admin_url = None\n            return check_r12(t, args)"), "ReadinessScriptTests.G98_RDY5|ReadinessScriptTests.G86_RDY15"),
+    ("FRDY49", "G98_RDY7", READINESS, ('COUNT_SQL = "SELECT count(*) FROM events WHERE seq > 0"', 'COUNT_SQL = "SELECT count(*) FROM events"'), "ReadinessScriptTests.G98_RDY7"),
+    ("FRDY50", "G98_RDY5", READINESS, ("        if current < size:\n", "        if False:\n"), "ReadinessScriptTests.G98_RDY5"),
+    ("FRDY51", "G98_RDY4", READINESS, ('"the Forum\'s own count, from GET /v1/log/head, unsigned", True)', '"the Forum\'s own count, from GET /v1/log/head, unsigned", False)'), "ReadinessScriptTests.G98_RDY4"),
+    ("FRDY52", "G98_RDY5", READINESS, ("isinstance(current, bool) or not isinstance(current, int) or current < 0", "not isinstance(current, int) or current < 0"), "ReadinessScriptTests.G98_RDY5"),
+    ("FRDY53", "G98_DPK", RUNBOOK, ("9 if none failed", "x if none failed"), "arch:DeploymentDocsTests.G98_DPK"),
     ("FBD1", "drill", DRILL, ('        add("D1", NOT_CHECKED, f"{\', \'.join(missing)} not found on PATH: the drill did not run")', '        add("D1", PASS, f"{\', \'.join(missing)} not found on PATH: the drill did not run")'), "python"),
 ]
 
 
 def probe(flt):
-    if flt == "python":
+    if flt.startswith("arch:"):
+        run = subprocess.run(
+            ["dotnet", "test", "tests/Curia.Architecture.Tests", "-c", "Release", "--no-build", "--filter", "FullyQualifiedName~" + flt[5:]], capture_output=True, text=True, cwd=ROOT, check=False
+        )
+    elif flt == "python":
         run = subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", HERE, "-p", "test_*.py"], capture_output=True, text=True, cwd=ROOT, check=False)
     else:
         names = "|".join("FullyQualifiedName~" + f for f in flt.split("|"))
@@ -107,7 +124,7 @@ def main(argv):
     p.add_argument("--rows")
     args = p.parse_args(argv)
     wanted = set(args.rows.split(",")) if args.rows else None
-    keep = {path: path + ".falsify-keep" for path in (READINESS, DRILL)}
+    keep = {path: path + ".falsify-keep" for path in (READINESS, DRILL, RUNBOOK)}
     for path, copy in keep.items():
         shutil.copyfile(path, copy)
     survivors, results = [], []
@@ -148,7 +165,7 @@ def main(argv):
         for path, copy in keep.items():
             restore(path, copy)
             os.remove(copy)
-    code, output = probe("ReadinessScriptTests.G83_RDY1|ReadinessScriptTests.G83_RDY2|ReadinessScriptTests.G83_RDY12|ReadinessScriptTests.G86_RDY")
+    code, output = probe("ReadinessScriptTests.G83_RDY1|ReadinessScriptTests.G83_RDY2|ReadinessScriptTests.G83_RDY12|ReadinessScriptTests.G86_RDY|ReadinessScriptTests.G98_")
     pcode, _ = probe("python")
     results.append(("UNPATCHED", "GREEN" if code == 0 and pcode == 0 else "RED", "the unpatched probes run once after the last restore"))
     for row_id, status, reason in results:

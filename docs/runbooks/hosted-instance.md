@@ -222,17 +222,19 @@ python3 -I tools/deploy/readiness.py --origin https://forum.example \
 ```
 
 Each check prints `PASS`, `FAIL` or `NOT CHECKED` with a reason that names no secret and echoes no response body; the exit is 0
-only if every check passed, 1 if any failed, and 8 if none failed and any could not run (R11.110). **Exit 8 is not success**: it
-says a check did not run. The checks that need more input are the ones you must give it before announcing:
+only if every check passed with no warning, 1 if any failed, 8 if none failed and any could not run, and 9 if none failed, none could not run and at least one PASS carries `warning:` (R11.110 (rev. 5), G98).
+**Exit 8 is not success**: it says a check did not run. **Exit 9 is not a failure and not success either**: every check ran and passed, and one says **stop inviting** (R12 above 9,772 events, or R16's moderated-posts
+warning); `readiness.py && announce` stops there, which is meant. A partial run (`--only`) never exits 9: every check not selected is NOT CHECKED, and 8 outranks 9, so read the line. The checks that need more input are the ones you must give it before announcing:
 
 - `--probe-limits` (R9) floods the edge's two limited routes, `GET /v1/enroll/nonce` and `POST /oauth/token`, and nothing else, at a bounded count (at most the edge's burst plus ten, 30 requests per route, stopping
   at the first `429`). **Run it once, before announcing**: it is opt-in because it spends the address's own allowance for a moment, and a later run
   against an announced instance is the operator's choice;
 - `CURIA_EVENTS_POSTGRES` and `--operator-cmd` (R10) run `lifecycle-audit`;
-- `--db-admin-url` (R11) reads the application role's grants and the db/0002 tables through `psql`, and (R12) counts the events with `SELECT count(*) FROM events`: with it, R12 is exact; without it R12
-  reads the latest head's `tree_size`, which **understates** (it is the log's count minus one on a quiet log, and lags by every row since the head), so it passes a log only at or below 9,772 events, is NOT CHECKED
-  between 9,772 and 13,029, and FAILs above 13,029. There is no operator verb that counts events (`--operator-cmd` is R10's only). **R12 above 9,772 is a PASS whose reason begins `warning:`
-  and exits 0: read the line, an automation does not see it** (a warning exit code is a lead, not built: G86, non-property (f));
+- `--db-admin-url` (R11) reads the application role's grants and the db/0002 tables through `psql`, and (R12) counts the events with `SELECT count(*) FROM events WHERE seq > 0`: with it, R12 is exact and independent of the Forum. R12 reads three sources, in this order, and says which in its reason, and a
+  source you configured that cannot be read is NOT CHECKED, never answered by a weaker one: (1) `--db-admin-url`; (2) without it, `current_tree_size` from `GET /v1/log/head`, which is **exact** but the Forum's own, unsigned
+  word (the reason says so); (3) only for a Forum that states no `current_tree_size`, the signed head's `tree_size`, which **understates** (it is the log's count minus one on a quiet log, and lags by every row since the head), so it passes a log only at
+  or below 9,772 events, is NOT CHECKED between 9,772 and 13,029, and FAILs above 13,029. There is no operator verb that counts events (`--operator-cmd` is R10's only). **R12 above 9,772 is a PASS whose reason begins `warning:`
+  and the report exits 9** (G98);
 - R13 observes the enrolment edge from outside, in two spellings of the route (`POST /v1/agents` and `POST /V1/AGENTS`), with a well-formed body and no proof, and appends no row to the log. The default,
   `--expect-enrolment closed`, passes only the edge's `403` `curia/edge/enrolment-closed` in both. Run it **from an address that is not listed**: from a listed address it FAILs, correctly.
   While an opening is on purpose (an `allow all;` window, or you run readiness from a listed address), say `--expect-enrolment open`, which passes only the Forum's own `400` `curia/enroll/proof-required` in both.

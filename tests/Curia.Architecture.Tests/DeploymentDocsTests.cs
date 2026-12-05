@@ -931,6 +931,29 @@ public sealed partial class DeploymentDocsTests
     [GeneratedRegex(@"AllowedHosts[^.]{0,200}\b(unset|not set|left unset)\b|\b(unset|not set|left unset)\b[^.]{0,200}AllowedHosts")]
     private static partial Regex AllowedHostsUnset();
 
+    // ---------------------------------------------------------------- G98_DPK (errata G98, R11.110 (rev. 5))
+
+    /// <summary>
+    /// G98_DPK: the hosting runbook's Readiness section states the four codes including 9, says a partial run never exits 9, names the three sources of R12's count in order with the head route's <c>current_tree_size</c> as
+    /// exact and the Forum's own unsigned word, and no longer says a warning exits 0; the spans it must agree with are G98's <c>R11.110 words.</c>, read from the errata. Red on the tree: the section says a warning exits 0.
+    /// </summary>
+    [Fact]
+    public void G98_DPK_TheReadinessSectionStatesExitNineTheThreeSourcesAndThatAPartialRunNeverExitsNine()
+    {
+        var words = PublishedEdge.ReadinessWords();
+        var raw = Runbook("hosted-instance");
+        var start = raw.IndexOf("## Readiness", StringComparison.Ordinal);
+        var end = raw.IndexOf("\n## ", start + 4, StringComparison.Ordinal);
+        var section = Flat(end < 0 ? raw[start..] : raw[start..end]);
+        var problems = new List<string>();
+        foreach (var needle in new[] { "9 if none failed", "never exits 9", "current_tree_size", "GET /v1/log/head", "unsigned", "WHERE seq > 0", "tree_size" })
+            if (!section.Contains(needle, StringComparison.Ordinal)) problems.Add($"the Readiness section does not say '{needle}'");
+        if (section.Contains("and exits 0: read the line", StringComparison.Ordinal) || section.Contains("a warning exit code is a lead, not built", StringComparison.Ordinal)) problems.Add("the Readiness section still says a warning exits 0");
+        if (!words[1].StartsWith("a partial run never exits 9", StringComparison.Ordinal)) problems.Add("G98's help span no longer begins as the runbook says it");
+        if (!words[2].Contains("GET /v1/log/head", StringComparison.Ordinal) || !words[2].Contains("unsigned", StringComparison.Ordinal)) problems.Add("G98's reason span no longer names the route and says unsigned");
+        Assert.True(problems.Count == 0, string.Join("; ", problems));
+    }
+
     // ---------------------------------------------------------------- ENRD (errata G95)
 
     /// <summary>

@@ -112,6 +112,19 @@ internal static partial class PublishedEdge
         return matches.Count == 0 ? null : int.Parse(matches[0].Groups[1].Value.Replace(",", "", StringComparison.Ordinal), CultureInfo.InvariantCulture);
     }
 
+    /// <summary>The four spans of G98's <c>**R11.110 words.**</c> paragraph, in order: the report's last-line form, the <c>--only</c> help sentence, R12's reason from the head route, and the sentence printed once when the code is 9. Each probe reads its words from here.</summary>
+    internal static IReadOnlyList<string> ReadinessWords()
+    {
+        var errata = Read("curia-whitepaper-ERRATA-AND-ADDENDUM.md");
+        const string anchor = "**R11.110 words.**";
+        var start = errata.IndexOf(anchor, StringComparison.Ordinal);
+        if (start < 0 || errata.IndexOf(anchor, start + 1, StringComparison.Ordinal) >= 0) throw new InvalidOperationException("the errata should hold G98's '**R11.110 words.**' paragraph once");
+        var end = errata.IndexOf("\n\n", start, StringComparison.Ordinal);
+        var spans = Regex.Matches(errata[start..end], "`([^`]+)`", RegexOptions.None, TimeSpan.FromSeconds(5)).Select(m => m.Groups[1].Value).ToList();
+        if (spans.Count != 4) throw new InvalidOperationException($"G98's R11.110 words paragraph should hold four spans and holds {spans.Count}");
+        return spans;
+    }
+
     /// <summary>R6.39's submission size in bytes, as the white paper states it (1 MiB, 1,048,576 bytes).</summary>
     internal static long SubmissionCapBytes()
     {
