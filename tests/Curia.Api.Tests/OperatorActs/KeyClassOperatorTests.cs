@@ -41,6 +41,77 @@ public sealed class KeyClassOperatorTests
         await api.InsertRowAsync("log.key", "log:keys", payload, "operator:ops", forum.Now, Ct);
     }
 
+    /// <summary>A <c>log.key</c> row stating the declaration key's public key under kid <c>republished-<paramref name="n"/></c>: one more entry that holds no position.</summary>
+    private static async Task RepublishNthAsync(ForumFixture forum, OperatorActsApi api, int n)
+    {
+        await using var connection = new NpgsqlConnection(forum.ConnectionString);
+        await connection.OpenAsync(Ct);
+        await using var command = new NpgsqlCommand("SELECT payload::text FROM events WHERE event_type = 'log.declaration-key' ORDER BY seq LIMIT 1;", connection);
+        var node = System.Text.Json.Nodes.JsonNode.Parse((string)(await command.ExecuteScalarAsync(Ct))!)!.AsObject();
+        var kid = "republished-" + n.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        node["kid"] = kid;
+        node["jwk"]!.AsObject()["kid"] = kid;
+        await api.InsertRowAsync("log.key", "log:keys", node.ToJsonString(), "operator:ops", forum.Now, Ct);
+    }
+
+    /// <summary>The span of errata G97's <c>R6.75 words</c> after the italic label that begins with <paramref name="label"/>, read at test time (the words are typed in no probe).</summary>
+    private static string ErrataSpan(string label)
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "curia-whitepaper-ERRATA-AND-ADDENDUM.md"))) dir = dir.Parent;
+        var paragraph = File.ReadAllLines(Path.Combine(dir!.FullName, "curia-whitepaper-ERRATA-AND-ADDENDUM.md")).Single(l => l.StartsWith("**R6.75 words.**", StringComparison.Ordinal));
+        var at = paragraph.IndexOf("*" + label, StringComparison.Ordinal);
+        Assert.True(at >= 0, "label " + label);
+        var open = paragraph.IndexOf('`', paragraph.IndexOf(":*", at, StringComparison.Ordinal));
+        var close = paragraph.IndexOf("` *", open + 1, StringComparison.Ordinal);
+        if (close < 0) close = paragraph.LastIndexOf('`');
+        return paragraph[(open + 1)..close];
+    }
+
+    private static string Squash(string text) => System.Text.RegularExpressions.Regex.Replace(text, @"\s+", " ");
+
+    /// <summary>
+    /// KA4 (Amendment 3, R6.75 words): the note the audit prints is the errata's span byte for byte, and the operator's help holds the errata's sentence (whitespace folded: the help wraps). Red before: no note, and the help says "no finding".
+    /// </summary>
+    [Fact]
+    public async Task KA4_TheAuditsNoteAndTheHelpsSentenceAreTheErratas()
+    {
+        var (forum, api, _) = await WithDeclarationKeyAsync();
+        await using var _f = forum;
+        await RepublishAsync(forum, api);
+
+        var audit = await api.OperatorAsync(Ct, "lifecycle-audit");
+        var help = await api.OperatorAsync(Ct, "--help");
+        var note = ErrataSpan("The audit's note");
+        var sentence = ErrataSpan("The `lifecycle-audit` help's sentence");
+
+        WholeText.Same(
+            "note printed: yes; help has the sentence: yes",
+            $"note printed: {(audit.Out.Split('\n').Any(l => string.Equals(l.TrimEnd('\r'), note, StringComparison.Ordinal)) ? "yes" : "no")}; help has the sentence: {(Squash(help.Out + help.Err).Contains(Squash(sentence), StringComparison.Ordinal) ? "yes" : "no")}");
+    }
+
+    /// <summary>KA5 (Amendment 3): the note is printed once after the last <c>positionless</c> line for one, two and three such rows, and not at all when there are none.</summary>
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    public async Task KA5_TheNoteIsPrintedOnceAfterTheLastPositionlessLineAndNeverWithoutOne(int rows)
+    {
+        var (forum, api, _) = await WithDeclarationKeyAsync();
+        await using var _f = forum;
+        for (var i = 1; i <= rows; i++) await RepublishNthAsync(forum, api, i);
+
+        var audit = await api.OperatorAsync(Ct, "lifecycle-audit");
+        var lines = audit.Out.Split('\n').Select(l => l.TrimEnd('\r')).ToArray();
+        var last = Array.FindLastIndex(lines, l => l.StartsWith("positionless  ", StringComparison.Ordinal));
+        var notes = lines.Select((l, i) => (l, i)).Where(x => x.l.StartsWith("positionless-note", StringComparison.Ordinal)).Select(x => x.i).ToArray();
+
+        WholeText.Same(
+            $"{rows} positionless lines; notes at [{(rows == 0 ? "" : (last + 1).ToString(System.Globalization.CultureInfo.InvariantCulture))}]",
+            $"{lines.Count(l => l.StartsWith("positionless  ", StringComparison.Ordinal))} positionless lines; notes at [{string.Join(",", notes)}]");
+    }
+
     /// <summary>
     /// KC9 (Amendment 1 ruling 3): <c>sign-head</c> with a log key that is the published declaration key refuses (exit 2, <c>curia/keys/log-key-is-declaration-key</c>), appends nothing and signs nothing, and
     /// again on a second run: the event count is the same after both. Red before R6.75: the first run appends a <c>log.key</c> row and a head.
@@ -76,7 +147,7 @@ public sealed class KeyClassOperatorTests
     }
 
     private static string PositionlessLines(string audit) =>
-        string.Join("|", audit.Split('\n').Where(l => l.StartsWith("positionless", StringComparison.Ordinal)).Select(l => l.TrimEnd()));
+        string.Join("|", audit.Split('\n').Where(l => l.StartsWith("positionless  ", StringComparison.Ordinal)).Select(l => l.TrimEnd()));
 
     /// <summary>KA1 (Amendment 1 ruling 4): after the republication the audit prints one line naming the entry's index, type, kid and the standing, and no key material. Red before: no such line.</summary>
     [Fact]
