@@ -225,3 +225,36 @@ I read `task-1-4-report.md`, `ActaProjector.cs:327-340` and `ActaRouteRead.cs:10
 **Non-property added (g).** `ListedLogKeys` is generic over the two list types and could be called with a list whose index it does not read the way `Decide` does. KC10 holds the two real call sites equal; a third caller would need its own row in BKF1.
 
 **Files written by me for this amendment:** none. **Commands I ran that changed state:** none.
+
+## Amendment 3 (2026-12-04, from the cold read)
+
+The cold read passed 3 of 3 on "holds no position" and on "exit 0 is no finding", and 0 of 3 on the third clause. The page said what the row is and that it is inert. It did not say who could have written it, and "no finding" read as "nothing to do". The other audit findings carry one explanatory line that tells the reader what to do (`missing  rows with no stored leaf ...; run ...`). This one gets the same. I read `audit-line.txt` and edited no file.
+
+**Ruling 1 (the follow-up line).**
+- The audit prints this once, after the last `positionless` line, and never when none was printed. It is not repeated per row.
+- The exit stays 0, `sign-head --if-grown` still signs, and nothing is stalled (Amendment 1, ruling 4).
+- The exact line:
+  `positionless-note  no key was published by these rows: the log lists no key for them and they change no verdict. A key entry the Forum's tools did not publish was written to the log directly, which needs the Forum's database credential: find out who used it, and check that the operator's own keys are the ones the log lists (curia keys, GET /v1/log/jwks)`
+- "No key was published" is true of every standing the line covers, including `first-published-elsewhere` and `operator-key-class`.
+- It names the cause (a direct write with the database credential) and an action (find who used it, check the listed keys). It does not say the log is compromised, because the row is inert and the owner decides.
+
+**Ruling 2 (the `--help` sentence).**
+- Replace "and that is no finding: the exit and the head signer are unchanged." with: "and that changes no verdict, the exit or the head signer, and is still to be looked into: the tools never write such an entry, so it was written to the log directly with the database credential, and a line "positionless-note" after the last one says so."
+- The words "is no finding" are removed from the help, because the readers took them to mean no action.
+- R6.75's added sentence is amended to match: the report "SHALL NOT change its exit code or stop a head" stays, and it SHALL state that the entry was written outside the operator's tools.
+
+**Ruling 3 (probes).**
+- The note line and the help sentence become **errata spans** in G97, read by a probe in the manner of `WRD1` and `WRD1m`. The probe reads the span from the errata, so the words are not typed twice (vacuity question 4).
+- **KA4:** the operator's printed line, byte for byte, equals the errata span, and the help's sentence equals its span.
+- **KA5:** the note is printed exactly once for one, two and three `positionless` lines, and is absent when there are none (extends KA2).
+- **Falsification row FKC20:** edit the note's words in the source without the errata. KA4 goes red. **FKC21:** print it per row. KA5 goes red. **FKC22:** print it when no `positionless` line was printed. KA2 and KA5 go red.
+
+**Ruling 4 (round-2 pass clause).**
+- Same page with the new note and help, fresh readers, three of three.
+- Each reader must say all three: the row holds no position and is no key; exit 0 and the head signer are unchanged; and a `log.key` row nobody published through the tools means something wrote to the log directly with the database credential, which is worth investigating.
+- A reader who writes "informational, no action" fails the third clause. Two rounds at most. If round 2 is below 3 of 3, stop and report; do not iterate the wording a third time without the owner.
+
+**Files written by me for this amendment:** none. **Commands I ran that changed state:** none.
+
+**Controller's note.** The owner has delegated wording decisions to the architect, so a round-2 shortfall goes back to the architect rather than to the owner.
+
