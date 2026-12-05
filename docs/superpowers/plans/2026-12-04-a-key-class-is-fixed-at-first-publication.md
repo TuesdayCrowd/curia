@@ -261,7 +261,7 @@ The cold read passed 3 of 3 on "holds no position" and on "exit 0 is no finding"
 
 ## As run
 
-Built on branch `a-key-class-is-fixed` (stacked on #212), PR #<pr>. Records: `.superpowers/sdd/2026-12-04-a-key-class-is-fixed/`.
+Built on branch `a-key-class-is-fixed` (stacked on #212), PR #213. Records: `.superpowers/sdd/2026-12-04-a-key-class-is-fixed/`.
 - **Task 0** returned GO (the verb refuses in all three variants; live, one `INSERT` made `compromise` exit 2, 4 rows to 4). It found the Rust `Published::read` divergence, which Amendment 1 closed in this stage.
 - **Amendment 2 corrected the plan's premise.** `Decide` is not the list the verb and the jwks read (`ActaLog.Keys`, `ActaRouteFacts.Keys` filtered it inline), so `ListedLogKeys` and `ListedDeclarationKeys` now sit beside it; KC10 and BKF1 hold them.
 - **Counts as built:** honoured 66 to 73 (Amendment 1's 72 was a miscount), operator-acts 76 to 77, corpus 388 directories and 394 vectors.
