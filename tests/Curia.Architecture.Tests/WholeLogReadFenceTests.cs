@@ -159,6 +159,27 @@ public sealed partial class WholeLogReadFenceTests
     }
 
     /// <summary>
+    /// BKF1 (errata G97, Amendment 2): the filter that drops a key entry a class standing denied a position is spelled once, in <c>PublishedKeys</c>. The projector and the route's facts call
+    /// <c>ListedLogKeys(</c> and name neither <c>Standing.OperatorKeyClass</c> nor <c>Standing.DeclarationKeyClass</c>, so a copy cannot drift from the rule.
+    /// </summary>
+    [Fact]
+    public void BKF1_TheKeyListsAreFilteredByTheOneFunctionAndNoSiteNamesAClassStanding()
+    {
+        var root = RepositoryRoot();
+        var problems = new List<string>();
+        foreach (var file in new[] { Path.Combine("Projections", "ActaProjector.cs"), Path.Combine("Reads", "ActaRouteRead.cs") })
+        {
+            var text = File.ReadAllText(Path.Combine(root, "src", "Curia.Application", file));
+            var code = string.Join('\n', text.Split('\n').Where(l => !l.TrimStart().StartsWith("//", StringComparison.Ordinal)));
+            if (!code.Contains("ListedLogKeys(", StringComparison.Ordinal)) problems.Add($"{file} does not call ListedLogKeys(");
+            foreach (var banned in new[] { "Standing.OperatorKeyClass", "Standing.DeclarationKeyClass" })
+                if (code.Contains(banned, StringComparison.Ordinal)) problems.Add($"{file} names {banned}");
+        }
+
+        Assert.True(problems.Count == 0, string.Join("; ", problems));
+    }
+
+    /// <summary>
     /// AR17 (errata G91, H9): nothing the operator's tool calls is built by the Acta routes' nodes path. The signer, the audit and the backfill never trust a stored node; a fence says that no operator source names the route's plans,
     /// its facts, its ask or the node request that checks them.
     /// </summary>

@@ -453,11 +453,14 @@ impl OperatorKeys {
     /// reads as a key lists its `kid` (whether or not that entry holds a position), or the log published its key (by
     /// `kid` or by public key) earlier as a log key or a declaration key that holds a position; a `log.key` or
     /// `log.declaration-key` entry that lists a `kid` an earlier entry of its own class that reads as a key lists, or
-    /// that publishes a key (by `kid` or by public key) an earlier operator entry that holds a position lists, holds none.
-    /// An entry that holds no position publishes no key.
+    /// that publishes a key (by `kid` or by public key) an earlier operator entry that holds a position lists, holds none; and
+    /// (errata G97, R6.75) a `log.key` entry that publishes a key (by `kid` or by public key) an earlier `log.declaration-key`
+    /// entry that holds a position lists holds none. An entry that holds no position publishes no key, so it blocks no later entry.
     fn read(ordered: &[&ActEntry]) -> Self {
         let mut operator: Vec<(LogKey, OperatorKey)> = Vec::new();
         let mut other: Vec<LogKey> = Vec::new();
+        // The declaration keys that hold a position: the part of `other` R6.75 compares a later log key with.
+        let mut declared: Vec<LogKey> = Vec::new();
         // The `kid`s each class has listed so far in entries that read as a key, position or not.
         let mut listed: [BTreeSet<String>; 3] = Default::default();
         for event in ordered {
@@ -488,6 +491,12 @@ impl OperatorKeys {
             } else {
                 if repeated || operator.iter().any(|(k, _)| clashes(k)) {
                     continue;
+                }
+                if class == 1 && declared.iter().any(clashes) {
+                    continue;
+                }
+                if class == 2 {
+                    declared.push(key.clone());
                 }
                 other.push(key);
             }

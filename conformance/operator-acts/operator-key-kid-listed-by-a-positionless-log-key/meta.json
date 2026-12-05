@@ -1,0 +1,7 @@
+{
+  "profile": "operator-acts-log",
+  "requirement": "R6.67",
+  "stream": "agent",
+  "subject": "agent://curia.example/tuesdaycrowd/scriptor",
+  "note": "The declaration key D at 2, then a log.key at 3 that states D's public key under O's kid: D is a declaration key the log published first, so that log key holds no position (R6.75) and publishes no kid. O's operator key at 4 lists that kid over its own key and holds the first operator position, and the attestation at 5 signed by it is honoured. Statements are the exact output of CanonicalizeWithNfc, each signature is detached under curia-operator-act+jws with the key's thumbprint as the header kid; the keys the case publishes are its own log.operator-key, log.key and log.declaration-key entries. expected.json is written from this construction and never by running a verifier. A proposal: it may be regenerated until the owner's lift record pins its digests."
+}

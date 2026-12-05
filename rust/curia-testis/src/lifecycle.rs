@@ -26,7 +26,7 @@
 //!
 //! No approval is consulted: a reader folds on the merits (§4.8). Nothing here panics on malformed input.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 use base64::Engine;
 use serde_json::{Map, Value};
@@ -37,6 +37,7 @@ use crate::acta::{
 };
 use crate::jwk::JwkSet;
 use crate::jws;
+use crate::operator_acts::LOG_OPERATOR_KEY;
 
 /// The entry type of a retirement.
 pub const KEY_RETIRED: &str = "agent.key-retired";
@@ -1097,26 +1098,55 @@ struct Published {
 
 impl Published {
     /// R6.62's closed form decides what is a key: an entry whose `jwk` is not a key the reader can read, or whose `kid` is not the key's, is
-    /// no key and holds no position. A `kid` listed again after its earliest listing is not a key.
+    /// no key and holds no position. An entry that reads as a key holds a position in its class's list unless (a) an earlier entry of its class
+    /// that reads as a key lists the same `kid` (whether or not that entry holds a position); (b) it is a `log.key` or `log.declaration-key`
+    /// entry and an earlier `log.operator-key` entry that holds a position has the same `kid` or public key (R6.66: the operator key's class is
+    /// fixed); or (c) it is a `log.key` entry and an earlier declaration key that holds a position has the same `kid` or public key (R6.75: the
+    /// declaration key's class is fixed). An operator entry here only decides (b): its own position is the operator key's (R6.66), held on the
+    /// same terms, an earlier log key or declaration key that holds a position having the same `kid` or public key denying it one.
     fn read(ordered: &[&LogEntry]) -> Self {
         let mut published = Published {
             log_keys: Vec::new(),
             declaration_keys: Vec::new(),
         };
+        let mut operator_keys: Vec<LogKey> = Vec::new();
+        // The `kid`s each class has listed so far in entries that read as a key, position or not: operator, log, declaration.
+        let mut listed: [BTreeSet<String>; 3] = Default::default();
         for entry in ordered {
-            let list = match entry.event_type.as_str() {
-                LOG_KEY => &mut published.log_keys,
-                LOG_DECLARATION_KEY => &mut published.declaration_keys,
+            let class = match entry.event_type.as_str() {
+                LOG_OPERATOR_KEY => 0,
+                LOG_KEY => 1,
+                LOG_DECLARATION_KEY => 2,
                 _ => continue,
             };
             let Some(mut key) = Self::key_of(entry) else {
                 continue;
             };
-            if list.iter().any(|k| k.kid == key.kid) {
+            key.log_index = Some(entry.log_index);
+            let repeated = !listed[class].insert(key.kid.clone());
+            let clashes = |held: &LogKey| held.kid == key.kid || held.same_key(&key);
+            if class == 0 {
+                let first_elsewhere = published
+                    .log_keys
+                    .iter()
+                    .chain(&published.declaration_keys)
+                    .any(clashes);
+                if !repeated && !first_elsewhere {
+                    operator_keys.push(key);
+                }
                 continue;
             }
-            key.log_index = Some(entry.log_index);
-            list.push(key);
+            if repeated || operator_keys.iter().any(clashes) {
+                continue;
+            }
+            if class == 1 && published.declaration_keys.iter().any(clashes) {
+                continue;
+            }
+            if class == 1 {
+                published.log_keys.push(key);
+            } else {
+                published.declaration_keys.push(key);
+            }
         }
         published
     }

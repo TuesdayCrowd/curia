@@ -77,6 +77,9 @@ public static class KeyActErrors
     /// <summary>R11.97 (errata G70): the log key the tool would publish is a published operator key, by <c>kid</c> or public key. Raised by <c>sign-head</c>, before anything is appended; no route reaches it.</summary>
     public const string LogKeyIsOperatorKeyType = "curia/keys/log-key-is-operator-key";
 
+    /// <summary>R6.75 (errata G97): the log key the tool would publish is a key the log first published as a declaration key, by <c>kid</c> or public key. Raised by <c>sign-head</c>, before anything is appended; no route reaches it.</summary>
+    public const string LogKeyIsDeclarationKeyType = "curia/keys/log-key-is-declaration-key";
+
     /// <summary>The act's <c>prev</c> is not the identity's latest lifecycle index. The detail is that index, an integer.</summary>
     public static Error LifecycleMoved(long latest) => new(
         LifecycleMovedType,
@@ -163,6 +166,10 @@ public static class KeyActErrors
     /// <summary>R11.97: the key is a published operator key, which no log key may be. Names neither key nor kid.</summary>
     public static Error LogKeyIsOperatorKey() => new(
         LogKeyIsOperatorKeyType, "A log key is not an operator key", "the key is published as an operator key");
+
+    /// <summary>R6.75: the key is a published declaration key, which no log key may be. Names neither the key nor its kid.</summary>
+    public static Error LogKeyIsDeclarationKey() => new(
+        LogKeyIsDeclarationKeyType, "A log key is not a declaration key", "the key is published as a declaration key");
 
     /// <summary>R6.62: the signing key is a declaration key but not the first the log published. Names neither key nor kid.</summary>
     public static Error DeclarationKeyNotFirst() => new(
