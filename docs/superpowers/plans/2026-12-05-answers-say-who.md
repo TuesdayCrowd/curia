@@ -269,3 +269,34 @@ The "do not raise the bound" half of Amendment 1 ruling 5 no longer binds, and A
    - Any probe whose assertion is a row count at a terminal size (ANA20, ANA24) runs on a real pty, not the model. The model stays for fast unit probes of wrapping logic and asserts no size bound.
    - Falsification FANS15: widen the clause by 10 characters. ANA20 or ANA24 must go red on the pty, which shows the probe is not quiet.
    - Record in the live run (LAN2) that the model disagreed with the pty by one row for the Q2 case, as a trap entry for the held patch.
+
+## Amendment 3 (2026-12-05, from the cold read, round 1)
+
+Round 1 (9 readers; pages in the stage's `live/pages/`) read every count and author count correctly, but 6 of 6 inbox and MCP readers could not tell what a 1-answer row with no clause meant. The architect ruled:
+
+**Ruling: yes.** Print the authors clause wherever `served` is 1 or more, and keep it off at 0.
+
+1. **Why.** The cold read shows the omission at 1 is indistinguishable from the not-stated case without its words. 6 of 6 B and C readers flagged it, so it is a defect of the rule and not of the readers. My earlier reasoning that "0 or 1 fixes the author count" was true of the Forum and false of the reader.
+
+2. **R10.106 becomes** "where `served` is 1 or more". A count at 0 has no authors and nothing to state, and no reader flagged it. An absent member at `served` 1 or more prints `authors NOT STATED`, never 1, so an older Forum's 1-answer row is distinguishable from a newer Forum's.
+
+3. **The singular wording stays `by 1 author`.** The reader who took "served by 1 author" as the Forum serving is a wording point for the register, not a reason to change the rule now.
+
+4. **ANA16 becomes:** `served` 1 prints `by 1 author` in every row form (titled index, inbox row, default hit, H6, passage frame); `served` 0 prints no clause. A new ANA16b asserts that an absent member at `served` 1 prints `authors NOT STATED` and not `by 1 author`.
+
+5. **FANS14 inverts.**
+   - The mutant that omits the clause at `served` 1 must go red on ANA16.
+   - A second mutant that prints it at `served` 0 must go red on ANA16's 0 row.
+   - Add FANS16, the NOT STATED branch dropped at `served` 1, red on ANA16b.
+
+6. **The row budget needs the pty, not the model.**
+   - `by 1 author` is 11 characters, shorter than the 14 that added 0 rows at `served` 5, so a newer Forum's unaccepted H6 should stay at 24 of 24.
+   - An older Forum's `, authors NOT STATED` at `served` 1 is 20 characters and can add a row. G101 already records 25 at the worst-case geometry for `served` 2 or more.
+   - Re-run ANA20 and ANA24 on a real pty for `served` 1 on both a newer and an older Forum. If the older-Forum row measures 25, G101's non-property states it.
+
+7. **A second cold-read round is needed, on B and C only** (the inbox and the MCP pages carry the 1-answer row).
+   - Three readers each, plus a control on the old page.
+   - Pass: every reader reads the 1-answer row as one author, and every reader reads an older-Forum 1-answer row as not stated.
+   - A re-run of page A is not needed, because the passage frame already printed the clause at 5.
+
+8. **Register, not this stage:** the "served by 1 author" misreading and the repeated "about 190 posts" note (item 382).
