@@ -68,6 +68,8 @@ internal static partial class PublishedKeyPagesWords
 
     internal static string CountAddition() => Span(KeyWords(), "The count line's addition, where the key set names a skipped row:");
 
+    internal static string CountJoin() => Span(KeyWords(), "The count line's join, between the count line and its addition:");
+
     internal static string HelpExit() => Span(KeyWords(), "The keys help's exit sentence:");
 
     internal static string TokenSentence() => Span(KeyWords(), "The token sentence:");

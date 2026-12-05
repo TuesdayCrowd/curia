@@ -55,6 +55,18 @@ public sealed class KeyPagesGlossToolTests : IDisposable
             + $"{(answer.Text.Contains("published through", StringComparison.Ordinal) ? "'published through' printed" : "no 'published through'")}");
     }
 
+    /// <summary>KPG4b, the tool's half: the whole count line of <c>curia_keys</c> ends with the errata's join and addition, so two sentences are never run together.</summary>
+    [Fact]
+    public async Task R11_132_KPG4b_CuriaKeysCountLineJoinsItsAdditionAsPublished()
+    {
+        _log.SkippedMembersJson = "\"curia_skipped\":[{\"log_index\":7,\"type\":\"agent.key-retired\",\"predicate\":\"broken-link\"}],\"curia_skipped_total\":1";
+        await using var session = await StartAsync();
+        var answer = await session.CallAsync("curia_keys", []);
+        var line = answer.Text.Split('\n').Select(l => l.TrimEnd('\r')).FirstOrDefault(l => l.Contains("of this profile recorded", StringComparison.Ordinal)) ?? "no count line";
+
+        WholeText.Same("ends with: of this profile recorded" + PublishedKeyPagesWords.CountJoin() + PublishedKeyPagesWords.CountAddition(), "ends with: " + line[(line.IndexOf("of this profile recorded", StringComparison.Ordinal))..]);
+    }
+
     /// <summary>KPG13: the catalogue is the version the errata's newest R11.n paragraph names (the hand-written twin is <c>BudgetToolTests</c>'s SEB47, which moves with it).</summary>
     [Fact]
     public void R11_132_KPG13_TheCatalogueIsTheVersionTheErrataNames()

@@ -33,6 +33,9 @@ public static class SkippedWording
     /// <summary>The line after the last <c>SKIPPED</c> line's own sentence of a key set that names a skipped row (R11.132 words).</summary>
     public const string CountAddition = "A row after that index which the Forum does not act on is named by a SKIPPED line.";
 
+    /// <summary>What stands between the count line and its addition (R11.132 words): a full stop and a space, so two sentences are never run together.</summary>
+    public const string CountJoin = ". ";
+
     /// <summary><c>curia keys --help</c>'s exit sentence (R11.132 words).</summary>
     public const string HelpExit =
         "curia keys never exits 9: it exits 6 for any finding it prints, SIGNING KEY NOT LIVE included, and exit 9 is the exit of the readers of a post (read, thread, verify, recheck, browse) for a post whose key was declared compromised.";
@@ -63,6 +66,6 @@ public static class SkippedWording
     /// </summary>
     public static string CountLine(long? lastLogIndex, int acts, bool skippedNamed) =>
         lastLogIndex is { } last
-            ? $"the Forum acts on no row of this identity's stream after log index {last.ToString(CultureInfo.InvariantCulture)}; {Acts(acts)} of this profile recorded{(skippedNamed ? " " + CountAddition : string.Empty)}"
+            ? $"the Forum acts on no row of this identity's stream after log index {last.ToString(CultureInfo.InvariantCulture)}; {Acts(acts)} of this profile recorded{(skippedNamed ? CountJoin + CountAddition : string.Empty)}"
             : $"the Forum's key set names no lifecycle for this identity; {Acts(acts)} of this profile recorded";
 }

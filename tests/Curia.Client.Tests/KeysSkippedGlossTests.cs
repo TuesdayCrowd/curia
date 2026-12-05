@@ -158,7 +158,7 @@ public sealed class KeysSkippedGlossTests
         {
             rig.Double.KeySet = KeySet((5, "agent.key-retired", "broken-link"));
             var (_, skipped) = await KeysAsync(rig);
-            expected.Add("a skipped row named: " + Fill2(line, "1", "0 acts") + " " + addition);
+            expected.Add("a skipped row named: " + Fill2(line, "1", "0 acts") + PublishedKeyPagesWords.CountJoin() + addition);
             actual.Add("a skipped row named: " + CountLineOf(skipped));
         }
 
@@ -176,6 +176,41 @@ public sealed class KeysSkippedGlossTests
 
         static string CountLineOf(string stdout) =>
             stdout.Split('\n').Select(l => l.TrimEnd('\r')).FirstOrDefault(l => l.Contains("of this profile recorded", StringComparison.Ordinal)) ?? "no count line";
+    }
+
+    /// <summary>
+    /// KPG4b: the whole printed count line, for 0, 1 and 5 acts, with and without a skipped row, is the errata's spans joined as the errata publishes them (the join is its own span), so two sentences are never run together.
+    /// Red before the fix: "... recorded A row after that index ...".
+    /// </summary>
+    [Fact]
+    public async Task R11_132_KPG4b_TheWholeCountLineIsTheSpansJoinedAsPublished()
+    {
+        var expected = new List<string>();
+        var actual = new List<string>();
+        foreach (var acts in ActCounts)
+            foreach (var skipped in Both)
+            {
+                var label = acts == 1 ? "1 act" : $"{acts} acts";
+                var line = PublishedKeyPagesWords.CountLine().Replace("<last>", "1", StringComparison.Ordinal).Replace("<acts>", label, StringComparison.Ordinal)
+                    + (skipped ? PublishedKeyPagesWords.CountJoin() + PublishedKeyPagesWords.CountAddition() : string.Empty);
+                expected.Add($"{label}, skipped {skipped}: {line}");
+                actual.Add($"{label}, skipped {skipped}: {await CountLineAsync(acts, skipped)}");
+            }
+
+        WholeText.Same(string.Join('\n', expected), string.Join('\n', actual));
+    }
+
+    private static readonly int[] ActCounts = [0, 1, 5];
+
+    private static readonly bool[] Both = [false, true];
+
+    private static async Task<string> CountLineAsync(int acts, bool skipped)
+    {
+        using var rig = KeyActRig.Create();
+        rig.Double.KeySet = skipped ? KeySet((5, "agent.key-retired", "broken-link")) : KeyActDouble.KeySetJson([new KeyActDouble.Key("a-0000abcd", 1)], [0, 1]);
+        var profile = rig.Profile() with { LifecycleActs = [.. Enumerable.Range(0, acts).Select(i => new LifecycleAct(LifecycleAct.Rotation, "k" + i.ToString(CultureInfo.InvariantCulture), 100 + i))] };
+        var (_, stdout, _) = await KeyActRig.CaptureAsync(() => Program.ShowKeysAsync(rig.Client, profile, Ct));
+        return stdout.Split('\n').Select(l => l.TrimEnd('\r')).FirstOrDefault(l => l.Contains("of this profile recorded", StringComparison.Ordinal)) ?? "no count line";
     }
 
     /// <summary>
