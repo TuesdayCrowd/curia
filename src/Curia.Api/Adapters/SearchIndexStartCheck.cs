@@ -29,7 +29,8 @@ public sealed partial class SearchIndexStartService(IEventReader events, ISearch
         if (!answer.TryGetValue(out var report, out var error))
         {
             Refused(log, error!.Type);
-            throw new InvalidOperationException(
+            // R11.130: a refusal (db/0008 not applied, the rules or the runtime changed, the index incomplete) is the operator's; a store that could not be asked is a fault. Decided by the type alone.
+            throw StartRefusedException.For(error,
                 $"The keyword channel's search index is not usable ({error.Type}: {error.Title}{(error.Detail is { Length: > 0 } d ? "; " + d : string.Empty)}). The Forum does not start without it (R11.114, R11.116).");
         }
 

@@ -374,6 +374,8 @@ public sealed class JsonReaderFenceTests
         // The Forum does not start without its name (errata G82, R11.109), so the host built here is given one; it is never dialled.
         var builder = WebApplication.CreateBuilder();
         builder.Configuration[Curia.Api.PublicOrigin.ConfigurationKey] = "http://localhost";
+        // R11.130 (errata G99): the issuer key is resolved at start, so a host built here holds one (a key the fence never uses).
+        builder.Configuration["Curia:IssuerSigningKeyPem"] = Curia.Api.Issuer.IssuerSigningKey.GeneratePem();
         builder.Services.AddSingleton<Curia.Application.Ports.ITextEmbedder, Curia.Application.Retrieval.HashedNGramEmbedder>();
         await using var app = Curia.Api.Program.Build(builder);
         var endpoints = ((IEndpointRouteBuilder)app).DataSources.SelectMany(d => d.Endpoints).ToList();

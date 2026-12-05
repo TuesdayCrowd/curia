@@ -228,14 +228,19 @@ public sealed class PostureAuditPostgresTests(PostgresDatabaseFixture fixture)
         Assert.Equal(A, (string?)await read.ExecuteScalarAsync(Ct));
     }
 
-    /// <summary>The start check's column arm: with INSERT revoked on the key column the Forum's role cannot write what every append writes, and the leaf check says so (the Forum then does not start).</summary>
+    /// <summary>
+    /// The start check's column arm, moved by errata G99 (R11.130): with INSERT revoked on the key column the Forum's role cannot write what every append writes. A database missing db/0011 is named db/0011 and not db/0007, so the
+    /// column is the posture check's (<c>PostureStandingAsync</c>) and no longer the leaf check's (<c>RoleCanWriteLeafAsync</c>, which asks only for db/0007's two columns); the Forum then does not start.
+    /// </summary>
     [Fact]
-    public async Task AUDPG9_ARoleThatCannotInsertTheKeyColumnFailsTheLeafCheck()
+    public async Task AUDPG9_ARoleThatCannotInsertTheKeyColumnFailsThePostureCheckAndNotTheLeafCheck()
     {
         var (_, schema, _) = await SceneAsync();
         var check = new PostgresEventsPositionGrant(fixture.AppRoleDataSource, schema);
         Assert.True(Require(await check.RoleCanWriteLeafAsync(Ct)));
+        Assert.True(Require(await check.PostureStandingAsync(Ct)).ModeratedAuthorColumnWritable);
         await ExecAsync($"REVOKE INSERT (moderated_author_md5) ON \"{schema}\".events FROM \"{fixture.RoleName}\"");
-        Assert.False(Require(await check.RoleCanWriteLeafAsync(Ct)));
+        Assert.True(Require(await check.RoleCanWriteLeafAsync(Ct)));
+        Assert.False(Require(await check.PostureStandingAsync(Ct)).ModeratedAuthorColumnWritable);
     }
 }
