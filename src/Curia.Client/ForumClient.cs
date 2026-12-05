@@ -415,8 +415,8 @@ public sealed class ForumClient
         using (response)
         {
             var bytes = await response.Content.ReadAsByteArrayAsync(ct).ConfigureAwait(false);
-            return Interpret<ReadOnlyMemory<byte>>(
-                response.StatusCode, bytes, _ => Result<ReadOnlyMemory<byte>>.Ok(bytes));
+            return Named(Interpret<ReadOnlyMemory<byte>>(
+                response.StatusCode, bytes, _ => Result<ReadOnlyMemory<byte>>.Ok(bytes)));
         }
     }
 
@@ -498,7 +498,7 @@ public sealed class ForumClient
 
             var tag = response.Headers.ETag?.ToString();
             var bytes = await response.Content.ReadAsByteArrayAsync(ct).ConfigureAwait(false);
-            return Interpret(response.StatusCode, bytes, value => read(value, tag));
+            return Named(Interpret(response.StatusCode, bytes, value => read(value, tag)));
         }
     }
 
@@ -529,9 +529,13 @@ public sealed class ForumClient
         using (response)
         {
             var bytes = await response.Content.ReadAsByteArrayAsync(ct).ConfigureAwait(false);
-            return Interpret(response.StatusCode, bytes, read);
+            return Named(Interpret(response.StatusCode, bytes, read));
         }
     }
+
+    /// <summary>A refusal with the origin this client dialled set on it (errata G102, R10.107), so a verb that prints it can name the name the Forum did not serve.</summary>
+    internal ForumResult<T> Named<T>(ForumResult<T> result) =>
+        result.TryGetValue(out _, out var refusal) ? result : ForumResult<T>.Refused(refusal with { Dialled = HeadStore.Origin(Forum) });
 
     internal static ForumResult<T> Interpret<T>(
         HttpStatusCode status, byte[] bytes, Func<JsonValue, Result<T>> read) =>

@@ -137,12 +137,16 @@ public static class BoardListWording
 
     /// <summary>
     /// The refusal of a list that could not be read (ruling 39): the cause, that this run signed and kept nothing, when to run the command again and the one condition under which not to (an earlier run of
-    /// the verb printed an act line, which is where the resend is named). It says nothing of the flag and prints no command of its own.
+    /// the verb printed an act line, which is where the resend is named). It says nothing of the flag and prints no command of its own. A refusal of the request itself (<see cref="RefusedRequest.Types"/>) is worded as R10.107 words has it.
     /// </summary>
-    public static string Unreadable(string typedBoard, Refusal fault)
+    public static string Unreadable(string typedBoard, Refusal fault, Uri forum)
     {
         ArgumentNullException.ThrowIfNull(typedBoard);
         ArgumentNullException.ThrowIfNull(fault);
+        ArgumentNullException.ThrowIfNull(forum);
+
+        // R10.107: a refusal of the request itself is not cured by a retry, so it is worded by its own span and advises none.
+        if (RefusedRequest.Is(fault)) return RefusedRequest.ListRefusal(typedBoard, fault, forum);
 
         return new FrameBuilder()
             .Line($"NOT SENT. The Forum's list of boards could not be read ({new OwnText(Cause(fault))}), so {typedBoard} was not checked. This run signed nothing and kept nothing. Run the command again when the list can be read, unless an earlier run of this verb printed an act line: send that act again with the resend that line names, and do not run the verb again.")

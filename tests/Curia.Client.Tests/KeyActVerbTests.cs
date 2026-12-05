@@ -68,7 +68,7 @@ public sealed class KeyActVerbTests
         Assert.DoesNotContain("FOREIGN", stdout, StringComparison.Ordinal);
         Assert.Contains("key \"a-0000abcd\" active, bound at log index 1", stdout, StringComparison.Ordinal);
         Assert.Contains($"key \"{rotated}\" active, bound at log index 3", stdout, StringComparison.Ordinal);
-        Assert.Contains("lifecycle published through log index 3; 1 acts of this profile recorded", stdout, StringComparison.Ordinal);
+        Assert.Contains("the Forum acts on no row of this identity's stream after log index 3; 1 act of this profile recorded", stdout, StringComparison.Ordinal);
         Assert.Contains("lifecycle kinds this Forum enables: \"rotation\", \"retirement\"", stdout, StringComparison.Ordinal);
     }
 
