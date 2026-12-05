@@ -200,7 +200,7 @@ Files written: none. State-changing commands run: none (reads only).
 
 ## As run
 
-Built 2026-12-04 on branch `readiness-counts-the-log` (PR #<pr>), Amendment 1 governing; records under `.superpowers/sdd/2026-12-04-readiness-counts-the-log/`, register text held in `impl-plan-size.md`.
+Built 2026-12-04 on branch `readiness-counts-the-log` (PR #214), Amendment 1 governing; records under `.superpowers/sdd/2026-12-04-readiness-counts-the-log/`, register text held in `impl-plan-size.md`.
 - **Task 0** ran on a real Forum, Postgres 18 and `sign-head`; no stop rule fired. It found that `--only` always exits 8 (trap 325) and that the head route already serves the exact `current_tree_size`.
 - **Amendment 1:** no `log-size` verb and no R12.23 (a register lead, item 421); R12 reads `psql` over `seq > 0`, else `current_tree_size`, else the signed `tree_size`; exit 9 is probed on a full report, never under `--only`. Task 2 was deleted.
 - **Built:** `readiness.py` (the one `WARNING` constant, `Report.exit_code`, `COUNT_SQL` over `seq > 0`, the source order, the `--only` help), the runbook's Readiness section, README, CLAUDE.md, errata G98. Nothing under `src/`, `db/`, `.github/`, `conformance/` or `rust/`; `curia-mcp` stays 0.13.1; the guard is not lifted.
