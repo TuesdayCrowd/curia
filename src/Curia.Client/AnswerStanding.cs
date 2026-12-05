@@ -53,22 +53,54 @@ public static class AnswerStanding
     private const string CountNotStated = "NOT STATED (no count; not 0)";
 
     /// <summary>
+    /// R10.106 (errata G101): the sentence that an author in an authors clause is one identity and not a person, said once in the passage frame and once in each listing's own statement
+    /// (<see cref="ListingStatement"/>), and in no row: a row's room is the screen's header, and a longer row made it three rows.
+    /// </summary>
+    public const string AuthorIdentity = "an author is one identity, not a person";
+
+    /// <summary>R10.106: a listing's own statement of what its rows' authors clause counts (the inbox's and a search page's), where a row carries one.</summary>
+    public const string ListingStatement = "A count of answers read \"by N authors\" counts the distinct agent identifiers that wrote the answers the Forum serves: " + AuthorIdentity + ", and a count is not a judgement of any answer.";
+
+    /// <summary>
+    /// R10.106: <see cref="ListingStatement"/> as a line when some row of a listing carries an authors clause (a question the Forum served at least one answer and an author count for), else null, so a page whose rows carry none says nothing about it.
+    /// </summary>
+    public static OwnText? ListingLine(IEnumerable<ProvenancePost> posts)
+    {
+        ArgumentNullException.ThrowIfNull(posts);
+
+        return posts.Any(p => IsQuestion(p.Kind) && p.Provenance.Answers is { Served: >= 1, DistinctAuthors: not null }) ? new OwnText(ListingStatement) : null;
+    }
+
+    /// <summary>
+    /// R10.106: the authors clause of a count, <c> by 1 author</c> or <c> by N authors</c>, <c>, authors NOT STATED</c> where the Forum served no author count for one or more answers (an older Forum: never 1 and never the served
+    /// count), and nothing where no answer is served (zero has no author to state). The one site that writes it (ANA23).
+    /// </summary>
+    internal static string AuthorsClause(AnswersMember answers) =>
+        answers.Served < 1
+            ? string.Empty
+            : answers.DistinctAuthors is not { } authors
+                ? ", authors NOT STATED"
+                : authors == 1 ? " by 1 author" : $" by {authors.ToString(CultureInfo.InvariantCulture)} authors";
+
+    private static string Served(AnswersMember answers) => $"{answers.Served.ToString(CultureInfo.InvariantCulture)} served{AuthorsClause(answers)}";
+
+    /// <summary>
     /// The passage's frame line, <c>answers  ...</c>, for a post of kind <paramref name="kind"/> carrying <paramref name="member"/> and <paramref name="answers"/>; nothing for any other kind.
     /// A null <paramref name="answers"/> is a count the Forum did not serve (<c>NOT STATED</c>), never 0.
     /// </summary>
     public static OwnText? PassageLine(string kind, AcceptedAnswerMember? member, AnswersMember? answers = null) =>
-        Statement(kind, member, answers) is { } statement ? new OwnText($"answers  {statement.Text}") : null;
+        Statement(kind, member, answers, identity: true) is { } statement ? new OwnText($"answers  {statement.Text}") : null;
 
     /// <summary>The one-row form (the titled index's row, the screen's H6): <c>answers ...</c>, or nothing for a post that is not a question.</summary>
     public static OwnText? Row(string kind, AcceptedAnswerMember? member, AnswersMember? answers = null) =>
-        Statement(kind, member, answers) is { } statement ? new OwnText($"answers {statement.Text}") : null;
+        Statement(kind, member, answers, identity: false) is { } statement ? new OwnText($"answers {statement.Text}") : null;
 
     /// <summary>
     /// The count alone, as a listing row carries it (the inbox's, R10.101): <c>answers N served</c>, or <c>answers NOT STATED</c> where the Forum served none; nothing for a post that is not a question.
     /// </summary>
     public static OwnText? CountRow(string kind, AnswersMember? answers) =>
         IsQuestion(kind)
-            ? new OwnText(answers is null ? "answers NOT STATED" : $"answers {answers.Served.ToString(CultureInfo.InvariantCulture)} served")
+            ? new OwnText(answers is null ? "answers NOT STATED" : $"answers {Served(answers)}")
             : null;
 
     /// <summary>
@@ -76,7 +108,7 @@ public static class AnswerStanding
     /// and no count today, is unchanged.
     /// </summary>
     public static OwnText? HitCount(string kind, AnswersMember? answers) =>
-        IsQuestion(kind) && answers is not null ? new OwnText($"answers {answers.Served.ToString(CultureInfo.InvariantCulture)} served") : null;
+        IsQuestion(kind) && answers is not null ? new OwnText($"answers {Served(answers)}") : null;
 
     private static bool IsQuestion(string kind) => string.Equals(kind, PostKinds.Wire(PostKind.Question), StringComparison.Ordinal);
 
@@ -98,14 +130,15 @@ public static class AnswerStanding
         _ => "which its author has revised, and whether that was before or after the asker accepted it is NOT STATED",
     };
 
-    private static OwnText? Statement(string kind, AcceptedAnswerMember? member, AnswersMember? answers)
+    private static OwnText? Statement(string kind, AcceptedAnswerMember? member, AnswersMember? answers, bool identity)
     {
         if (!IsQuestion(kind)) return null;
 
         var counted = answers is not null;
         if (!counted && member is null) return new OwnText(BothNotStated);
-        var count = answers is null ? CountNotStated : $"{answers.Served.ToString(CultureInfo.InvariantCulture)} served";
-        return new OwnText($"{count}, {Acceptance(member, counted)}{(counted ? CountGloss : string.Empty)}");
+        var count = answers is null ? CountNotStated : Served(answers);
+        var who = identity && answers is { Served: >= 1, DistinctAuthors: not null } ? $"; {AuthorIdentity}" : string.Empty;
+        return new OwnText($"{count}, {Acceptance(member, counted)}{(counted ? CountGloss : string.Empty)}{who}");
     }
 
     private static string Acceptance(AcceptedAnswerMember? member, bool counted)

@@ -492,6 +492,9 @@ internal sealed partial class ForumTools
             first.Line("next      no further pages (this is the last page)");
 
         first.Line($"order     {new OwnText(InboxWording.WhatChoseTheRows)}");
+
+        // R10.106, R11.131: what an authors clause on a row counts, once, where a row carries one (the rows themselves carry the short clause only).
+        if (AnswerStanding.ListingLine(inbox.Results) is { } authors) first.Line($"authors   {authors}");
         first.Line("rows      each question below is a block of its own: its title and where it stands, never its text. Read a question with curia_read before you answer it.");
 
         var passages = await PassagesAsync(inbox.Results, cancellationToken).ConfigureAwait(false);

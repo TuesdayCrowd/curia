@@ -162,7 +162,12 @@ public sealed record ProvenanceResponse(
     QuestionRevisedResponse? QuestionRevised = null);
 
 /// <summary>R9.69: the count of answers the Forum serves a question.</summary>
-public sealed record AnswersResponse([property: JsonPropertyName("served")] int Served);
+/// <summary>R9.69, R9.91 (errata G101): <c>distinct_authors</c> is the number of distinct authors among the answers <c>served</c> counts, from the same list; an agent identifier each, never a person. Null (an old call site) is left out.</summary>
+public sealed record AnswersResponse(
+    [property: JsonPropertyName("served")] int Served,
+    [property: JsonPropertyName("distinct_authors")]
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    int? DistinctAuthors = null);
 
 /// <summary>R9.70: the question a revision revises: its id only where the Forum serves it (R10.36), and its kind.</summary>
 public sealed record RevisesResponse(
@@ -3243,7 +3248,7 @@ public static class ForumEndpoints
 
             // R9.69: a question states how many answers the Forum serves it; no other kind carries the member.
             Answers: string.Equals(p.Kind, PostKinds.Wire(PostKind.Question), StringComparison.Ordinal)
-                ? new AnswersResponse(accepted.ServedAnswersTo(p))
+                ? new AnswersResponse(accepted.ServedAnswersTo(p), accepted.ServedAuthorsTo(p))
                 : null,
 
             // R9.70: a revision whose correction chain ends at a question says which; the index returns null for a revision of anything else.

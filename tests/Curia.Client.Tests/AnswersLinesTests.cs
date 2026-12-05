@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using Curia.Canon.Json;
@@ -177,12 +178,12 @@ public sealed class AnswersLinesTests : IDisposable
     public async Task R10_100_ANC9_TheTitledIndexRowCarriesTheCount()
     {
         Accepted("none accepted");
-        _wire.Member(StubLog.PostId, "answers", Served(2));
+        _wire.Member(StubLog.PostId, "answers", Counted(2, 2));
 
         var (_, stdout) = await SearchAsync(titles: true);
 
         var row = Assert.Single(stdout.Split('\n'), l => l.TrimStart().StartsWith("answers ", StringComparison.Ordinal));
-        Assert.StartsWith("answers 2 served, none accepted", row.TrimStart(), StringComparison.Ordinal);
+        Assert.StartsWith("answers 2 served by 2 authors, none accepted", row.TrimStart(), StringComparison.Ordinal);
     }
 
     /// <summary>ANC9, the screen's H6 row (FANC8's form): the header row <c>forum says ...</c> of a question carries the count. Red on the tree.</summary>
@@ -203,7 +204,7 @@ public sealed class AnswersLinesTests : IDisposable
     public async Task R10_100_ANC9_CuriaReadPrintsTheCountInTheFrameAboveTheSpan()
     {
         Accepted("none accepted");
-        _wire.Member(StubLog.PostId, "answers", Served(2));
+        _wire.Member(StubLog.PostId, "answers", Counted(2, 2));
         var read = await _wire.ReadAsync(StubLog.PostId);
         Assert.True(read.TryGetValue(out var post, out _));
 
@@ -211,9 +212,194 @@ public sealed class AnswersLinesTests : IDisposable
             () => Program.RenderAsync(_wire.Client, [post!], StubLog.Forum, null, TestContext.Current.CancellationToken));
 
         Assert.Equal(0, exit);
-        var at = stdout.IndexOf("answers  2 served, none accepted", StringComparison.Ordinal);
-        Assert.True(at >= 0, $"Expected: curia read prints \"answers  2 served, none accepted\" Actual: {string.Join(" / ", stdout.Split('\n').Where(l => l.StartsWith("answers", StringComparison.Ordinal)))}");
+        var at = stdout.IndexOf("answers  2 served by 2 authors, none accepted", StringComparison.Ordinal);
+        Assert.True(at >= 0, $"Expected: curia read prints \"answers  2 served by 2 authors, none accepted\" Actual: {string.Join(" / ", stdout.Split('\n').Where(l => l.StartsWith("answers", StringComparison.Ordinal)))}");
         Assert.True(at < stdout.IndexOf(Curia.Domain.Serving.Datamarking.OpenDelimiter, StringComparison.Ordinal));
+    }
+
+    // ---- ANA15 to ANA20 and ANA24 (errata G101, R10.106) -----------------------------------------------------------------------------------------------------------------
+
+    private const string Identity = "an author is one identity, not a person";
+
+    private static string Counted(int served, int? authors) =>
+        authors is { } n
+            ? $"{{\"served\":{served.ToString(CultureInfo.InvariantCulture)},\"distinct_authors\":{n.ToString(CultureInfo.InvariantCulture)}}}"
+            : Served(served);
+
+    /// <summary>ANA15. <c>curia read</c>'s frame: <c>5 served by 1 author</c> and <c>5 served by 5 authors</c> for a question of five answers by one and by five, the count and the clause before the acceptance. <b>Oracle:</b> the JSON each row served.</summary>
+    [Theory]
+    [InlineData(5, 1, "answers  5 served by 1 author, none accepted")]
+    [InlineData(5, 5, "answers  5 served by 5 authors, none accepted")]
+    [InlineData(2, 2, "answers  2 served by 2 authors, none accepted")]
+    public async Task R10_106_ANA15_ThePassageFrameStatesTheDistinctAuthors(int served, int authors, string lead)
+    {
+        Accepted("none accepted");
+        _wire.Member(StubLog.PostId, "answers", Counted(served, authors));
+
+        var line = Assert.Single(AnswersWireHarness.Lines(await RenderedAsync(), "answers  "));
+
+        Assert.StartsWith(lead, line, StringComparison.Ordinal);
+    }
+
+    /// <summary>ANA15b. The frame says once that an author is one identity and not a person, after the count's gloss; and says it where an authors clause is printed and not where none is.</summary>
+    [Fact]
+    public async Task R10_106_ANA15b_TheFrameSaysAnAuthorIsOneIdentityOnceAndOnlyWithTheClause()
+    {
+        Accepted("none accepted");
+        _wire.Member(StubLog.PostId, "answers", Counted(5, 1));
+        var line = Assert.Single(AnswersWireHarness.Lines(await RenderedAsync(), "answers  "));
+        Assert.Equal(1, line.Split(Identity).Length - 1);
+        Assert.True(line.IndexOf(Identity, StringComparison.Ordinal) > line.IndexOf("not good answers", StringComparison.Ordinal), line);
+
+        _wire.Member(StubLog.PostId, "answers", Counted(0, 0));
+        Assert.DoesNotContain(Identity, Assert.Single(AnswersWireHarness.Lines(await RenderedAsync(), "answers  ")), StringComparison.Ordinal);
+    }
+
+    /// <summary>ANA16. The default search hit line states the clause at served 2 or more and none at served 1 or 0.</summary>
+    [Theory]
+    [InlineData(5, 1, "answers 5 served by 1 author")]
+    [InlineData(5, 5, "answers 5 served by 5 authors")]
+    [InlineData(1, 1, "answers 1 served by 1 author")]
+    public async Task R10_106_ANA16_TheHitLineStatesTheDistinctAuthors(int served, int authors, string expected)
+    {
+        Accepted("none accepted");
+        _wire.Member(StubLog.PostId, "answers", Counted(served, authors));
+
+        var (_, stdout) = await SearchAsync(titles: false);
+
+        var hit = Assert.Single(stdout.Split('\n'), l => l.Contains(StubLog.PostId, StringComparison.Ordinal));
+        Assert.Contains(expected, hit, StringComparison.Ordinal);
+        Assert.DoesNotContain(Identity, hit, StringComparison.Ordinal);
+    }
+
+    /// <summary>ANA16b (Amendment 3). At served 1 every form prints <c>by 1 author</c> (the hit line, the titled row, the frame); an absent member at served 1 prints <c>authors NOT STATED</c> and never <c>by 1 author</c>.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task R10_106_ANA16b_ServedOneStatesOneAuthorOrNotStated(bool memberServed)
+    {
+        Accepted("none accepted");
+        _wire.Member(StubLog.PostId, "answers", memberServed ? Counted(1, 1) : Served(1));
+
+        var (_, hitOut) = await SearchAsync(titles: false);
+        var hit = Assert.Single(hitOut.Split('\n'), l => l.Contains(StubLog.PostId, StringComparison.Ordinal));
+        var (_, titledOut) = await SearchAsync(titles: true);
+        var row = Assert.Single(titledOut.Split('\n'), l => l.TrimStart().StartsWith("answers ", StringComparison.Ordinal));
+        var frame = Assert.Single(AnswersWireHarness.Lines(await RenderedAsync(), "answers  "));
+
+        foreach (var text in new[] { hit, row, frame })
+        {
+            Assert.Contains("1 served", text, StringComparison.Ordinal);
+            if (memberServed)
+                Assert.Contains("by 1 author", text, StringComparison.Ordinal);
+            else
+            {
+                Assert.Contains("authors NOT STATED", text, StringComparison.Ordinal);
+                Assert.DoesNotContain("by 1 author", text, StringComparison.Ordinal);
+            }
+        }
+    }
+
+    /// <summary>ANA16 (the zero row). At served 0 no form prints an authors clause: the hit line, the titled row and the frame.</summary>
+    [Fact]
+    public async Task R10_106_ANA16_ServedZeroPrintsNoClause()
+    {
+        Accepted("none accepted");
+        _wire.Member(StubLog.PostId, "answers", Counted(0, 0));
+
+        var (_, hitOut) = await SearchAsync(titles: false);
+        var hit = Assert.Single(hitOut.Split('\n'), l => l.Contains(StubLog.PostId, StringComparison.Ordinal));
+        var (_, titledOut) = await SearchAsync(titles: true);
+        var row = Assert.Single(titledOut.Split('\n'), l => l.TrimStart().StartsWith("answers ", StringComparison.Ordinal));
+        var frame = Assert.Single(AnswersWireHarness.Lines(await RenderedAsync(), "answers  "));
+
+        foreach (var text in new[] { hit, row, frame })
+        {
+            Assert.Contains("0 served", text, StringComparison.Ordinal);
+            Assert.DoesNotContain("author", text, StringComparison.Ordinal);
+        }
+    }
+
+    /// <summary>ANA17. An older Forum's member (no <c>distinct_authors</c>) at served 2 or more says <c>authors NOT STATED</c> in every form and never 1 and never the served count; at served 1 or 0 it says nothing.</summary>
+    [Fact]
+    public async Task R10_106_ANA17_AnAbsentCountIsNotStatedAndNeverOneOrServed()
+    {
+        Accepted("none accepted");
+        _wire.Member(StubLog.PostId, "answers", Served(5));
+
+        var (_, hitOut) = await SearchAsync(titles: false);
+        var hit = Assert.Single(hitOut.Split('\n'), l => l.Contains(StubLog.PostId, StringComparison.Ordinal));
+        var (_, titledOut) = await SearchAsync(titles: true);
+        var row = Assert.Single(titledOut.Split('\n'), l => l.TrimStart().StartsWith("answers ", StringComparison.Ordinal));
+        var frame = Assert.Single(AnswersWireHarness.Lines(await RenderedAsync(), "answers  "));
+
+        foreach (var text in new[] { hit, row, frame })
+        {
+            Assert.Contains("authors NOT STATED", text, StringComparison.Ordinal);
+            Assert.DoesNotContain("by 1 author", text, StringComparison.Ordinal);
+            Assert.DoesNotContain("by 5 authors", text, StringComparison.Ordinal);
+        }
+
+        _wire.Member(StubLog.PostId, "answers", Served(0));
+        Assert.DoesNotContain("authors", Assert.Single(AnswersWireHarness.Lines(await RenderedAsync(), "answers  ")), StringComparison.Ordinal);
+    }
+
+    /// <summary>ANA18. The titled index row (<c>search --titles</c>) and the screen's H6 row state the clause, and the row forms do not carry the identity sentence.</summary>
+    [Fact]
+    public async Task R10_106_ANA18_TheTitledRowAndTheH6StateTheClauseAndNotTheSentence()
+    {
+        Accepted("none accepted");
+        _wire.Member(StubLog.PostId, "answers", Counted(5, 1));
+
+        var (_, titledOut) = await SearchAsync(titles: true);
+        var row = Assert.Single(titledOut.Split('\n'), l => l.TrimStart().StartsWith("answers ", StringComparison.Ordinal));
+        Assert.StartsWith("answers 5 served by 1 author, none accepted", row.TrimStart(), StringComparison.Ordinal);
+        Assert.DoesNotContain(Identity, row, StringComparison.Ordinal);
+
+        var passage = await _wire.PassageAsync(StubLog.PostId);
+        var h6 = PassageHeader.Rows(passage, 1, 400).Select(r => r.Text).Single(r => r.StartsWith("forum says ", StringComparison.Ordinal));
+        Assert.Contains("5 served by 1 author, none accepted", h6, StringComparison.Ordinal);
+        Assert.DoesNotContain(Identity, h6, StringComparison.Ordinal);
+    }
+
+    /// <summary>ANA19. The inbox row (<c>answers N served ...</c>, R10.101) states the clause at served 2 or more, <c>authors NOT STATED</c> for an absent member and nothing at served 1; the row is the one the CLI prints.</summary>
+    [Theory]
+    [InlineData(5, 1, "answers 5 served by 1 author")]
+    [InlineData(5, 5, "answers 5 served by 5 authors")]
+    [InlineData(5, null, "answers 5 served, authors NOT STATED")]
+    [InlineData(1, 1, "answers 1 served by 1 author")]
+    [InlineData(1, null, "answers 1 served, authors NOT STATED")]
+    [InlineData(0, 0, "answers 0 served")]
+    public void R10_106_ANA19_TheInboxRowStatesTheClause(int served, int? authors, string expected)
+    {
+        var row = AnswerStanding.CountRow("question", new AnswersMember(served, authors));
+
+        Assert.Equal(expected, row!.Value.Text);
+    }
+
+    /// <summary>
+    /// ANA20 and ANA24 moved to a real pty (<c>AnswersHeaderPtyTests</c>, errata G101 Amendment 2): the model disagreed with the pty by one row. What the model keeps is a unit probe of wrapping with no size bound: the clause never
+    /// makes the header shorter, and costs at most one row of the header's height, for an unaccepted and an accepted question.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void R10_106_ANA20u_TheClauseCostsTheModelsHeaderAtMostOneRow(bool accepted)
+    {
+        using var signer = new ScreenSigner();
+        var post = signer.Question("A title", 120);
+        var member = accepted
+            ? new AcceptedAnswerMember(RevisionDigest, "01ANA24ANSWER00000000000A", [new Successor(RevisionDigest, RevisionId)], "answer", Instant, "after_acceptance")
+            : new AcceptedAnswerMember(null, null, ImmutableArray<Successor>.Empty);
+        PassageOf(5, null);
+        Passage PassageOf(int served, int? authors) => ScreenSigner.Passage(post with { Provenance = post.Provenance with { Answers = new AnswersMember(served, authors), AcceptedAnswer = member } }, signer.Jwks("active"));
+
+        var withClause = Screen.MinimumHeightFor([PassageOf(5, 5)], 80);
+        var withoutClause = Screen.MinimumHeightFor([PassageOf(5, 1)], 80);
+        var bare = Screen.MinimumHeightFor([PassageOf(1, 1)], 80);
+
+        Assert.True(withClause >= bare && withClause - bare <= 1, $"{withClause} with the clause, {bare} without");
+        Assert.True(withoutClause >= bare && withoutClause - bare <= 1, $"{withoutClause} with the clause, {bare} without");
     }
 
     // ---- RVT3 and RVT4: the pointer ----------------------------------------------------------------------------------------------------------------------------------------

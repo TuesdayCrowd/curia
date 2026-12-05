@@ -127,9 +127,11 @@ public sealed class WordsSayWhatHappenedToolTests : IDisposable
     [Fact]
     public void WSAY6_TheVersionIs0131InTheErrataAndTheCatalogue()
     {
-        var expected = new Version(0, 13, 1).ToString();
+        // G96 made 0.13.1; a later stage moves the version on (G101: 0.13.2), so this holds that the errata and the catalogue agree on a version no earlier than the one G96 made.
+        var floor = new Version(0, 13, 1);
         var errata = PublishedReadersLastWords.Version();
+        var agree = errata == ToolCatalogue.Version && Version.Parse(errata) >= floor;
 
-        Red($"the errata says {expected}; the catalogue says {expected}", $"the errata says {errata}; the catalogue says {ToolCatalogue.Version}", string.Empty);
+        Red($"the errata and the catalogue agree on a version of at least {floor}", agree ? $"the errata and the catalogue agree on a version of at least {floor}" : $"the errata says {errata}; the catalogue says {ToolCatalogue.Version}", string.Empty);
     }
 }

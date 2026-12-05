@@ -122,6 +122,17 @@ public sealed class AcceptedAnswerIndex
     }
 
     /// <summary>
+    /// Errata G101 (R9.91): how many distinct authors the answers the Forum serves to <paramref name="question"/> have, compared ordinally. It is derived from <see cref="ServedAnswersOf"/>, the list
+    /// <see cref="ServedAnswersTo"/> is the length of, and from no second filter, so the two numbers cannot be taken over different sets. An author is an agent identifier and not a person.
+    /// </summary>
+    public int ServedAuthorsTo(PostView question)
+    {
+        ArgumentNullException.ThrowIfNull(question);
+
+        return _servedAnswers.Value[question.PostId].Select(a => a.Author).Distinct(StringComparer.Ordinal).Count();
+    }
+
+    /// <summary>
     /// Errata G76 (R9.70): for a post of kind <c>revision</c> whose correction chain ends at a question, <c>revises</c>: the chain's root (R8.75), named by id only where the
     /// Forum serves it (R10.36). It is never read from the revision's author-written <c>parent</c> nor from its <c>prev</c> where that is another revision. Null for every other post,
     /// a revision of an answer or a comment included.
