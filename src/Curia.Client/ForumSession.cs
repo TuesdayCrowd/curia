@@ -630,12 +630,12 @@ public sealed class ForumSession
                     ? values.FirstOrDefault()
                     : null;
 
-            var result = ForumClient.Interpret(
+            var result = _client.Named(ForumClient.Interpret(
                 response.StatusCode,
                 bytes,
                 v => v is JsonValue.Object o
                     ? read(o)
-                    : Result<T>.Fail(ClientErrors.ResponseMalformed("expected a JSON object")));
+                    : Result<T>.Fail(ClientErrors.ResponseMalformed("expected a JSON object"))));
 
             return (result, challenge);
         }

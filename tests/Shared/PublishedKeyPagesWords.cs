@@ -70,6 +70,18 @@ internal static partial class PublishedKeyPagesWords
 
     internal static string CountJoin() => Span(KeyWords(), "The count line's join, between the count line and its addition:");
 
+    internal static string CountIndices() => Span(KeyWords(), "The count line's indices, after the count and only where the profile holds an act:");
+
+    internal static string NextStepRetirement() => Span(KeyWords(), "The own-act next step, a retirement:");
+
+    internal static string NextStepRotation() => Span(KeyWords(), "The own-act next step, a rotation:");
+
+    internal static string ExitSix() => Span(KeyWords(), "The exit-six sentence, the last line of a page that exits 6 because of one of the four:");
+
+    internal static string OtherVerbName() => Span(RefusalWords(), "Any other verb, a name the Forum does not serve:");
+
+    internal static string OtherVerbSize() => Span(RefusalWords(), "Any other verb, a request that is too large:");
+
     internal static string HelpExit() => Span(KeyWords(), "The keys help's exit sentence:");
 
     internal static string TokenSentence() => Span(KeyWords(), "The token sentence:");

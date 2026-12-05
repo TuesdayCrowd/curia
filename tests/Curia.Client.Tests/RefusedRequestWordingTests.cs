@@ -99,6 +99,40 @@ public sealed class RefusedRequestWordingTests
         BoardListHarness.Said(expected, actual);
     }
 
+    /// <summary>
+    /// KPG7b (Amendment 2): <c>search</c>, <c>read</c>, <c>budget</c> and <c>enrol</c> under each type of R10.107 words print the errata's any-other-verb span (url, status, type and title as display literals), advise no retry
+    /// and keep their exit (3). Red before: the Forum's title and type only.
+    /// </summary>
+    [Fact]
+    public async Task R10_107_KPG7b_OtherVerbsSayWhatTheForumDidNotServe()
+    {
+        var types = PublishedKeyPagesWords.RefusedTypes();
+        var cases = new[] { (types[0], 400, "The Forum is not served under this name", PublishedKeyPagesWords.OtherVerbName()), (types[1], 413, "The request is too large", PublishedKeyPagesWords.OtherVerbSize()) };
+        var verbs = new[]
+        {
+            new[] { "search", "needle" },
+            new[] { "read", "sha256:" + new string('a', 64) },
+            new[] { "budget", "--agent", "alice" },
+            new[] { "enrol", "--agent", "bob", "--agent-id", "https://agents.example/bob" },
+        };
+
+        var expected = new List<string>();
+        var actual = new List<string>();
+        foreach (var (type, status, title, template) in cases)
+            foreach (var verb in verbs)
+            {
+                using var forum = new RecordingForum { QueryResponder = (_, _, _, _) => (status, Body(type, title)) };
+                var run = await RunAsync(forum, Ct, verb);
+                var text = Fold(run.All);
+                var span = Fold(template.Replace("<url>", DisplayLiteral.Of(Origin(forum)), StringComparison.Ordinal).Replace("<status>", status.ToString(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal)
+                    .Replace("<type>", DisplayLiteral.Of(type), StringComparison.Ordinal).Replace("<title>", DisplayLiteral.Of(title), StringComparison.Ordinal));
+                expected.Add($"{verb[0]} {type}: exit 3; the span; no retry advice");
+                actual.Add($"{verb[0]} {type}: exit {run.Exit}; {(text.Contains(span, StringComparison.Ordinal) ? "the span" : "no such span: " + text)}; {(text.Replace(span, string.Empty, StringComparison.Ordinal).Replace(Fold(RequestBoundWording.Sentence), string.Empty, StringComparison.Ordinal).Contains("again", StringComparison.OrdinalIgnoreCase) ? "retry advised" : "no retry advice")}");
+            }
+
+        BoardListHarness.Said(expected, actual);
+    }
+
     private static async Task<string> StderrOfAsync(Refusal refusal)
     {
         var (_, _, stderr) = await ConsoleCapture.CaptureAsync(() => Task.FromResult(Output.Fail(refusal)));

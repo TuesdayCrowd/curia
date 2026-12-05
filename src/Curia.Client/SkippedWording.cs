@@ -60,12 +60,35 @@ public static class SkippedWording
     public static string Acts(int count) =>
         count == 1 ? "1 act" : $"{count.ToString(CultureInfo.InvariantCulture)} acts";
 
+    /// <summary>The exit-six sentence, the last line of a page that exits 6 because of a <c>SKIPPED</c>, <c>FOREIGN</c> or <c>MISSING</c> line or <c>SIGNING KEY NOT LIVE</c> (R11.132 words).</summary>
+    public const string ExitSix = "Exit 6: this page names a row or key the Forum does not act on (SKIPPED, FOREIGN, MISSING or SIGNING KEY NOT LIVE); it stays 6 for as long as one is named.";
+
+    private const string NextStepCommon = "The row stays in the log and cannot be taken back. Do not make this act again yet: report it to the Forum's operator first, because an act made now links from the Forum's present lifecycle, which acting on this row would change.";
+
+    private const string NextStepTail = "Read this page again: a NOW IN FORCE line says the Forum has since acted on this row and prints what to run.";
+
+    /// <summary>
+    /// What to do about a row this profile made and the Forum does not act on, in R11.98's words (R11.132 words): for a retirement, that <paramref name="kid"/> is still live; for a rotation, that the profile
+    /// signs with <paramref name="signingKid"/> and keeps the file of <paramref name="kid"/>. Both kids are display literals. Null for an act of another kind.
+    /// </summary>
+    public static string? NextStep(string kind, string kid, string signingKid) => kind switch
+    {
+        LifecycleAct.Retirement => $"  {NextStepCommon} Key {Canon.Json.DisplayLiteral.Of(kid)} is still live. {NextStepTail}",
+        LifecycleAct.Rotation => $"  {NextStepCommon} This profile still signs with {Canon.Json.DisplayLiteral.Of(signingKid)} and keeps the file of key {Canon.Json.DisplayLiteral.Of(kid)}. {NextStepTail}",
+        _ => null,
+    };
+
     /// <summary>
     /// The count line (R11.132 words): where the key set names a lifecycle, that the Forum acts on no row of the identity's stream after its last index, and, where it names a skipped row, that such a row
-    /// is named by a <c>SKIPPED</c> line; where it names none, that it names no lifecycle. Both say how many acts the profile recorded.
+    /// is named by a <c>SKIPPED</c> line; where it names none, that it names no lifecycle. Both say how many acts the profile recorded and, where it holds any, at which log indices.
     /// </summary>
-    public static string CountLine(long? lastLogIndex, int acts, bool skippedNamed) =>
-        lastLogIndex is { } last
-            ? $"the Forum acts on no row of this identity's stream after log index {last.ToString(CultureInfo.InvariantCulture)}; {Acts(acts)} of this profile recorded{(skippedNamed ? CountJoin + CountAddition : string.Empty)}"
-            : $"the Forum's key set names no lifecycle for this identity; {Acts(acts)} of this profile recorded";
+    public static string CountLine(long? lastLogIndex, IReadOnlyList<long> actIndices, bool skippedNamed)
+    {
+        ArgumentNullException.ThrowIfNull(actIndices);
+        var acts = Acts(actIndices.Count) + " of this profile recorded"
+            + (actIndices.Count > 0 ? ", at log index " + string.Join(", ", actIndices.Select(i => i.ToString(CultureInfo.InvariantCulture))) : string.Empty);
+        return lastLogIndex is { } last
+            ? $"the Forum acts on no row of this identity's stream after log index {last.ToString(CultureInfo.InvariantCulture)}; {acts}{(skippedNamed ? CountJoin + CountAddition : string.Empty)}"
+            : $"the Forum's key set names no lifecycle for this identity; {acts}";
+    }
 }

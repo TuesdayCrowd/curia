@@ -28,6 +28,8 @@ public sealed class KeyPagesGlossFenceTests
         PublishedKeyPagesWords.CountAddition(),
         PublishedKeyPagesWords.HelpExit(),
         PublishedKeyPagesWords.TokenSentence(),
+        PublishedKeyPagesWords.ExitSix(),
+        PublishedKeyPagesWords.NextStepRetirement()[..PublishedKeyPagesWords.NextStepRetirement().IndexOf(" Key <", StringComparison.Ordinal)],
     ];
 
     private static string Own(string root, string file) => File.ReadAllText(Path.Combine(root, "src", "Curia.Client", file));
@@ -42,7 +44,7 @@ public sealed class KeyPagesGlossFenceTests
 
         string[] missing =
         [
-            .. PublishedKeyPagesWords.Glosses().Select(g => g.Gloss).Concat([PublishedKeyPagesWords.CountAddition(), PublishedKeyPagesWords.HelpExit()]).Where(w => !skipped.Contains(w, StringComparison.Ordinal)).Select(w => "SkippedWording lacks: " + w),
+            .. PublishedKeyPagesWords.Glosses().Select(g => g.Gloss).Concat([PublishedKeyPagesWords.CountAddition(), PublishedKeyPagesWords.HelpExit(), PublishedKeyPagesWords.ExitSix()]).Where(w => !skipped.Contains(w, StringComparison.Ordinal)).Select(w => "SkippedWording lacks: " + w),
             .. PublishedKeyPagesWords.BareGroup().Where(n => !skipped.Contains($"\"{n}\"", StringComparison.Ordinal)).Select(n => "SkippedWording lacks bare: " + n),
             .. new[] { PublishedKeyPagesWords.TokenSentence() }.Concat(PublishedKeyPagesWords.RefusedTypes()).Where(w => !refused.Contains(w, StringComparison.Ordinal)).Select(w => "RefusedRequest lacks: " + w),
         ];

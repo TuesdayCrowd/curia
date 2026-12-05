@@ -79,6 +79,9 @@ public sealed record Refusal(RefusalKind Kind, int Status, Error Error, Canon.Js
     /// </summary>
     public ActContext Act { get; init; } = ActContext.Other;
 
+    /// <summary>The origin the client dialled when it met this refusal (errata G102, R10.107): set where the response is classified, so a verb that prints the refusal can name the name the Forum did not serve. Null where none was set.</summary>
+    public string? Dialled { get; init; }
+
     /// <summary>R11.107: true for a refusal of an enrollment that happened before the enrollment was sent (the nonce route, or the signer), so that nothing was sent to the enrollment route.</summary>
     public bool NothingSent { get; init; }
 

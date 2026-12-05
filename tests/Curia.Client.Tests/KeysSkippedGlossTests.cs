@@ -150,7 +150,7 @@ public sealed class KeysSkippedGlossTests
             rig.Reload();
             rig.Double.KeySet = KeyActDouble.KeySetJson([new KeyActDouble.Key("a-0000abcd", 1), new KeyActDouble.Key(rig.Profile().Kid, at)], [0, 1, at]);
             var (_, one) = await KeysAsync(rig);
-            expected.Add("1 act: " + Fill2(line, at.ToString(CultureInfo.InvariantCulture), "1 act"));
+            expected.Add("1 act: " + Fill2(line, at.ToString(CultureInfo.InvariantCulture), "1 act") + PublishedKeyPagesWords.CountIndices().Replace("<list>", at.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal));
             actual.Add("1 act: " + CountLineOf(one));
         }
 
@@ -191,7 +191,9 @@ public sealed class KeysSkippedGlossTests
             foreach (var skipped in Both)
             {
                 var label = acts == 1 ? "1 act" : $"{acts} acts";
+                var indices = string.Join(", ", Enumerable.Range(0, acts).Select(i => (100 + i).ToString(CultureInfo.InvariantCulture)));
                 var line = PublishedKeyPagesWords.CountLine().Replace("<last>", "1", StringComparison.Ordinal).Replace("<acts>", label, StringComparison.Ordinal)
+                    + (acts > 0 ? PublishedKeyPagesWords.CountIndices().Replace("<list>", indices, StringComparison.Ordinal) : string.Empty)
                     + (skipped ? PublishedKeyPagesWords.CountJoin() + PublishedKeyPagesWords.CountAddition() : string.Empty);
                 expected.Add($"{label}, skipped {skipped}: {line}");
                 actual.Add($"{label}, skipped {skipped}: {await CountLineAsync(acts, skipped)}");
@@ -243,6 +245,70 @@ public sealed class KeysSkippedGlossTests
             + $"{(stdout.Contains(PublishedKeyPagesWords.CountAddition(), StringComparison.Ordinal) ? "the count line's addition" : "no addition")}");
     }
 
+    /// <summary>
+    /// KPG5b (Amendment 2): a page that exits 6 because of a <c>SKIPPED</c> line ends with the errata's exit-six sentence, once, as its last line; a clean page (exit 0) carries none. Red before: no such line.
+    /// </summary>
+    [Fact]
+    public async Task R11_132_KPG5b_AnExitSixPageEndsWithTheExitSixSentenceAndACleanPageHasNone()
+    {
+        var sentence = PublishedKeyPagesWords.ExitSix();
+        using var six = KeyActRig.Create();
+        six.Double.KeySet = KeySet((5, "agent.key-retired", "statement-mismatch"));
+        var (exitSix, pageSix) = await KeysAsync(six);
+        using var clean = KeyActRig.Create();
+        var (exitClean, pageClean) = await KeysAsync(clean);
+        var lastSix = pageSix.Split('\n').Select(l => l.TrimEnd('\r')).Where(l => l.Length > 0).LastOrDefault() ?? "no lines";
+
+        WholeText.Same(
+            "exit 6, the sentence last and once; exit 0, no sentence",
+            $"exit {exitSix}, {(lastSix == sentence ? "the sentence last" : "last line: " + lastSix)} and {(CountOf(pageSix, sentence) == 1 ? "once" : CountOf(pageSix, sentence) + " times")}; exit {exitClean}, {(pageClean.Contains(sentence, StringComparison.Ordinal) ? "the sentence" : "no sentence")}");
+    }
+
+    private static int CountOf(string text, string needle) => text.Split(needle).Length - 1;
+
+    /// <summary>
+    /// KPG18 (Amendment 2): the own-act form of a SKIPPED line is followed by the errata's next-step sentence for its kind (the kids as display literals), beneath the gloss line, once; the foreign form carries none, and no
+    /// next step tells the reader to redo the act or to run use-key. Red before: no next step.
+    /// </summary>
+    [Fact]
+    public async Task R11_132_KPG18_AnOwnActRowSaysWhatToDoNext()
+    {
+        var expected = new List<string>();
+        var actual = new List<string>();
+        foreach (var (kind, type, template, kidHole) in Kinds())
+        {
+            expected.Add($"{kind}: the next step beneath the gloss; once; no redo, no use-key");
+            actual.Add(await NextStepAsync(kind, type, template, kidHole));
+        }
+
+        using var foreign = KeyActRig.Create();
+        foreign.Double.KeySet = KeySet((5, "agent.key-retired", "statement-mismatch"));
+        var (_, pageForeign) = await KeysAsync(foreign);
+        expected.Add("foreign form: no next step");
+        actual.Add($"foreign form: {(pageForeign.Contains("Do not make this act again yet", StringComparison.Ordinal) ? "a next step" : "no next step")}");
+
+        WholeText.Same(string.Join('\n', expected), string.Join('\n', actual));
+    }
+
+    private static async Task<string> NextStepAsync(string kind, string type, string template, string kidHole)
+    {
+        using var rig = KeyActRig.Create();
+        var profile = rig.Profile() with { LifecycleActs = [new LifecycleAct(kind, "held-kid-1", 5, InForce: false)] };
+        rig.Double.KeySet = KeySet((5, type, "statement-mismatch"));
+        var (_, stdout, _) = await KeyActRig.CaptureAsync(() => Program.ShowKeysAsync(rig.Client, profile, Ct));
+        var line = template.Replace(kidHole, Curia.Canon.Json.DisplayLiteral.Of("held-kid-1"), StringComparison.Ordinal).Replace("<signing kid>", Curia.Canon.Json.DisplayLiteral.Of(profile.Kid), StringComparison.Ordinal);
+        var lines = stdout.Split('\n').Select(l => l.TrimEnd('\r')).ToArray();
+        var at = Array.FindIndex(lines, l => l.StartsWith("SKIPPED: this profile's", StringComparison.Ordinal));
+        return $"{kind}: {(at >= 0 && at + 2 < lines.Length && lines[at + 2].Trim() == line ? "the next step beneath the gloss" : "no such line: " + string.Join(" | ", lines.Where(l => l.Contains("Do not make", StringComparison.Ordinal))))}; "
+            + $"{(CountOf(stdout, "Do not make this act again yet") == 1 ? "once" : "not once")}; {(stdout.Contains("use-key", StringComparison.Ordinal) || stdout.Contains("again, no sooner", StringComparison.Ordinal) ? "redo or use-key advised" : "no redo, no use-key")}";
+    }
+
+    private static (string Kind, string Type, string Template, string KidHole)[] Kinds() =>
+    [
+        (LifecycleAct.Retirement, "agent.key-retired", PublishedKeyPagesWords.NextStepRetirement(), "<kid>"),
+        (LifecycleAct.Rotation, "agent.key-bound", PublishedKeyPagesWords.NextStepRotation(), "<new kid>"),
+    ];
+
     /// <summary>KPG6, <c>curia keys --help</c> states the errata's exit sentence (whitespace folded: the help wraps) and still names the four lines of exit 6. Oracle: the errata.</summary>
     [Fact]
     public void R11_132_KPG6_TheKeysHelpSaysItNeverExitsNine()
@@ -251,7 +317,7 @@ public sealed class KeysSkippedGlossTests
         var sentence = Regex.Replace(PublishedKeyPagesWords.HelpExit(), @"\s+", " ", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(5));
 
         WholeText.Same(
-            "the exit sentence; SIGNING KEY NOT LIVE named",
-            $"{(help.Contains(sentence, StringComparison.Ordinal) ? "the exit sentence" : "no exit sentence")}; {(help.Contains("SIGNING KEY NOT LIVE", StringComparison.Ordinal) ? "SIGNING KEY NOT LIVE named" : "SIGNING KEY NOT LIVE not named")}");
+            "the exit sentence; the exit-six sentence; SIGNING KEY NOT LIVE named",
+            $"{(help.Contains(sentence, StringComparison.Ordinal) ? "the exit sentence" : "no exit sentence")}; {(help.Contains(Regex.Replace(PublishedKeyPagesWords.ExitSix(), @"\s+", " ", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(5)), StringComparison.Ordinal) ? "the exit-six sentence" : "no exit-six sentence")}; {(help.Contains("SIGNING KEY NOT LIVE", StringComparison.Ordinal) ? "SIGNING KEY NOT LIVE named" : "SIGNING KEY NOT LIVE not named")}");
     }
 }

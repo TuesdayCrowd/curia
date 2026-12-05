@@ -387,6 +387,7 @@ internal static class Output
         var error = new FrameBuilder().Line($"error: {new OwnText(refusal.Summary)}");
         if (refusal.Status != 0)
             error.Line($"       HTTP {refusal.Status}, problem type {refusal.Error.Type}");
+        if (RefusedRequest.OtherVerb(refusal) is { } notServed) error.Line($"       {new OwnText(notServed)}");
         if (TokenRefusalWording.After(refusal) is { } afterToken) error.Line($"       {new OwnText(afterToken)}");
         Console.Error.Write(error.ToString());
 

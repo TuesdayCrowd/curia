@@ -19,6 +19,24 @@ public static class RefusedRequest
     }
 
     /// <summary>
+    /// The words of R10.107 words for any other verb: what the Forum did not serve, with the origin the client dialled, the status, the type and the title as display literals, and no advice to run the command again.
+    /// Null where the refusal is not of <see cref="Types"/> or carries no dialled origin.
+    /// </summary>
+    public static string? OtherVerb(Refusal fault)
+    {
+        ArgumentNullException.ThrowIfNull(fault);
+        if (!Is(fault) || fault.Dialled is not { } origin) return null;
+
+        return fault.Error.Type == Types[0]
+            ? new FrameBuilder()
+                .Append($"The Forum does not serve the name this client used, {origin} (HTTP {fault.Status}, {fault.Error.Type}, {fault.Error.Title}). This run signed nothing and kept nothing. Running the command again will not change this: ask whoever configured the URL which name this Forum serves, and use that name with --forum.")
+                .ToString()
+            : new FrameBuilder()
+                .Append($"The Forum refused the request itself as too large (HTTP {fault.Status}, {fault.Error.Type}, {fault.Error.Title}). This run signed nothing and kept nothing. Running the command again will not change this.")
+                .ToString();
+    }
+
+    /// <summary>
     /// The refusal of a board list read for <paramref name="typedBoard"/>, in the words of R10.107 words: what the Forum did not serve, the origin the client used as a display literal where the refusal is
     /// of a name, and no advice to run the command again. The caller has asked <see cref="Is"/>.
     /// </summary>
@@ -50,7 +68,7 @@ public static class TokenRefusalWording
 
     /// <summary>The token sentence (R11.132 words).</summary>
     public const string Sentence =
-        "The token this profile holds was made for another name of this Forum, so the Forum refuses it until it expires, at most 300 seconds, and a new one is made then; removing this profile's token.json makes one now.";
+        "The token this profile holds was made for another name of this Forum, so the Forum refuses it until it expires, at most 300 seconds, and a new one is made then; removing this profile's token.json makes one now. The Forum refused the token before it read the request, so nothing of this request was recorded.";
 
     /// <summary>The sentence a refusal of <paramref name="fault"/> is followed by, or null where it is followed by none.</summary>
     public static string? After(Refusal fault)
