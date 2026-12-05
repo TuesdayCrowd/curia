@@ -171,3 +171,14 @@ Task 0 ran through nginx 1.28.0 at the pinned digest (already present; nothing p
 - PXY14's token rows send a form body (`grant_type=x`) so a spelling reaches the Forum's 400.
 - The probe does not require the `404` controls to be unlimited: six spellings nginx normalises to the canonical path are limited while the Forum answers `404`, which is harmless over-limiting and is stated as a non-property.
 - LEDGE1 re-checks `/nonce/.` and `/nonce/%2e` (and the token's `/token/.` and `/token/%2e`) after the change, since nginx normalises them before location selection.
+
+## As run
+
+Built 2026-12-05 on branch `the-edge-matches-every-spelling` (PR #<pr>); records under `.superpowers/sdd/2026-12-04-the-edge-matches-every-spelling/`, register text held in `impl-plan-edge.md`.
+- **Task 0** (real nginx 1.28.0, pinned digest): nonce 11 of 22 and token 9 of 20 spellings leaked; R2 applied, so both locations are `~* ^/route/?$`.
+- **Built:** the two locations, a header clause on regex order, the allow file's IPv6 comment, `readiness.py --help`'s exit epilog, R13's reasons naming `curia-enrolment-allow.conf`, runbook restart and IPv6 and /64 forms, errata G100 (R7.38, R11.110 (add.)), CLAUDE.md and README.
+- **Deviation:** `RecipeForwarder.cs`, not named by the plan, gained one option so the twin can run the old recipe (PXY14r, green on both trees by design).
+- **Probes** PXY14, PXY14c, DPK4f, DPK4 rows, RDY22, RDY22b and DPK12 red first. **Falsification** FEDG1 to FEDG10: 10 killed; FEDG5 by PXY14c and DPK4f, not PXY14.
+- **Live run** LEDGE1 to LEDGE5: 0 leaks on both routes, G86's tables byte-identical, `nginx -t` accepts the IPv6 forms, readiness `--help` and R13 name the file. **Cold read:** 3 of 3.
+- **Not run:** an IPv6 client, a real client address, TLS, another nginx, Linux, `preflight.py`, the whole Api suite; the api-legs gate was unavailable (#161 unmerged).
+- No `src/`, `db/`, `.github/`, `conformance/`, `rust/` or approval-record change; `curia-mcp` stays 0.13.1; the guard is not lifted.
