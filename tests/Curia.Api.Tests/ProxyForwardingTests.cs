@@ -464,5 +464,164 @@ public sealed class ProxyForwardingTests(ForwardedForumFixture forum) : IClassFi
         Assert.True(counts.GetValueOrDefault(HttpStatusCode.Forbidden) >= burst && counts.GetValueOrDefault(HttpStatusCode.TooManyRequests) > 0 && reached == 0,
             $"sixty rapid requests should be 403 up to the burst ({burst}) and then 429 with the Forum not asked; got {string.Join(", ", counts.Select(c => $"{(int)c.Key}: {c.Value}"))}, asked {reached} times");
     }
-}
 
+    // ---------------------------------------------------------------- G100: the limits match every spelling the router accepts
+
+    /// <summary>A candidate target for a route: its case forms (each segment lower, upper and Title), with and without a trailing slash, and the percent, dot-segment and query spellings Task 0 measured. The Forum decides which of them are accepted.</summary>
+    private static List<string> Candidates(string route, string[] extras)
+    {
+        var segments = route.Trim('/').Split('/');
+        IEnumerable<string> paths = [string.Empty];
+        foreach (var segment in segments)
+        {
+            var forms = new[] { segment, segment.ToUpperInvariant(), char.ToUpperInvariant(segment[0]) + segment[1..] }.Distinct(StringComparer.Ordinal).ToList();
+            paths = paths.SelectMany(prefix => forms.Select(form => prefix + "/" + form)).ToList();
+        }
+
+        return paths.SelectMany(path => new[] { path, path + "/" }).Concat(extras).Distinct(StringComparer.Ordinal).ToList();
+    }
+
+    private static readonly string[] NonceExtras =
+    [
+        "/v1/./enroll/nonce", "/v1/x/../enroll/nonce", "/v1/%65nroll/nonce", "/v1/%45nroll/nonce", "/%76%31/enroll/nonce", "/v1/enroll/nonce?x", "/v1/enroll/nonce?x=1&y=2",
+        "/v1/enroll/nonce/.", "/v1/enroll/nonce/%2e", "/v1/enroll/./nonce", "/v1/enroll/%6Eonce", "/v1/enroll/nonce?",
+    ];
+
+    private static readonly string[] TokenExtras =
+    [
+        "/oauth/./token", "/oauth/x/../token", "/oauth/%74oken", "/oauth/%54oken", "/%6fauth/token", "/oauth/token?x", "/oauth/token?x=1&y=2",
+        "/oauth/token/.", "/oauth/token/%2e", "/oauth/to%6Ben", "/oauth/token?",
+    ];
+
+    private const string TokenBody = "grant_type=x";
+
+    private static string Head(string method, string target, string host, int bodyLength) =>
+        $"{method} {target} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n" + (bodyLength > 0 ? $"Content-Type: application/x-www-form-urlencoded\r\nContent-Length: {bodyLength}\r\n" : string.Empty) + "\r\n";
+
+    private static Task<RawHttp.Reply> RawAsync(int port, string host, bool token, string target) =>
+        RawHttp.SendAsync(port, Head(token ? "POST" : "GET", target, host, token ? TokenBody.Length : 0), async stream =>
+        {
+            if (token) await stream.WriteAsync(System.Text.Encoding.ASCII.GetBytes(TokenBody), Ct);
+        }, 5, Ct);
+
+    /// <summary>The spellings the Forum itself accepts, by a direct request to it (the nonce route answers 200; the token route answers its 400 <c>invalid_request</c> to a form that carries no grant): derived each run and not typed from the recipe.</summary>
+    private async Task<List<string>> AcceptedAsync(string route, bool token, string[] extras)
+    {
+        var accepted = new List<string>();
+        foreach (var target in Candidates(route, extras))
+        {
+            var reply = await RawAsync(forum.ForumPort, forum.Authority, token, target);
+            if (token ? reply.Status == 400 && reply.Body.Contains("invalid_request", StringComparison.Ordinal) : reply.Status == 200) accepted.Add(target);
+        }
+
+        return accepted;
+    }
+
+    /// <summary>One flood of <paramref name="count"/> requests at a spelling from a fresh forwarder (a fresh bucket): how many were refused 429 and how many reached the Forum.</summary>
+    private async Task<(int Refused, int Reached, double Seconds)> FloodAsync(RecipeForwarder.Options? options, bool token, string target, int count)
+    {
+        await forum.ForwardAsync(options);
+        forum.Reached.Clear();
+        var refused = 0;
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        for (var n = 0; n < count; n++)
+        {
+            var reply = await RawAsync(forum.ForwarderPort, forum.Authority, token, target);
+            if (reply.Status == 429) refused++;
+        }
+
+        return (refused, forum.Reached.Values.Sum(), watch.Elapsed.TotalSeconds);
+    }
+
+    private static int Allowed(PublishedEdge.Zone zone, double seconds) => zone.Burst + 1 + (int)Math.Ceiling(zone.RatePerSecond * seconds) + 1;
+
+    /// <summary>The recipe as it stood before G100 (the exact matches), made from the file as it stands so that the twin tracks every other line of it.</summary>
+    private static string PreviousRecipe()
+    {
+        var text = File.ReadAllText(Path.Combine(PublishedEdge.RepoRoot(), "deploy", "proxy", "curia-locations.conf"));
+        var old = System.Text.RegularExpressions.Regex.Replace(text, @"location ~\* \^(/v1/enroll/nonce|/oauth/token)/\?\$ \{", "location = $1 {");
+        Assert.Contains("location = /v1/enroll/nonce {", old, StringComparison.Ordinal);
+        Assert.Contains("location = /oauth/token {", old, StringComparison.Ordinal);
+        return old;
+    }
+
+    private async Task<List<string>> LeaksAsync(RecipeForwarder.Options? options, PublishedEdge.Zone zone, bool token, string[] extras, List<string> accepted)
+    {
+        var leaks = new List<string>();
+        foreach (var target in accepted)
+        {
+            var r = await FloodAsync(options, token, target, 60);
+            if (r.Refused == 0 || r.Reached > Allowed(zone, r.Seconds)) leaks.Add($"{target} ({r.Refused} refused, {r.Reached} reached the Forum)");
+        }
+
+        return leaks;
+    }
+
+    /// <summary>
+    /// G100_PXY14 (errata G100, R7.38): every spelling of the nonce route and of the token route that the Forum answers directly is limited at the table's burst by the edge. The spellings are derived from direct requests to the Forum, each run, from
+    /// candidates built from the route (every case form, with and without a trailing slash, and the percent, dot and query forms Task 0 measured); the token rows send a form body so that a spelling reaches the Forum's 400. A suffix the Forum
+    /// does not route (<c>/x</c>) is a control that the Forum answers 404 and the edge does not limit. <b>The model is not nginx</b>; the differential through real nginx is the live run's (non-property (b)).
+    /// </summary>
+    [Fact]
+    public async Task G100_PXY14_EverySpellingTheRouterAcceptsIsLimitedAtTheTablesNumbers()
+    {
+        var problems = new List<string>();
+        foreach (var (zoneName, token, extras) in new[] { ("curia_nonce", false, NonceExtras), ("curia_token", true, TokenExtras) })
+        {
+            var zone = PublishedEdge.Zones().Single(z => z.Name == zoneName);
+            var accepted = await AcceptedAsync(zone.Route, token, extras);
+            if (!accepted.Contains(zone.Route, StringComparer.Ordinal)) problems.Add($"{zoneName}: the Forum does not accept its own canonical path directly");
+            if (accepted.Count < 10) problems.Add($"{zoneName}: only {accepted.Count} spellings were accepted directly, so the candidates or the Forum's answer are not what this probe reads");
+            if (accepted.Contains(zone.Route + "/x", StringComparer.Ordinal)) problems.Add($"{zoneName}: the Forum accepted {zone.Route}/x, so the control is not a control");
+            problems.AddRange((await LeaksAsync(null, zone, token, extras, accepted)).Select(l => $"{zoneName} leaks {l}"));
+
+            var control = await FloodAsync(null, token, zone.Route + "/x", 60);
+            if (control.Refused != 0) problems.Add($"{zoneName}: {zone.Route}/x, which the Forum answers 404, was limited ({control.Refused} refused): the pattern is not anchored");
+        }
+
+        Assert.True(problems.Count == 0, string.Join("; ", problems));
+    }
+
+    /// <summary>
+    /// G100_PXY14r, the red twin: against the recipe as it was (the two exact matches) the same derivation finds spellings that are never refused, on both routes, so that PXY14's list is a measurement and a count of leaks and not a list that is empty
+    /// by construction. It asserts the leak (green on the old recipe, red when the old recipe is not what leaks).
+    /// </summary>
+    [Fact]
+    public async Task G100_PXY14r_TheExactMatchRecipeLeaksSpellingsThatPXY14Finds()
+    {
+        var options = new RecipeForwarder.Options(LocationsText: PreviousRecipe());
+        var counts = new List<string>();
+        foreach (var (zoneName, token, extras) in new[] { ("curia_nonce", false, NonceExtras), ("curia_token", true, TokenExtras) })
+        {
+            var zone = PublishedEdge.Zones().Single(z => z.Name == zoneName);
+            var accepted = await AcceptedAsync(zone.Route, token, extras);
+            var leaks = await LeaksAsync(options, zone, token, extras, accepted);
+            Assert.True(leaks.Count > 0, $"{zoneName}: the exact-match recipe leaked nothing out of {accepted.Count} accepted spellings, so PXY14 cannot tell a limit from a leak");
+            Assert.DoesNotContain(leaks, l => l.StartsWith(zone.Route + " ", StringComparison.Ordinal));
+            counts.Add($"{zoneName} {leaks.Count} of {accepted.Count}");
+        }
+
+        Assert.Equal(2, counts.Count);
+    }
+
+    /// <summary>G100_PXY14c: the spellings of a route share one budget (one zone, keyed on the address): sixty requests alternating over three spellings reach the Forum no more than one bucket admits, and not three buckets' worth.</summary>
+    [Fact]
+    public async Task G100_PXY14c_TheSpellingsOfARouteShareOneBudget()
+    {
+        var problems = new List<string>();
+        foreach (var (zoneName, token, set) in new[] { ("curia_nonce", false, new[] { "/v1/enroll/nonce", "/V1/ENROLL/NONCE", "/v1/enroll/nonce/" }), ("curia_token", true, new[] { "/oauth/token", "/OAUTH/TOKEN", "/oauth/token/" }) })
+        {
+            var zone = PublishedEdge.Zones().Single(z => z.Name == zoneName);
+            await forum.ForwardAsync();
+            forum.Reached.Clear();
+            var refused = 0;
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            for (var n = 0; n < 60; n++)
+                if ((await RawAsync(forum.ForwarderPort, forum.Authority, token, set[n % set.Length])).Status == 429) refused++;
+            var reached = forum.Reached.Values.Sum();
+            if (reached > Allowed(zone, watch.Elapsed.TotalSeconds) || refused == 0) problems.Add($"{zoneName}: {reached} of 60 mixed-spelling requests reached the Forum ({refused} refused); one budget admits at most {Allowed(zone, watch.Elapsed.TotalSeconds)}");
+        }
+
+        Assert.True(problems.Count == 0, string.Join("; ", problems));
+    }
+}

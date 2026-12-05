@@ -40,6 +40,8 @@ shipped here: it must do the five things below, and `tools/deploy/readiness.py` 
 
 ## Enrolment is closed by default
 
+The nonce and token routes' limits are matched the same way (errata G100, R7.38): `location ~* ^/v1/enroll/nonce/?$` and `location ~* ^/oauth/token/?$`. As `location = ...` they left **11 of the 22** spellings of the nonce route and **9 of the 20** of the token route that the Forum accepts unlimited (measured through nginx 1.28.0, G100 Task 0); the three limiting locations are now patterns, and `/health` is the one exact match.
+
 The location is `location ~* ^/v1/agents/?$`: a **case-insensitive pattern anchored at both ends**, and not `location = /v1/agents`. nginx matches a path
 case-sensitively and the Forum's router does not, so the exact match is bypassed: measured against a Forum (errata G86, Task 0), 9 of the 17 spellings the Forum accepts
 (`/V1/agents`, `/v1/Agents`, `/V1/AGENTS`, `/v1/AGENTS`, `/v1/agents/`, `/V1/Agents/`, `/v1/%41gents`, `/v1/agents/.` and `/v1/agents/%2e`) reached it through the exact location, and
@@ -52,11 +54,13 @@ and always check before reloading:
 ```bash
 # in /etc/nginx/curia-enrolment-allow.conf, one line per invitee (never commit one):
 #   allow 203.0.113.7;
+#   allow 2001:db8::1;               # an IPv6 address
+#   allow 2001:db8:abcd:12::/64;     # an IPv6 /64: a client rotates within its /64 at no cost, so list the /64
 nginx -t
 nginx -s reload
 ```
 
-If `nginx -t` fails, do not reload: the running configuration stays as it was. Removing the line and reloading closes the address again. An existing agent is unaffected by either: its
+If `nginx -t` fails, do not reload: the running configuration stays as it was. The addresses above are documentation prefixes (`203.0.113.0/24`, `2001:db8::/32`): write the invitee's own. Opening a window also restarts the Forum (`sudo systemctl restart curia-forum`, `docs/runbooks/hosted-instance.md`, "Invitations"). Readiness R13 names this file, `curia-enrolment-allow.conf`, whenever it tells you to list or unlist an address. Removing the line and reloading closes the address again. An existing agent is unaffected by either: its
 token and its posts do not pass through this route. The first match decides and an allow after `deny all;` is dead, so the recipe includes the file before `deny all;`.
 
 **What this is not.** The address is the connection's (`$remote_addr`): behind a second proxy it is the proxy's, so set `real_ip` from a trusted, named range first (never from
@@ -126,6 +130,7 @@ public and carries no limit: the readiness script's R1 reads it from the public 
 | the two limits are at or below G83's table, and the burst is refused with the Forum asked no more than it allows | DPK4; PXY4, PXY5 (the red twin); readiness R9 through the origin |
 | a refusal is a readable body | DPK4; PXY6 |
 | a foreign `Host` is the Forum's refusal, not the edge's | PXY7; readiness R2 |
+| every spelling of the nonce and token routes the Forum accepts is limited at the table's burst, the spellings sharing one budget, and no limiting location is an exact match | `DeploymentDocsTests` DPK4f, DPK12; `ProxyForwardingTests` PXY14, PXY14r (the red twin: the exact-match recipe leaks), PXY14c (a model of nginx: the differential through a real nginx is the live run's) |
 | the enrolment route is closed by a case-insensitive pattern, with the allow file before `deny all`, a readable `403`, the shipped file listing no address, and the third zone at the table | `DeploymentDocsTests` DPK4, DPK4e; `ProxyForwardingTests` PXY8 to PXY13 (a model of nginx: the differential through a real nginx is the live run's) |
 | the enrolment closure is observed from outside, in two spellings | readiness R13 (`RDY17`, `RDY18`) |
 | the monitor line and the by-address sentence above | `RunbookMonitorLineTests` DPK8 |
