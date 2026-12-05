@@ -66,6 +66,7 @@ FOREIGN_HOST = "not-this-forum.invalid"
 HOST_NOT_SERVED = "curia/request/host-not-served"
 ENROLMENT_CLOSED = "curia/edge/enrolment-closed"
 PROOF_REQUIRED = "curia/enroll/proof-required"
+ALLOW_FILE = "curia-enrolment-allow.conf"  # the operator's list of addresses the edge admits to enrolment (/etc/nginx/ on the host)
 FORUM_CLOSED = "curia/enrol/closed"  # the Forum's own gate (errata G95, R7.37): not the edge's type
 # R13's request: the route's own shape (agent_id, alg, kid and a public key that is a P-256 SubjectPublicKeyInfo) and no `proof`. An empty body is
 # `curia/request/unreadable`, `{}` is `curia/enroll/invalid`, and a made-up key is `curia/enroll/invalid-key`: only a well-formed body shows that an
@@ -569,21 +570,28 @@ def check_r13(t, args):
             if status == 403 and kind == ENROLMENT_CLOSED:
                 continue
             if status == 403 and kind == FORUM_CLOSED:
-                return FAIL, f"POST {path} answered 403 {FORUM_CLOSED}: the edge is open and the Forum's own gate answered, so the closure is the Forum's alone; list no address and close the edge too (a window opens both controls and closes both)"
+                return FAIL, f"POST {path} answered 403 {FORUM_CLOSED}: the edge is open and the Forum's own gate answered, so the closure is the Forum's alone; empty or unlist the addresses in {ALLOW_FILE}, reload nginx, and close the edge too (a window opens both controls and closes both)"
             if status == 403:
                 return FAIL, f"POST {path} answered 403 of another type than {ENROLMENT_CLOSED}: not the edge's closure"
-            return FAIL, f"POST {path} answered {status}, not the edge's 403 {ENROLMENT_CLOSED}: it reached the Forum's enrolment route (status {status}), or another answer closed it"
+            return FAIL, f"POST {path} answered {status}, not the edge's 403 {ENROLMENT_CLOSED}: it reached the Forum's enrolment route (status {status}), or another answer closed it; if this address is listed, unlist it in {ALLOW_FILE} and reload nginx"
         if status == 400 and kind == PROOF_REQUIRED:
             continue
         if status == 403 and kind == ENROLMENT_CLOSED:
-            return FAIL, f"POST {path} was closed by the edge and --expect-enrolment open was given"
+            return FAIL, f"POST {path} was closed by the edge and --expect-enrolment open was given; list this address in {ALLOW_FILE} and reload nginx, or run readiness without the open expectation"
         if status == 403 and kind == FORUM_CLOSED:
-            return FAIL, f"POST {path} answered 403 {FORUM_CLOSED}: the Forum is closed; restart it with CURIA_ENROLMENT=open (a window opens both controls, the Forum's setting and the edge's allow list)"
+            return FAIL, f"POST {path} answered 403 {FORUM_CLOSED}: the Forum is closed; restart it with CURIA_ENROLMENT=open (a window opens both controls, the Forum's setting and the edge's allow list, {ALLOW_FILE})"
         return FAIL, f"POST {path} answered {status}, not the Forum's own 400 {PROOF_REQUIRED}"
     if args.expect_enrolment == "closed":
         return PASS, f"POST {' and '.join(ENROL_SPELLINGS)} were each answered 403 {ENROLMENT_CLOSED} by the edge"
-    return PASS, f"POST {' and '.join(ENROL_SPELLINGS)} each reached the Forum's own 400 {PROOF_REQUIRED}: enrolment is open, as expected"
+    return PASS, f"POST {' and '.join(ENROL_SPELLINGS)} each reached the Forum's own 400 {PROOF_REQUIRED}: enrolment is open, as expected (the edge's addresses are listed in {ALLOW_FILE})"
 
+
+EXIT_CODES = """exit codes (the module's docstring says the same; errata G100, R11.110 (add.)):
+  0  only if every check PASSed with no warning
+  1  if any FAILed
+  8  if none FAILed and any was NOT CHECKED (a check that could not run is never reported as passed)
+  9  if none FAILed, none was NOT CHECKED and at least one PASS carries a warning (not 8: nothing was left unchecked)
+  2  is a usage error and nothing ran"""
 
 KID_FLAGS = ("--declaration-kid", "--operator-kid", "--log-kid")
 
@@ -605,7 +613,7 @@ def join_kid_values(argv, parser):
 
 
 def parse(argv):
-    p = argparse.ArgumentParser(prog="readiness.py", description="Readiness report for a hosted Curia Forum (errata G83, R11.110).")
+    p = argparse.ArgumentParser(prog="readiness.py", description="Readiness report for a hosted Curia Forum (errata G83, R11.110).", epilog=EXIT_CODES, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--origin", required=True)
     p.add_argument("--allow-http", action="store_true")
     p.add_argument("--ca-file")

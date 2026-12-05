@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
+using System.Net;
 using System.Text;
 using System.Text.RegularExpressions;
 using Curia.Tests.Shared;
@@ -271,6 +272,11 @@ public sealed partial class DeploymentDocsTests
     /// <summary>The arguments of the enrolment route's location (G86): case-insensitive, anchored at both ends, an optional trailing slash. Task 0 measured that <c>location = /v1/agents</c> lets 9 of the 17 spellings the Forum accepts through.</summary>
     private const string EnrolmentLocationArgs = "~* ^/v1/agents/?$";
 
+    /// <summary>G100 (R7.38): the nonce and token routes' locations, in the same form (Task 0 measured 11 of 22 and 9 of 20 accepted spellings leaking through the exact matches).</summary>
+    private const string NonceLocationArgs = "~* ^/v1/enroll/nonce/?$";
+
+    private const string TokenLocationArgs = "~* ^/oauth/token/?$";
+
     private static IEnumerable<string> ProxySetHeader(IEnumerable<NgxDirective> locations, string header) =>
         NginxConf.Find(locations, "proxy_set_header").Where(d => d.Args.Count == 2 && string.Equals(d.Args[0], header, StringComparison.OrdinalIgnoreCase)).Select(d => d.Args[1]);
 
@@ -336,8 +342,8 @@ public sealed partial class DeploymentDocsTests
             if (!declared.Args.Contains("$binary_remote_addr", StringComparer.Ordinal)) problems.Add($"{zone.Name} is not keyed on $binary_remote_addr");
 
             var path = zone.Route.Split('?')[0];
-            // G86: the enrolment zone's location is the case-insensitive pattern, not an exact match (an exact match is the bypass, DPK4g)
-            var locationArgs = zone.Name == "curia_enrol" ? EnrolmentLocationArgs : "= " + path;
+            // G86, G100: every limited zone's location is the case-insensitive pattern anchored at both ends, with an optional trailing slash, never an exact match (an exact match is the bypass, DPK4g, DPK4f)
+            var locationArgs = $"~* ^{path}/?$";
             var location = NginxConf.Location(recipe.Locations, locationArgs);
             var limit = location?.Children("limit_req").FirstOrDefault(l => l.Args.Contains($"zone={zone.Name}", StringComparer.Ordinal));
             if (limit is null) { problems.Add($"location {locationArgs} has no limit_req zone={zone.Name}"); continue; }
@@ -369,10 +375,10 @@ public sealed partial class DeploymentDocsTests
             if (!answer.Value.Body.Contains($"\"{member}\":\"{value}\"", StringComparison.Ordinal)) problems.Add($"{target}'s body has no \"{member}\":\"{value}\"");
         }
 
-        Answers("= /v1/enroll/nonce", 429, "application/problem+json", "type", "curia/edge/rate-limited");
-        Answers("= /v1/enroll/nonce", 413, "application/problem+json", "type", tooLargeType);
-        Answers("= /oauth/token", 429, "application/json", "error", "temporarily_unavailable");
-        Answers("= /oauth/token", 413, "application/json", "error", "invalid_request");
+        Answers(NonceLocationArgs, 429, "application/problem+json", "type", "curia/edge/rate-limited");
+        Answers(NonceLocationArgs, 413, "application/problem+json", "type", tooLargeType);
+        Answers(TokenLocationArgs, 429, "application/json", "error", "temporarily_unavailable");
+        Answers(TokenLocationArgs, 413, "application/json", "error", "invalid_request");
         Answers("/", 413, "application/problem+json", "type", tooLargeType);
 
         // /health is public: no allow, deny or limit
@@ -396,6 +402,27 @@ public sealed partial class DeploymentDocsTests
         foreach (var name in new[] { "Host", "X-Forwarded-Host", "X-Forwarded-Proto", "X-Forwarded-For", "Forwarded" })
             if (!banned.Success || !banned.Groups[1].Value.Contains($"\"{name}\"", StringComparison.Ordinal))
                 problems.Add($"OriginFenceTests' BannedLiterals no longer bans \"{name}\", so 'no Forum code reads a forwarded header' is undischarged");
+
+        Assert.True(problems.Count == 0, string.Join("; ", problems));
+    }
+
+    /// <summary>
+    /// G100_DPK4f (errata G100, R7.38): a rule on the recipe and not a list of routes. No location that carries a <c>limit_req</c> is an exact (<c>=</c>) or case-sensitive (<c>~</c>) match, because nginx matches a path
+    /// case-sensitively and the Forum's router does not. <c>= /health</c> is exempt as a reasoned row: it carries no limit by design (the monitor and readiness R1 read it from the public side), and DPK4 holds that it has none.
+    /// </summary>
+    [Fact]
+    public void G100_DPK4f_NoLocationThatLimitsIsAnExactMatch()
+    {
+        var problems = new List<string>();
+        var recipe = Recipe.Load();
+        var limited = NginxConf.Find(recipe.Locations, "location").Where(l => l.Children("limit_req").Any()).ToList();
+        if (limited.Count < 3) problems.Add($"only {limited.Count} locations carry a limit_req; the nonce, token and enrolment routes are three");
+        foreach (var location in limited)
+        {
+            var kind = location.Args.Count == 2 ? location.Args[0] : "(prefix)";
+            if (kind != "~*") problems.Add($"location {string.Join(' ', location.Args)} carries a limit_req and is {kind}, not a case-insensitive pattern");
+            else if (!location.Args[1].EndsWith("/?$", StringComparison.Ordinal) || !location.Args[1].StartsWith('^')) problems.Add($"location {string.Join(' ', location.Args)} is not anchored at both ends with an optional trailing slash");
+        }
 
         Assert.True(problems.Count == 0, string.Join("; ", problems));
     }
@@ -1026,6 +1053,59 @@ public sealed partial class DeploymentDocsTests
             foreach (var (line, number) in File.ReadAllLines(file).Select((l, i) => (l, i + 1)))
                 if (Regex.IsMatch(line, "^\\s*[^#\\s][^#]*CURIA_ENROLMENT\\s*[=:]\\s*['\"]?open\\b", RegexOptions.IgnoreCase, TimeSpan.FromSeconds(5)) || Regex.IsMatch(line, "^\\s*CURIA_ENROLMENT\\s*=\\s*['\"]?open\\b", RegexOptions.IgnoreCase, TimeSpan.FromSeconds(5)))
                     problems.Add($"{Path.GetRelativePath(Root, file)}:{number}: {line.Trim()}");
+        Assert.True(problems.Count == 0, string.Join("; ", problems));
+    }
+
+    // ---------------------------------------------------------------- G100_DPK12
+
+    /// <summary>The name of the Forum's unit, from the unit that runs the published <c>Curia.Api</c> and not from a runbook.</summary>
+    private static string ForumUnitName()
+    {
+        var unit = Directory.GetFiles(Path.Combine(Root, "deploy", "systemd"), "*.service")
+            .Single(f => File.ReadAllLines(f).Any(l => l.StartsWith("ExecStart=", StringComparison.Ordinal) && l.TrimEnd().EndsWith("/Curia.Api", StringComparison.Ordinal)));
+        return Path.GetFileNameWithoutExtension(unit);
+    }
+
+    private static string Section(string markdown, string heading)
+    {
+        var start = markdown.IndexOf("\n## " + heading + "\n", StringComparison.Ordinal);
+        Assert.True(start >= 0, $"no section '## {heading}'");
+        var end = markdown.IndexOf("\n## ", start + 4, StringComparison.Ordinal);
+        return end < 0 ? markdown[start..] : markdown[start..end];
+    }
+
+    /// <summary>
+    /// G100_DPK12 (errata G100; register items 418 (c), 419 (f), 421 (a)): the window's words in the runbooks are read against the artifacts they name. (i) the restart command is <c>systemctl restart &lt;unit&gt;</c> with the unit's name taken
+    /// from <c>deploy/systemd</c> (the service that runs <c>Curia.Api</c>), at least twice in "Invitations" (the opening and the close); (ii) the Invitations section and the reverse-proxy runbook each write an IPv6 <c>allow</c> line (an address and
+    /// a /64) inside the documentation prefix 2001:db8::/32 that parses as an address or a network, and say that a client rotates within its /64; (iii) both name <c>curia-enrolment-allow.conf</c>.
+    /// </summary>
+    [Fact]
+    public void G100_DPK12_TheWindowNamesTheUnitTheIpv6FormAndTheFile()
+    {
+        var problems = new List<string>();
+        var unit = ForumUnitName();
+        var invitations = Section(Runbook("hosted-instance"), "Invitations");
+        var proxy = Runbook("reverse-proxy");
+        var restarts = Regex.Matches(invitations, @"systemctl restart ([A-Za-z0-9_.@-]+)", RegexOptions.None, TimeSpan.FromSeconds(5)).Select(m => m.Groups[1].Value).ToList();
+        if (restarts.Count < 2) problems.Add($"Invitations gives the restart command {restarts.Count} times, not at the opening and at the close");
+        foreach (var name in restarts.Where(n => n != unit)) problems.Add($"Invitations restarts '{name}', not the Forum's unit '{unit}'");
+
+        var documentation = IPNetwork.Parse("2001:db8::/32");
+        foreach (var (where, text) in new[] { ("Invitations", invitations), ("reverse-proxy.md", proxy) })
+        {
+            if (!text.Contains("curia-enrolment-allow.conf", StringComparison.Ordinal)) problems.Add($"{where} does not name curia-enrolment-allow.conf");
+            var lines = Regex.Matches(text, @"allow ([0-9a-fA-F:]*:[0-9a-fA-F:]*(?:/\d+)?);", RegexOptions.None, TimeSpan.FromSeconds(5)).Select(m => m.Groups[1].Value).ToList();
+            if (!lines.Any(l => !l.Contains('/', StringComparison.Ordinal))) problems.Add($"{where} shows no IPv6 allow line for one address");
+            if (!lines.Any(l => l.EndsWith("/64", StringComparison.Ordinal))) problems.Add($"{where} shows no IPv6 allow line for a /64");
+            foreach (var l in lines)
+            {
+                var ok = l.Contains('/', StringComparison.Ordinal) ? IPNetwork.TryParse(l, out var net) && documentation.Contains(net.BaseAddress) : IPAddress.TryParse(l, out var one) && documentation.Contains(one);
+                if (!ok) problems.Add($"{where}: 'allow {l};' is not an address or network inside the documentation prefix 2001:db8::/32");
+            }
+
+            if (!Flat(text).Contains("/64", StringComparison.Ordinal) || !Regex.IsMatch(Flat(text), "rotates? within (?:its|their|a|the) /64", RegexOptions.IgnoreCase, TimeSpan.FromSeconds(5))) problems.Add($"{where} does not say that a client rotates within its /64");
+        }
+
         Assert.True(problems.Count == 0, string.Join("; ", problems));
     }
 

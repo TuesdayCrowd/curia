@@ -436,4 +436,52 @@ public sealed partial class ReadinessScriptTests
         var errata = await File.ReadAllTextAsync(Path.Combine(PublishedEdge.RepoRoot(), "curia-whitepaper-ERRATA-AND-ADDENDUM.md"), Ct);
         Assert.Contains("`" + ForumClosedType + "`", errata, StringComparison.Ordinal);
     }
+
+    /// <summary>
+    /// G100_RDY22 (errata G100, R11.110 (add.)): <c>readiness.py --help</c> lists the exit codes 0, 1, 8 and 9, each with the meaning the module's docstring gives it. The clauses are checked against the docstring first (so a clause
+    /// the docstring does not hold fails here and is not "typed twice"), then each must be on the line of its code in the help.
+    /// </summary>
+    [Fact]
+    public async Task G100_RDY22_TheHelpListsTheFourExitsWithTheDocstringsMeanings()
+    {
+        var script = await File.ReadAllTextAsync(Path.Combine(PublishedEdge.RepoRoot(), "tools", "deploy", "readiness.py"), Ct);
+        var docstring = System.Text.RegularExpressions.Regex.Replace(script[..script.IndexOf("Checks (the runbook", StringComparison.Ordinal)], @"\s+", " ");
+        var clauses = new Dictionary<int, string>
+        {
+            [0] = "every check PASSed with no warning",
+            [1] = "any FAILed",
+            [8] = "none FAILed and any was NOT CHECKED",
+            [9] = "none FAILed, none was NOT CHECKED and at least one PASS carries a warning",
+        };
+        var help = await ReadinessAsync(["--help"]);
+        var problems = new List<string>();
+        if (help.Exit != 0) problems.Add($"--help exited {help.Exit}");
+        foreach (var (code, clause) in clauses)
+        {
+            if (!docstring.Contains($"{code} only if {clause}", StringComparison.Ordinal) && !docstring.Contains($"{code} if {clause}", StringComparison.Ordinal)) problems.Add($"the docstring has no '{code} ... {clause}'");
+            if (!System.Text.RegularExpressions.Regex.IsMatch(help.Raw, $@"(?m)^\s+{code}\s+.*{System.Text.RegularExpressions.Regex.Escape(clause)}", System.Text.RegularExpressions.RegexOptions.None, TimeSpan.FromSeconds(5))) problems.Add($"--help has no line for exit {code} holding '{clause}'");
+        }
+
+        Assert.True(problems.Count == 0, string.Join("; ", problems) + "\n" + help.Raw);
+    }
+
+    /// <summary>
+    /// G100_RDY22b: the reasons of R13 that tell the operator to list or unlist an address name the file where that is done, <c>curia-enrolment-allow.conf</c>: the four FAILs that bear on the edge's list (the edge open when closed was expected,
+    /// the edge closed when open was expected, the Forum's own closure either way) and the PASS of an open window.
+    /// </summary>
+    [Fact]
+    public async Task G100_RDY22b_R13NamesTheFileWhereAnAddressIsListed()
+    {
+        const string file = "curia-enrolment-allow.conf";
+        var reasons = new Dictionary<string, Report>
+        {
+            ["closed expected, a Forum's own closure behind an open edge"] = await EnrolmentCheckAsync(ctx => Answer(ctx, 403, ForumClosedType)),
+            ["closed expected, the route reached the Forum"] = await EnrolmentCheckAsync(ctx => IsEnrolmentPath(ctx) ? ForumEnrolment(ctx) : Answer(ctx, 404, "curia/request/no-route")),
+            ["open expected, the edge closed"] = await EnrolmentCheckAsync(ClosedEdge(), "--expect-enrolment", "open"),
+            ["open expected, the Forum closed"] = await EnrolmentCheckAsync(ctx => Answer(ctx, 403, ForumClosedType), "--expect-enrolment", "open"),
+            ["open expected, open"] = await EnrolmentCheckAsync(ctx => IsEnrolmentPath(ctx) ? ForumEnrolment(ctx) : Answer(ctx, 404, "curia/request/no-route"), "--expect-enrolment", "open"),
+        };
+        var missing = reasons.Where(r => !r.Value.Checks.GetValueOrDefault("R13").Reason.Contains(file, StringComparison.Ordinal)).Select(r => r.Key).ToList();
+        Assert.True(missing.Count == 0, $"R13's reason does not name {file}: {string.Join("; ", missing)}\n{string.Join('\n', reasons.Select(r => r.Key + " => " + r.Value.Checks.GetValueOrDefault("R13").Reason))}");
+    }
 }
