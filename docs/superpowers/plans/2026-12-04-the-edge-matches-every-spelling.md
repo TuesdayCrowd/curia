@@ -174,7 +174,7 @@ Task 0 ran through nginx 1.28.0 at the pinned digest (already present; nothing p
 
 ## As run
 
-Built 2026-12-05 on branch `the-edge-matches-every-spelling` (PR #<pr>); records under `.superpowers/sdd/2026-12-04-the-edge-matches-every-spelling/`, register text held in `impl-plan-edge.md`.
+Built 2026-12-05 on branch `the-edge-matches-every-spelling` (PR #216); records under `.superpowers/sdd/2026-12-04-the-edge-matches-every-spelling/`, register text held in `impl-plan-edge.md`.
 - **Task 0** (real nginx 1.28.0, pinned digest): nonce 11 of 22 and token 9 of 20 spellings leaked; R2 applied, so both locations are `~* ^/route/?$`.
 - **Built:** the two locations, a header clause on regex order, the allow file's IPv6 comment, `readiness.py --help`'s exit epilog, R13's reasons naming `curia-enrolment-allow.conf`, runbook restart and IPv6 and /64 forms, errata G100 (R7.38, R11.110 (add.)), CLAUDE.md and README.
 - **Deviation:** `RecipeForwarder.cs`, not named by the plan, gained one option so the twin can run the old recipe (PXY14r, green on both trees by design).
