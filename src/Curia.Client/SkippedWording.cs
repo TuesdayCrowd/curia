@@ -19,7 +19,7 @@ public static class SkippedWording
         ["statement-mismatch"] = "the row is not in the form R6.64 requires of its kind, or names another agent than its stream's, or is a rotation naming a key this identity already bound; the Forum's key set does not say which of these it was",
         ["unknown-lifecycle-kind"] = "the row's statement names a type or a version the Forum does not know",
         ["unknown-reason"] = "the declaration's reason is not one of the reasons the Forum knows",
-        ["broken-link"] = "the row does not link to the last row the Forum acts on in this identity's stream (its prev names another entry), as a row made after one the Forum skips does not",
+        ["broken-link"] = "the row does not link to the last row the Forum acts on in this identity's stream (its prev names another entry); a row made after one the Forum skips does not link either",
         ["lifecycle-typ-mismatch"] = "a signature on the row does not declare the type its kind requires",
         ["rotation-unauthorized"] = "the key that signed the row may not make this act (it is not the key the row names, is not bound to this identity or is already ended) or its signature does not verify",
     }.ToImmutableDictionary(StringComparer.Ordinal);
