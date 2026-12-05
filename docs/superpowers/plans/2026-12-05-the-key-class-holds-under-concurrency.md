@@ -126,3 +126,13 @@ Accepted when: Task 0 stops nothing; KCR1 is red on the base in 24 of 24 trials 
 ## Controller's gate (2026-12-05)
 
 Accepted. Task 6 writes no `IMPLEMENTATION_PLAN.md`: the register text goes only to the held patch `impl-plan-race.md`, applied after `impl-plan-named.md`. The probe is two real `curia-operator` processes whose overlap is observed (both queued on the log's lock in `pg_stat_activity`), never two processes merely started together; its trial count is recorded on the base and the tip. No `db/` file: if Task 0 shows the fix needs one, the stage stops and reports, since applying it is the owner's. Item 428 (h) is closed as a test leak (BRB15), so the write gate's transaction lifetime is not in scope.
+
+## Amendment 1 (2026-12-05, from Task 0; the controller's, facts only, no ruling moves)
+
+Task 0 (`.superpowers/sdd/2026-12-05-the-key-class-holds-under-concurrency/task-0-report.md`) fired no stop rule: the held-lock harness wrote both classes in 24 of 24 trials on the base, with both sessions observed queued on the log's advisory lock every trial and each site the loser in four; exactly the three publishers are non-monotone (the other operator verbs only check that a key is listed); the operator already holds `IEventStore`'s `AppendGuard` overload, so no port changes. Corrections to the plan's facts:
+
+1. **KCR1's process path.** `tests/Curia.Api.Tests/bin/<cfg>/net10.0/curia-operator.dll` dies with exit -6 on a database verb (`Microsoft.Extensions.Logging.Abstractions` is not beside it). KCR1 runs `src/Curia.Operator/bin/<cfg>/net10.0/curia-operator.dll`, the configuration taken from `AppContext.BaseDirectory`'s parent directory name, as `ReadinessScriptTests` does.
+2. **The tip's expected rows are stated per start order.** When `sign-head` loses, no `log.key` and no `log.head` row is appended; when it wins, the other verb is refused with its own type and exit 2. KCR1 asserts each order's rows exactly.
+3. **Non-property (c) states the window measured:** about 0.4 to 0.5 s at 13,029 rows from a verb's start to its queuing on the log's lock (start-up included).
+4. **Probe hygiene.** Throwaway database names are lower-case and cleanup matches them with `ILIKE`.
+5. **The head append is not guarded** (ruling 7 stands): the base's head under a declaration-class key follows from the unguarded `log.key` append, and a second `sign-head` meets the aggregate's version check (Task 0, READ and supported by the runs).
