@@ -209,3 +209,11 @@ Task 0 ran 38 rows on macOS with a Release process. No stop rule fired. Six prem
 - Any row that survives is recorded with its reason, and a probe is added if one would have caught it.
 
 **Not decided here, and not settled by reading:** whether the eager dedupe resolve changes which fixtures start. Task 3's whole Api run answers that, and a fixture it breaks is moved for its own reason, not edited to pass.
+
+## Amendment 2 (2026-12-04, from the live run)
+
+The live run found an origin refused for carrying a path quoted whole (`.../PATHSECRET`), as Amendment 1's Ruling 6 allowed. Ruled by the architect: a path carries a secret as readily as a query does, so omit it too.
+- Ruling 6 now reads: that branch quotes the value only when, after the scheme's `://`, it contains none of `@`, `?`, `#` and `/`; otherwise it omits the value and names the form. A single trailing `/` is covered too.
+- R11.130: "...any user part, query or fragment, and never otherwise" becomes "...any user part, path, query or fragment, and never otherwise".
+- SR3 adds `https://forum.example/PATHSECRET`, `https://forum.example/a/PATHSECRET` and `https://forum.example/` (the sentinel in neither stream, the form named, exit 78), plus one accepting-side row with a clean origin, so the omission cannot pass by omitting everything.
+- FSR11b restores the quote for a path-bearing value: SR3's path rows go red, the clean row stays green. The Development guard quotes only a parsed origin and is unmoved.
