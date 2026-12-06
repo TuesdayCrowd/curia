@@ -664,15 +664,14 @@ public static class OperatorCommands
                 if (await StoredNodesMismatchAsync(acta!, adapters.ActaNodeStore, stderr, cancellationToken).ConfigureAwait(false) is { } nodeExit)
                     return nodeExit;
 
-                // R11.97: a log key is never an operator key, by kid or by public key. Before the log.key append and the head: a key that signs heads and acts is one key to whatever holds it.
+                // The class rule is one function (KeyClassRule, R6.76); the first-use append below judges it again against whatever was appended since this fold.
                 var firstPublishedAs = PublishedKeys.OfLog(acta!.Events).FirstPublishedClass(key.Kid, key.PublicJwk());
-                if (string.Equals(firstPublishedAs, LogEntries.OperatorKeyType, StringComparison.Ordinal))
-                    return await RefuseAsync(stderr, KeyActErrors.LogKeyIsOperatorKey()).ConfigureAwait(false);
 
+                // R11.97: a log key is never an operator key, by kid or by public key. Before the log.key append and the head: a key that signs heads and acts is one key to whatever holds it.
                 // R6.75 (errata G97): nor a declaration key. A log key the log first published as a declaration key holds no position, so it is never in acta.Keys and the first-use append below would add another
                 // log.key row on every run; refuse before it, with nothing appended or signed.
-                if (string.Equals(firstPublishedAs, LogEntries.DeclarationKeyType, StringComparison.Ordinal))
-                    return await RefuseAsync(stderr, KeyActErrors.LogKeyIsDeclarationKey()).ConfigureAwait(false);
+                if (KeyClassRule.Refusal(LogEntries.KeyType, firstPublishedAs) is { } classRefusal)
+                    return await RefuseAsync(stderr, classRefusal).ConfigureAwait(false);
 
                 // The anchor is the latest head this tool can verify as its own, under the key it holds and no key the log lists; the growth test, the stop and the covers lines read it and
                 // nothing else (Amendment 3 ruling 34). `log.key` is unsigned, so a head by shape is not one.
@@ -713,7 +712,8 @@ public static class OperatorCommands
                             new(LogEntries.JwkMember, key.PublicJwk()),
                             new(LogEntries.ValidFromMember, new JsonValue.String(LogLeaf.RenderServerTimestamp(ServerTimestamp.At(clock.GetUtcNow())))),
                         ]),
-                        cancellationToken).ConfigureAwait(false);
+                        cancellationToken,
+                        KeyClassGuard.For(acta.Events, key.Kid, key.PublicJwk(), LogEntries.KeyType)).ConfigureAwait(false);
                     if (!published.TryGetValue(out _, out var publishError))
                         return await RefuseAsync(stderr, publishError!).ConfigureAwait(false);
 
@@ -1738,7 +1738,8 @@ public static class OperatorCommands
         string type,
         ActorId actor,
         JsonValue.Object payload,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        AppendGuard? guard = null)
     {
         if (!AggregateId.Create(aggregateValue).TryGetValue(out var aggregate, out var aggregateError))
             return Result<IReadOnlyList<AppendedEvent>>.Fail(aggregateError!);
@@ -1751,9 +1752,10 @@ public static class OperatorCommands
         if (!EventType.Create(type).TryGetValue(out var eventType, out var typeError))
             return Result<IReadOnlyList<AppendedEvent>>.Fail(typeError!);
 
-        return await store
-            .AppendAsync(aggregate, version, [new DomainEvent(eventId, eventType, actor, payload)], cancellationToken)
-            .ConfigureAwait(false);
+        // R6.76 (errata G104): a key entry carries the class guard, which the store runs under the log's lock; every other append is conditioned on its own aggregate's version alone.
+        return guard is null
+            ? await store.AppendAsync(aggregate, version, [new DomainEvent(eventId, eventType, actor, payload)], cancellationToken).ConfigureAwait(false)
+            : await store.AppendAsync(aggregate, version, [new DomainEvent(eventId, eventType, actor, payload)], null, guard, cancellationToken).ConfigureAwait(false);
     }
 
     private static async Task<int> RefuseAsync(TextWriter stderr, Error error)

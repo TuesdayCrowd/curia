@@ -42,10 +42,8 @@ public sealed class PublishOperatorKey
 
         // The class the log first published this key under, by kid or public key, from the one function the verifier reads (PublishedKeys).
         var firstUnder = PublishedKeys.OfLog(log!).FirstPublishedClass(key.Kid, key.PublicJwk());
-        if (string.Equals(firstUnder, LogEntries.KeyType, StringComparison.Ordinal))
-            return Result<long>.Fail(KeyActErrors.OperatorKeyIsLogKey());
-        if (string.Equals(firstUnder, LogEntries.DeclarationKeyType, StringComparison.Ordinal))
-            return Result<long>.Fail(KeyActErrors.OperatorKeyIsDeclarationKey());
+        if (KeyClassRule.Refusal(LogEntries.OperatorKeyType, firstUnder) is { } classRefusal)
+            return Result<long>.Fail(classRefusal);
         if (!acta!.OperatorKeys.IsEmpty)
             return Result<long>.Fail(KeyActErrors.OperatorKeyAlreadyPublished());
 
@@ -69,7 +67,9 @@ public sealed class PublishOperatorKey
             new(LogEntries.ValidFromMember, new JsonValue.String(LogLeaf.RenderServerTimestamp(ServerTimestamp.At(_clock.GetUtcNow())))),
         ]);
 
-        var appended = await _events.AppendAsync(aggregate!, version!, [new DomainEvent(eventId!, type!, operatorName, payload)], ct).ConfigureAwait(false);
+        // R6.76 (errata G104): the append is conditioned on this aggregate's version alone, so a rival verb publishing this key in another class is caught by the guard, under the log's lock.
+        var appended = await _events.AppendAsync(
+            aggregate!, version!, [new DomainEvent(eventId!, type!, operatorName, payload)], null, KeyClassGuard.For(log!, key.Kid, key.PublicJwk(), LogEntries.OperatorKeyType), ct).ConfigureAwait(false);
         return appended.Map(entries => (long)log.Count);
     }
 }
