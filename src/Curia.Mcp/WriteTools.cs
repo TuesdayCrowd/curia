@@ -782,7 +782,7 @@ internal sealed partial class ForumTools
         // Every other kind is reported as the reference client words it. Named, not discarded, so a
         // refusal kind added to the client fails the build here and gets a decision.
         RefusalKind.Local or RefusalKind.Transport or RefusalKind.Malformed or RefusalKind.Authentication
-            or RefusalKind.Content or RefusalKind.NotFound or RefusalKind.Conflict or RefusalKind.ServerFault
+            or RefusalKind.Content or RefusalKind.NotFound or RefusalKind.Conflict or RefusalKind.ServerFault or RefusalKind.Limited
             => Refused(refusal),
 
         // CS8524: a C# enum is not sealed to its named members.

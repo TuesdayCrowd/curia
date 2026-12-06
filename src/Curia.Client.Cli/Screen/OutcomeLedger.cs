@@ -33,6 +33,7 @@ internal sealed class OutcomeLedger
     {
         ExitCode.Unverified => 0,
         ExitCode.ForumFault => 1,
+        ExitCode.Limited => 1,
         ExitCode.Disputed => 2,
         ExitCode.Denied => 3,
         ExitCode.NotFound => 4,
