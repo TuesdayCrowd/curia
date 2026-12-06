@@ -392,6 +392,7 @@ What a beta instance is, and is not (each of these is in the first section of th
   readiness R12 FAILs above the ceiling (items 278 and 314 are deferred, gated by it, not fixed).
 - **Every location of the recipe that limits or closes matches every spelling the router accepts** (errata G100, R7.38): the nonce and token limits are `~*` patterns with an optional trailing slash and not exact matches, which left 11 of 22 and 9 of 20 spellings unlimited through real nginx before.
 - **A per-address limit is not an abuse control.** The edge limits the nonce, token and enrolment routes per address (R7.33, at G83's and G86's table, which is
+- **A limit is not an outage** (errata G105, R11.133, R10.108, D129): `curia` and `curia-mcp` classify every `429` as a limit whatever its body, print the wait the answer stated (whole seconds, at most 60) and what the client did with the act, never wait or retry, and `curia` exits 10, not 8. A signed act answered `429` stays kept for `curia resend`; a `curia rotate` or `curia retire` `429` is dropped and the page names `curia keys`.
   provisional); a fleet spreads across addresses at no cost and one honest operator behind one address pays in full. What bounds abuse is
   possession of a key and the owner's attestation.
 - **The edge's body cap is a second line; the Forum bounds a body itself** (G84, R6.68 (rev.)): at R6.39's size plus one byte, 1,048,577 bytes, on every
