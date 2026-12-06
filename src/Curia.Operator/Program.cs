@@ -108,6 +108,11 @@ public static class Program
 {
     public static async Task<int> Main(string[] args)
     {
+        // Errata G112, R11.139: a request for help is answered before the environment is read, because help that needs the thing it describes cannot be read when it is needed. Nothing that guards the log moves:
+        // every verb that works still reaches the two refusals below.
+        if (OperatorCommands.IsHelpRequest(args))
+            return await OperatorCommands.HelpAsync(args, Console.Out).ConfigureAwait(false);
+
         var connectionString = System.Environment.GetEnvironmentVariable("CURIA_EVENTS_POSTGRES");
         if (string.IsNullOrWhiteSpace(connectionString))
         {
@@ -197,11 +202,12 @@ public static class OperatorCommands
               that holds no position because its key's class was fixed by an earlier publication
               (R6.66, R6.75), and that changes no verdict, the exit or the head signer, and is still to be
               looked into: no tool writes such an entry when run on its own, so it was written to the log directly
-              with the database credential or by two verbs run at the same time with the same key, and a line "positionless-note" after the last one says so.
+              with the database credential or, on a log an earlier build wrote (before errata G104's guard), by two verbs run at the same time with the same key, and a line "positionless-note" after the last one says so and names how to read the rows.
               It also prints one line, "cross-class  log_index=<i>  type=<t>  kid=<kid>  also=<type> at <j>",
               for each key entry that holds a position in its class although an earlier entry of another
               class has the same kid or public key (R6.77), and a line "cross-class-note" after the last one:
               it changes no verdict, the exit or the head signer, and is still to be looked into.
+              tools/deploy/readiness.py counts the "positionless" and "cross-class" lines of this report and reports them as a warning (its exit 9); this verb's own exit stays as stated.
               Run it before a
               plain sign-head covers a row, and after a restore. It cannot see a row planted at a
               position the application role's grant refuses (R11.6 (add.)): that is the start-up
@@ -328,6 +334,8 @@ public static class OperatorCommands
               judging content needs no identity, so the listing leaves it out by default.
 
         ENVIRONMENT
+          Help needs no environment: --help, -h, help, no arguments and <verb> --help are answered before CURIA_EVENTS_POSTGRES or Curia__Lifecycle__Enabled is read; every other use of a verb needs the variable.
+
           CURIA_EVENTS_POSTGRES      the Forum's events database (required)
           CURIA_LOG_SIGNING_KEY_PEM  the Acta's ES256 signing key (sign-head only; never in the same
                                      environment as the declaration key or the operator-acts key)
@@ -462,18 +470,8 @@ public static class OperatorCommands
         ArgumentNullException.ThrowIfNull(stdout);
         ArgumentNullException.ThrowIfNull(stderr);
 
-        if (args.Count == 0 || args[0] is "--help" or "-h" or "help")
-        {
-            await stdout.WriteLineAsync(Usage).ConfigureAwait(false);
-            return args.Count == 0 ? ExitCode.Usage : ExitCode.Ok;
-        }
-
-        // R12.11 (add.): a verb's own --help or -h, given as its first argument, is that verb's paragraph of the overview and exit 0; every other argument is the verb's own to refuse.
-        if (args.Count >= 2 && (args[1] is "--help" or "-h") && VerbParagraph(args[0]) is { } paragraph)
-        {
-            await stdout.WriteLineAsync(paragraph).ConfigureAwait(false);
-            return ExitCode.Ok;
-        }
+        if (IsHelpRequest(args))
+            return await HelpAsync(args, stdout).ConfigureAwait(false);
 
         if (args[0] == "sign-head")
             return await SignHeadAsync(args.Skip(1).ToArray(), connectionString, clock, lifecycleGate, stdout, stderr, readLogSigningKeyPem, readDeclarationSigningKeyPem, readOperatorActsSigningKeyPem, cancellationToken)
@@ -854,15 +852,15 @@ public static class OperatorCommands
         return ExitCode.HeadWithheld;
     }
 
-    /// <summary>Errata G97, R6.75 words, as errata G102's R6.75 words (rev.) amends it: the one line after the last <c>positionless</c> line, which says the entry was written outside the tools. A probe reads the span from the errata and compares it with this.</summary>
+    /// <summary>Errata G97, R6.75 words, as errata G102's R6.75 words (rev.) and errata G112's R6.75 words (rev. 2) amend it: the one line after the last <c>positionless</c> line, which says the entry was written outside the tools. A probe reads the span from the errata and compares it with this.</summary>
     private const string PositionlessNote =
         "positionless-note  no key was published by these rows: the log lists no key for them and they change no verdict. " +
-        "A key entry that no curia-operator verb run on its own publishes was written to the log directly, which needs the Forum's database credential, or by two verbs run at the same time with the same key: " +
-        "find out which, and check that the operator's own keys are the ones the log lists (curia keys, GET /v1/log/jwks)";
+        "A key entry that no curia-operator verb run on its own publishes was written to the log directly, which needs the Forum's database credential, or, on a log an earlier build wrote (before errata G104's guard), by two verbs run at the same time with the same key: find out which. " +
+        "Read the row at each log_index above with GET <forum>/v1/log/entries/<index> (it serves the entry's kid and public key), check that the operator's own keys are the ones the log lists (curia keys, GET /v1/log/jwks), and do not publish or announce another key until you know";
 
-    /// <summary>Errata G109, R6.77 words: the one line after the last <c>cross-class</c> line. A probe reads the span from the errata and compares it with this.</summary>
+    /// <summary>Errata G109, R6.77 words, as errata G112's R6.77 words (rev.) amends it: the one line after the last <c>cross-class</c> line. A probe reads the span from the errata and compares it with this.</summary>
     private const string CrossClassNote =
-        "cross-class-note  the log lists one key in two roles: a later entry holds a position in its class although an earlier entry of another class has the same kid or public key, so the Forum lists the key in both. A declaration signed with that key is refused by a reader and skipped by the Forum. Nothing was changed, and the exit and the head signer are unchanged. No curia-operator verb run on its own writes such a pair, so the rows were written to the log directly with the database credential or by an earlier build: read the rows at the two indices, find out which, and do not publish or announce another key until you know";
+        "cross-class-note  the log lists one key in two roles: a later entry holds a position in its class although an earlier entry of another class has the same kid or public key, so the Forum lists the key in both. A declaration signed with that key is refused by a reader and skipped by the Forum. Nothing was changed, and the exit and the head signer are unchanged. No curia-operator verb run on its own writes such a pair, so the rows were written to the log directly with the database credential or by an earlier build: read the rows at the two indices with GET <forum>/v1/log/entries/<index> (it serves each entry's kid and public key), find out which, and do not publish or announce another key until you know";
 
     /// <summary>How many skipped rows <c>lifecycle-audit</c> lists before it says how many more there are.</summary>
     private const int AuditListed = 100;
@@ -1693,6 +1691,35 @@ public static class OperatorCommands
     private const string DeclarationKeyHeldWithOperatorActsKeyWhy = "the declaration key and the operator-acts key are two powers, and a process that reads both holds both.";
 
     private const string LogKeyHeldWhy = "the log key is the one an unattended process holds, and a declaration key is published and used only where none can read it.";
+
+    /// <summary>
+    /// Errata G112, R11.139: whether <paramref name="args"/> ask for the tool's own help: no arguments, <c>--help</c>, <c>-h</c> or <c>help</c> first, or a verb the overview names followed by <c>--help</c> or <c>-h</c> (R12.11 (add.):
+    /// the verb's own paragraph). <see cref="Program.Main"/> asks this before it reads the environment; <see cref="RunVerbAsync"/> asks it again, so a caller that supplies the environment gets the same answer.
+    /// </summary>
+    public static bool IsHelpRequest(IReadOnlyList<string> args)
+    {
+        ArgumentNullException.ThrowIfNull(args);
+        return args.Count == 0 || args[0] is "--help" or "-h" or "help"
+            || (args.Count >= 2 && (args[1] is "--help" or "-h") && VerbParagraph(args[0]) is not null);
+    }
+
+    /// <summary>
+    /// Errata G112, R11.139: prints the help <see cref="IsHelpRequest"/> recognised, as it has always been printed: the whole overview (exit 0, or the usage exit for no arguments) or one verb's paragraph (exit 0). It reads no environment and no log.
+    /// </summary>
+    public static async Task<int> HelpAsync(IReadOnlyList<string> args, TextWriter stdout)
+    {
+        ArgumentNullException.ThrowIfNull(args);
+        ArgumentNullException.ThrowIfNull(stdout);
+        if (args.Count == 0 || args[0] is "--help" or "-h" or "help")
+        {
+            await stdout.WriteLineAsync(Usage).ConfigureAwait(false);
+            return args.Count == 0 ? ExitCode.Usage : ExitCode.Ok;
+        }
+
+        // R12.11 (add.): a verb's own --help or -h, given as its first argument, is that verb's paragraph of the overview and exit 0; every other argument is the verb's own to refuse.
+        await stdout.WriteLineAsync(VerbParagraph(args[0])).ConfigureAwait(false);
+        return ExitCode.Ok;
+    }
 
     /// <summary>
     /// R12.11 (add.): the overview's paragraph of one verb, as the overview prints it: from the line that begins <c>  curia-operator &lt;verb&gt;</c> to the line before the next verb's, or before the first

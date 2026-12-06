@@ -5,7 +5,7 @@
 
 Every check prints one line, `<id>  PASS|FAIL|NOT CHECKED  <reason>`, and the exit code says the worst:
 0 only if every check PASSed with no warning, 1 if any FAILed, 8 if none FAILed and any was NOT CHECKED (a check that could not
-run is never reported as passed), 9 if none FAILed, none was NOT CHECKED and at least one PASS carries a warning (errata G98, R11.110 (rev. 5);
+run is never reported as passed), 9 if none FAILed, none was NOT CHECKED and at least one PASS carries a warning (R10's report lines, R12 above 9,772 events, R16's moderated posts; errata G98, R11.110 (rev. 5);
 readiness's own code, ranked below 1 and 8, so a partial run with --only, whose other checks are NOT CHECKED, never exits 9). 2 is a usage error and nothing ran. A reason names no secret and echoes no
 response body: it says what was sent, what status came back and what was compared.
 
@@ -19,7 +19,8 @@ Checks (the runbook docs/runbooks/hosted-instance.md says what each is for):
   R7  /v1/log/head exists and is no older than --max-head-age seconds
   R8  X-Forwarded-Host and X-Forwarded-Proto change nothing
   R9  with --probe-limits: the edge answers 429 on GET /v1/enroll/nonce and POST /oauth/token
-  R10 lifecycle-audit exits 0 (needs CURIA_EVENTS_POSTGRES and the operator tool)
+  R10 lifecycle-audit exits 0 (needs CURIA_EVENTS_POSTGRES and the operator tool); a PASS that warns, naming the counts, when its report holds a `positionless` or `cross-class` line
+      (a key that holds no position, or is held in two classes: the audit reports them and exits 0 by design; errata G112, R11.110 (add.))
   R11 the app role's grants and the db/0002 tables, by psql (--db-admin-url)
   R12 the log holds no more than --event-ceiling events (default 13,029, errata G90 (R11.110 (rev. 4)); a warning above --event-warn, 9,772):
       counted by psql (--db-admin-url, the rows at seq > 0), else the exact current_tree_size the head route states (the Forum's own, unsigned
@@ -369,8 +370,16 @@ def check_r10(args):
         run = subprocess.run(shlex.split(args.operator_cmd) + ["lifecycle-audit"], capture_output=True, text=True, timeout=300, check=False)
     except FileNotFoundError:
         return NOT_CHECKED, f"the operator tool ({args.operator_cmd}) was not found"
+    lines = run.stdout.splitlines()
     first = (run.stdout.strip().splitlines() or [""])[0]
     if run.returncode == 0:
+        # Errata G112, R11.110 (add.): the audit reports a key that holds no position and a key held in two classes and exits 0 by design; a finding is a warning, never a failure. A line is counted by its two-space prefix:
+        # `positionless-note` and `cross-class-note` are the notes and a kid is written after `kid=`, so neither is ever at the start of a line. The reason names counts and the command and no line.
+        positionless = sum(1 for line in lines if line.startswith("positionless  "))
+        cross_class = sum(1 for line in lines if line.startswith("cross-class  "))
+        if positionless or cross_class:
+            return PASS, (f"{WARNING}lifecycle-audit exit 0: {first}; {positionless} positionless and {cross_class} cross-class line(s) in its report: read them with curia-operator lifecycle-audit "
+                          "and the entry at each log_index with GET <forum>/v1/log/entries/<index>, and hold key announcements until you have")
         return PASS, f"lifecycle-audit exit 0: {first}"
     if run.returncode == 7:
         return FAIL, f"lifecycle-audit exit 7: {first} (the Forum skips rows it does not honour; read them before anything signs over them)"
@@ -590,7 +599,7 @@ EXIT_CODES = """exit codes (the module's docstring says the same; errata G100, R
   0  only if every check PASSed with no warning
   1  if any FAILed
   8  if none FAILed and any was NOT CHECKED (a check that could not run is never reported as passed)
-  9  if none FAILed, none was NOT CHECKED and at least one PASS carries a warning (not 8: nothing was left unchecked)
+  9  if none FAILed, none was NOT CHECKED and at least one PASS carries a warning (R10's report lines, R12, R16; not 8: nothing was left unchecked)
   2  is a usage error and nothing ran"""
 
 KID_FLAGS = ("--declaration-kid", "--operator-kid", "--log-kid")

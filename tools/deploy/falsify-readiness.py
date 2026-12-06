@@ -94,6 +94,15 @@ ROWS = [
     ("FRDY51", "G98_RDY4", READINESS, ('"the Forum\'s own count, from GET /v1/log/head, unsigned", True)', '"the Forum\'s own count, from GET /v1/log/head, unsigned", False)'), "ReadinessScriptTests.G98_RDY4"),
     ("FRDY52", "G98_RDY5", READINESS, ("isinstance(current, bool) or not isinstance(current, int) or current < 0", "not isinstance(current, int) or current < 0"), "ReadinessScriptTests.G98_RDY5"),
     ("FRDY53", "G98_DPK", RUNBOOK, ("9 if none failed", "x if none failed"), "arch:DeploymentDocsTests.G98_DPK"),
+    # errata G112: R10 reads the audit's report lines (FOFC5 to FOFC11 and FOFC14 of the stage's record)
+    ("FRDY54", "OFC6", READINESS, ('        positionless = sum(1 for line in lines if line.startswith("positionless  "))\n        cross_class = sum(1 for line in lines if line.startswith("cross-class  "))', "        positionless = 0\n        cross_class = 0"), "ReadinessScriptTests.OFC"),
+    ("FRDY55", "OFC6", READINESS, ("        if positionless or cross_class:", "        if True:"), "ReadinessScriptTests.OFC"),
+    ("FRDY56", "OFC6", READINESS, ("            return PASS, (f\"{WARNING}lifecycle-audit exit 0", "            return FAIL, (f\"{WARNING}lifecycle-audit exit 0"), "ReadinessScriptTests.OFC"),
+    ("FRDY57", "OFC7", READINESS, ('line.startswith("positionless  "))', 'line.startswith("positionless"))'), "ReadinessScriptTests.OFC"),
+    ("FRDY58", "OFC7", READINESS, ('line.startswith("cross-class  "))', '"cross-class" in line)'), "ReadinessScriptTests.OFC"),
+    ("FRDY59", "OFC8", READINESS, ("        if NOT_CHECKED in statuses:\n            return 8", "        if NOT_CHECKED in statuses:\n            return 9 if any(s == PASS and r.startswith(WARNING) for _, s, r in self.rows) else 8"), "ReadinessScriptTests.OFC"),
+    ("FRDY60", "OFC9", READINESS, ('"and the entry at each log_index with GET <forum>/v1/log/entries/<index>, and hold key announcements until you have")', 'f"and the entry at each log_index with GET <forum>/v1/log/entries/<index>, and hold key announcements until you have ({(lines[1:2] or [\'\'])[0]})")'), "ReadinessScriptTests.OFC"),
+    ("FRDY61", "OFC11", RUNBOOK, ("or R10's report: a `positionless`", "or R9's report: a `positionless`"), "arch:OperatorFirstContactTests.OFC11"),
     ("FBD1", "drill", DRILL, ('        report.add("D1", NOT_CHECKED, f"{\', \'.join(missing)} not found on PATH: the drill did not run")', '        report.add("D1", PASS, f"{\', \'.join(missing)} not found on PATH: the drill did not run")'), "python"),
 ]
 
@@ -165,7 +174,7 @@ def main(argv):
         for path, copy in keep.items():
             restore(path, copy)
             os.remove(copy)
-    code, output = probe("ReadinessScriptTests.G83_RDY1|ReadinessScriptTests.G83_RDY2|ReadinessScriptTests.G83_RDY12|ReadinessScriptTests.G86_RDY|ReadinessScriptTests.G98_")
+    code, output = probe("ReadinessScriptTests.OFC|ReadinessScriptTests.G83_RDY1|ReadinessScriptTests.G83_RDY2|ReadinessScriptTests.G83_RDY12|ReadinessScriptTests.G86_RDY|ReadinessScriptTests.G98_")
     pcode, _ = probe("python")
     results.append(("UNPATCHED", "GREEN" if code == 0 and pcode == 0 else "RED", "the unpatched probes run once after the last restore"))
     for row_id, status, reason in results:

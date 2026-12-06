@@ -203,16 +203,13 @@ done
 4. **The edge** (the operator: `docs/runbooks/reverse-proxy.md`), then DNS and the certificate.
 5. **The declaration key and the operator-acts key** (the operator, each in its own environment, `docs/runbooks/operator-keys.md`): generate, **back each up**, then publish each once.
    The log key is **not** published here: its publication is the first `sign-head` of step 6.
-6. **The log key and the first head, by hand** (the operator). Generate the log key, **back it up before** its publication, then `curia-operator --help` first (see the sentence below) and the
+6. **The log key and the first head, by hand** (the operator). Generate the log key, **back it up before** its publication, then `curia-operator --help` first and the
    first `sign-head`, which publishes the log key and prints its `kid` (`docs/runbooks/head-timer.md`).
 7. **The head timer** (the operator): `/etc/curia/sign-head.env`, the three units, `systemctl enable --now curia-sign-head.timer` (`docs/runbooks/head-timer.md`).
 8. **Readiness** (the operator, from outside the host), every check PASS (below).
 9. **The announcement** (the owner), with the three `kid`s the operator printed, and the owner's written confirmations kept with it (Preconditions).
 
-Until the operator's help works without a database variable, **`curia-operator --help` needs `CURIA_EVENTS_POSTGRES` set to any value** (for example
-`Host=unused`) before it prints anything, and exits 3 with `CURIA_EVENTS_POSTGRES is not set` otherwise (G83, non-property (f)):
-the help is unreadable on a machine that has not yet been given a database, which is the machine this runbook is for. Set the
-variable, then read the help.
+The operator's help needs no database variable (errata G112, R11.139): `curia-operator --help` and `curia-operator <verb> --help` print on a machine that has been given nothing; every verb that works still needs `CURIA_EVENTS_POSTGRES`.
 
 ## Readiness
 
@@ -225,8 +222,8 @@ python3 -I tools/deploy/readiness.py --origin https://forum.example \
 
 Each check prints `PASS`, `FAIL` or `NOT CHECKED` with a reason that names no secret and echoes no response body; the exit is 0
 only if every check passed with no warning, 1 if any failed, 8 if none failed and any could not run, and 9 if none failed, none could not run and at least one PASS carries `warning:` (R11.110 (rev. 5), G98).
-**Exit 8 is not success**: it says a check did not run. **Exit 9 is not a failure and not success either**: every check ran and passed, and one says **stop inviting** (R12 above 9,772 events, or R16's moderated-posts
-warning); `readiness.py && announce` stops there, which is meant. A partial run (`--only`) never exits 9: every check not selected is NOT CHECKED, and 8 outranks 9, so read the line. The checks that need more input are the ones you must give it before announcing:
+**Exit 8 is not success**: it says a check did not run. **Exit 9 is not a failure and not success either**: every check ran and passed, and one says **stop inviting** (R12 above 9,772 events, R16's moderated-posts
+warning, or R10's report: a `positionless` or a `cross-class` line of `curia-operator lifecycle-audit`, a key that holds no position or is listed in two roles, errata G112; read the lines, and the entry at each `log_index` with `GET <forum>/v1/log/entries/<index>`, and hold key announcements until you have); `readiness.py && announce` stops there, which is meant. A partial run (`--only`) never exits 9: every check not selected is NOT CHECKED, and 8 outranks 9, so read the line. The checks that need more input are the ones you must give it before announcing:
 
 - `--probe-limits` (R9) floods the edge's two limited routes, `GET /v1/enroll/nonce` and `POST /oauth/token`, and nothing else, at a bounded count (at most the edge's burst plus ten, 30 requests per route, stopping
   at the first `429`). **Run it once, before announcing**: it is opt-in because it spends the address's own allowance for a moment, and a later run

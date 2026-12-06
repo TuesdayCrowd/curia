@@ -54,12 +54,12 @@ public sealed class KeyClassOperatorTests
         await api.InsertRowAsync("log.key", "log:keys", node.ToJsonString(), "operator:ops", forum.Now, Ct);
     }
 
-    /// <summary>The span of errata G102's <c>R6.75 words (rev.)</c> (which replaced G97's <c>R6.75 words</c>: the note and the help's sentence) after the italic label that begins with <paramref name="label"/>, read at test time (the words are typed in no probe).</summary>
+    /// <summary>The span of errata G112's <c>R6.75 words (rev. 2)</c> (which replaced G102's <c>R6.75 words (rev.)</c> and G97's <c>R6.75 words</c>: the note and the help's sentence) after the italic label that begins with <paramref name="label"/>, read at test time (the words are typed in no probe).</summary>
     private static string ErrataSpan(string label)
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
         while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "curia-whitepaper-ERRATA-AND-ADDENDUM.md"))) dir = dir.Parent;
-        var paragraph = File.ReadAllLines(Path.Combine(dir!.FullName, "curia-whitepaper-ERRATA-AND-ADDENDUM.md")).Single(l => l.StartsWith("**R6.75 words (rev.).**", StringComparison.Ordinal));
+        var paragraph = File.ReadAllLines(Path.Combine(dir!.FullName, "curia-whitepaper-ERRATA-AND-ADDENDUM.md")).Single(l => l.StartsWith("**R6.75 words (rev. 2).**", StringComparison.Ordinal));
         var at = paragraph.IndexOf("*" + label, StringComparison.Ordinal);
         Assert.True(at >= 0, "label " + label);
         var open = paragraph.IndexOf('`', paragraph.IndexOf(":*", at, StringComparison.Ordinal));
@@ -91,7 +91,7 @@ public sealed class KeyClassOperatorTests
     }
 
     /// <summary>
-    /// KPG16 (errata G102, R6.75 words (rev.)): the note and the help's sentence say the entry was written directly or by two verbs run at the same time with the same key, and no longer say the Forum's tools never write one
+    /// KPG16 (errata G102, as errata G112's R6.75 words (rev. 2) amends it): the note and the help's sentence say the entry was written directly or, on a log an earlier build wrote (before errata G104's guard), by two verbs run at the same time with the same key, and no longer say the Forum's tools never write one
     /// (false for <c>sign-head</c> and <c>publish-declaration-key</c> run at once with one key: 8 of 8 trials). The clause is read from the errata and asserted present in the audit's output and in the help, and the old clause absent from both.
     /// </summary>
     [Fact]
@@ -103,7 +103,7 @@ public sealed class KeyClassOperatorTests
 
         var audit = await api.OperatorAsync(Ct, "lifecycle-audit");
         var help = await api.OperatorAsync(Ct, "lifecycle-audit", "--help");
-        var clause = "or by two verbs run at the same time with the same key";
+        var clause = "on a log an earlier build wrote (before errata G104's guard), by two verbs run at the same time with the same key";
         var note = ErrataSpan("The audit's note");
         var helpText = Squash(help.Out + help.Err);
 
@@ -112,6 +112,31 @@ public sealed class KeyClassOperatorTests
             $"errata: {(note.Contains(clause, StringComparison.Ordinal) && Squash(ErrataSpan("The `lifecycle-audit` help's sentence")).Contains(clause, StringComparison.Ordinal) ? "note and help carry the clause" : "the clause is missing")}; "
             + $"audit: {(audit.Out.Split('\n').Any(l => string.Equals(l.TrimEnd('\r'), note, StringComparison.Ordinal)) ? "the note byte for byte" : "not the note")}, {(audit.Out.Contains(clause, StringComparison.Ordinal) ? "the clause" : "no clause")}, {(audit.Out.Contains("the Forum's tools did not publish", StringComparison.Ordinal) ? "the old words" : "not the old words")}, {(audit.Out.Contains("none of", StringComparison.Ordinal) ? "a claim that no verb writes one" : "no claim that no verb writes one")}; "
             + $"help: {(helpText.Contains(clause, StringComparison.Ordinal) ? "the clause" : "no clause")}, {(helpText.Contains("the tools never write such an entry", StringComparison.Ordinal) ? "the old words" : "not the old words")}");
+    }
+
+    /// <summary>
+    /// OFC10a (errata G112, R6.75 words (rev. 2)): the <c>positionless-note</c> names the earlier-build cause with "before errata G104", says to hold key announcements, names the public read of the entry at each
+    /// index, is the errata's span byte for byte, and says neither "attack" nor "compromise"; the help's sentence says it names how to read the rows. Red on the base: the note has none of these.
+    /// </summary>
+    [Fact]
+    public async Task OFC10a_ThePositionlessNoteNamesTheBuildTheHoldAndTheRead()
+    {
+        var (forum, api, _) = await WithDeclarationKeyAsync();
+        await using var _f = forum;
+        await RepublishAsync(forum, api);
+
+        var audit = await api.OperatorAsync(Ct, "lifecycle-audit");
+        var help = Squash((await api.OperatorAsync(Ct, "lifecycle-audit", "--help")).Out);
+        var note = ErrataSpan("The audit's note");
+        var printed = audit.Out.Split('\n').Select(l => l.TrimEnd('\r')).Where(l => l.StartsWith("positionless-note", StringComparison.Ordinal)).ToArray();
+        var problems = new List<string>();
+        if (printed.Length != 1 || printed[0] != note) problems.Add("the printed note is not the errata's span: " + string.Join("|", printed));
+        foreach (var needed in new[] { "before errata G104's guard", "do not publish or announce another key until you know", "GET <forum>/v1/log/entries/<index>" })
+            if (!note.Contains(needed, StringComparison.Ordinal)) problems.Add("the note lacks '" + needed + "'");
+        foreach (var forbidden in new[] { "attack", "compromise" })
+            if (note.Contains(forbidden, StringComparison.OrdinalIgnoreCase)) problems.Add("the note says '" + forbidden + "'");
+        if (!help.Contains("and names how to read the rows", StringComparison.Ordinal)) problems.Add("the help's sentence does not say the note names the read");
+        Assert.True(problems.Count == 0, string.Join("; ", problems));
     }
 
     /// <summary>KA5 (Amendment 3): the note is printed once after the last <c>positionless</c> line for one, two and three such rows, and not at all when there are none.</summary>

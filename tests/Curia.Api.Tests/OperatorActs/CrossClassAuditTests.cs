@@ -53,7 +53,11 @@ public sealed class CrossClassAuditTests
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
         while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "curia-whitepaper-ERRATA-AND-ADDENDUM.md"))) dir = dir.Parent;
-        var paragraph = File.ReadAllLines(Path.Combine(dir!.FullName, "curia-whitepaper-ERRATA-AND-ADDENDUM.md")).Single(l => l.StartsWith("**R6.77 words.**", StringComparison.Ordinal));
+        var lines = File.ReadAllLines(Path.Combine(dir!.FullName, "curia-whitepaper-ERRATA-AND-ADDENDUM.md"));
+        // Errata G112's R6.77 words (rev.) replaces the note; the help's sentence stays in R6.77 words.
+        var paragraph = label == "The audit's note"
+            ? lines.Single(l => l.StartsWith("**R6.77 words (rev.).**", StringComparison.Ordinal))
+            : lines.Single(l => l.StartsWith("**R6.77 words.**", StringComparison.Ordinal));
         var at = paragraph.IndexOf("*" + label, StringComparison.Ordinal);
         Assert.True(at >= 0, "label " + label);
         var open = paragraph.IndexOf('`', paragraph.IndexOf(":*", at, StringComparison.Ordinal));
@@ -203,6 +207,21 @@ public sealed class CrossClassAuditTests
             + $"{(new[] { "attack", "compromise", "two verbs" }.Any(w => note.Contains(w, StringComparison.OrdinalIgnoreCase)) ? "a forbidden word" : "none of attack, compromise, two verbs")}; "
             + $"help {(Squash(help.Out + help.Err).Contains(Squash(sentence), StringComparison.Ordinal) ? "has the sentence" : "lacks the sentence")}");
         _ = p;
+    }
+
+    /// <summary>OFC10b (errata G112, R6.77 words (rev.)): the printed <c>cross-class-note</c> is the errata's span byte for byte and names the public read of each entry (<c>GET &lt;forum&gt;/v1/log/entries/&lt;index&gt;</c>). Red on the base: it names no read.</summary>
+    [Fact]
+    public async Task OFC10b_TheCrossClassNoteNamesTheRead()
+    {
+        var forum = await VerifiedStopSupport.NewAsync();
+        await using var _f = forum;
+        var api = new OperatorActsApi(forum);
+        await PlantAsync(forum, api, Log, Declaration, "kid");
+
+        var audit = await api.OperatorAsync(Ct, "lifecycle-audit");
+        var printed = Lines(audit.Out, "cross-class-note");
+        var note = Span("The audit's note");
+        Assert.True(printed.Length == 1 && printed[0] == note && note.Contains("GET <forum>/v1/log/entries/<index>", StringComparison.Ordinal), "printed: " + string.Join("|", printed));
     }
 
     /// <summary>CCA6 (zero false positives): the runbook's honest setup (the three publish verbs and a head), and a declaration republished as a log key (a positionless row), print no cross-class line and exit 0.</summary>

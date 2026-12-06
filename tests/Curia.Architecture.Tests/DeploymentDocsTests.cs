@@ -12,8 +12,8 @@ namespace Curia.Architecture.Tests;
 /// <summary>
 /// The deployment pack's document probes (errata G83; plan <c>docs/superpowers/plans/2026-11-26-the-deployment-pack.md</c>): every command in a runbook is read against the tool that runs it, every
 /// configuration file against the rule it carries, each from an artifact the document is not (the shipped binaries' help, the source's variable names, the errata's table, the white paper's R6.39,
-/// the source's string literals). The shipped binaries are <b>run</b> the way an operator runs them (trap 303): <c>curia-operator --help</c> exits 3 without a database variable, and DPK1 and DPK5
-/// supply a dummy one in the child's environment only, DPK1b holding the defect (item 397 (g)) so that it cannot be fixed with the probes still papering over it.
+/// the source's string literals). The shipped binaries are <b>run</b> the way an operator runs them (trap 303): DPK1 and DPK5 supply a dummy database variable in the child's environment only (the help
+/// needs none since errata G112; DPK1b holds that).
 /// DPK1 to DPK5, DPK7 and DPK9 live here; DPK6 (the restore post-check's SQL) is in <c>Curia.Infrastructure.Tests</c> and DPK8 (the monitor line) in <c>Curia.Api.Tests</c>.
 /// </summary>
 [SuppressMessage("Naming", "CA1707:Identifiers should not contain underscores", Justification = "Test names carry the requirement IDs they enforce verbatim.")]
@@ -96,7 +96,7 @@ public sealed partial class DeploymentDocsTests
 
     /// <summary>
     /// DPK1. Every <c>curia-operator &lt;verb&gt;</c> in every runbook and in the README's fences is a verb the shipped tool's <c>--help</c> names; every variable in a fence that runs the operator is one
-    /// that help names; the five runbooks between them name the verbs the pack needs; and the hosting runbook says, in one sentence, that the help needs the database variable set to any value (P3 (c)).
+    /// that help names; and the five runbooks between them name the verbs the pack needs. (The sentence that the help needs the database variable went with errata G112's fix: OFC11 holds its absence.)
     /// Red on the seam: a runbook naming a removed verb, or one that is empty.
     /// </summary>
     [Fact]
@@ -133,24 +133,21 @@ public sealed partial class DeploymentDocsTests
             if (!named.Contains(needed))
                 problems.Add($"no runbook runs curia-operator {needed}");
 
-        var hosting = Flat(Runbook("hosted-instance"));
-        if (!HelpNeedsVariableSentence().IsMatch(hosting))
-            problems.Add("hosted-instance.md does not say that curia-operator --help needs CURIA_EVENTS_POSTGRES set to any value");
-
         Assert.True(problems.Count == 0, string.Join("; ", problems));
     }
 
     /// <summary>
-    /// DPK1b, a known-defect row (item 397 (g), trap 303): the shipped binary run without <c>CURIA_EVENTS_POSTGRES</c> exits 3 on <c>--help</c>. It passes today and goes red the day the operator's
-    /// help works offline; that day its author deletes the dummy from DPK1 and DPK5, this row and the runbook's sentence.
+    /// DPK1b, flipped by errata G112 (R11.139, item 397 (g)): it held the defect, the shipped binary run without <c>CURIA_EVENTS_POSTGRES</c> exiting 3 on <c>--help</c>, and said in its own words that it would
+    /// go red the day the help worked offline. That day came with this stage; the row now asserts the fix (the full set is <c>OperatorFirstContactTests</c> OFC1 to OFC4) and stays as the pack's own check that
+    /// the one form the runbooks print first, <c>curia-operator --help</c>, is readable on a machine that has been given nothing.
     /// </summary>
     [Fact]
-    public async Task G83_DPK1b_TheOperatorsHelpStillNeedsTheDatabaseVariable()
+    public async Task G83_DPK1b_TheOperatorsHelpNeedsNoDatabaseVariable()
     {
         var run = await RunShippedAsync("curia-operator", ["--help"]).ConfigureAwait(true);
         Assert.True(
-            run.Exit == 3 && run.Err.Contains("CURIA_EVENTS_POSTGRES is not set", StringComparison.Ordinal),
-            $"curia-operator --help without CURIA_EVENTS_POSTGRES now exits {run.Exit}: item 397 (g) is fixed. Delete the dummy variable from DPK1 and DPK5, this row, the sentence in docs/runbooks/hosted-instance.md and G83's non-property (f).");
+            run.Exit == 0 && run.Out.Contains("curia-operator sign-head", StringComparison.Ordinal) && !run.Err.Contains("is not set", StringComparison.Ordinal),
+            $"curia-operator --help without CURIA_EVENTS_POSTGRES exits {run.Exit} (stderr '{run.Err.Trim()}'): errata G112's fix is gone (R11.139, item 397 (g)).");
     }
 
     // ---------------------------------------------------------------- DPK2
@@ -985,9 +982,6 @@ public sealed partial class DeploymentDocsTests
 
     [GeneratedRegex(@"--[a-z][a-z-]*")]
     private static partial Regex Flag();
-
-    [GeneratedRegex(@"curia-operator --help[^.]{0,120}CURIA_EVENTS_POSTGRES[^.]{0,120}any value")]
-    private static partial Regex HelpNeedsVariableSentence();
 
     [GeneratedRegex(@"AllowedHosts[^.]{0,200}\b(unset|not set|left unset)\b|\b(unset|not set|left unset)\b[^.]{0,200}AllowedHosts")]
     private static partial Regex AllowedHostsUnset();

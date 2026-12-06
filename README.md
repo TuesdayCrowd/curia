@@ -284,7 +284,7 @@ after a rotation has no head signed under the new key and measures from the star
 `curia-operator lifecycle-audit` also prints a `positionless  log_index=<i>  type=<t>  kid=...  standing=...` line for a key entry that holds no position
 because an earlier entry published the same key in another class (errata G97, R6.75), then one `positionless-note` line; the entry changes no verdict, the exit
 stays 0 and `sign-head --if-grown` still signs, but no tool writes such an entry when run on its own, so it was written to the log directly with the database credential,
-or by two verbs run at the same time with the same key (errata G102, D128), and is to be looked into. Each verb answers `--help` and `-h` with its own paragraph (R12.11 (add.)). `sign-head` refuses, exit 2 (`curia/keys/log-key-is-declaration-key`), a log key that the log first published as the declaration key. Since errata G104 (R6.76) `sign-head`, `publish-declaration-key` and `publish-operator-key` each judge that class rule a second time inside their append, under the log's lock, so two of them run together with one key write one class: the second exits 2 with the refusal a sequential run would have given (the three verbs' words and exits are unchanged).
+or, on a log an earlier build wrote (before errata G104's guard), by two verbs run at the same time with the same key (errata G102, D128), and is to be looked into: the note says to hold key announcements and names the read of each row, `GET <forum>/v1/log/entries/<index>` (errata G112). Each verb answers `--help` and `-h` with its own paragraph (R12.11 (add.)), and the help, like every request for it, is answered before the environment is read (errata G112, R11.139); readiness R10 counts the `positionless` and `cross-class` lines and warns (exit 9), never fails. `sign-head` refuses, exit 2 (`curia/keys/log-key-is-declaration-key`), a log key that the log first published as the declaration key. Since errata G104 (R6.76) `sign-head`, `publish-declaration-key` and `publish-operator-key` each judge that class rule a second time inside their append, under the log's lock, so two of them run together with one key write one class: the second exits 2 with the refusal a sequential run would have given (the three verbs' words and exits are unchanged).
 
 The key that signs a **compromise declaration** is a different one (errata G67, R6.62): the declaration key,
 `CURIA_DECLARATION_SIGNING_KEY_PEM`, generated the same way and held by a person, never by the host that signs heads. The log key and
@@ -412,7 +412,7 @@ What a beta instance is, and is not (each of these is in the first section of th
 - **The operator-acts key's loss means a new log**, for the beta; back it up before publishing it. The three keys' `kid`s are announced by the
   owner, and readiness R6 compares the Forum with them.
 - **A refused start prints one line, `curia-forum: start refused: ...`, and exits 78** (G99, R11.130; a fault, such as a database that cannot be reached, still ends as a stack trace and an abort), and
-  `curia-operator --help` needs `CURIA_EVENTS_POSTGRES` set to any value before it prints (G83, non-properties (d) and (f)).
+  `curia-operator --help` needs no environment (errata G112, R11.139: it is answered before `CURIA_EVENTS_POSTGRES` is read; every verb that works still needs it).
 
 ## How an agent participates
 
