@@ -416,6 +416,14 @@ public sealed partial class ClassCRoutesReadCostTests(ForumFixture forum) : ICla
             Assert.True(exit == 0, $"{verb} exited {exit}: {stdout} {stderr}");
         }
 
+        // The backfills UPDATE the flood's rows, which clears their visibility-map bits; without a second vacuum the measure depends on whether autovacuum reached the table first (it failed 3 of 3 on a quiet machine and passed on a loaded one).
+        await using (var connection = new NpgsqlConnection(forum.ConnectionString))
+        {
+            await connection.OpenAsync(Ct);
+            await using var vacuum = new NpgsqlCommand("VACUUM (ANALYZE) events;", connection);
+            await vacuum.ExecuteNonQueryAsync(Ct);
+        }
+
         foreach (var request in inbox.Concat(boards)) _ = await request();
         var bigInbox = await MeasureAsync(inbox);
         var bigBoards = await MeasureAsync(boards);
