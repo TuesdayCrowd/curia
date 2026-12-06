@@ -94,7 +94,7 @@ ROWS = [
     ("FRDY51", "G98_RDY4", READINESS, ('"the Forum\'s own count, from GET /v1/log/head, unsigned", True)', '"the Forum\'s own count, from GET /v1/log/head, unsigned", False)'), "ReadinessScriptTests.G98_RDY4"),
     ("FRDY52", "G98_RDY5", READINESS, ("isinstance(current, bool) or not isinstance(current, int) or current < 0", "not isinstance(current, int) or current < 0"), "ReadinessScriptTests.G98_RDY5"),
     ("FRDY53", "G98_DPK", RUNBOOK, ("9 if none failed", "x if none failed"), "arch:DeploymentDocsTests.G98_DPK"),
-    ("FBD1", "drill", DRILL, ('        add("D1", NOT_CHECKED, f"{\', \'.join(missing)} not found on PATH: the drill did not run")', '        add("D1", PASS, f"{\', \'.join(missing)} not found on PATH: the drill did not run")'), "python"),
+    ("FBD1", "drill", DRILL, ('        report.add("D1", NOT_CHECKED, f"{\', \'.join(missing)} not found on PATH: the drill did not run")', '        report.add("D1", PASS, f"{\', \'.join(missing)} not found on PATH: the drill did not run")'), "python"),
 ]
 
 
