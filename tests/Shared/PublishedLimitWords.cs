@@ -28,18 +28,27 @@ internal static class PublishedLimitWords
         return Span("The limiter, any other limit:");
     }
 
-    /// <summary>The wait clause for a stated wait of <paramref name="seconds"/> (already capped at 60), or empty for none stated or zero.</summary>
-    internal static string Wait(int? seconds) => seconds switch
+    /// <summary>The recording clause for the call the client made: nothing signed, a signed act kept, or a key act dropped.</summary>
+    internal static string Recording(string call) => call switch
     {
-        null or <= 0 => string.Empty,
+        "KeptAct" => Span("The recording clause, a signed act kept:"),
+        "KeyAct" => Span("The recording clause, a key act the client dropped:"),
+        _ => Span("The recording clause, a call that signed no act and kept nothing:"),
+    };
+
+    /// <summary>The wait clause for a stated wait of <paramref name="seconds"/> (already capped at 60); "none stated" where there is none or it is zero.</summary>
+    internal static string Wait(int? seconds, string type = "") => seconds switch
+    {
+        null or <= 0 => string.Equals(type, Types()[0], StringComparison.Ordinal) ? Span("The wait clause, none stated, the Forum's key-act budget:") : Span("The wait clause, none stated:"),
         1 => Span("The wait clause, 1 second:"),
         >= 60 => Span("The wait clause, 60 or more seconds:"),
         _ => Span("The wait clause, 2 to 59 seconds:").Replace("<n>", seconds.Value.ToString(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal),
     };
 
-    /// <summary>The whole sentence for a problem type and a stated wait.</summary>
-    internal static string Sentence(string type, int? seconds) =>
+    /// <summary>The whole sentence for a problem type, a stated wait and the call the client made.</summary>
+    internal static string Sentence(string type, int? seconds, string call = "NoSign") =>
         Span("The sentence, with the limiter and the wait clause where the answer stated one:")
             .Replace("<limiter>", Limiter(type), StringComparison.Ordinal)
-            .Replace("<wait>", Wait(seconds), StringComparison.Ordinal);
+            .Replace("<recording>", Recording(call), StringComparison.Ordinal)
+            .Replace("<wait>", Wait(seconds, type), StringComparison.Ordinal);
 }

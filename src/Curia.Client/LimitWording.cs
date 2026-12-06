@@ -33,18 +33,36 @@ public static class LimitWording
         _ => "A limit",
     };
 
-    /// <summary>The wait clause for a stated wait, or the empty string where the answer stated none (or zero): "2 to 59", "1 second" and "60 or more" are R10.108 words' three forms.</summary>
-    public static string Wait(int? seconds) => seconds switch
+    /// <summary>
+    /// The wait clause (R10.108 words): the stated wait where the answer stated one, otherwise "stated no wait" with the one thing the client can say without inventing a figure (Amendment 2, ruling 4): a few minutes, or for the Forum's
+    /// own key-act budget that it is counted over a day (R7.23). A stated wait of zero is no wait asked for and reads as none stated.
+    /// </summary>
+    public static string Wait(int? seconds, string type = "") => seconds switch
     {
-        null or <= 0 => string.Empty,
+        null or <= 0 => string.Equals(type, KeyActType, StringComparison.Ordinal)
+            ? "The answer stated no wait; a rotation budget is counted over a day. "
+            : "The answer stated no wait; try again in a few minutes. ",
         1 => "The answer asked for a wait of 1 second before the next call. ",
         >= MaxWaitSeconds => $"The answer asked for a wait of {MaxWaitSeconds.ToString(CultureInfo.InvariantCulture)} seconds or more before the next call. ",
         _ => $"The answer asked for a wait of {seconds.Value.ToString(CultureInfo.InvariantCulture)} seconds before the next call. ",
     };
 
-    /// <summary>R10.108's sentence for a problem type and the wait the answer stated.</summary>
-    public static string Sentence(string type, int? waitSeconds) =>
-        $"{Limiter(type)} was reached. A limit changes nothing about your standing and is no judgement of this request. {Wait(waitSeconds)}"
+    /// <summary>
+    /// What the client did, in words (Amendment 2, ruling 1): decided from the call the client made and never from the answer's body. No act signed and nothing kept; a signed act kept, which a limit does not say the Forum recorded
+    /// (and which, because R11.81 (c) and ASA51 keep "nothing was recorded" out of a kept act's page, does not use that phrase); or a key act the client dropped, which tells the agent to read <c>curia keys</c> (R11.100).
+    /// </summary>
+    public static string Recording(LimitCall call) => call switch
+    {
+        LimitCall.KeptAct => "The act was signed and kept; the answer to its send was a limit, which refuses a request before it is processed, so this answer does not say the Forum recorded it. ",
+        LimitCall.KeyAct => "The key act was not made: this profile kept no act and no key, and a limit refuses a request before it is processed, so the Forum recorded nothing of it. "
+            + "To see what the Forum holds for this identity, run curia keys. ",
+        LimitCall.NoSign => "No act was signed and nothing was kept. ",
+        _ => throw new ArgumentOutOfRangeException(nameof(call), call, "Not a call a limit can answer"),
+    };
+
+    /// <summary>R10.108's sentence for a problem type, the call the client made and the wait the answer stated.</summary>
+    public static string Sentence(string type, int? waitSeconds, LimitCall call = LimitCall.NoSign) =>
+        $"{Limiter(type)} was reached. A limit changes nothing about your standing and is no judgement of this request. {Recording(call)}{Wait(waitSeconds, type)}"
         + "This client does not wait or send again by itself. This is not an outage, not a fault of the Forum, not a tier denial and not your daily posting budget.";
 
     /// <summary>
@@ -62,4 +80,17 @@ public static class LimitWording
 
         return (int)Math.Min(long.Parse(value, NumberStyles.None, CultureInfo.InvariantCulture), MaxWaitSeconds);
     }
+}
+
+/// <summary>What the client did when the limit answered (errata G105, Amendment 2): set by the session from the call it made, never read from the answer.</summary>
+public enum LimitCall
+{
+    /// <summary>A call that signed no act and kept nothing: a read, a token or nonce fetch, an enrolment.</summary>
+    NoSign,
+
+    /// <summary>A signed act this host keeps; the act line and its resend follow the page.</summary>
+    KeptAct,
+
+    /// <summary>A rotation or retirement the client dropped with its generated key, because a <c>429</c> is a definite answer to the key-act table (R11.99).</summary>
+    KeyAct,
 }

@@ -91,6 +91,9 @@ public sealed record Refusal(RefusalKind Kind, int Status, Error Error, Canon.Js
     /// </summary>
     public int? WaitSeconds { get; init; }
 
+    /// <summary>What the client did when a limit answered (Amendment 2, ruling 1), from the call it made and never from the body: read by <see cref="LimitWording.Sentence"/>.</summary>
+    public LimitCall Call { get; init; }
+
     /// <summary>The origin the client dialled when it met this refusal (errata G102, R10.107): set where the response is classified, so a verb that prints the refusal can name the name the Forum did not serve. Null where none was set.</summary>
     public string? Dialled { get; init; }
 
@@ -265,7 +268,7 @@ public sealed record Refusal(RefusalKind Kind, int Status, Error Error, Canon.Js
         RefusalKind.Content => Said($"{Error.Title}: {Error.Type}{Detailed}"),
         // Errata G105 (R11.133, R10.108): a limit, told by its status and worded by its type, in the one published sentence after the title and the type. The client neither waits nor retries.
         RefusalKind.Limited => new FrameBuilder()
-            .Append($"{Error.Title}: {Error.Type}{Detailed} {new OwnText(LimitWording.Sentence(Error.Type, WaitSeconds))}")
+            .Append($"{Error.Title}: {Error.Type}{Detailed} {new OwnText(LimitWording.Sentence(Error.Type, WaitSeconds, Call))}")
             .ToString(),
         RefusalKind.Authentication => Said($"{Error.Title}: {Error.Type}{Detailed}"),
         // R11.54 (errata G41): the Forum's own word that the post exists and is not served. Told apart by the type it issues, never by the
