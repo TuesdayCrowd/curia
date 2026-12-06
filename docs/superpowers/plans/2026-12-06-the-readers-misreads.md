@@ -95,3 +95,15 @@ Accepted when: Task 0 stops nothing; the census table names every file and the p
 ## Controller's gate (2026-12-06)
 
 Accepted. Task 6 writes no `IMPLEMENTATION_PLAN.md`: the register text goes only to the held patch, applied after `impl-plan-restore.md`. The census of old literals (Task 0e) runs before any edit and covers every test assembly; the whole Api suite runs once before the PR. Cold-read pages are rendered by the built clients, never edited from captures.
+
+## Amendment 1 (2026-12-06, from Task 0; the controller's, facts only, no ruling's intent moves)
+
+Task 0 (`.superpowers/sdd/2026-12-06-the-readers-misreads/task-0-report.md`) fired no stop rule: the 190 is the committed derivation set (10 corpus posts and 90 blind pairs of two texts), not a Forum's posts; candidates B and C fit the realistic header; no old printed word sits in Forum source (the wire member `corpus_bound` stays). Corrections to the plan's facts:
+
+1. **Ruling 1 and RDM3 are the CLI's.** `curia-mcp` prints no `corpus_bound` (only `curia`, `Program.cs` near line 1139); the floor sentence's correction applies to both clients, the `corpus_bound` label to the CLI alone.
+2. **Ruling 4 and RDM6 are the default CLI hit line's.** `curia_search` returns whole passages, so "a hit carries no words" is true only of `curia search`'s default line, which also carries no place or board: the sentence says what the line carries and does not claim a place.
+3. **The authors-clause cold read is B (`served; authors N`) and C (`served (N authors)`) only.** Candidate A (`written by N authors`) adds a header row on an unaccepted question (14 to 15, the screen 24 to 25), which ANA20 forbids; it is out.
+4. **Ruling 5(b) uses R7.23's own words:** a rotation budget is counted over the posting budget's trailing 24 hours, a rolling window.
+5. **Census edit sites the plan did not name** (Task 0e, `raw/census.tsv`): the Api end-to-end classes `AnswersHeaderPtyTests`, `McpSearchPageEndToEndTests` and `ReadersTellWhatChangedEndToEndTests`; the inbox sentence's second copy in `Help.cs` near line 186; the floor sentence's full copy in `KeywordIgnoredWordingTests.cs` near line 92; README lines near 674, 1084 and 1454; the `curia keys` count-line tests (`KeysSkippedGlossTests`, `PublishedKeyPagesWords`, `KeyPagesGlossToolTests`). RDM1 does not scan `conformance/retrieval/RESULTS.md` or `tools/retrieval/derive-thresholds.py`, which describe the derivation set correctly.
+6. **`curia-mcp` goes 0.13.4 to 0.13.5.**
+7. **Item 425 (b) (the count line names an act's kind) is held by unit probes**: showing it live needs the guard lifted, so the live run states it as read, not run.
