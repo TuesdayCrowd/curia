@@ -193,6 +193,31 @@ public sealed class PublishedKeys
                 _ => throw new InvalidOperationException("a standing this accessor does not name"),
             }))];
 
+    /// <summary>
+    /// Errata G109, R6.77: every entry that holds a position in its class while an earlier entry that holds a position in another class has the same <c>kid</c> or public key (R6.66's comparison), in log
+    /// order, each with the earliest such earlier entry. Derived from the entries that hold a position (<see cref="Standing.Holds"/>) and not from the standings <see cref="PositionlessByClass"/> names, so a
+    /// cell <see cref="Decide"/> accepts is reported as every other. For the operator's audit; names no key material beyond the kid.
+    /// </summary>
+    public static ImmutableArray<CrossClassKey> HeldInTwoClasses(IReadOnlyList<AppendedEvent> log) => HeldInTwoClassesOf(Decide(log));
+
+    /// <summary><see cref="HeldInTwoClasses"/> over a decision already made: the seam a probe uses to give <see cref="Decide"/> another cell. Named apart from the public method so that the host-called surface (R11.34's fence) is the one taking a log.</summary>
+    internal static ImmutableArray<CrossClassKey> HeldInTwoClassesOf(ImmutableArray<Decided> decided)
+    {
+        var held = new List<(Decided Entry, ClosedJwk Key)>();
+        var found = ImmutableArray.CreateBuilder<CrossClassKey>();
+        foreach (var entry in decided.Where(d => d.Standing == Standing.Holds))
+        {
+            var key = ClosedJwk.Read(entry.Jwk, entry.Kid)!;
+            var earlier = held.FirstOrDefault(h => h.Entry.Class != entry.Class
+                && (string.Equals(h.Entry.Kid, entry.Kid, StringComparison.Ordinal) || h.Key.SamePublicKey(key)));
+            if (earlier.Entry is not null)
+                found.Add(new CrossClassKey(entry.Index, entry.Class, entry.Kid, earlier.Entry.Class, earlier.Entry.Index));
+            held.Add((entry, key));
+        }
+
+        return found.ToImmutable();
+    }
+
     /// <summary>The published keys in <paramref name="log"/>, in order, by log index (R6.64): what <see cref="Decide"/> says holds a position, each in its class's list.</summary>
     public static PublishedKeys OfLog(IReadOnlyList<AppendedEvent> log) => From(Decide(log));
 
@@ -252,3 +277,9 @@ public sealed class PublishedKeys
 /// <c>first-published-elsewhere</c> or <c>declaration-key-class</c>). A kid listed twice in one class holds no position either and is not one of these. For the operator's audit; names no key material beyond the kid.
 /// </summary>
 public sealed record PositionlessKey(long LogIndex, string Type, string Kid, string Standing);
+
+/// <summary>
+/// Errata G109, R6.77: a key entry that holds a position in its class although an earlier entry that holds a position in another class has the same <c>kid</c> or public key: its log index, entry type and
+/// <c>kid</c>, and the type and log index of the earliest such earlier entry. For the operator's audit; names no key material beyond the kid.
+/// </summary>
+public sealed record CrossClassKey(long LogIndex, string Type, string Kid, string AlsoType, long AlsoIndex);

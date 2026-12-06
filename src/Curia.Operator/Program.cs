@@ -197,7 +197,12 @@ public static class OperatorCommands
               that holds no position because its key's class was fixed by an earlier publication
               (R6.66, R6.75), and that changes no verdict, the exit or the head signer, and is still to be
               looked into: no tool writes such an entry when run on its own, so it was written to the log directly
-              with the database credential or by two verbs run at the same time with the same key, and a line "positionless-note" after the last one says so. Run it before a
+              with the database credential or by two verbs run at the same time with the same key, and a line "positionless-note" after the last one says so.
+              It also prints one line, "cross-class  log_index=<i>  type=<t>  kid=<kid>  also=<type> at <j>",
+              for each key entry that holds a position in its class although an earlier entry of another
+              class has the same kid or public key (R6.77), and a line "cross-class-note" after the last one:
+              it changes no verdict, the exit or the head signer, and is still to be looked into.
+              Run it before a
               plain sign-head covers a row, and after a restore. It cannot see a row planted at a
               position the application role's grant refuses (R11.6 (add.)): that is the start-up
               check's. It also holds events.signal_target (R11.6 (add.)) to each vote's and
@@ -855,6 +860,10 @@ public static class OperatorCommands
         "A key entry that no curia-operator verb run on its own publishes was written to the log directly, which needs the Forum's database credential, or by two verbs run at the same time with the same key: " +
         "find out which, and check that the operator's own keys are the ones the log lists (curia keys, GET /v1/log/jwks)";
 
+    /// <summary>Errata G109, R6.77 words: the one line after the last <c>cross-class</c> line. A probe reads the span from the errata and compares it with this.</summary>
+    private const string CrossClassNote =
+        "cross-class-note  the log lists one key in two roles: a later entry holds a position in its class although an earlier entry of another class has the same kid or public key, so the Forum lists the key in both. A declaration signed with that key is refused by a reader and skipped by the Forum. Nothing was changed, and the exit and the head signer are unchanged. No curia-operator verb run on its own writes such a pair, so the rows were written to the log directly with the database credential or by an earlier build: read the rows at the two indices, find out which, and do not publish or announce another key until you know";
+
     /// <summary>How many skipped rows <c>lifecycle-audit</c> lists before it says how many more there are.</summary>
     private const int AuditListed = 100;
 
@@ -958,6 +967,17 @@ public static class OperatorCommands
 
             if (!PublishedKeys.PositionlessByClass(log!).IsEmpty)
                 await stdout.WriteLineAsync(PositionlessNote).ConfigureAwait(false);
+
+            // Errata G109, R6.77: a key entry that holds a position in its class although an earlier entry of another class names the same key. Said, and no finding, for the reason the positionless line is not one.
+            var crossClass = PublishedKeys.HeldInTwoClasses(log!);
+            foreach (var entry in crossClass.Take(AuditListed))
+                await stdout.WriteLineAsync(
+                    $"cross-class  log_index={entry.LogIndex.ToString(CultureInfo.InvariantCulture)}  type={TerminalText.Line(entry.Type)}  kid={DisplayLiteral.Of(entry.Kid)}  also={TerminalText.Line(entry.AlsoType)} at {entry.AlsoIndex.ToString(CultureInfo.InvariantCulture)}").ConfigureAwait(false);
+            if (crossClass.Length > AuditListed)
+                await stdout.WriteLineAsync($"and {(crossClass.Length - AuditListed).ToString(CultureInfo.InvariantCulture)} more cross-class").ConfigureAwait(false);
+
+            if (!crossClass.IsEmpty)
+                await stdout.WriteLineAsync(CrossClassNote).ConfigureAwait(false);
 
             // Errata G94, R11.126: the counted standing's ledger held to the log, and the moderation rows' key held to its recomputation. Said when there is something to say; never healed.
             var posture = await PostureAuditAsync(adapters, cancellationToken).ConfigureAwait(false);
