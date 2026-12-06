@@ -63,8 +63,8 @@ public sealed class KeyPagesWordsToolTests : IDisposable
     }
 
     /// <summary>
-    /// WRD10 (control): the registered description of <c>curia_keys</c> is, whole, what the errata publishes: R11.96 words (the tool) (rev.)'s description, then the one sentence of R11.100 words and the one of R11.101
-    /// words, joined as the catalogue joins them, and then the tier span the catalogue ends every description with. G77 moves the first line of the tool's text and not its description (R11.96 words (the tool) (rev.) says the first line in other words and stays true), so the
+    /// WRD10 (control): the registered description of <c>curia_keys</c> is, whole, what the errata publishes: R11.96 words (the tool) (rev.)'s description, then the one sentence of R11.100 words, the one of R11.101
+    /// words and the help sentence of R10.112 words (errata G111), joined as the catalogue joins them, and then the tier span the catalogue ends every description with. G77 moves the first line of the tool's text and not its description (R11.96 words (the tool) (rev.) says the first line in other words and stays true), so the
     /// description must not drift when the line does. Green on the tree; the existing R11_96 probe holds only that the description begins with the published one.
     /// </summary>
     [Fact]
@@ -81,7 +81,8 @@ public sealed class KeyPagesWordsToolTests : IDisposable
         var description = (await session.ListAsync()).Single(t => t.Name == "curia_keys").Description ?? string.Empty;
 
         // The catalogue ends every description with its tier span, composed from Table 10 (here "Requires no credential: ..."); the errata publishes the rest.
-        var expected = published + "\n\n" + settling + " " + standing;
+        var declared = PublishedKeyPagesWords.DeclaredHelpSentence();   // errata G111 (R10.112 words) adds the declaration sentence after R11.101's
+        var expected = published + "\n\n" + settling + " " + standing + " " + declared;
         var tail = description.Length >= expected.Length ? description[expected.Length..] : string.Empty;
         WholeText.Same(
             expected + "\n\nRequires no credential",

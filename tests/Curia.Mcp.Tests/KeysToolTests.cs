@@ -161,6 +161,36 @@ public sealed class KeysToolTests : IDisposable
             $"control, the act's in_force removed: the tool's text {(controlSame ? "is" : "is not")} what KeysReport renders; it holds {(controlAnswer.Text.Contains("NOW IN FORCE:", StringComparison.Ordinal) ? "a" : "no")} NOW IN FORCE line");
     }
 
+    /// <summary>
+    /// CMP7 (errata G111, R11.138): <c>curia_keys</c> says a declaration as <c>curia keys</c> does: the stub serves the agent's one key <c>compromised</c> at the declaration's index from an index it states, the lifecycle holds
+    /// that index, and the tool's text is what <see cref="KeysReport"/> renders, holds the errata's line once and no FOREIGN line, and its description carries the errata's help sentence. Red on the base: a FOREIGN line.
+    /// </summary>
+    [Fact]
+    public async Task R11_138_CMP7_CuriaKeysSaysTheDeclarationAsTheOperatorsAct()
+    {
+        _log.KeyCompromised = (Declaration: _log.KeyIndex + 3, From: _log.KeyIndex);
+        _log.ForeignLifecycleIndex = _log.KeyIndex + 3;
+        Assert.True(_log.Store.ReadProfile("alice").TryGetValue(out var profile, out var error), error?.Detail);
+        var reported = await KeysReport.ReadAsync(_log.Client(), profile!, TimeProvider.System, TestContext.Current.CancellationToken);
+        Assert.True(reported.TryGetValue(out var reading, out var refusal), refusal?.Summary);
+
+        await using var session = await StartAsync(withIdentity: true);
+        var answer = await session.CallAsync("curia_keys", []);
+        var description = (await session.ListAsync()).Single(t => t.Name == "curia_keys").Description ?? string.Empty;
+
+        var line = PublishedKeyPagesWords.DeclaredLine()
+            .Replace("<keys>", PublishedKeyPagesWords.DeclaredOneKey().Replace("<kid>", Curia.Canon.Json.DisplayLiteral.Of(StubLog.AgentKid), StringComparison.Ordinal), StringComparison.Ordinal)
+            .Replace("<from>", _log.KeyIndex.ToString(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal)
+            .Replace("<index>", (_log.KeyIndex + 3).ToString(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal);
+        var same = string.Equals(reading!.Render(), answer.Text.TrimEnd('\n') + "\n", StringComparison.Ordinal);
+        var lines = answer.Text.Split('\n').Select(l => l.TrimEnd('\r')).ToArray();
+
+        WholeText.Same(
+            "the text is KeysReport's; the declaration line 1; FOREIGN lines 0; the description carries the help sentence",
+            $"the text {(same ? "is" : "is not")} KeysReport's; the declaration line {lines.Count(l => l == line)}; FOREIGN lines {lines.Count(l => l.StartsWith("FOREIGN:", StringComparison.Ordinal))}; "
+            + $"the description {(description.Contains(PublishedKeyPagesWords.DeclaredHelpSentence(), StringComparison.Ordinal) ? "carries" : "does not carry")} the help sentence");
+    }
+
     /// <summary>One definition: no line of the report is worded anywhere but <c>KeysReport</c>, and the CLI and the tool both read it from there.</summary>
     [Fact]
     public void LRV28_NothingButKeysReportWordsALineOfTheReport()

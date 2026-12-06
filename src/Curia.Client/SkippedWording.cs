@@ -61,7 +61,7 @@ public static class SkippedWording
         count == 1 ? "1 act" : $"{count.ToString(CultureInfo.InvariantCulture)} acts";
 
     /// <summary>The exit-six sentence, the last line of a page that exits 6 because of a <c>SKIPPED</c>, <c>FOREIGN</c> or <c>MISSING</c> line or <c>SIGNING KEY NOT LIVE</c> (R11.132 words).</summary>
-    public const string ExitSix = "Exit 6: this page names a row or key the Forum does not act on (SKIPPED, FOREIGN, MISSING or SIGNING KEY NOT LIVE); it stays 6 for as long as one is named.";
+    public const string ExitSix = "Exit 6: this page names a row or key the Forum does not act on (SKIPPED, FOREIGN, MISSING or SIGNING KEY NOT LIVE), or a compromise declaration the Forum acts on (COMPROMISE DECLARED); it stays 6 for as long as one is named.";
 
     private const string NextStepCommon = "The row stays in the log and cannot be taken back. Do not make this act again yet: report it to the Forum's operator first, because an act made now links from the Forum's present lifecycle, which acting on this row would change.";
 

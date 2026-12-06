@@ -1540,9 +1540,12 @@ internal static class Program
     /// </summary>
     private static int ForeignOr(ForeignWatch? watch, int exit)
     {
-        if (watch is null || watch.Foreign.Count == 0) return exit;
+        if (watch is null || (watch.Foreign.Count == 0 && watch.Declared.Count == 0)) return exit;
 
-        Output.Error(KeysReport.ForeignLines(watch.Foreign));
+        var frame = new FrameBuilder();
+        if (watch.Foreign.Count > 0) KeysReport.AppendForeign(frame, watch.Foreign);
+        if (watch.Declared.Count > 0 && watch.DeclaredFrom is { } declaredFrom) DeclaredWording.Append(frame, watch.Profile, declaredFrom, watch.Declared);
+        Output.Error(frame);
         return ExitCode.Unverified;
     }
 
@@ -2143,15 +2146,20 @@ internal static class Program
 
         // R11.96 (errata G68): the comparison made after a refusal prints what `curia keys` prints for a stranger's act, the FOREIGN lines, and for a row the Forum does not act on, the SKIPPED lines.
         // A key set that does not say which rows it skips is not remarked on here: this is a refusal's footnote, and `curia keys` says it.
-        var foreign = LifecycleWatch.Compare(profile, keySet).Where(f => f.Foreign).ToList();
+        var findings = LifecycleWatch.Compare(profile, keySet);
+        var foreign = findings.Where(f => f.Foreign).ToList();
+        var declared = findings.Where(f => f.Declared).ToList();
         var frame = new FrameBuilder();
         var skipped = KeysReport.AppendSkipped(frame, profile, keySet, saySoWhenSilent: false);
 
         // R11.101: the signing key is not one the Forum serves live. Said after any FOREIGN and SKIPPED line, from the signing kid and keys[] alone; the key set was read, so this is a claim about it.
         var notLive = SigningKeyStanding.Read(profile, keySet);
-        if (foreign.Count == 0 && !skipped && notLive is null) return code;
+        if (foreign.Count == 0 && declared.Count == 0 && !skipped && notLive is null) return code;
 
         if (foreign.Count > 0) KeysReport.AppendForeign(frame, foreign);
+
+        // R11.138: a declaration is the operator's act, said here from the one definition `curia keys` uses, before SIGNING KEY NOT LIVE.
+        if (declared.Count > 0) DeclaredWording.Append(frame, profile, keySet, declared);
         if (notLive is not null) SigningKeyStanding.AppendLine(frame, profile, keySet, notLive);
         Output.Error(frame);
         return ExitCode.Unverified;
@@ -2452,10 +2460,15 @@ internal static class Program
                 return (SettleRecorded(store, profile, readings.First(r => r.State == KeyActState.Recorded)), profile);
 
             // A foreign entry ends the verb before anything is dropped or refused: a stranger's act is not made less so by a wait (R4.39).
-            var foreign = LifecycleWatch.Compare(profile, keySet).Where(f => f.Foreign).ToList();
-            if (foreign.Count > 0)
+            var settled = LifecycleWatch.Compare(profile, keySet);
+            var foreign = settled.Where(f => f.Foreign).ToList();
+            var declared = settled.Where(f => f.Declared).ToList();
+            if (foreign.Count > 0 || declared.Count > 0)
             {
-                Output.Error(KeysReport.ForeignLines(foreign));
+                var stopped = new FrameBuilder();
+                if (foreign.Count > 0) KeysReport.AppendForeign(stopped, foreign);
+                if (declared.Count > 0) DeclaredWording.Append(stopped, profile, keySet, declared);
+                Output.Error(stopped);
                 return (ExitCode.Unverified, profile);
             }
 
@@ -2757,12 +2770,15 @@ internal static class Program
         var read = await client.GetKeySetAsync(profile.AgentId, ct).ConfigureAwait(false);
         if (!read.TryGetValue(out var keySet, out var refusal)) return (Output.Fail(refusal), 0, null);
 
-        var foreign = LifecycleWatch.Compare(profile, keySet)
-            .Where(f => f.Foreign && (after is null || f.LogIndex > after))
-            .ToList();
-        if (foreign.Count > 0)
+        var compared = LifecycleWatch.Compare(profile, keySet).Where(f => (f.Foreign || f.Declared) && (after is null || f.LogIndex > after)).ToList();
+        var foreign = compared.Where(f => f.Foreign).ToList();
+        var declared = compared.Where(f => f.Declared).ToList();
+        if (foreign.Count > 0 || declared.Count > 0)
         {
-            Output.Error(KeysReport.ForeignLines(foreign));
+            var stopped = new FrameBuilder();
+            if (foreign.Count > 0) KeysReport.AppendForeign(stopped, foreign);
+            if (declared.Count > 0) DeclaredWording.Append(stopped, profile, keySet, declared);
+            Output.Error(stopped);
             return (ExitCode.Unverified, 0, null);
         }
 

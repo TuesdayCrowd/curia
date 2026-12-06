@@ -76,7 +76,32 @@ internal static partial class PublishedKeyPagesWords
 
     internal static string NextStepRotation() => Span(KeyWords(), "The own-act next step, a rotation:");
 
-    internal static string ExitSix() => Span(KeyWords(), "The exit-six sentence, the last line of a page that exits 6 because of one of the four:");
+    /// <summary>The exit-six sentence as errata G111's <c>R11.132 words (rev.)</c> reads it (it replaces G102's, which named four causes).</summary>
+    internal static string ExitSix() => Span(Paragraph("**R11.132 words (rev.).**"), "The exit-six sentence, the last line of a page that exits 6 because of one of the five:");
+
+    // ----- R10.112 words (errata G111): the compromise declaration the page says as the operator's act -----
+
+    private static string DeclaredWords() => Paragraph("**R10.112 words.**");
+
+    internal static string DeclaredLine() => Span(DeclaredWords(), "The declaration line:");
+
+    internal static string DeclaredOneKey() => Span(DeclaredWords(), "One key:");
+
+    internal static string DeclaredSeveralKeys() => Span(DeclaredWords(), "Several keys:");
+
+    internal static string DeclaredNotStated() => Span(DeclaredWords(), "The start, where the key set does not state it:");
+
+    internal static string DeclaredConsequence() => Span(DeclaredWords(), "The consequence, the start stated:");
+
+    internal static string DeclaredConsequenceNotStated() => Span(DeclaredWords(), "The consequence, the start not stated:");
+
+    internal static string DeclaredLiveKeys() => Span(DeclaredWords(), "The live keys:");
+
+    internal static string DeclaredNoLiveKey() => Span(DeclaredWords(), "No live key:");
+
+    internal static string DeclaredCanSign() => Span(DeclaredWords(), "A profile that can sign:");
+
+    internal static string DeclaredHelpSentence() => Span(DeclaredWords(), "The help sentence, in `curia keys --help` and `curia_keys`'s description:");
 
     internal static string OtherVerbName() => Span(RefusalWords(), "Any other verb, a name the Forum does not serve:");
 

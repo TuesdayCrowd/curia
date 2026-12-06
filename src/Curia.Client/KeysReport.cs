@@ -85,7 +85,7 @@ public static class KeysReport
         // A row the Forum skips is in no published lifecycle, so an act this profile recorded at its index would read MISSING; the SKIPPED line replaces it (R11.96).
         var skippedAt = (keySet.Skipped ?? []).Select(r => r.LogIndex).ToHashSet();
         var findings = LifecycleWatch.Compare(profile, keySet);
-        foreach (var missing in findings.Where(f => !f.Foreign && !skippedAt.Contains(f.LogIndex)))
+        foreach (var missing in findings.Where(f => !f.Foreign && !f.Declared && !skippedAt.Contains(f.LogIndex)))
             frame.Line($"MISSING: this profile's {new OwnText(missing.Kind)} at log index {missing.LogIndex} is not in the lifecycle the Forum publishes");
 
         // An act this profile recorded as not in force that the Forum now acts on (R11.96 (add.)): said, and never changed by this read (R11.98).
@@ -126,8 +126,17 @@ public static class KeysReport
         AppendSkipped(frame, profile, keySet, saySoWhenSilent: true);
 
         var foreign = findings.Where(f => f.Foreign).ToList();
+        var declared = findings.Where(f => f.Declared).ToList();
         var text = new System.Text.StringBuilder(frame.ToString());
         if (foreign.Count > 0) text.Append(ForeignLines(foreign).ToString());
+
+        // R11.138: the operator's compromise declaration is said as the operator's act, after any FOREIGN line and before SIGNING KEY NOT LIVE, from the key set's own numbers.
+        if (declared.Count > 0)
+        {
+            var declaredFrame = new FrameBuilder();
+            DeclaredWording.Append(declaredFrame, profile, keySet, declared);
+            text.Append(declaredFrame.ToString());
+        }
 
         // R11.101: the signing key is not one the Forum serves live. Decided from the signing kid and keys[] alone, once, after every SKIPPED and FOREIGN line and before the kinds line.
         if (notLive is not null)
@@ -142,10 +151,10 @@ public static class KeysReport
             : new FrameBuilder().Line("lifecycle kinds this Forum enables: its key set does not say")).ToString());
 
         // R11.132: a page that exits 6 because it names a row or key the Forum does not act on ends with why it stays 6.
-        if (foreign.Count > 0 || notLive is not null || (keySet.Skipped is { IsEmpty: false }) || (keySet.SkippedTotal ?? 0) > 0 || findings.Any(f => !f.Foreign && !skippedAt.Contains(f.LogIndex)))
+        if (foreign.Count > 0 || declared.Count > 0 || notLive is not null || (keySet.Skipped is { IsEmpty: false }) || (keySet.SkippedTotal ?? 0) > 0 || findings.Any(f => !f.Foreign && !f.Declared && !skippedAt.Contains(f.LogIndex)))
             text.Append(new FrameBuilder().Line($"{new OwnText(SkippedWording.ExitSix)}").ToString());
 
-        var disagreed = findings.Any(f => f.Foreign || !skippedAt.Contains(f.LogIndex)) || (keySet.SkippedTotal ?? 0) > 0 || !nowInForce.IsEmpty || pending.Any(p => p.State == KeyActState.Recorded) || notLive is not null;
+        var disagreed = findings.Any(f => f.Foreign || f.Declared || !skippedAt.Contains(f.LogIndex)) || (keySet.SkippedTotal ?? 0) > 0 || !nowInForce.IsEmpty || pending.Any(p => p.State == KeyActState.Recorded) || notLive is not null;
         if (disagreed) return new KeysReading(text.ToString(), KeysVerdict.Findings, null);
 
         // No finding is a clean comparison only if one could be made: a lifecycle to read and a key naming its binding.

@@ -11,7 +11,11 @@ namespace Curia.Client;
 /// </param>
 /// <param name="Kind"><c>rotation</c>, <c>retirement</c>, or <c>lifecycle entry</c> for an entry the key set does not account for.</param>
 /// <param name="LogIndex">The entry's log index.</param>
-public sealed record LifecycleFinding(bool Foreign, string Kind, long LogIndex);
+/// <param name="Declared">
+/// True for the operator's compromise declaration (R6.57) that the key set names as ending a key of this identity (errata G111, R11.138): never <see cref="Foreign"/>, because a declaration is by construction not an
+/// act of this profile, and never a <c>MISSING</c> act. The page says what was declared; it does not say "an entry this profile did not make".
+/// </param>
+public sealed record LifecycleFinding(bool Foreign, string Kind, long LogIndex, bool Declared = false);
 
 /// <summary>
 /// R4.39's comparison: an identity's published lifecycle against the acts its own profile made. A key held
@@ -22,8 +26,9 @@ public sealed record LifecycleFinding(bool Foreign, string Kind, long LogIndex);
 /// each retirement (<c>curia_retired_log_index</c>), not each entry's kind. The identity's first binding is its
 /// enrolment's, and every lifecycle index up to and including it is the enrolment's own (its
 /// <c>agent.enrolled</c> and its first <c>agent.key-bound</c>). Every later index is an act: a rotation when a key
-/// is bound there, a retirement when a key is retired there, and otherwise a lifecycle entry the key set does not
-/// account for, which is foreign all the same.</para>
+/// is bound there, a retirement when a key is retired there, a compromise declaration when a key lists the index as
+/// <c>curia_compromised_log_index</c> (errata G111: the operator's act, never foreign), and otherwise a lifecycle entry
+/// the key set does not account for, which is foreign all the same.</para>
 ///
 /// <para><b>An absence is not an agreement.</b> A key set that names no lifecycle, or whose keys name no
 /// binding, cannot be compared and yields no foreign finding; a caller that must act on the comparison (a
@@ -31,7 +36,10 @@ public sealed record LifecycleFinding(bool Foreign, string Kind, long LogIndex);
 /// </summary>
 public static class LifecycleWatch
 {
-    /// <summary>The foreign entries, ascending, then the missing acts, ascending. An act the profile sent and did not hear an answer to is counted as its own where <see cref="KeyActSettling.RecordedAt"/> says the key set holds it.</summary>
+    /// <summary>The kind of a <see cref="LifecycleFinding"/> that is a compromise declaration (errata G111).</summary>
+    public const string DeclarationKind = "compromise declaration";
+
+    /// <summary>The foreign entries and the declarations among them, ascending, then the missing acts, ascending. An act the profile sent and did not hear an answer to is counted as its own where <see cref="KeyActSettling.RecordedAt"/> says the key set holds it.</summary>
     public static ImmutableArray<LifecycleFinding> Compare(AgentProfile profile, KeySetDocument keySet)
     {
         ArgumentNullException.ThrowIfNull(profile);
@@ -58,6 +66,13 @@ public static class LifecycleWatch
             foreach (var index in lifecycle.Where(i => i > enrolment).Order())
             {
                 if (recorded.Contains(index)) continue;
+
+                // R11.138: an entry some key's curia_compromised_log_index names, and that the published lifecycle holds, is the operator's declaration. A row the Forum skips is in no lifecycle and never reaches here.
+                if (keySet.Keys.Any(k => k.CompromisedLogIndex == index) && !keySet.Keys.Any(k => k.LogIndex == index || k.RetiredLogIndex == index))
+                {
+                    findings.Add(new LifecycleFinding(Foreign: false, DeclarationKind, index, Declared: true));
+                    continue;
+                }
 
                 var kind = keySet.Keys.Any(k => k.LogIndex == index) ? LifecycleAct.Rotation
                     : keySet.Keys.Any(k => k.RetiredLogIndex == index) ? LifecycleAct.Retirement

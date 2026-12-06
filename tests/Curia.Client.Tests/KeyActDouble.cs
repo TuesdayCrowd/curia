@@ -30,7 +30,7 @@ internal sealed class KeyActDouble : HttpMessageHandler
     /// key set that need not say whose key it is). <see cref="Bound"/> serves the public half of a PEM private key. <paramref name="Kty"/> and <paramref name="Crv"/> are what a key's entry says it is (register item 323: a
     /// held key is adopted only for the same <c>kty</c>, <c>crv</c>, <c>x</c> and <c>y</c>); <paramref name="Status"/> is <c>curia_status</c> and <paramref name="LogIndex"/> is <c>curia_log_index</c>.
     /// </summary>
-    internal sealed record Key(string Kid, long? LogIndex, string Status = "active", long? RetiredAt = null, string? X = null, string? Y = null, string Kty = "EC", string Crv = "P-256")
+    internal sealed record Key(string Kid, long? LogIndex, string Status = "active", long? RetiredAt = null, string? X = null, string? Y = null, string Kty = "EC", string Crv = "P-256", long? CompromisedAt = null, long? DisputedFrom = null)
     {
         /// <summary>The key <paramref name="kid"/> bound at <paramref name="logIndex"/> with the public half of <paramref name="privatePem"/> (what a kept key's file holds).</summary>
         internal static Key Bound(string kid, long logIndex, string privatePem, string status = "active", long? retiredAt = null)
@@ -136,6 +136,8 @@ internal sealed class KeyActDouble : HttpMessageHandler
 
             if (key.LogIndex is { } index) node["curia_log_index"] = index;
             if (key.RetiredAt is { } retired) node["curia_retired_log_index"] = retired;
+            if (key.CompromisedAt is { } compromised) node["curia_compromised_log_index"] = compromised;
+            if (key.DisputedFrom is { } disputed) node["curia_disputed_from"] = disputed;
             array.Add(node);
         }
 
