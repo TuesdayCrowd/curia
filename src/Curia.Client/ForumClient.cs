@@ -498,7 +498,7 @@ public sealed class ForumClient
 
             var tag = response.Headers.ETag?.ToString();
             var bytes = await response.Content.ReadAsByteArrayAsync(ct).ConfigureAwait(false);
-            return Named(Interpret(response.StatusCode, bytes, value => read(value, tag)));
+            return Waited(Named(Interpret(response.StatusCode, bytes, value => read(value, tag))), response);
         }
     }
 
@@ -529,8 +529,17 @@ public sealed class ForumClient
         using (response)
         {
             var bytes = await response.Content.ReadAsByteArrayAsync(ct).ConfigureAwait(false);
-            return Named(Interpret(response.StatusCode, bytes, read));
+            return Waited(Named(Interpret(response.StatusCode, bytes, read)), response);
         }
+    }
+
+    /// <summary>A limit with the wait the answer stated set on it (errata G105, R11.133): <c>Retry-After</c> read by <see cref="LimitWording.RetryAfter"/>, once. Any other result is returned as it is.</summary>
+    internal static ForumResult<T> Waited<T>(ForumResult<T> result, HttpResponseMessage response)
+    {
+        if (result.TryGetValue(out _, out var refusal) || refusal!.Kind != RefusalKind.Limited) return result;
+
+        var values = response.Headers.TryGetValues("Retry-After", out var found) ? found.ToArray() : null;
+        return ForumResult<T>.Refused(refusal with { WaitSeconds = LimitWording.RetryAfter(values) });
     }
 
     /// <summary>A refusal with the origin this client dialled set on it (errata G102, R10.107), so a verb that prints it can name the name the Forum did not serve.</summary>
@@ -612,6 +621,9 @@ public sealed class ForumClient
 
             // Errata G84 (R11.111): the Forum's bound on a request, told apart by the type it issues and never by the status alone (a 413 from an edge, an empty one or another type says nothing of the cause).
             413 when error.Type == RequestBoundWording.TooLargeType => RefusalKind.Content,
+
+            // Errata G105 (R11.133): a limit, whatever its body and whoever issued it. Decided on the status and never on the type (an edge's, RFC 6749's, a proxy's own vocabulary, the Forum's key-act refusal and an empty body are all one).
+            429 => RefusalKind.Limited,
             >= 500 => RefusalKind.ServerFault,
             _ => RefusalKind.Malformed,
         };

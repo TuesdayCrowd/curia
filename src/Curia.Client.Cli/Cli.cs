@@ -44,6 +44,12 @@ internal static class ExitCode
     internal const int ForumFault = 8;
 
     /// <summary>
+    /// A limit (errata G105, R11.133, D129): the Forum, or the edge in front of it, answered <c>429</c> and asked for a wait; nothing about the caller's standing changed. Neither 8 (a check that could not be
+    /// run, or a Forum that could not be reached) nor 4 (a tier denial or a spent daily budget). Ranked with 8 in a command that shows several posts and in <c>browse</c>.
+    /// </summary>
+    internal const int Limited = 10;
+
+    /// <summary>
     /// A post whose signature holds, under a key a declaration that follows it names from a log index at or below the post's
     /// (R6.57). Neither 0 nor 6: the signature is good and who made it is in question, so the post is not cited as the
     /// author's. Below 6 and 8 in precedence: a check that failed or did not run outranks it.
@@ -86,6 +92,7 @@ internal static class ExitCode
         RefusalKind.NotFound => NotFound,
         RefusalKind.Conflict => Rejected,
         RefusalKind.ServerFault => ForumFault,
+        RefusalKind.Limited => Limited,
         _ => ForumFault,
     };
 }

@@ -780,8 +780,10 @@ public sealed partial class DeploymentDocsTests
 
         var proxy = Flat(Runbook("reverse-proxy"));
         if (proxy.Contains("is not measured by this document", StringComparison.Ordinal)) problems.Add("reverse-proxy.md still says curia's behaviour on a 429 is not measured");
-        foreach (var needed in new[] { "does not wait and does not retry on a `429`", "exits **8**", "must read the printed type" })
-            if (!proxy.Contains(needed, StringComparison.Ordinal)) problems.Add($"reverse-proxy.md does not state the measured 429 behaviour: '{needed}'");
+        // Errata G105 (R11.133, D129): a limit is exit 10 and the client prints the wait the answer stated; it still neither waits nor retries.
+        foreach (var needed in new[] { "does not wait and does not retry on a `429`", "exits **10**", "reads `Retry-After` only to print it" })
+            if (!proxy.Contains(needed, StringComparison.Ordinal)) problems.Add($"reverse-proxy.md does not state the 429 behaviour: '{needed}'");
+        if (proxy.Contains("exits **8**", StringComparison.Ordinal)) problems.Add("reverse-proxy.md still says curia exits 8 on a 429");
 
         Assert.True(problems.Count == 0, string.Join("; ", problems));
     }

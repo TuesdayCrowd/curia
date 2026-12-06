@@ -220,6 +220,7 @@ public sealed class ForumSession
                 KeptAttempts = isKept ? kept.Header.Attempts : 0,
                 KeptUnanswered = isKept ? settled.Unanswered : 0,
                 KeptSend = isKept ? KeptActs.ClassOf(answer) : SendClass.Neither,
+                Call = isKept ? LimitCall.KeptAct : refusal!.Call,
             });
         }
 
@@ -334,7 +335,8 @@ public sealed class ForumSession
     private static ForumResult<KeyActReceipt> ClassifiedSend(ForumResult<KeyActReceipt> result, SendTrace trace)
     {
         if (result.TryGetValue(out _, out var refusal)) return result;
-        if (refusal!.Kind == RefusalKind.Malformed && refusal.Status is 200 or 201)
+        if (refusal!.Kind == RefusalKind.Limited) refusal = refusal with { Call = LimitCall.KeyAct };
+        if (refusal.Kind == RefusalKind.Malformed && refusal.Status is 200 or 201)
             return ForumResult<KeyActReceipt>.Refused(refusal with { KeptSend = SendClass.Unanswered });
         return ForumResult<KeyActReceipt>.Refused(refusal with { KeptSend = KeptActs.ClassOf(AnswerOf(refusal, trace.Sent)) });
     }
@@ -630,12 +632,12 @@ public sealed class ForumSession
                     ? values.FirstOrDefault()
                     : null;
 
-            var result = _client.Named(ForumClient.Interpret(
+            var result = ForumClient.Waited(_client.Named(ForumClient.Interpret(
                 response.StatusCode,
                 bytes,
                 v => v is JsonValue.Object o
                     ? read(o)
-                    : Result<T>.Fail(ClientErrors.ResponseMalformed("expected a JSON object"))));
+                    : Result<T>.Fail(ClientErrors.ResponseMalformed("expected a JSON object")))), response);
 
             return (result, challenge);
         }

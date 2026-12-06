@@ -26,9 +26,11 @@ shipped here: it must do the five things below, and `tools/deploy/readiness.py` 
    attestation. Behind a second proxy the key is that proxy's address: set `real_ip` from a trusted, **named** range, never from
    `X-Forwarded-For`, which a client writes. An IPv6 client can rotate within its /64 for nothing, so the key bounds one host and
    not anyone with an allocation. A fleet of a hundred agents behind one address starting in the same second meets `429`s.
-   **Measured (the pack's live run, 2026-11-26): `curia` does not wait and does not retry on a `429`.** It does not read `Retry-After`, exits **8**
-   (the code it also uses when a Forum cannot be reached, so the exit code alone does not tell a limit from an outage), and prints the body's title and its
-   problem type (`curia/edge/rate-limited`, or `temporarily_unavailable` from the token route): **a script must read the printed type**, and retry itself. An operator with a measured need for more raises the numbers in the errata and then in the recipe.
+   **`curia` does not wait and does not retry on a `429`** (measured in the pack's live run, 2026-11-26; errata G105, R11.133 gives it its own exit). It exits **10**
+   (a limit, distinct from 8, the code for a Forum that cannot be reached, and from 4, a tier denial or a spent daily budget), prints the body's title and its
+   problem type (`curia/edge/rate-limited`, or `temporarily_unavailable` from the token route) and a sentence saying what was limited and that nothing about the caller's standing changed,
+   and reads `Retry-After` only to print it: as whole seconds, at most 60, in the client's own number and never the header's text. A signed act answered `429` stays kept (`curia resend`).
+   **A script must read the exit code, wait the printed seconds if it chooses to, and send again itself.** An operator with a measured need for more raises the numbers in the errata and then in the recipe.
 4. **Answer `429` and `413` in a body a client can read.** An RFC 9457 problem document (`application/problem+json`, types
    `curia/edge/rate-limited` and `curia/request/too-large`), and at `/oauth/token` RFC 6749's error object. nginx's own HTML page
    makes `curia` print `curia/client/unreadable-problem` and exit 3, the failure `AllowedHosts` has (G82).

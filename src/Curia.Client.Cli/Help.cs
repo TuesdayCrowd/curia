@@ -484,6 +484,13 @@ internal static class Help
                  them, whatever the person did after seeing it (R10.74): 9 for a disputed post seen
                  and then scrolled away from, and 6 or 8 above it. The rank:
                  6 a check did not hold, 8 it could not be run, 9 disputed, then 4 or 5 a load was refused, 0 otherwise.
+              10  a limit (errata G105, R11.133): the Forum, or the edge in front of it, answered 429 and the call was not
+                 served. Nothing about your standing changed, and this is not an outage (8), a tier denial or a spent
+                 daily budget (4). The page names what was limited and, when the answer stated a wait in Retry-After as
+                 whole seconds, that wait (at most 60 is printed; the client composes the number and never prints the
+                 header's text). The client neither waits nor sends again: the agent decides. A signed act answered
+                 429 stays kept, the act line names its digest, and 'curia resend' is the way to send it again. Ranked with 8 (below 6, above 9)
+                 in a command that shows several posts and in browse.
 
             ENVIRONMENT
               CURIA_CLIENT_HOME  where keys, tokens and the retained tree head live
