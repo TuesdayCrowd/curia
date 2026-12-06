@@ -346,7 +346,7 @@ public sealed class KeptActFileTests
     private static int PublishedResendWords_KeptActBound() => Curia.Tests.Shared.PublishedResendWords.KeptActBound;
 
     /// <summary>
-    /// ASA7. Listing reads headers only (plan ruling 28): over 64 kept files of 256 KiB and over 64 of 1 MiB, the bytes read per file through the one reading door are at most
+    /// ASA7. Listing reads headers only (plan ruling 28): over 64 kept files of 64 KiB and over 64 of 256 KiB (the largest body the builder takes since errata G110), the bytes read per file through the one reading door are at most
     /// 4,096 and equal for the two sizes, and the listing holds 64 headers. A counter, not a timer. Predicted red: a read of the whole file (<c>bytes read 16 MiB</c>); on the seam the listing is empty.
     /// </summary>
     [Fact]
@@ -354,7 +354,7 @@ public sealed class KeptActFileTests
     {
         var problems = new List<string>();
         var perFile = new Dictionary<string, long>(StringComparer.Ordinal);
-        foreach (var size in new[] { 256 * 1024, 1024 * 1024 })
+        foreach (var size in new[] { 64 * 1024, 256 * 1024 })   // a body past R6.39's string cap (256 KiB) is refused by the builder since errata G110, so the larger act is the largest one a client builds
         {
             using var kit = new SessionKit();
 

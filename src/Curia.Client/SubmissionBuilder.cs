@@ -108,14 +108,12 @@ public static class SubmissionBuilder
         ArgumentNullException.ThrowIfNull(agent);
         ArgumentNullException.ThrowIfNull(draft);
 
-        if (!Prepare(agent.Profile.AgentId, draft, createdAt).TryGetValue(out var prepared, out var prepareError))
+        if (!Prepare(agent.Profile.AgentId, draft, createdAt, agent.Signer).TryGetValue(out var prepared, out var prepareError))
             return Result<SignedSubmission>.Fail(prepareError!);
 
         var (envelope, canonical) = prepared;
 
-        var jws = new DetachedJws(
-            new Dictionary<string, IContentSigner>(StringComparer.Ordinal) { ["ES256"] = new Es256Adapter() },
-            new Dictionary<string, IContentVerifier>(StringComparer.Ordinal));
+        var jws = NewJws();
 
         // Through the port, so this method never materialises a private key. It used to call
         // ExportECPrivateKey() into a managed SigningKey on EVERY submission, and nothing zeroed the
@@ -124,13 +122,7 @@ public static class SubmissionBuilder
             return Result<SignedSubmission>.Fail(
                 ClientErrors.EnvelopeInvalid($"{signError!.Type}: {signError.Title}"));
 
-        var submission = new JsonValue.Object(
-        [
-            new("envelope", envelope),
-            new("signature", signature!.Compact.AsJson()),
-        ]);
-
-        if (!CanonicalJson.CanonicalizeWithNfc(submission).TryGetValue(out var wire, out var wireError))
+        if (!WireOf(envelope, signature!.Compact).TryGetValue(out var wire, out var wireError))
             return Result<SignedSubmission>.Fail(
                 ClientErrors.EnvelopeInvalid($"{wireError!.Type}: {wireError.Title}"));
 
@@ -154,10 +146,64 @@ public static class SubmissionBuilder
         ArgumentNullException.ThrowIfNull(authorId);
         ArgumentNullException.ThrowIfNull(draft);
 
-        return Prepare(authorId, draft, createdAt).TryGetValue(out _, out var error) ? null : error;
+        return Prepare(authorId, draft, createdAt, signer: null).TryGetValue(out _, out var error) ? null : error;
     }
 
-    private static Result<(JsonValue.Object Envelope, Curia.Canon.Canonical.CanonicalBytes Canonical)> Prepare(string authorId, PostDraft draft, DateTimeOffset createdAt)
+    /// <summary>
+    /// <see cref="LocalRefusal(string, PostDraft, DateTimeOffset)"/> for a caller that holds the agent: the same refusals, with ADMIT's check (errata G110, R11.137) made over the wire exactly as <see cref="Build"/> will
+    /// build it, because the header names this signer's <c>kid</c>. Nothing is signed and the signer is not asked.
+    /// </summary>
+    public static Error? LocalRefusal(EnrolledAgent agent, PostDraft draft, DateTimeOffset createdAt)
+    {
+        ArgumentNullException.ThrowIfNull(agent);
+        ArgumentNullException.ThrowIfNull(draft);
+
+        return Prepare(agent.Profile.AgentId, draft, createdAt, agent.Signer).TryGetValue(out _, out var error) ? null : error;
+    }
+
+    private static DetachedJws NewJws() => new(
+        new Dictionary<string, IContentSigner>(StringComparer.Ordinal) { ["ES256"] = new Es256Adapter() },
+        new Dictionary<string, IContentVerifier>(StringComparer.Ordinal));
+
+    /// <summary>The submission exactly as it is sent: <c>{"envelope": ..., "signature": ...}</c>, canonical with NFC.</summary>
+    private static Result<Curia.Canon.Canonical.CanonicalBytes> WireOf(JsonValue.Object envelope, string compactSignature) =>
+        CanonicalJson.CanonicalizeWithNfc(new JsonValue.Object(
+        [
+            new("envelope", envelope),
+            new("signature", compactSignature.AsJson()),
+        ]));
+
+    /// <summary>
+    /// Errata G110 (R11.137): ADMIT's own check over the wire this draft would be sent as, made before anything is signed. The wire's length is known without the signature: the protected header is a function of the
+    /// signer's <c>alg</c> and <c>kid</c> and an ES256 signature is 64 bytes, so the header is rendered by <see cref="DetachedJws.Sign(Curia.Canon.Canonical.CanonicalBytes, IAgentSigner)"/> (the one place that renders it)
+    /// with a signer that returns 64 zero bytes and holds no key. A caller with no signer is checked over a header with an empty <c>kid</c>, which is never longer than the real one, so the check never refuses what the Forum accepts.
+    /// </summary>
+    private static Error? AdmitRefusal(JsonValue.Object envelope, Curia.Canon.Canonical.CanonicalBytes canonical, IAgentSigner? signer)
+    {
+        var placeholder = new PlaceholderSigner(signer?.Alg ?? "ES256", signer?.Kid ?? string.Empty);
+
+        // An algorithm the allow-list does not name is Build's own refusal at its own signing step, and the same words.
+        if (!NewJws().Sign(canonical, placeholder).TryGetValue(out var signature, out _)) return null;
+        if (!WireOf(envelope, signature!.Compact).TryGetValue(out var wire, out _)) return null;
+
+        return AdmitCheck.Refusal(wire.Span);
+    }
+
+    /// <summary>An <see cref="IAgentSigner"/> that names a key and holds none: its signature is 64 zero bytes, the length of an ES256 signature, so a wire built through it is as long as the signed one.</summary>
+    private sealed class PlaceholderSigner(string alg, string kid) : IAgentSigner
+    {
+        private const int Es256SignatureBytes = 64;
+
+        public string Alg { get; } = alg;
+
+        public string Kid { get; } = kid;
+
+        public ReadOnlyMemory<byte> PublicKey => ReadOnlyMemory<byte>.Empty;
+
+        public byte[] Sign(ReadOnlySpan<byte> signingInput) => new byte[Es256SignatureBytes];
+    }
+
+    private static Result<(JsonValue.Object Envelope, Curia.Canon.Canonical.CanonicalBytes Canonical)> Prepare(string authorId, PostDraft draft, DateTimeOffset createdAt, IAgentSigner? signer)
     {
         var envelope = Compose(authorId, draft, createdAt);
 
@@ -177,6 +223,9 @@ public static class SubmissionBuilder
 
         if (Prescreen(canonical.Span) is { } screeningError)
             return Result<(JsonValue.Object, Curia.Canon.Canonical.CanonicalBytes)>.Fail(screeningError);
+
+        if (AdmitRefusal(envelope, canonical, signer) is { } admitError)
+            return Result<(JsonValue.Object, Curia.Canon.Canonical.CanonicalBytes)>.Fail(admitError);
 
         return Result<(JsonValue.Object, Curia.Canon.Canonical.CanonicalBytes)>.Ok((envelope, canonical));
     }

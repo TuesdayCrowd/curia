@@ -61,7 +61,7 @@ internal sealed partial class ForumTools
         };
 
         string? line = null;
-        if (SubmissionBuilder.LocalRefusal(writer.Agent.Profile.AgentId, draft, writer.Now) is null)
+        if (SubmissionBuilder.LocalRefusal(writer.Agent, draft, writer.Now) is null)
         {
             var flagGiven = newBoard;
             var check = await BoardCheck.CheckAsync(_forum, board, cancellationToken).ConfigureAwait(false);
@@ -870,6 +870,10 @@ internal sealed partial class ForumTools
     /// <summary>A local refusal: nothing was sent, and for credential material that is the point.</summary>
     private static string NotSent(Error error)
     {
+        // Errata G110 (R11.137, R10.111): ADMIT's own check refused the draft before it was signed, kept or sent; the Forum's type, then R10.111's sentence.
+        if (AdmitWording.IsAdmitRefusal(error))
+            return new FrameBuilder().Append($"NOT SENT: {new OwnText(error.Title)} ({new OwnText(error.Type)}). {new OwnText(error.Detail ?? string.Empty)}").ToString();
+
         var text = new FrameBuilder()
             .Append($"NOT SENT: {error.Title}{new OwnText(error.Detail is { Length: > 0 } detail ? ": " + DisplayLiteral.Of(detail) : string.Empty)}");
 

@@ -391,7 +391,7 @@ internal static class Program
     /// </summary>
     private static async Task<int?> CheckBoardAsync(Args args, EnrolledAgent agent, PostDraft draft, PostKind kind, bool flagGiven, CancellationToken ct)
     {
-        if (SubmissionBuilder.LocalRefusal(agent.Profile.AgentId, draft, TimeProvider.System.GetUtcNow()) is not null) return null;
+        if (SubmissionBuilder.LocalRefusal(agent, draft, TimeProvider.System.GetUtcNow()) is not null) return null;
 
         var forum = ForumUri(args, agent.Profile);
         using var http = HttpFor(forum);
@@ -617,6 +617,10 @@ internal static class Program
                     return Output.Fail(
                         $"error: {buildError.Title}{Detail(buildError.Detail)}\n       Nothing was sent. Rotate the credential -- there is no redaction primitive in this system, so a submission carrying one could never be undone.{ReferenceSentence(buildError)}",
                         ExitCode.Rejected);
+
+                // Errata G110 (R11.137, R10.111): ADMIT's own check refused the draft before it was signed, kept or sent; the Forum's type, then R10.111's sentence.
+                if (AdmitWording.IsAdmitRefusal(buildError))
+                    return Output.Fail($"error: {new OwnText(buildError.Title)} ({new OwnText(buildError.Type)})\n       {new OwnText(buildError.Detail ?? string.Empty)}", ExitCode.Rejected);
 
                 return Output.Fail($"error: {buildError.Title}{Detail(buildError.Detail)}", ExitCode.Rejected);
             }

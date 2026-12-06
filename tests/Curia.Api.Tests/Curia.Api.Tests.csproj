@@ -104,6 +104,8 @@
     <Compile Include="../Shared/PublishedResendWords.cs" Link="Shared/PublishedResendWords.cs" />
     <Compile Include="../Shared/PublishedClientWords.cs" Link="Shared/PublishedClientWords.cs" />
     <Compile Include="../Shared/PublishedKeyPagesWords.cs" Link="Shared/PublishedKeyPagesWords.cs" />
+    <Compile Include="../Curia.Canon.Tests/Json/PublishedAdmitLimits.cs" Link="Shared/PublishedAdmitLimits.cs" />
+    <Compile Include="../Shared/PublishedAdmitWords.cs" Link="Shared/PublishedAdmitWords.cs" />
     <Compile Include="../Shared/PublishedMisreadWords.cs" Link="Shared/PublishedMisreadWords.cs" />
     <Compile Include="../Shared/EnrollProofKit.cs" Link="Shared/EnrollProofKit.cs" />
     <Compile Include="../Shared/PublishedConfirmWords.cs" Link="Shared/PublishedConfirmWords.cs" />
