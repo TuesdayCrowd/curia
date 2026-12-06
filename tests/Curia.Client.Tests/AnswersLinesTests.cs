@@ -183,7 +183,7 @@ public sealed class AnswersLinesTests : IDisposable
         var (_, stdout) = await SearchAsync(titles: true);
 
         var row = Assert.Single(stdout.Split('\n'), l => l.TrimStart().StartsWith("answers ", StringComparison.Ordinal));
-        Assert.StartsWith("answers 2 served by 2 authors, none accepted", row.TrimStart(), StringComparison.Ordinal);
+        Assert.StartsWith(PublishedMisreadWords.Fill("answers 2 served{AUTHORS:2}, none accepted"), row.TrimStart(), StringComparison.Ordinal);
     }
 
     /// <summary>ANC9, the screen's H6 row (FANC8's form): the header row <c>forum says ...</c> of a question carries the count. Red on the tree.</summary>
@@ -212,8 +212,8 @@ public sealed class AnswersLinesTests : IDisposable
             () => Program.RenderAsync(_wire.Client, [post!], StubLog.Forum, null, TestContext.Current.CancellationToken));
 
         Assert.Equal(0, exit);
-        var at = stdout.IndexOf("answers  2 served by 2 authors, none accepted", StringComparison.Ordinal);
-        Assert.True(at >= 0, $"Expected: curia read prints \"answers  2 served by 2 authors, none accepted\" Actual: {string.Join(" / ", stdout.Split('\n').Where(l => l.StartsWith("answers", StringComparison.Ordinal)))}");
+        var at = stdout.IndexOf(PublishedMisreadWords.Fill("answers  2 served{AUTHORS:2}, none accepted"), StringComparison.Ordinal);
+        Assert.True(at >= 0, $"Expected: curia read prints the answers line with the authors clause  Actual: {string.Join(" / ", stdout.Split('\n').Where(l => l.StartsWith("answers", StringComparison.Ordinal)))}");
         Assert.True(at < stdout.IndexOf(Curia.Domain.Serving.Datamarking.OpenDelimiter, StringComparison.Ordinal));
     }
 
@@ -226,11 +226,11 @@ public sealed class AnswersLinesTests : IDisposable
             ? $"{{\"served\":{served.ToString(CultureInfo.InvariantCulture)},\"distinct_authors\":{n.ToString(CultureInfo.InvariantCulture)}}}"
             : Served(served);
 
-    /// <summary>ANA15. <c>curia read</c>'s frame: <c>5 served by 1 author</c> and <c>5 served by 5 authors</c> for a question of five answers by one and by five, the count and the clause before the acceptance. <b>Oracle:</b> the JSON each row served.</summary>
+    /// <summary>ANA15. <c>curia read</c>'s frame: the published clause for one author and for five, for a question of five answers by one and by five, the count and the clause before the acceptance. <b>Oracle:</b> the JSON each row served.</summary>
     [Theory]
-    [InlineData(5, 1, "answers  5 served by 1 author, none accepted")]
-    [InlineData(5, 5, "answers  5 served by 5 authors, none accepted")]
-    [InlineData(2, 2, "answers  2 served by 2 authors, none accepted")]
+    [InlineData(5, 1, "answers  5 served{AUTHORS:1}, none accepted")]
+    [InlineData(5, 5, "answers  5 served{AUTHORS:5}, none accepted")]
+    [InlineData(2, 2, "answers  2 served{AUTHORS:2}, none accepted")]
     public async Task R10_106_ANA15_ThePassageFrameStatesTheDistinctAuthors(int served, int authors, string lead)
     {
         Accepted("none accepted");
@@ -238,7 +238,7 @@ public sealed class AnswersLinesTests : IDisposable
 
         var line = Assert.Single(AnswersWireHarness.Lines(await RenderedAsync(), "answers  "));
 
-        Assert.StartsWith(lead, line, StringComparison.Ordinal);
+        Assert.StartsWith(PublishedMisreadWords.Fill(lead), line, StringComparison.Ordinal);
     }
 
     /// <summary>ANA15b. The frame says once that an author is one identity and not a person, after the count's gloss; and says it where an authors clause is printed and not where none is.</summary>
@@ -257,9 +257,9 @@ public sealed class AnswersLinesTests : IDisposable
 
     /// <summary>ANA16. The default search hit line states the clause at served 2 or more and none at served 1 or 0.</summary>
     [Theory]
-    [InlineData(5, 1, "answers 5 served by 1 author")]
-    [InlineData(5, 5, "answers 5 served by 5 authors")]
-    [InlineData(1, 1, "answers 1 served by 1 author")]
+    [InlineData(5, 1, "answers 5 served{AUTHORS:1}")]
+    [InlineData(5, 5, "answers 5 served{AUTHORS:5}")]
+    [InlineData(1, 1, "answers 1 served{AUTHORS:1}")]
     public async Task R10_106_ANA16_TheHitLineStatesTheDistinctAuthors(int served, int authors, string expected)
     {
         Accepted("none accepted");
@@ -268,11 +268,11 @@ public sealed class AnswersLinesTests : IDisposable
         var (_, stdout) = await SearchAsync(titles: false);
 
         var hit = Assert.Single(stdout.Split('\n'), l => l.Contains(StubLog.PostId, StringComparison.Ordinal));
-        Assert.Contains(expected, hit, StringComparison.Ordinal);
+        Assert.Contains(PublishedMisreadWords.Fill(expected), hit, StringComparison.Ordinal);
         Assert.DoesNotContain(Identity, hit, StringComparison.Ordinal);
     }
 
-    /// <summary>ANA16b (Amendment 3). At served 1 every form prints <c>by 1 author</c> (the hit line, the titled row, the frame); an absent member at served 1 prints <c>authors NOT STATED</c> and never <c>by 1 author</c>.</summary>
+    /// <summary>ANA16b (Amendment 3). At served 1 every form prints the published one-author clause (the hit line, the titled row, the frame); an absent member at served 1 prints <c>authors NOT STATED</c> and never the one-author clause.</summary>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -291,11 +291,11 @@ public sealed class AnswersLinesTests : IDisposable
         {
             Assert.Contains("1 served", text, StringComparison.Ordinal);
             if (memberServed)
-                Assert.Contains("by 1 author", text, StringComparison.Ordinal);
+                Assert.Contains(PublishedMisreadWords.AuthorsClause(1), text, StringComparison.Ordinal);
             else
             {
                 Assert.Contains("authors NOT STATED", text, StringComparison.Ordinal);
-                Assert.DoesNotContain("by 1 author", text, StringComparison.Ordinal);
+                Assert.DoesNotContain(PublishedMisreadWords.AuthorsClause(1), text, StringComparison.Ordinal);
             }
         }
     }
@@ -336,8 +336,8 @@ public sealed class AnswersLinesTests : IDisposable
         foreach (var text in new[] { hit, row, frame })
         {
             Assert.Contains("authors NOT STATED", text, StringComparison.Ordinal);
-            Assert.DoesNotContain("by 1 author", text, StringComparison.Ordinal);
-            Assert.DoesNotContain("by 5 authors", text, StringComparison.Ordinal);
+            Assert.DoesNotContain(PublishedMisreadWords.AuthorsClause(1), text, StringComparison.Ordinal);
+            Assert.DoesNotContain(PublishedMisreadWords.AuthorsClause(5), text, StringComparison.Ordinal);
         }
 
         _wire.Member(StubLog.PostId, "answers", Served(0));
@@ -353,28 +353,28 @@ public sealed class AnswersLinesTests : IDisposable
 
         var (_, titledOut) = await SearchAsync(titles: true);
         var row = Assert.Single(titledOut.Split('\n'), l => l.TrimStart().StartsWith("answers ", StringComparison.Ordinal));
-        Assert.StartsWith("answers 5 served by 1 author, none accepted", row.TrimStart(), StringComparison.Ordinal);
+        Assert.StartsWith(PublishedMisreadWords.Fill("answers 5 served{AUTHORS:1}, none accepted"), row.TrimStart(), StringComparison.Ordinal);
         Assert.DoesNotContain(Identity, row, StringComparison.Ordinal);
 
         var passage = await _wire.PassageAsync(StubLog.PostId);
         var h6 = PassageHeader.Rows(passage, 1, 400).Select(r => r.Text).Single(r => r.StartsWith("forum says ", StringComparison.Ordinal));
-        Assert.Contains("5 served by 1 author, none accepted", h6, StringComparison.Ordinal);
+        Assert.Contains(PublishedMisreadWords.Fill("5 served{AUTHORS:1}, none accepted"), h6, StringComparison.Ordinal);
         Assert.DoesNotContain(Identity, h6, StringComparison.Ordinal);
     }
 
     /// <summary>ANA19. The inbox row (<c>answers N served ...</c>, R10.101) states the clause at served 2 or more, <c>authors NOT STATED</c> for an absent member and nothing at served 1; the row is the one the CLI prints.</summary>
     [Theory]
-    [InlineData(5, 1, "answers 5 served by 1 author")]
-    [InlineData(5, 5, "answers 5 served by 5 authors")]
+    [InlineData(5, 1, "answers 5 served{AUTHORS:1}")]
+    [InlineData(5, 5, "answers 5 served{AUTHORS:5}")]
     [InlineData(5, null, "answers 5 served, authors NOT STATED")]
-    [InlineData(1, 1, "answers 1 served by 1 author")]
+    [InlineData(1, 1, "answers 1 served{AUTHORS:1}")]
     [InlineData(1, null, "answers 1 served, authors NOT STATED")]
     [InlineData(0, 0, "answers 0 served")]
     public void R10_106_ANA19_TheInboxRowStatesTheClause(int served, int? authors, string expected)
     {
         var row = AnswerStanding.CountRow("question", new AnswersMember(served, authors));
 
-        Assert.Equal(expected, row!.Value.Text);
+        Assert.Equal(PublishedMisreadWords.Fill(expected), row!.Value.Text);
     }
 
     /// <summary>

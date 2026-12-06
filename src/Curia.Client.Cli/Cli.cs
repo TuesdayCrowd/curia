@@ -396,6 +396,7 @@ internal static class Output
             error.Line($"       HTTP {refusal.Status}, problem type {refusal.Error.Type}");
         if (RefusedRequest.OtherVerb(refusal) is { } notServed) error.Line($"       {new OwnText(notServed)}");
         if (TokenRefusalWording.After(refusal) is { } afterToken) error.Line($"       {new OwnText(afterToken)}");
+        if (refusal.Kind == RefusalKind.Limited) error.Line($"       {new OwnText(LimitWording.ExitClause)}");
         Console.Error.Write(error.ToString());
 
         // A refusal is printed as a refusal. The duplicate frame is written only by FailDuplicate,

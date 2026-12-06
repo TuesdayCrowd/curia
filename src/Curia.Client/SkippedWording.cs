@@ -91,4 +91,19 @@ public static class SkippedWording
             ? $"the Forum acts on no row of this identity's stream after log index {last.ToString(CultureInfo.InvariantCulture)}; {acts}{(skippedNamed ? CountJoin + CountAddition : string.Empty)}"
             : $"the Forum's key set names no lifecycle for this identity; {acts}";
     }
+
+    /// <summary>
+    /// The act kinds line (R10.109 words, item 425 (b)): which kind each act this profile recorded is, so a reader matches a log index to a row by kind and not by position. The kind is the act's own record and never its place in
+    /// the list; a kind this client does not know is a display literal. Null where the profile holds no act, so a profile with none prints nothing new.
+    /// </summary>
+    public static string? ActKindsLine(IReadOnlyList<LifecycleAct> acts)
+    {
+        ArgumentNullException.ThrowIfNull(acts);
+        if (acts.Count == 0) return null;
+
+        var kinds = acts.Select(a => $"{a.LogIndex.ToString(CultureInfo.InvariantCulture)} is a {KindWord(a.Kind)}");
+        return "this profile's acts, by log index: " + string.Join("; ", kinds);
+    }
+
+    private static string KindWord(string kind) => kind is LifecycleAct.Rotation or LifecycleAct.Retirement ? kind : Canon.Json.DisplayLiteral.Of(kind);
 }

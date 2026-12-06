@@ -47,8 +47,8 @@ public sealed partial class ReadersTellWhatChangedEndToEndTests(KestrelForumFixt
     [GeneratedRegex(@"^(?<key>posted|digest)\s+""?(?<value>[^\s""]+)", RegexOptions.Multiline)]
     private static partial Regex Receipt();
 
-    // Errata G76 (ruling 8): the real Forum serves the count, so the line leads with it (`answers  2 served by 2 authors, accepted: ...`; errata G101 put the authors clause after the count); the clause this test looks for follows.
-    [GeneratedRegex(@"\banswers\s+(?:\d+ served(?: by \d+ authors?|, authors NOT STATED)?, )?(accepted|none accepted|NOT STATED)", RegexOptions.CultureInvariant)]
+    // Errata G76 (ruling 8): the real Forum serves the count, so the line leads with it (`answers  2 served`, the authors clause of R10.109 words, then `, accepted: ...`; errata G101 put the authors clause after the count); the clause this test looks for follows.
+    [GeneratedRegex(@"\banswers\s+(?:\d+ served(?:; authors \d+|, authors NOT STATED)?, )?(accepted|none accepted|NOT STATED)", RegexOptions.CultureInvariant)]
     private static partial Regex AnswersLine();
 
     private string Address => forum.Client.BaseAddress!.GetLeftPart(UriPartial.Authority);

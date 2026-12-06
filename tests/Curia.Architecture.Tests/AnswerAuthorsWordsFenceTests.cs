@@ -14,7 +14,7 @@ namespace Curia.Architecture.Tests;
 public sealed class AnswerAuthorsWordsFenceTests
 {
     private static readonly string[] Projects = ["Curia.Client", "Curia.Client.Cli", "Curia.Mcp"];
-    private static readonly string[] Words = [", authors NOT STATED", "one identity, not a person", " by 1 author"];
+    private static readonly string[] Words = [", authors NOT STATED", "one identity, not a person", "; authors "];
 
     private static string Root()
     {

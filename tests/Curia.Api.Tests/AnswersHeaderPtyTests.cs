@@ -5,6 +5,7 @@ using System.Text.RegularExpressions;
 using Curia.Client;
 using Curia.Mcp;
 using ModelContextProtocol.Protocol;
+using Curia.Tests.Shared;
 using Xunit;
 
 namespace Curia.Api.Tests;
@@ -174,8 +175,8 @@ public sealed partial class AnswersHeaderPtyTests(BrowseForumFixture forum) : IC
         var baseline = await ReadAsAsync(id, View.Baseline, 24, ct);
         var older = await ReadAsAsync(id, View.Older, 24, ct);
 
-        Assert.Contains("by 5 authors", Text(newer), StringComparison.Ordinal);
-        Assert.DoesNotContain("by 5 authors", Text(baseline), StringComparison.Ordinal);
+        Assert.Contains(PublishedMisreadWords.AuthorsClause(5), Text(newer), StringComparison.Ordinal);
+        Assert.DoesNotContain(PublishedMisreadWords.AuthorsClause(5), Text(baseline), StringComparison.Ordinal);
         Assert.True(baseline.Declines is null, Text(baseline));
         Assert.Equal(Need(baseline), Need(newer));
         Assert.Null(newer.Declines);
@@ -204,10 +205,10 @@ public sealed partial class AnswersHeaderPtyTests(BrowseForumFixture forum) : IC
         var drawn = await ReadAsAsync(id, View.Newer, newer.Declines!.Value, ct);
         Assert.Null(drawn.Declines);
         Assert.True(drawn.Content >= 8, $"{drawn.Content} content rows at {newer.Declines} rows");
-        Assert.Contains("by 5 authors", Text(drawn), StringComparison.Ordinal);
+        Assert.Contains(PublishedMisreadWords.AuthorsClause(5), Text(drawn), StringComparison.Ordinal);
     }
 
-    /// <summary>ANA20 at served 1 (Amendment 3): a newer Forum prints <c>by 1 author</c> and adds no row to an unaccepted question's header; an older Forum prints <c>, authors NOT STATED</c> and needs at most <see cref="OlderForumMostExtraRows"/> more.</summary>
+    /// <summary>ANA20 at served 1 (Amendment 3): a newer Forum prints the one-author clause and adds no row to an unaccepted question's header; an older Forum prints <c>, authors NOT STATED</c> and needs at most <see cref="OlderForumMostExtraRows"/> more.</summary>
     [Fact]
     public async Task R10_106_ANA20_AtServedOneTheClauseAddsNoRowAndAnOlderForumsAddsAtMostOne()
     {
@@ -218,7 +219,7 @@ public sealed partial class AnswersHeaderPtyTests(BrowseForumFixture forum) : IC
         var baseline = await ReadAsAsync(id, View.Baseline, 24, ct);
         var older = await ReadAsAsync(id, View.Older, 24, ct);
 
-        Assert.Contains("by 1 author", Text(newer), StringComparison.Ordinal);
+        Assert.Contains(PublishedMisreadWords.AuthorsClause(1), Text(newer), StringComparison.Ordinal);
         Assert.True(older.Declines is not null || Text(older).Contains("authors NOT STATED", StringComparison.Ordinal), Text(older));
         Assert.True(baseline.Declines is null, Text(baseline));
         Assert.Equal(Need(baseline), Need(newer));

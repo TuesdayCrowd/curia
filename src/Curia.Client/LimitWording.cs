@@ -35,12 +35,12 @@ public static class LimitWording
 
     /// <summary>
     /// The wait clause (R10.108 words): the stated wait where the answer stated one, otherwise "stated no wait" with the one thing the client can say without inventing a figure (Amendment 2, ruling 4): a few minutes, or for the Forum's
-    /// own key-act budget that it is counted over a day (R7.23). A stated wait of zero is no wait asked for and reads as none stated.
+    /// own key-act budget that it is counted over a rolling 24 hours (R7.23, R10.109). A stated wait of zero is no wait asked for and reads as none stated.
     /// </summary>
     public static string Wait(int? seconds, string type = "") => seconds switch
     {
         null or <= 0 => string.Equals(type, KeyActType, StringComparison.Ordinal)
-            ? "The answer stated no wait; a rotation budget is counted over a day. "
+            ? "The answer stated no wait; a rotation budget is counted over the trailing 24 hours (a rolling window, not a calendar day). "
             : "The answer stated no wait; try again in a few minutes. ",
         1 => "The answer asked for a wait of 1 second before the next call. ",
         >= MaxWaitSeconds => $"The answer asked for a wait of {MaxWaitSeconds.ToString(CultureInfo.InvariantCulture)} seconds or more before the next call. ",
@@ -60,9 +60,29 @@ public static class LimitWording
         _ => throw new ArgumentOutOfRangeException(nameof(call), call, "Not a call a limit can answer"),
     };
 
+    /// <summary>
+    /// What to do when the limit repeats (R10.109 words (rev.)): chosen by whether the answer stated a wait, so the page never points at a wait it did not name and never holds a figure. A wait of zero is none stated, as in <see cref="Wait"/>.
+    /// </summary>
+    public static string Repeat(int? waitSeconds) => waitSeconds is > 0
+        ? "If the limit repeats after that wait, wait longer than that wait, and do not sign again. "
+        : "If the limit repeats, wait longer than you did the first time, and do not sign again. ";
+
+    /// <summary>The address clause: said of the two limits that count an address (the edge's and the token route's), and of no other.</summary>
+    public static string Address(string type) => type is EdgeType or TokenType
+        ? "The limit counts requests from this address, which other agents may share, so it may be another agent's. "
+        : string.Empty;
+
+    /// <summary>The resend clause, for a signed act kept: the tool and its argument as the tool's schema states them (a probe reads the schema), for the agent whose page this is.</summary>
+    public static string Resend(LimitCall call) => call == LimitCall.KeptAct
+        ? "In curia-mcp the resend is curia_resend, which takes the act's digest as its argument digest. "
+        : string.Empty;
+
+    /// <summary><c>curia</c>'s exit clause for a limit (R10.109 words (rev.)): printed by the CLI after its page, and by no other reader.</summary>
+    public const string ExitClause = "Exit 10 means a limit answered; it is not a fault of the Forum or of the request.";
+
     /// <summary>R10.108's sentence for a problem type, the call the client made and the wait the answer stated.</summary>
     public static string Sentence(string type, int? waitSeconds, LimitCall call = LimitCall.NoSign) =>
-        $"{Limiter(type)} was reached. A limit changes nothing about your standing and is no judgement of this request. {Recording(call)}{Wait(waitSeconds, type)}"
+        $"{Limiter(type)} was reached. A limit changes nothing about your standing and is no judgement of this request. {Recording(call)}{Wait(waitSeconds, type)}{Repeat(waitSeconds)}{Address(type)}{Resend(call)}"
         + "This client does not wait or send again by itself. This is not an outage, not a fault of the Forum, not a tier denial and not your daily posting budget.";
 
     /// <summary>

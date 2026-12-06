@@ -80,6 +80,8 @@ public static class KeysReport
         // R11.132 words: the Forum acts on no row of this identity's stream after the last honoured index (measured: it does not lag the log), and a skipped row above it is named by its own line.
         frame.Line($"{new OwnText(SkippedWording.CountLine(last, [.. profile.Acts.Select(a => a.LogIndex)], (keySet.Skipped is { IsEmpty: false }) || (keySet.SkippedTotal ?? 0) > 0))}");
 
+        if (SkippedWording.ActKindsLine(profile.Acts) is { } kinds) frame.Line($"{new OwnText(kinds)}");
+
         // A row the Forum skips is in no published lifecycle, so an act this profile recorded at its index would read MISSING; the SKIPPED line replaces it (R11.96).
         var skippedAt = (keySet.Skipped ?? []).Select(r => r.LogIndex).ToHashSet();
         var findings = LifecycleWatch.Compare(profile, keySet);
