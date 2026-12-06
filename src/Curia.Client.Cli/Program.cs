@@ -1136,7 +1136,8 @@ internal static class Program
         Output.Line($"{new OwnText(Help.SearchBannerFor(page!.Model, page.KeywordIgnored is not null))}");
         Output.Line($"floor     min_verification {page!.Floor.MinVerification} ({page.Floor.Source}, {page.Floor.Surface}); {new OwnText(NameWording.FloorTestedSentence(page.Floor.AppliesTo, page.Floor.NotApplicableTo))}; removed by floor {Count(page.Floor.ExcludedByFloor)}; disputed {Count(page.Floor.ExcludedDisputed)}");
         Output.Line($"clamp     {ClampWords(page.Floor)}");
-        Output.Line($"model     {page.Model}   corpus_bound {page.CorpusBound}");
+        Output.Line($"model     {page.Model}   {new OwnText(SearchWording.PositionLabel(page.CorpusBound))}");
+        Output.Line($"{new OwnText(SearchWording.PositionStatement)}");
         Output.Line($"{new OwnText(IndexWording.SearchLine(page.VectorPending, page.VectorCheckedAt ?? StatedInstant.NotStated, page.VectorCheckDueAt ?? StatedInstant.NotStated))}");
 
         // R10.97: the Forum's word on each filter the request named, after the vector line and before the results or the sentence that there are none.
@@ -1152,6 +1153,13 @@ internal static class Program
             Output.Line($"{new OwnText(line)}");
 
         if (pageLines.Length > 0) Output.Blank();
+
+        // R10.109: a default hit line carries no words, and the page says where they are read, once; a titled index and an empty page say nothing new.
+        if (!args.Has("titles") && !page.Results.IsDefaultOrEmpty)
+        {
+            Output.Line($"{new OwnText(SearchWording.HitStatement)}");
+            Output.Blank();
+        }
 
         if (page.Results.IsDefaultOrEmpty)
         {

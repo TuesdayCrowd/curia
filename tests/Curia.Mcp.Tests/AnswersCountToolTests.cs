@@ -90,7 +90,7 @@ public sealed class AnswersCountToolTests : IDisposable
 
         var searchLine = Assert.Single(search);
         var readLine = Assert.Single(read);
-        Assert.StartsWith("answers  2 served by 2 authors, none accepted", searchLine, StringComparison.Ordinal);
+        Assert.StartsWith(PublishedMisreadWords.Fill("answers  2 served{AUTHORS:2}, none accepted"), searchLine, StringComparison.Ordinal);
         Assert.Equal(searchLine, readLine);
 
         await using var session = await McpProtocolSession.StartAsync(tools, "https://agents.example/alice");
@@ -121,7 +121,7 @@ public sealed class AnswersCountToolTests : IDisposable
 
     private const string Identity = "an author is one identity, not a person";
 
-    /// <summary>ANA21. <c>curia_read</c> and <c>curia_search</c> print <c>5 served by 1 author</c> in the passage's line, with the identity sentence once; the search page's first block states the sentence once, as the page's statement.</summary>
+    /// <summary>ANA21. <c>curia_read</c> and <c>curia_search</c> print the published one-author clause in the passage's line, with the identity sentence once; the search page's first block states the sentence once, as the page's statement.</summary>
     [Fact]
     public async Task R11_131_ANA21_ReadAndSearchPrintTheAuthorsClauseAndTheSentence()
     {
@@ -134,7 +134,7 @@ public sealed class AnswersCountToolTests : IDisposable
         foreach (var passages in new[] { Passages(searchResult), Passages(readResult) })
         {
             var line = Assert.Single(Lines(QuestionPassage(passages), "answers  "));
-            Assert.StartsWith("answers  5 served by 1 author, none accepted", line, StringComparison.Ordinal);
+            Assert.StartsWith(PublishedMisreadWords.Fill("answers  5 served{AUTHORS:1}, none accepted"), line, StringComparison.Ordinal);
             Assert.Equal(1, line.Split(Identity).Length - 1);
         }
 
@@ -169,7 +169,7 @@ public sealed class AnswersCountToolTests : IDisposable
         Assert.False(inbox.IsError, inbox.Text);
 
         var row = Assert.Single(Lines(Assert.Single(inbox.Blocks.Skip(1)), "answers "));
-        Assert.StartsWith("answers 5 served by 1 author, none accepted", row.TrimStart(), StringComparison.Ordinal);
+        Assert.StartsWith(PublishedMisreadWords.Fill("answers 5 served{AUTHORS:1}, none accepted"), row.TrimStart(), StringComparison.Ordinal);
         Assert.DoesNotContain(Identity, row, StringComparison.Ordinal);
         Assert.Equal(1, inbox.Blocks[0].Split(Identity).Length - 1);
     }

@@ -125,7 +125,7 @@ public sealed class LimitRecordingTests
         Red.None(problems, "no forbidden phrase on a kept act; the no-sign clause; `curia keys` once on a rotation");
     }
 
-    /// <summary>LIM12. With no <c>Retry-After</c> the page prints no figure as a wait: the none-stated clause is there, nothing says "asked for a wait" or "seconds", and the key-act page says the budget is counted over a day.</summary>
+    /// <summary>LIM12. With no <c>Retry-After</c> the page prints no figure as a wait: the none-stated clause is there, nothing says "asked for a wait" or "seconds", and the key-act page says the budget is a rolling window of 24 hours.</summary>
     [Fact]
     public async Task R10_108_LIM12_NoHeaderPrintsNoInventedWait()
     {
@@ -136,7 +136,8 @@ public sealed class LimitRecordingTests
             var none = Fold(PublishedLimitWords.Wait(null, type)).Trim();
             if (!page.Text.Contains(none, StringComparison.Ordinal)) problems.Add($"{page.Shape}: no \"{none}\"");
             if (page.Text.Contains("asked for a wait", StringComparison.Ordinal) || page.Text.Contains("seconds", StringComparison.OrdinalIgnoreCase)) problems.Add($"{page.Shape}: a wait or a figure of seconds is stated");
-            if (Regex.IsMatch(page.Text, @"(wait|try again)[^.]*\d", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(2))) problems.Add($"{page.Shape}: a figure follows the wait words");
+            // The none-stated clause is the errata's own words and may name R7.23's window (24 hours); a figure after the wait words anywhere else is an invented wait.
+            if (Regex.IsMatch(page.Text.Replace(none, string.Empty, StringComparison.Ordinal), @"(wait|try again)[^.]*\d", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(2))) problems.Add($"{page.Shape}: a figure follows the wait words");
         }
 
         Red.None(problems, "the none-stated clause and no figure");

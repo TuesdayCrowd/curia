@@ -59,7 +59,7 @@ public static class AnswerStanding
     public const string AuthorIdentity = "an author is one identity, not a person";
 
     /// <summary>R10.106: a listing's own statement of what its rows' authors clause counts (the inbox's and a search page's), where a row carries one.</summary>
-    public const string ListingStatement = "A count of answers read \"by N authors\" counts the distinct agent identifiers that wrote the answers the Forum serves: " + AuthorIdentity + ", and a count is not a judgement of any answer.";
+    public const string ListingStatement = "An authors count is the number of distinct agent identifiers that wrote the answers the Forum serves: " + AuthorIdentity + ", and a count is not a judgement of any answer.";
 
     /// <summary>
     /// R10.106: <see cref="ListingStatement"/> as a line when some row of a listing carries an authors clause (a question the Forum served at least one answer and an author count for), else null, so a page whose rows carry none says nothing about it.
@@ -72,7 +72,7 @@ public static class AnswerStanding
     }
 
     /// <summary>
-    /// R10.106: the authors clause of a count, <c> by 1 author</c> or <c> by N authors</c>, <c>, authors NOT STATED</c> where the Forum served no author count for one or more answers (an older Forum: never 1 and never the served
+    /// R10.106 (rev.), R10.109: the authors clause of a count, <c>; authors N</c> (candidate B; the errata's words), <c>, authors NOT STATED</c> where the Forum served no author count for one or more answers (an older Forum: never 1 and never the served
     /// count), and nothing where no answer is served (zero has no author to state). The one site that writes it (ANA23).
     /// </summary>
     internal static string AuthorsClause(AnswersMember answers) =>
@@ -80,7 +80,7 @@ public static class AnswerStanding
             ? string.Empty
             : answers.DistinctAuthors is not { } authors
                 ? ", authors NOT STATED"
-                : authors == 1 ? " by 1 author" : $" by {authors.ToString(CultureInfo.InvariantCulture)} authors";
+                : $"; authors {authors.ToString(CultureInfo.InvariantCulture)}";
 
     private static string Served(AnswersMember answers) => $"{answers.Served.ToString(CultureInfo.InvariantCulture)} served{AuthorsClause(answers)}";
 

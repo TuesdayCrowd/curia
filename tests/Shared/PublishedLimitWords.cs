@@ -39,7 +39,7 @@ internal static class PublishedLimitWords
     /// <summary>The wait clause for a stated wait of <paramref name="seconds"/> (already capped at 60); "none stated" where there is none or it is zero.</summary>
     internal static string Wait(int? seconds, string type = "") => seconds switch
     {
-        null or <= 0 => string.Equals(type, Types()[0], StringComparison.Ordinal) ? Span("The wait clause, none stated, the Forum's key-act budget:") : Span("The wait clause, none stated:"),
+        null or <= 0 => string.Equals(type, Types()[0], StringComparison.Ordinal) ? PublishedMisreadWords.KeyActWait() : Span("The wait clause, none stated:"),
         1 => Span("The wait clause, 1 second:"),
         >= 60 => Span("The wait clause, 60 or more seconds:"),
         _ => Span("The wait clause, 2 to 59 seconds:").Replace("<n>", seconds.Value.ToString(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal),
@@ -47,8 +47,11 @@ internal static class PublishedLimitWords
 
     /// <summary>The whole sentence for a problem type, a stated wait and the call the client made.</summary>
     internal static string Sentence(string type, int? seconds, string call = "NoSign") =>
-        Span("The sentence, with the limiter and the wait clause where the answer stated one:")
+        PublishedMisreadWords.SentenceTemplate()
             .Replace("<limiter>", Limiter(type), StringComparison.Ordinal)
             .Replace("<recording>", Recording(call), StringComparison.Ordinal)
-            .Replace("<wait>", Wait(seconds, type), StringComparison.Ordinal);
+            .Replace("<wait>", Wait(seconds, type), StringComparison.Ordinal)
+            .Replace("<repeat>", PublishedMisreadWords.Repeat(call == "KeptAct"), StringComparison.Ordinal)
+            .Replace("<address>", string.Equals(type, Types()[1], StringComparison.Ordinal) || string.Equals(type, Types()[2], StringComparison.Ordinal) ? PublishedMisreadWords.Address() : string.Empty, StringComparison.Ordinal)
+            .Replace("<resend>", call == "KeptAct" ? PublishedMisreadWords.Resend() : string.Empty, StringComparison.Ordinal);
 }

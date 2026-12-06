@@ -107,22 +107,22 @@ public sealed class AnswerStandingLineTests : IDisposable
         switch (state)
         {
             case "accepted":
-                Assert.StartsWith("answers  2 served by 2 authors, accepted: post ", line, StringComparison.Ordinal);
+                Assert.StartsWith(PublishedMisreadWords.Fill("answers  2 served{AUTHORS:2}, accepted: post "), line, StringComparison.Ordinal);
                 Assert.Contains(DisplayLiteral.Of(AnswerId), line, StringComparison.Ordinal);
                 Assert.Contains(Basis, line, StringComparison.Ordinal);
                 break;
             case "accepted but not served":
-                Assert.StartsWith("answers  2 served by 2 authors, accepted: ", line, StringComparison.Ordinal);
+                Assert.StartsWith(PublishedMisreadWords.Fill("answers  2 served{AUTHORS:2}, accepted: "), line, StringComparison.Ordinal);
                 Assert.Contains(DisplayLiteral.Of(Digest), line, StringComparison.Ordinal);
                 Assert.Contains("not served", line, StringComparison.Ordinal);
                 Assert.DoesNotContain(AnswerId, line, StringComparison.Ordinal);
                 Assert.Contains(Basis, line, StringComparison.Ordinal);
                 break;
             case "none accepted":
-                Assert.StartsWith("answers  2 served by 2 authors, none accepted", line, StringComparison.Ordinal);
+                Assert.StartsWith(PublishedMisreadWords.Fill("answers  2 served{AUTHORS:2}, none accepted"), line, StringComparison.Ordinal);
                 break;
             default:
-                Assert.StartsWith("answers  2 served by 2 authors, NOT STATED", line, StringComparison.Ordinal);
+                Assert.StartsWith(PublishedMisreadWords.Fill("answers  2 served{AUTHORS:2}, NOT STATED"), line, StringComparison.Ordinal);
                 break;
         }
 

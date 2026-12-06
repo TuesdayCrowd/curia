@@ -46,6 +46,7 @@
     <Compile Include="../Shared/PublishedResendWords.cs" Link="Shared/PublishedResendWords.cs" />
     <Compile Include="../Shared/PublishedAgentWords.cs" Link="Shared/PublishedAgentWords.cs" />
     <Compile Include="../Shared/PublishedKeyPagesWords.cs" Link="Shared/PublishedKeyPagesWords.cs" />
+    <Compile Include="../Shared/PublishedMisreadWords.cs" Link="Shared/PublishedMisreadWords.cs" />
     <!-- The deployment pack (errata G83): the recipe's parser and the edge's published figures. -->
     <Compile Include="../Shared/NginxConf.cs" Link="Shared/NginxConf.cs" />
     <Compile Include="../Shared/PublishedEdge.cs" Link="Shared/PublishedEdge.cs" />

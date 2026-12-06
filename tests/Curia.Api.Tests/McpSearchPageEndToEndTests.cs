@@ -119,7 +119,7 @@ public sealed partial class McpSearchPageEndToEndTests(KestrelForumFixture forum
 
         // An answer nobody accepted does not settle the question.
         var unsettled = AnswersLines(await SearchTextAsync());
-        Assert.True(unsettled.Length == 1 && unsettled[0].StartsWith("answers  1 served by 1 author, none accepted", StringComparison.Ordinal), $"after an unaccepted answer the question hit printed: [{string.Join(" | ", unsettled)}]");
+        Assert.True(unsettled.Length == 1 && unsettled[0].StartsWith(PublishedMisreadWords.Fill("answers  1 served{AUTHORS:1}, none accepted"), StringComparison.Ordinal), $"after an unaccepted answer the question hit printed: [{string.Join(" | ", unsettled)}]");
 
         // The asker accepts it through curia_resolve; the hit now names the answer, by the id the events table holds for the digest.
         var resolved = Flatten(await ToolsFor(asker).ResolveAsync(answerId, Ct));
