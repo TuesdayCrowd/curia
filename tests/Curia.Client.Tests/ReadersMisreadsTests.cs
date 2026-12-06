@@ -107,7 +107,9 @@ public sealed class ReadersMisreadsTests
     public async Task R10_109_RDM5b_TheInboxPageSaysItOnceAndNoRowRepeatsIt()
     {
         using var log = new StubLog();
-        var row = log.PostJson();
+        var node = System.Text.Json.Nodes.JsonNode.Parse(log.PostJson())!.AsObject();
+        node["provenance"]!["answers"] = System.Text.Json.Nodes.JsonNode.Parse("{\"served\":2,\"distinct_authors\":2}");
+        var row = node.ToJsonString();
         var page = "{\"results\":[" + row + "," + row + "],\"next_cursor\":null,\"open_before_exclusions\":2,\"excluded_as_own\":0,\"excluded_as_already_answered\":0}";
         using var forum = new RecordingForum { Responder = (_, path, _) => path == "/v1/inbox" ? (200, page) : null };
         var home = CuriaCli.NewHome(forum.Address);
@@ -117,6 +119,8 @@ public sealed class ReadersMisreadsTests
             Assert.Equal(0, exit);
             Assert.Equal(1, Regex.Count(Fold(stdout), Regex.Escape(Fold(PublishedMisreadWords.InboxNameSentence())), RegexOptions.CultureInvariant, TimeSpan.FromSeconds(5)));
             Assert.DoesNotContain(stdout.Split('\n').Where(l => l.StartsWith(StubLog.PostId, StringComparison.Ordinal)), l => l.Contains("asked that question", StringComparison.Ordinal));
+            Assert.Contains("not of agreement", PublishedMisreadWords.ListingStatement(), StringComparison.Ordinal);
+            Assert.Contains(Fold(PublishedMisreadWords.ListingStatement()), Fold(stdout), StringComparison.Ordinal);
         }
         finally
         {
@@ -153,12 +157,30 @@ public sealed class ReadersMisreadsTests
         Assert.Equal(type is "curia/edge/rate-limited" or "temporarily_unavailable", text.Contains(PublishedMisreadWords.Address(), StringComparison.Ordinal));
         Assert.Equal(call == LimitCall.KeptAct, text.Contains(PublishedMisreadWords.Resend(), StringComparison.Ordinal));
         Assert.DoesNotContain("over a day", text, StringComparison.Ordinal);
-        Assert.Contains(PublishedMisreadWords.Repeat(call == LimitCall.KeptAct), text, StringComparison.Ordinal);
+        Assert.Contains(PublishedMisreadWords.Repeat(waitStated: false), text, StringComparison.Ordinal);
     }
 
-    /// <summary>RDM7b. <c>curia</c> says what exit 10 means on the page of a limit, and a refusal that is not a limit does not say it.</summary>
+    /// <summary>RDM7b. The repeat clause follows whether the answer stated a wait: a page with no <c>Retry-After</c> never says "the wait" or "that wait" and holds no figure after its clause; a page with one says "that wait" and holds the number the client composed.</summary>
+    [Theory]
+    [InlineData("curia/edge/rate-limited", LimitCall.NoSign)]
+    [InlineData("curia/edge/rate-limited", LimitCall.KeptAct)]
+    [InlineData("curia/keys/rotation-budget-exhausted", LimitCall.KeyAct)]
+    public void R10_108_RDM7b_TheRepeatClauseNamesNoWaitThatWasNotStated(string type, LimitCall call)
+    {
+        var without = LimitWording.Sentence(type, null, call);
+        Assert.Contains(PublishedMisreadWords.Repeat(waitStated: false), without, StringComparison.Ordinal);
+        Assert.DoesNotContain("the wait", without, StringComparison.Ordinal);
+        Assert.DoesNotContain("that wait", without, StringComparison.Ordinal);
+
+        var with = LimitWording.Sentence(type, 30, call);
+        Assert.Contains(PublishedMisreadWords.Repeat(waitStated: true), with, StringComparison.Ordinal);
+        Assert.Contains("wait of 30 seconds", with, StringComparison.Ordinal);
+        Assert.DoesNotContain(PublishedMisreadWords.Repeat(waitStated: false), with, StringComparison.Ordinal);
+    }
+
+    /// <summary>RDM7c. <c>curia</c> says what exit 10 means on the page of a limit, and a refusal that is not a limit does not say it.</summary>
     [Fact]
-    public async Task R10_108_RDM7b_TheCliSaysWhatExitTenMeans()
+    public async Task R10_108_RDM7c_TheCliSaysWhatExitTenMeans()
     {
         var limited = new Refusal(RefusalKind.Limited, 429, new Curia.Domain.Primitives.Error("curia/edge/rate-limited", "Too many requests"));
         var (exit, _, stderr) = await CaptureAsync(() => Task.FromResult(Output.Fail(limited)));

@@ -51,7 +51,7 @@ internal static class PublishedLimitWords
             .Replace("<limiter>", Limiter(type), StringComparison.Ordinal)
             .Replace("<recording>", Recording(call), StringComparison.Ordinal)
             .Replace("<wait>", Wait(seconds, type), StringComparison.Ordinal)
-            .Replace("<repeat>", PublishedMisreadWords.Repeat(call == "KeptAct"), StringComparison.Ordinal)
+            .Replace("<repeat>", PublishedMisreadWords.Repeat(seconds is > 0), StringComparison.Ordinal)
             .Replace("<address>", string.Equals(type, Types()[1], StringComparison.Ordinal) || string.Equals(type, Types()[2], StringComparison.Ordinal) ? PublishedMisreadWords.Address() : string.Empty, StringComparison.Ordinal)
             .Replace("<resend>", call == "KeptAct" ? PublishedMisreadWords.Resend() : string.Empty, StringComparison.Ordinal);
 }

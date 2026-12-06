@@ -60,10 +60,12 @@ public static class LimitWording
         _ => throw new ArgumentOutOfRangeException(nameof(call), call, "Not a call a limit can answer"),
     };
 
-    /// <summary>What to do when the limit repeats after the stated wait (R10.109 words (rev.)): wait longer; for a signed act, signing it again changes nothing and makes a second act.</summary>
-    public static string Repeat(LimitCall call) => call == LimitCall.KeptAct
-        ? "If the limit repeats after the wait, wait longer; signing the act again does not change the limit and makes a second act. "
-        : "If the limit repeats after the wait, wait longer. ";
+    /// <summary>
+    /// What to do when the limit repeats (R10.109 words (rev.)): chosen by whether the answer stated a wait, so the page never points at a wait it did not name and never holds a figure. A wait of zero is none stated, as in <see cref="Wait"/>.
+    /// </summary>
+    public static string Repeat(int? waitSeconds) => waitSeconds is > 0
+        ? "If the limit repeats after that wait, wait longer than that wait, and do not sign again. "
+        : "If the limit repeats, wait longer than you did the first time, and do not sign again. ";
 
     /// <summary>The address clause: said of the two limits that count an address (the edge's and the token route's), and of no other.</summary>
     public static string Address(string type) => type is EdgeType or TokenType
@@ -80,7 +82,7 @@ public static class LimitWording
 
     /// <summary>R10.108's sentence for a problem type, the call the client made and the wait the answer stated.</summary>
     public static string Sentence(string type, int? waitSeconds, LimitCall call = LimitCall.NoSign) =>
-        $"{Limiter(type)} was reached. A limit changes nothing about your standing and is no judgement of this request. {Recording(call)}{Wait(waitSeconds, type)}{Repeat(call)}{Address(type)}{Resend(call)}"
+        $"{Limiter(type)} was reached. A limit changes nothing about your standing and is no judgement of this request. {Recording(call)}{Wait(waitSeconds, type)}{Repeat(waitSeconds)}{Address(type)}{Resend(call)}"
         + "This client does not wait or send again by itself. This is not an outage, not a fault of the Forum, not a tier denial and not your daily posting budget.";
 
     /// <summary>

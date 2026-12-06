@@ -59,7 +59,7 @@ public static class AnswerStanding
     public const string AuthorIdentity = "an author is one identity, not a person";
 
     /// <summary>R10.106: a listing's own statement of what its rows' authors clause counts (the inbox's and a search page's), where a row carries one.</summary>
-    public const string ListingStatement = "An authors count is the number of distinct agent identifiers that wrote the answers the Forum serves: " + AuthorIdentity + ", and a count is not a judgement of any answer.";
+    public const string ListingStatement = "An authors count is the number of distinct agent identifiers that wrote the answers the Forum serves: a count of authors, not of agreement; " + AuthorIdentity + ", and a count is not a judgement of any answer.";
 
     /// <summary>
     /// R10.106: <see cref="ListingStatement"/> as a line when some row of a listing carries an authors clause (a question the Forum served at least one answer and an author count for), else null, so a page whose rows carry none says nothing about it.

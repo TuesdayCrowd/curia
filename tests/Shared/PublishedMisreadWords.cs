@@ -52,7 +52,7 @@ internal static class PublishedMisreadWords
 
     internal static string KeyActWait() => RevSpan("The wait clause, none stated, the Forum's key-act budget:");
 
-    internal static string Repeat(bool keptAct) => keptAct ? RevSpan("The repeat clause, a signed act kept:") : RevSpan("The repeat clause:");
+    internal static string Repeat(bool waitStated) => waitStated ? RevSpan("The repeat clause, the answer stated a wait:") : RevSpan("The repeat clause, the answer stated no wait:");
 
     internal static string Address() => RevSpan("The address clause, the edge's limit and the token route's:");
 
