@@ -1,5 +1,8 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Reflection;
 using System.Text.RegularExpressions;
+using Curia.Application.Reads;
+using Curia.Domain.Primitives.Boundary;
 using Xunit;
 
 namespace Curia.Architecture.Tests;
@@ -17,13 +20,22 @@ public sealed partial class PageReadFenceTests
     /// <summary>(file, the actor-keyed clauses it may name, reason). The clause definitions and their references are not consumers.</summary>
     private static readonly (string File, string Reason)[] Allowed =
     [
-        ("src/Curia.Application/Reads/AgentRead.cs", "the caller's posture read: Table 11's counts are folded from every post the caller wrote (R7.7); not a page, and the caller pays for its own posts (brief section 7; the exact bounded form is a stored counters table and its own stage)"),
+        ("src/Curia.Application/Reads/AgentRead.cs", "the caller's posture read: Table 11's counts are folded from every post the caller wrote (R7.7); not a page, and the caller pays for its own posts (brief section 7; the exact bounded form is a stored counters table and its own stage). Also, by errata G108's ruling 5, the one place a window of the caller's OWN posts is named (OwnPostsWindow): it pages by a keyset position and a limit, ordered by events_post_actor, and is the only actor-keyed clause that pages; MineRead takes its clause from there and names none"),
         ("src/Curia.Application/Reads/ReadPlan.cs", "the closed list that defines the clauses"),
         ("src/Curia.Application/Reads/WholeLogPlanReader.cs", "the reference reader of the closed list"),
     ];
 
-    [GeneratedRegex(@"\b(PostsBy|AcceptancesBy|PostStreamsBy|PostsByClause|AcceptancesByClause|PostStreamsByClause)\b", RegexOptions.CultureInvariant)]
-    private static partial Regex ActorKeyed();
+    /// <summary>
+    /// The factories of the closed list that take an actor (errata G108, Amendment 1 ruling 5): every public static method of <see cref="ReadClause"/> that returns a clause and has a parameter named <c>actor</c> or of type
+    /// <see cref="AgentId"/>, read from the type and never from a list of names, so a clause added under any name (<c>PostsByAuthor</c>, say) is found by what it takes and not by what it is called.
+    /// </summary>
+    private static string[] ActorFactories() =>
+        [.. typeof(ReadClause).GetMethods(BindingFlags.Public | BindingFlags.Static)
+            .Where(m => typeof(ReadClause).IsAssignableFrom(m.ReturnType) && m.GetParameters().Any(p => p.Name == "actor" || p.ParameterType == typeof(AgentId)))
+            .Select(m => m.Name).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
+
+    private static Regex ActorKeyed(string[] names) =>
+        new(@"\b(" + string.Join('|', names.SelectMany(n => new[] { n, n + "Clause" })) + @"|PostStreamsBy|PostStreamsByClause)\b", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(5));
 
     private static string RepositoryRoot()
     {
@@ -54,11 +66,18 @@ public sealed partial class PageReadFenceTests
     public void BW4_NoRouteThatServesAPageNamesAClauseKeyedByAnActor()
     {
         var root = RepositoryRoot();
+        var names = ActorFactories();
+
+        // Non-vacuity: the closed list's actor-keyed factories include the one this stage added and the ones the posture read has always used, by what they take.
+        foreach (var expected in new[] { "PostsBy", "AcceptancesBy", "QuestionsBy", "FindingsBy", "OwnPosts" })
+            Assert.True(names.Contains(expected, StringComparer.Ordinal), $"the closed list has no actor-keyed factory {expected}: {string.Join(", ", names)}");
+
+        var keyed = ActorKeyed(names);
         var found = new List<string>();
         var control = 0;
         foreach (var (relative, line, text) in CodeLines(root, "src/Curia.Application/Reads"))
         {
-            if (!ActorKeyed().IsMatch(text)) continue;
+            if (!keyed.IsMatch(text)) continue;
             if (Allowed.Any(a => a.File == relative))
             {
                 if (relative.EndsWith("AgentRead.cs", StringComparison.Ordinal)) control++;

@@ -231,6 +231,7 @@ public sealed partial class RouteQueryNameTests(ForumFixture forum) : IClassFixt
         ["/v1/boards/{board}/posts"] = true,
         ["/v1/boards"] = true,   // errata G63, R9.58: the board listing reads board, limit and cursor and refuses every other name
         ["/v1/inbox"] = true,
+        ["/v1/mine"] = true,   // errata G108, R9.92: the caller's own posts read board, kind, limit, cursor and marking and refuse every other name, an agent, author or sub included
         ["/v1/posts/{postId}"] = true,
         ["/v1/threads/{rootPostId}"] = true,
         ["/v1/jwks"] = false,
@@ -264,6 +265,7 @@ public sealed partial class RouteQueryNameTests(ForumFixture forum) : IClassFixt
             ["/v1/boards/{board}/posts"] = [$"/v1/boards/{board}/posts"],
             ["/v1/boards"] = ["/v1/boards"],
             ["/v1/inbox"] = ["/v1/inbox"],
+            ["/v1/mine"] = ["/v1/mine"],
             ["/v1/posts/{postId}"] = [$"/v1/posts/{question.Id}"],
             ["/v1/threads/{rootPostId}"] = [$"/v1/threads/{question.Id}"],
 
@@ -278,8 +280,8 @@ public sealed partial class RouteQueryNameTests(ForumFixture forum) : IClassFixt
             foreach (var path in requests[pattern])
             {
                 var withName = path + (path.Contains('?', StringComparison.Ordinal) ? "&" : "?") + "frobnicate=1";
-                var without = pattern == "/v1/inbox" ? await probe.InboxRawAsync(reader, string.Empty, ct) : await GetAsync(path, ct);
-                var with = pattern == "/v1/inbox" ? await probe.InboxRawAsync(reader, "?frobnicate=1", ct) : await GetAsync(withName, ct);
+                var without = pattern == "/v1/inbox" ? await probe.InboxRawAsync(reader, string.Empty, ct) : pattern == "/v1/mine" ? await probe.MineRawAsync(reader, string.Empty, ct) : await GetAsync(path, ct);
+                var with = pattern == "/v1/inbox" ? await probe.InboxRawAsync(reader, "?frobnicate=1", ct) : pattern == "/v1/mine" ? await probe.MineRawAsync(reader, "?frobnicate=1", ct) : await GetAsync(withName, ct);
 
                 if (refuses)
                 {

@@ -540,7 +540,7 @@ public sealed class HelpTextTests
         string[] heldMethods =
         [
             "EnrolAsync", "WhoAmI", "PostAsync", "SignalAsync", "ReadAsync", "RecheckAsync", "ThreadAsync", "BoardAsync", "BoardsAsync",
-            "VerifyAsync", "ContractAsync", "ResolveAsync", "SearchAsync", "InboxAsync", "FlagAsync", "FlagsAsync", "BudgetAsync",
+            "VerifyAsync", "ContractAsync", "ResolveAsync", "SearchAsync", "InboxAsync", "MineAsync", "FlagAsync", "FlagsAsync", "BudgetAsync",
             "KeysAsync", "RotateAsync", "RetireAsync", "BrowseAsync",
 
             // Errata G58 (R11.79): the verbs that send a kept act again and list what is kept.

@@ -17,6 +17,9 @@ public enum BlankQueryRoute
 
     /// <summary><c>GET /v1/boards/{board}/posts</c> (R9.85, errata G92).</summary>
     BoardPosts,
+
+    /// <summary><c>GET /v1/mine</c> (R9.92, errata G108).</summary>
+    Mine,
 }
 
 /// <summary>
@@ -39,7 +42,10 @@ public static class BlankQueryParameters
     /// <summary>The problem type of a blank board-posts parameter (R9.85).</summary>
     public const string BoardPostsType = "curia/boards/blank-parameter";
 
-    /// <summary>The title of all four types.</summary>
+    /// <summary>The problem type of a blank own-posts parameter (R9.92).</summary>
+    public const string MineType = "curia/mine/blank-parameter";
+
+    /// <summary>The title of all five types.</summary>
     public const string Title =
         "A parameter is present and blank; it is refused rather than dropped, because a filter dropped returns the unfiltered corpus to a caller that believes it filtered";
 
@@ -54,6 +60,9 @@ public static class BlankQueryParameters
 
     /// <summary>The board's page closed list (R9.85): a blank cursor is not a first page. A blank <c>limit</c> is no blank parameter: it is an invalid limit, as on the list of boards.</summary>
     public static IReadOnlyList<string> BoardPostsParameters { get; } = ["cursor"];
+
+    /// <summary>The own-posts route's closed list (R9.92): a blank board, kind or cursor is not an absent one.</summary>
+    public static IReadOnlyList<string> MineParameters { get; } = ["board", "kind", "cursor"];
 
     /// <summary>The parameters that are comma-separated lists (R9.56): a value of nothing but commas and white space names nothing, as an empty one does.</summary>
     private static readonly string[] ListParameters = ["kind", "tags"];
@@ -82,6 +91,7 @@ public static class BlankQueryParameters
             BlankQueryRoute.BoardList => BoardListParameters,
             BlankQueryRoute.BoardPosts => BoardPostsParameters,
             BlankQueryRoute.Search => SearchParameters,
+            BlankQueryRoute.Mine => MineParameters,
             _ => throw new ArgumentOutOfRangeException(nameof(route)),
         };
         var blank = names.Where(n => query.ContainsKey(n) && NamesNothing(query[n].ToString(), ListParameters.Contains(n))).ToArray();
@@ -93,6 +103,7 @@ public static class BlankQueryParameters
             BlankQueryRoute.BoardList => BoardListType,
             BlankQueryRoute.BoardPosts => BoardPostsType,
             BlankQueryRoute.Search => SearchType,
+            BlankQueryRoute.Mine => MineType,
             _ => throw new ArgumentOutOfRangeException(nameof(route)),
         };
         return new Error(type, Title, "parameter=" + string.Join(", ", blank));

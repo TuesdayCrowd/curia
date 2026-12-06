@@ -65,6 +65,7 @@ public sealed class BudgetReadoutFenceTests
         ("Curia.Api.ForumEndpoints.AuthorizeFlagListAsync", "authorizes the flag/list read of an agent's own records; a read spends no budget (Task 3 shares its preamble with the budget readout, which counts through BudgetReadout and so is not a row)"),
         ("Curia.Api.ForumEndpoints.AuthorizeKeyActAsync", "authorizes key/rotate and key/retire; the rotation budget is a fourth counted budget outside this entry (G49 decision 11b) and is not counted through the policy's three"),
         ("Curia.Api.ForumEndpoints.InboxAsync", "authorizes the inbox read; a read spends no budget"),
+        ("Curia.Api.ForumEndpoints.MineAsync", "authorizes the read of the caller's own posts (errata G108); a read spends no budget"),
     ];
 
     /// <summary>

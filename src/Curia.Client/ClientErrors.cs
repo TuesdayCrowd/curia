@@ -234,6 +234,12 @@ public static class ClientErrors
         "A search criterion is present and empty or white space (or, for a list, only commas) and so names nothing; nothing was sent. Omit it to search without it",
         criterion);
 
+    /// <summary>The page of the caller's own posts asked for a page size outside 1 to <see cref="MinePage.MaximumLimit"/> (R9.92): the client refuses it before a request.</summary>
+    public static Error MineLimit(int limit) => new(
+        "curia/client/mine-limit-out-of-range",
+        $"The page size of your own posts is a whole number from 1 to {MinePage.MaximumLimit.ToString(System.Globalization.CultureInfo.InvariantCulture)}; nothing was sent",
+        limit.ToString(System.Globalization.CultureInfo.InvariantCulture));
+
     /// <summary>A board's page asked for a page size outside 1 to <see cref="BoardPostsPage.MaximumLimit"/> (R9.85, R11.123): the client refuses it before a request.</summary>
     public static Error BoardPostsLimit(int limit) => new(
         "curia/client/board-posts-limit-out-of-range",

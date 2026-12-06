@@ -118,17 +118,17 @@ public sealed partial class AgentResolverFenceTests
     }
 
     /// <summary>
-    /// CWK52 (the third reading). The 13 sites of <c>Program.cs</c> that resolve the agent serve the 19 verbs of R11.82 (a): 13 calls into <c>AgentResolver</c>, the 11 single-verb sites naming their verb
+    /// CWK52 (the third reading). The 14 sites of <c>Program.cs</c> that resolve the agent serve the 20 verbs of R11.82 (a): 14 calls into <c>AgentResolver</c>, the 12 single-verb sites naming their verb
     /// as a literal, the two shared sites (<c>PostAsync</c> and <c>SignalAsync</c>) taking it as a variable and dispatched by 5 and 3 verbs; the verbs so counted equal the errata's list. A name floor;
     /// green on the seam, red under FCWK42.
     /// </summary>
     [Fact]
-    public void R11_82_CWK52_TheThirteenSitesServeTheNineteenVerbsOfTheRequirement()
+    public void R11_82_CWK52_TheFourteenSitesServeTheTwentyVerbsOfTheRequirement()
     {
         var program = string.Join('\n', Lines("src/Curia.Client.Cli/Program.cs"));
         var sites = SiteCall().Matches(program);
         var problems = new List<string>();
-        if (sites.Count != 13) problems.Add($"{sites.Count} resolver call sites in Program.cs, expected 13");
+        if (sites.Count != 14) problems.Add($"{sites.Count} resolver call sites in Program.cs, expected 14");
 
         var literals = sites.Select(m => m.Groups[1].Value).Where(v => v.StartsWith('"')).Select(v => v.Trim('"')).ToList();
         var shared = sites.Select(m => m.Groups[1].Value).Where(v => v == "verb").Count();
@@ -140,11 +140,11 @@ public sealed partial class AgentResolverFenceTests
         if (signalled.Count != 3) problems.Add($"{signalled.Count} verbs dispatched to SignalAsync, expected 3");
 
         var verbs = literals.Concat(posted).Concat(signalled).Order(StringComparer.Ordinal).ToArray();
-        if (verbs.Length != 19) problems.Add($"the sites serve {verbs.Length} verbs, expected 19");
+        if (verbs.Length != 20) problems.Add($"the sites serve {verbs.Length} verbs, expected 20");
         var required = PublishedAgentWords.IdentityVerbs.Order(StringComparer.Ordinal).ToArray();
         foreach (var verb in verbs.Except(required, StringComparer.Ordinal)) problems.Add($"\"{verb}\" is served by a site and is not in R11.82 (a)");
         foreach (var verb in required.Except(verbs, StringComparer.Ordinal)) problems.Add($"\"{verb}\" is in R11.82 (a) and no site serves it");
-        Red.None(problems, "13 sites serving the 19 verbs of R11.82 (a)");
+        Red.None(problems, "14 sites serving the 20 verbs of R11.82 (a)");
     }
 
     /// <summary>

@@ -45,7 +45,7 @@ public sealed partial class AgentResolutionTests
         }
 
         Assert.Equal(8, counts["WRITING"]);
-        Assert.Equal(7, counts["YOURS"]);
+        Assert.Equal(8, counts["YOURS"]);
         Assert.Equal(3, counts["YOUR KEYS"]);
         Assert.Equal(1, counts["IDENTITY"]);
         return [.. verbs];
@@ -80,21 +80,21 @@ public sealed partial class AgentResolutionTests
     // ----- CWK52 -----
 
     /// <summary>
-    /// CWK52. The verb set, read two ways that do not derive from each other: the verbs of the top-level help's sections (19, asserted after the list) and the names R11.82 (a) lists in the
-    /// errata (19); the sets are equal. The third reading, the code's sites, is the Architecture fence's (<c>AgentResolverFenceTests</c>). A control on the seam; red under FCWK42.
+    /// CWK52. The verb set, read two ways that do not derive from each other: the verbs of the top-level help's sections (20, asserted after the list) and the names R11.82 (a) lists in the
+    /// errata (20); the sets are equal. The third reading, the code's sites, is the Architecture fence's (<c>AgentResolverFenceTests</c>). A control on the seam; red under FCWK42.
     /// </summary>
     [Fact]
     public void R11_82_CWK52_TheVerbsOfTheHelpAreTheVerbsOfTheRequirement()
     {
         var help = VerbsOfTheHelp();
         var errata = PublishedAgentWords.IdentityVerbs;
-        Assert.Equal(19, help.Length);
-        Assert.Equal(19, errata.Length);
+        Assert.Equal(20, help.Length);
+        Assert.Equal(20, errata.Length);
 
         var problems = new List<string>();
         foreach (var verb in help.Except(errata, StringComparer.Ordinal)) problems.Add($"\"{verb}\" is in the help's sections and not in R11.82 (a)");
         foreach (var verb in errata.Except(help, StringComparer.Ordinal)) problems.Add($"\"{verb}\" is in R11.82 (a) and not in the help's sections");
-        Red.None(problems, "the help's 19 identity verbs equal R11.82 (a)'s 19");
+        Red.None(problems, "the help's 20 identity verbs equal R11.82 (a)'s 20");
     }
 
     // ----- CWK1 -----
@@ -108,13 +108,13 @@ public sealed partial class AgentResolutionTests
     public async Task R11_82_CWK1_EveryIdentityVerbRefusesWithTwoProfilesAndNoFlag()
     {
         var verbs = VerbsOfTheHelp();
-        Assert.Equal(19, verbs.Length);
+        Assert.Equal(20, verbs.Length);
         using var host = new AgentHost(TwoProfiles);
         var (digest, _) = host.PlantAct("B-two");
         host.PlantAct("a-one");
 
         var calls = IdentityVerbs.Calls(digest);
-        Assert.Equal(19, calls.Count);
+        Assert.Equal(20, calls.Count);
         Assert.True(verbs.OrderBy(v => v, StringComparer.Ordinal).SequenceEqual(calls.Select(c => c.Verb).OrderBy(v => v, StringComparer.Ordinal)), "the kit's verbs are the help's verbs");
 
         var problems = new List<string>();

@@ -238,6 +238,19 @@ public sealed class AcceptedAnswerIndex
     public bool IsAccepted(PostView post) => ThreadOf(post) is { } thread && NamesPost(thread, post);
 
     /// <summary>
+    /// Errata G108 (R9.92): the instant of the acceptance that stands for <paramref name="post"/>'s thread, as the receipt wrote it, when <paramref name="post"/> is the answer (or the revision of one) that acceptance names; null otherwise.
+    /// It is <see cref="IsAccepted"/>'s rule and the instant <see cref="AcceptanceOf"/> reads for the question, so the two cannot name different acceptances.
+    /// </summary>
+    public string? AcceptedAtOf(PostView post)
+    {
+        ArgumentNullException.ThrowIfNull(post);
+
+        return ThreadOf(post) is { } thread && NamesPost(thread, post) && _acceptedByThread.TryGetValue(thread, out var standing)
+            ? AcceptanceFact.InstantText(standing.AcceptedAt)
+            : null;
+    }
+
+    /// <summary>
     /// R9.46: <see cref="IsAccepted"/>, and only where <paramref name="threadRoot"/> is the post's own thread, so a revision a thread route lists
     /// beneath another question (by its author-written <c>parent</c>) does not read accepted there.
     /// </summary>

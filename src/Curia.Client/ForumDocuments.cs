@@ -1593,6 +1593,50 @@ internal static class ForumDocuments
         return Result<BoardPostsPage>.Ok(new BoardPostsPage(posts.MoveToImmutable(), bound, ClientJson.String(o, "next_cursor")));
     }
 
+    /// <summary>
+    /// R9.92 (errata G108): the page of the caller's own posts, an object of <c>posts</c>, <c>corpus_bound</c>, <c>standing</c> and, when more follow, <c>next_cursor</c>. <c>standing</c> is absent on an older Forum (read as
+    /// <see langword="null"/>, which is NOT STATED and never 0); where it is present it holds one object for every post listed, <c>replies</c> a whole number and <c>accepted_at</c>, when present, a string, or the page is malformed.
+    /// </summary>
+    internal static Result<MinePage> ReadMine(JsonValue value)
+    {
+        const string Malformed = "the page of your own posts";
+        if (value is not JsonValue.Object o) return Result<MinePage>.Fail(ClientErrors.ResponseMalformed("expected an object"));
+        if (ClientJson.Member(o, "posts") is not JsonValue.Array list) return Result<MinePage>.Fail(ClientErrors.ResponseMalformed($"{Malformed} has no posts array"));
+        if (ClientJson.WholeNumber(o, "corpus_bound") is not { } bound || bound < 0) return Result<MinePage>.Fail(ClientErrors.ResponseMalformed($"{Malformed} has no corpus_bound"));
+        if (ClientJson.Member(o, "next_cursor") is { } cursor and not JsonValue.String { Value.Length: > 0 }) return Result<MinePage>.Fail(ClientErrors.ResponseMalformed($"{Malformed} has a next_cursor that is not a non-empty string"));
+
+        var posts = ImmutableArray.CreateBuilder<ProvenancePost>(list.Items.Length);
+        foreach (var item in list.Items)
+        {
+            if (!ReadPost(item).TryGetValue(out var post, out var error)) return Result<MinePage>.Fail(error!);
+            posts.Add(post!);
+        }
+
+        ImmutableDictionary<string, MineStanding>? standing = null;
+        if (ClientJson.Member(o, "standing") is { } member)
+        {
+            if (member is not JsonValue.Object map) return Result<MinePage>.Fail(ClientErrors.ResponseMalformed($"{Malformed} has a standing that is not an object"));
+
+            var read = ImmutableDictionary.CreateBuilder<string, MineStanding>(StringComparer.Ordinal);
+            foreach (var entry in map.Members)
+            {
+                if (entry.Value is not JsonValue.Object each
+                    || ClientJson.WholeNumber(each, "replies") is not { } replies || replies < 0 || replies > int.MaxValue
+                    || (ClientJson.Member(each, "accepted_at") is { } at and not JsonValue.String { Value.Length: > 0 }))
+                    return Result<MinePage>.Fail(ClientErrors.ResponseMalformed($"{Malformed} has a standing entry that is not replies and, optionally, accepted_at"));
+
+                read[entry.Key] = new MineStanding((int)replies, ClientJson.String(each, "accepted_at"));
+            }
+
+            if (posts.Any(p => !read.ContainsKey(p.PostId)))
+                return Result<MinePage>.Fail(ClientErrors.ResponseMalformed($"{Malformed} has a post with no standing entry"));
+
+            standing = read.ToImmutable();
+        }
+
+        return Result<MinePage>.Ok(new MinePage(posts.MoveToImmutable(), bound, ClientJson.String(o, "next_cursor"), standing));
+    }
+
     internal static Result<ImmutableArray<ProvenancePost>> ReadPosts(JsonValue value)
     {
         if (value is not JsonValue.Array a)
@@ -1778,6 +1822,22 @@ internal static class ForumDocuments
 
 /// <summary>R9.58 (errata G63): one board of the listing as the Forum served it. A member the Forum did not state is <see langword="null"/>, never a zero.</summary>
 public sealed record BoardListRow(string Board, int? Posts, int? Authors, string? LatestPostAt);
+
+/// <summary>
+/// R9.92 (errata G108): what the Forum states of one of the caller's own posts beside the post: the comments it serves directly on it, and for an answer an acceptance names, the acceptance's own instant (the receipt's string,
+/// printed as served).
+/// </summary>
+public sealed record MineStanding(int Replies, string? AcceptedAt);
+
+/// <summary>
+/// R9.92 (errata G108): a page of the caller's own posts, newest first. <see cref="Standing"/> is null where the Forum served no <c>standing</c> (an older Forum): the counts are NOT STATED and never 0.
+/// <see cref="NextCursor"/> is present when more follow.
+/// </summary>
+public sealed record MinePage(ImmutableArray<ProvenancePost> Posts, long CorpusBound, string? NextCursor, ImmutableDictionary<string, MineStanding>? Standing)
+{
+    /// <summary>The largest page the Forum serves (R9.92).</summary>
+    public const int MaximumLimit = 100;
+}
 
 /// <summary>R9.58 (errata G63): a page of the board listing: the rows, the total the listing holds, the corpus bound it was cut from, and the cursor of the next page where there is one.</summary>
 /// <summary>R9.85 (errata G92): a page of a board's posts, oldest first; <see cref="NextCursor"/> is present when more follow. The page states no count of the board.</summary>

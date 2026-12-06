@@ -67,6 +67,16 @@ public sealed class AgentRead
     /// <summary>True when the ledger did not cover the log and this read was made by the fold (<see cref="AgentReadOptions.Fold"/>): slow, counted by the Forum's notice, and exact.</summary>
     public bool ServedByFold => _options.Posture && _counted is null;
 
+    /// <summary>
+    /// The one place a window of the caller's own posts is named (errata G108, R9.92, BW4): the posts <paramref name="agent"/> wrote, newest first, below <paramref name="before"/> and at most <paramref name="bound"/>, at most
+    /// <paramref name="limit"/> of them, of the kinds and board named. The page that serves them (<see cref="MineRead"/>) takes the clause from here; no other consumer of a read set names a clause keyed by an actor.
+    /// </summary>
+    internal static ReadClause OwnPostsWindow(AgentId agent, long before, long bound, int limit, IEnumerable<string> kinds, string? board)
+    {
+        ArgumentNullException.ThrowIfNull(agent);
+        return ReadClause.OwnPosts(agent.Value, before, bound, limit, kinds, board);
+    }
+
     /// <summary>The agent this read was made for.</summary>
     public AgentId Agent { get; }
 

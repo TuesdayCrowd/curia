@@ -1363,6 +1363,9 @@ internal sealed class StubLog : IDisposable
     /// <summary>Errata G62 (R9.55): the raw JSON the stub serves for <c>GET /v1/inbox</c>, or null for the unrouted answer it gave before.</summary>
     internal string? InboxJson { get; set; }
 
+    /// <summary>Errata G108: what <c>GET /v1/mine</c> answers; null is the stub's 404 (a Forum with no such route).</summary>
+    internal string? MineJson { get; set; }
+
     /// <summary>Errata G54 (R9.53): the raw JSON value of the <c>vector_checked_at</c> member the stub's search page carries (an instant string, <c>null</c>, <c>3</c> ...); null serves the page without the member, as an older Forum does.</summary>
     internal string? SearchVectorCheckedAtJson { get; set; }
 
@@ -2259,6 +2262,7 @@ internal sealed class StubLog : IDisposable
             if (path == "/v1/search") return (HttpStatusCode.OK, log.SearchJson());
 
             if (path == "/v1/inbox" && log.InboxJson is { } inbox) return (HttpStatusCode.OK, inbox);
+            if (path == "/v1/mine" && log.MineJson is { } mine) return (HttpStatusCode.OK, mine);
 
             return (HttpStatusCode.NotFound,
                 $$"""{"type":"curia/stub/unrouted","title":"The stub serves no {{path}}"}""");

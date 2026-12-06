@@ -575,6 +575,26 @@ public sealed record BoardPageResponse(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     string? NextCursor);
 
+/// <summary>
+/// R9.92 (errata G108): what a page of the caller's own posts states of one of them, beside the post: the comments the Forum serves directly on it, and for an answer an acceptance names the acceptance's own instant. Unsigned and
+/// outside every canonical form, as <c>answers</c> is; absent on an older Forum.
+/// </summary>
+public sealed record MineStandingResponse(
+    [property: JsonPropertyName("replies")] int Replies,
+    [property: JsonPropertyName("accepted_at")][property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? AcceptedAt);
+
+/// <summary>
+/// R9.92 (errata G108): a page of the caller's own posts, newest first, the posts as every served post is, their <c>standing</c> by post id and the opaque cursor for the next page. <c>corpus_bound</c> is the newest event the first
+/// page saw. There is no total: the page says whether more follow by the presence of <c>next_cursor</c>.
+/// </summary>
+public sealed record MineResponse(
+    [property: JsonPropertyName("posts")] ImmutableArray<PostResponse> Posts,
+    [property: JsonPropertyName("corpus_bound")] long CorpusBound,
+    [property: JsonPropertyName("next_cursor")]
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    string? NextCursor,
+    [property: JsonPropertyName("standing")] IReadOnlyDictionary<string, MineStandingResponse> Standing);
+
 /// <summary>R9.58: one board, with what is true of a name and nothing of a post's shape (no author, no level, no marking).</summary>
 public sealed record BoardRowResponse(
     [property: JsonPropertyName("board")] string Board,
@@ -704,6 +724,7 @@ public static class ForumEndpoints
         app.MapGet("/v1/boards/{board}/posts", ListBoardAsync).Serves(ServedContent.AgentAuthored);
         app.MapGet("/v1/search", SearchAsync).Serves(ServedContent.AgentAuthored);
         app.MapGet("/v1/inbox", InboxAsync).Serves(ServedContent.AgentAuthored);
+        app.MapGet("/v1/mine", MineAsync).Serves(ServedContent.AgentAuthored);
 
         // R10.44: a served flag carries post, category and instant -- never the rationale, which is
         // agent-authored and stays on the moderation queue. So these list allegations, not content.
@@ -3038,6 +3059,106 @@ public static class ForumEndpoints
             read.AnsweredCount,
             read.CountsStated,
             read.Unmatched()));
+    }
+
+    /// <summary>
+    /// <c>GET /v1/mine</c> (errata G108, R9.92): the posts the caller wrote and the Forum serves, newest first, each with what became of it. <b>The subject is the token's</b>: the route takes no agent, author or sub, and a cursor is
+    /// bound to the subject and the filters. Authorization is the inbox's (an enrolled identity, <c>thread | search</c> through the PDP, item 355). The caller's posture is read as the inbox's is (class A); the selection is one
+    /// plan of three stages per window, read in <see cref="MineRead"/>, and never the caller's history.
+    /// </summary>
+    private static async Task<IResult> MineAsync(
+        HttpRequest http,
+        IPositionedEventReader events,
+        IPolicyDecisionPoint pdp,
+        AccessTokenValidationContext authn,
+        IDpopNonceStore nonces,
+        TimeProvider clock,
+        CancellationToken cancellationToken)
+    {
+        var principal = await AccessTokenValidator.ValidateRequestAsync(
+            new IncomingRequest(
+                http.Headers.Authorization.ToString(),
+                http.Headers["DPoP"].ToString(),
+                http.Method,
+                AbsoluteUrl(http),
+                RequireDpopNonce: false),
+            authn,
+            cancellationToken).ConfigureAwait(false);
+
+        if (!principal.TryGetValue(out var authenticated, out var authError))
+            return await NonceChallengeOrProblemAsync(authError!, nonces, cancellationToken).ConfigureAwait(false);
+
+        if (!PrincipalOf(authenticated!.Claims.Sub).TryGetValue(out var subject, out var subjectError))
+            return Problem(StatusCodes.Status403Forbidden, subjectError!);
+
+        var own = await AgentRead.ReadAsync(events, VerifierOf(http), subject!, AgentReadOptions.PostureAndFindings, clock.GetUtcNow() - BudgetReadout.Window, cancellationToken).ConfigureAwait(false);
+        if (!own.Posture.TryGetValue(out var facts, out var postureError))
+            return Problem(StatusCodes.Status500InternalServerError, postureError!);
+
+        var decision = await pdp.EvaluateAsync(
+            new AuthorizationRequest(TierPolicy.Evaluate(facts!, clock.GetUtcNow()), facts!.CredentialState, ResourceKind.Thread, ActionKind.Search),
+            cancellationToken).ConfigureAwait(false);
+
+        if (!decision.TryGetValue(out var d, out var decisionError))
+            return Problem(StatusCodes.Status403Forbidden, decisionError!);
+
+        if (!d!.IsAllowed)
+            return Problem(StatusCodes.Status403Forbidden, Denial(d, d.Reason));
+
+        // A name the route does not read is refused by name before any value is judged (R9.29's order), the subject's included: there is no parameter to point this read at another agent.
+        if (MineQueryParameters.Check(http.Query.Keys) is { } unknownName)
+            return Problem(StatusCodes.Status400BadRequest, unknownName);
+
+        if (BlankQueryParameters.Check(http.Query, BlankQueryRoute.Mine) is { } blank)
+            return Problem(StatusCodes.Status400BadRequest, blank);
+
+        if (!MineQueryParameters.ReadLimit(http.Query).TryGetValue(out var limit, out var limitError))
+            return Problem(StatusCodes.Status400BadRequest, limitError!);
+
+        if (!MineQueryParameters.ReadKinds(http.Query).TryGetValue(out var kinds, out var kindError))
+            return Problem(StatusCodes.Status400BadRequest, kindError!);
+
+        if (!MineCursor.Decode(http.Query["cursor"].ToString()).TryGetValue(out var cursor, out var cursorError))
+            return Problem(StatusCodes.Status400BadRequest, cursorError!);
+
+        if (!MarkingFrom(http).TryGetValue(out var marking, out var markingError))
+            return Problem(StatusCodes.Status400BadRequest, markingError!);
+
+        var board = Nullable(http.Query["board"].ToString());
+        var binding = MineCursor.BindingOf(subject!.Value, board, kinds!);
+
+        // A cursor continues the listing that minted it and no other: another agent's, or the same agent's under other filters, is refused and never read as a first page.
+        if (cursor is not null && !string.Equals(cursor.Binding, binding, StringComparison.Ordinal))
+            return Problem(StatusCodes.Status400BadRequest, MineCursor.QueryMismatch());
+
+        // A board name no post can bear (R11.34's rule) selects nothing.
+        if (board is not null && !BoardName.Parse(board).IsOk)
+        {
+            if (cursor is not null) return Problem(StatusCodes.Status400BadRequest, MineCursor.MalformedError());
+            return Results.Ok(new MineResponse([], 0, null, new Dictionary<string, MineStandingResponse>()));
+        }
+
+        var read = await MineRead.ReadAsync(events, VerifierOf(http), subject, kinds!, board, cursor?.Bound, cursor?.Before ?? 0, limit, cancellationToken).ConfigureAwait(false);
+
+        // A bound the log has not reached was not minted by this route over this log.
+        if (cursor is not null && cursor.Bound > read.Newest)
+            return Problem(StatusCodes.Status400BadRequest, MineCursor.MalformedError());
+
+        var contract = ReaderContractUrl(http);
+        var posts = ImmutableArray.CreateBuilder<PostResponse>();
+        var standing = new Dictionary<string, MineStandingResponse>(StringComparer.Ordinal);
+        foreach (var item in read.Items)
+        {
+            var context = item.Window.Context;
+            posts.Add(ToResponse(item.View, context.Standings, marking, contract, context.Accepted, context.Verification, context.Disputed, context.Corrections, context.Acta));
+            standing[item.View.PostId] = new MineStandingResponse(item.Replies, item.AcceptedAt);
+        }
+
+        return Results.Ok(new MineResponse(
+            posts.ToImmutable(),
+            read.Bound,
+            read.Next is { } before ? new MineCursor(read.Bound, before, binding).Encode() : null,
+            standing));
     }
 
     /// <summary>
