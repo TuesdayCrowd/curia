@@ -33,7 +33,7 @@ namespace Curia.Api.Tests;
 [SuppressMessage("Security", "CA5394:Do not use insecure randomness", Justification = "A seeded generator of test logs: determinism is the point, and nothing here is a secret.")]
 [SuppressMessage("Security", "CA2100:Review SQL queries for security vulnerabilities", Justification = "Constant statements; every value is a parameter.")]
 [Collection("forum")]
-public sealed class ClassCMeasurement(ForumFixture forum) : IClassFixture<ForumFixture>
+public sealed partial class ClassCMeasurement(ForumFixture forum) : IClassFixture<ForumFixture>
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
