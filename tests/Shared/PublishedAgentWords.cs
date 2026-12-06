@@ -42,7 +42,7 @@ internal static partial class PublishedAgentWords
         return WordParagraphs.Length;
     }
 
-    /// <summary>R11.82 (a): the verbs whose agent comes from <c>--agent</c> or the one profile, in the order the requirement lists them. Asserted to be 19.</summary>
+    /// <summary>R11.82 (a): the verbs whose agent comes from <c>--agent</c> or the one profile, in the order the requirement lists them. Asserted to be 20.</summary>
     internal static string[] IdentityVerbs
     {
         get
@@ -50,7 +50,7 @@ internal static partial class PublishedAgentWords
             var text = Requirement("R11.82");
             var m = One(VerbList().Matches(text), "the verbs of R11.82 (a)");
             var verbs = Backticked(m.Groups[1].Value);
-            if (verbs.Length != 19) throw new InvalidOperationException($"{Errata}: R11.82 (a) lists {verbs.Length} verbs, expected 19");
+            if (verbs.Length != 20) throw new InvalidOperationException($"{Errata}: R11.82 (a) lists {verbs.Length} verbs, expected 20");
             return verbs;
         }
     }

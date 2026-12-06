@@ -522,6 +522,65 @@ internal sealed partial class ForumTools
         return new CallToolResult { Content = content };
     }
 
+    /// <summary>
+    /// R11.136's <c>curia_mine</c> (errata G108, R9.92, R10.110): the posts this adapter's agent wrote and the Forum serves, newest first, each with what became of it. A read defined by what the caller has already done
+    /// (R11.30 (rev. 3)), so it takes the session's token; it signs and writes nothing and takes no agent. The first block is this adapter's own, outside every post's frame: the statement of what the page lists
+    /// (<see cref="MineWording.Statement"/>), the log position, the cursor or that there is none. Each post is a block of its own, the titled form of R10.71 with its standing line, followed by the standing warning after the row's
+    /// closing span; a row whose signature does not verify is listed without a title and saying why.
+    /// </summary>
+    internal async Task<CallToolResult> MineAsync(
+        string? board = null, string[]? kind = null, int? limit = null, string? cursor = null, CancellationToken cancellationToken = default)
+    {
+        if (ArgumentGuards.PresentValue(board, nameof(board)) is { } blankBoard) return blankBoard;
+        if (ArgumentGuards.StorableIdentifier(board, nameof(board)) is { } unstorableBoard) return unstorableBoard;
+        if (ArgumentGuards.PresentValue(cursor, nameof(cursor)) is { } blankCursor) return blankCursor;
+        if (ArgumentGuards.StorableIdentifier(cursor, nameof(cursor)) is { } unstorableCursor) return unstorableCursor;
+        if (ArgumentGuards.Items(kind, nameof(kind), blankToo: true) is { } blankKind) return blankKind;
+        if (ArgumentGuards.StorableItems(kind, nameof(kind)) is { } unstorableKind) return unstorableKind;
+        if (ArgumentGuards.Range(limit, nameof(limit), 1, MinePage.MaximumLimit) is { } outOfRange) return outOfRange;
+        var writer = Writer();
+
+        var read = await writer.Session.MineAsync(new MineRequest { Board = board, Kinds = [.. kind ?? []], Cursor = cursor, Limit = limit }, _marking, cancellationToken).ConfigureAwait(false);
+        if (!read.TryGetValue(out var page, out var refusal))
+            throw WriteRefused(refusal!, ResourceKind.Thread, ActionKind.Search);
+
+        var first = new FrameBuilder();
+        first.Line($"lists     {new OwnText(MineWording.Statement)}");
+        first.Line($"position  {new OwnText(MineWording.PositionLine(page!.CorpusBound))}");
+        if (page.Posts.IsEmpty) first.Line($"empty     {new OwnText(MineWording.Empty)}");
+
+        if (page.NextCursor is { Length: > 0 } next)
+            first.Line($"next      call curia_mine again with the same filters and the cursor {next}");
+        else
+            first.Line("next      no further pages (this is the last page)");
+
+        first.Line("rows      each post below is a block of its own: its title and where it stands, never its text. Read a post with curia_read.");
+
+        var passages = await PassagesAsync(page.Posts, cancellationToken).ConfigureAwait(false);
+        var content = new List<ContentBlock>(passages.Length + 1) { new TextContentBlock { Text = first.ToString() } };
+        var number = 0;
+        foreach (var passage in passages)
+        {
+            number++;
+            var row = new FrameBuilder();
+            TitledIndex.Write(row, number, passage, _marking, null, MineWording.StandingLine(page.Standing is { } map && map.TryGetValue(passage.Post.PostId, out var each) ? each : null));
+
+            // R10.56: the standing warning is each row's own, after the row's closing span or its no-title line and never inside a span.
+            row.Line(Curia.Domain.Serving.Provenance.StandardWarning);
+            content.Add(new EmbeddedResourceBlock
+            {
+                Resource = new TextResourceContents
+                {
+                    Uri = "curia://post/" + Uri.EscapeDataString(passage.Post.PostId),
+                    MimeType = "text/plain",
+                    Text = row.ToString(),
+                },
+            });
+        }
+
+        return new CallToolResult { Content = content };
+    }
+
     /// <summary>The route's maximum page (R9.54): the same number <c>curia inbox</c> is refused above.</summary>
     private const int InboxMaximumLimit = 100;
 

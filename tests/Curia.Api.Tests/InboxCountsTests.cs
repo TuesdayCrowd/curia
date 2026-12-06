@@ -114,6 +114,18 @@ internal sealed class InboxProbe(ForumFixture forum)
     /// <summary>Lets the three-per-day budget of a T0 asker refill.</summary>
     internal void NextDay() => forum.Clock.Advance(TimeSpan.FromHours(25));
 
+    /// <summary><c>GET /v1/mine</c> (errata G108) as <paramref name="member"/>; <paramref name="query"/> is the query string with its <c>?</c>, or empty.</summary>
+    internal async Task<(HttpStatusCode Status, string Body)> MineRawAsync(Member member, string query, CancellationToken ct)
+    {
+        var client = forum.Client;
+        var token = await member.Dpop.GetTokenAsync(client, TokenEndpoint, forum.Now, ct);
+        using var request = new HttpRequestMessage(HttpMethod.Get, new Uri($"http://localhost/v1/mine{query}").PathAndQuery);
+        request.Headers.Authorization = new AuthenticationHeaderValue("DPoP", token);
+        request.Headers.Add("DPoP", member.Dpop.Proof("GET", "http://localhost/v1/mine", forum.Now, token, nonce: null));
+        using var response = await client.SendAsync(request, ct);
+        return (response.StatusCode, await response.Content.ReadAsStringAsync(ct));
+    }
+
     /// <summary><c>GET /v1/inbox</c> as <paramref name="member"/>; <paramref name="query"/> is the query string with its <c>?</c>, or empty.</summary>
     internal async Task<(HttpStatusCode Status, string Body)> InboxRawAsync(Member member, string query, CancellationToken ct)
     {

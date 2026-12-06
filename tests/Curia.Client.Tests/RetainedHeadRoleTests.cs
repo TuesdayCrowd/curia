@@ -80,14 +80,14 @@ public sealed partial class RetainedHeadRoleTests : IDisposable
 
     /// <summary>
     /// CWK34. The words come from the errata: <see cref="PublishedAgentWords"/> finds the two refusal paragraphs, the rule, the two could-not-be-checked paragraphs, the two failed paragraphs and the
-    /// verified line (eight, asserted), each holding its stable phrase (including the key words' "changed or damaged", plan ruling 30), the 19 verbs, the five commands of the rule, the three reasons of
+    /// verified line (eight, asserted), each holding its stable phrase (including the key words' "changed or damaged", plan ruling 30), the 20 verbs, the five commands of the rule, the three reasons of
     /// the failed proof. A control on the seam: the printers' text is held to these words by CWK1, CWK4 and CWK21 to CWK28.
     /// </summary>
     [Fact]
     public void R11_83_CWK34_TheWordsOfTheEntryAreFoundWithTheirContent()
     {
         Assert.Equal(12, PublishedAgentWords.AssertParagraphs());
-        Assert.Equal(19, PublishedAgentWords.IdentityVerbs.Length);
+        Assert.Equal(20, PublishedAgentWords.IdentityVerbs.Length);
         Assert.Equal(5, PublishedAgentWords.RuleCommands.Length);
         Assert.Equal(3, PublishedAgentWords.ProofReasons.Length);
         Assert.Equal(2, PublishedAgentWords.UnreadableProofReasons.Length);

@@ -73,6 +73,7 @@
     <Compile Include="../Shared/PublishedClientWords.cs" Link="Shared/PublishedClientWords.cs" />
     <Compile Include="../Shared/PublishedKeyPagesWords.cs" Link="Shared/PublishedKeyPagesWords.cs" />
     <Compile Include="../Shared/PublishedMisreadWords.cs" Link="Shared/PublishedMisreadWords.cs" />
+    <Compile Include="../Shared/PublishedMineWords.cs" Link="Shared/PublishedMineWords.cs" />
     <Compile Include="../Shared/PublishedLimitWords.cs" Link="Shared/PublishedLimitWords.cs" />
     <Compile Include="../Shared/EnrollProofKit.cs" Link="Shared/EnrollProofKit.cs" />
     <Compile Include="../Shared/EnrollProofVerifier.cs" Link="Shared/EnrollProofVerifier.cs" />

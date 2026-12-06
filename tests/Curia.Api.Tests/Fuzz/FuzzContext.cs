@@ -81,6 +81,9 @@ internal sealed class FuzzContext : IDisposable
 
     internal string InboxCursor { get; private set; } = "cursor";
 
+    /// <summary>R9.92 (errata G108): a cursor of <c>GET /v1/mine</c>, minted for the seed agent at page size 1 over the two questions it asked, so the exemplar presents a cursor of its own subject.</summary>
+    internal string MineCursor { get; private set; } = "cursor";
+
     /// <summary>R9.58: a cursor of the board listing, minted from the two boards the seed makes, at the page size <see cref="BoardsCursorLimit"/> the exemplar presents it with (it binds no query member; the pairing is the bound and the offset being valid).</summary>
     internal string BoardsCursor { get; private set; } = new Curia.Domain.Search.BoardListCursor(1, 1).Encode();
 
@@ -166,6 +169,7 @@ internal sealed class FuzzContext : IDisposable
         context.Second = new FuzzAgent(second);
 
         (context.OwnQuestionId, context.OwnDigest) = await context.AskAsync(context.Agent, OwnBoard, ct);
+        _ = await context.AskAsync(context.Agent, OwnBoard, ct);   // a second post of the agent: a page of one has a next page (R9.92)
 
         using (var stdout = new StringWriter(CultureInfo.InvariantCulture))
         using (var stderr = new StringWriter(CultureInfo.InvariantCulture))
@@ -183,6 +187,9 @@ internal sealed class FuzzContext : IDisposable
 
         using (var inbox = await context.GetJsonAsync(context.Agent, $"/v1/inbox?board={SeedBoard}&tags=jcs&limit=1", ct))
             context.InboxCursor = inbox.RootElement.GetProperty("next_cursor").GetString()!;
+
+        using (var mine = await context.GetJsonAsync(context.Agent, $"/v1/mine?board={OwnBoard}&kind=question,answer&limit=1", ct))
+            context.MineCursor = mine.RootElement.GetProperty("next_cursor").GetString()!;
 
         using (var boards = await context.GetJsonAsync(null, $"/v1/boards?limit={BoardsCursorLimit}", ct))
             context.BoardsCursor = boards.RootElement.GetProperty("next_cursor").GetString()!;

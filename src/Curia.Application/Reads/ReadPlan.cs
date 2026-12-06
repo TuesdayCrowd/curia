@@ -111,6 +111,23 @@ public abstract class ReadClause
     public static ReadClause FindingsBy(string actor) => new PayloadClause(PayloadMember.FindingAuthor, [actor]);
 
     /// <summary>
+    /// One window of the posts <paramref name="actor"/> wrote, newest first (errata G108, R9.92): the post rows with <c>seq</c> below <paramref name="before"/> and at most <paramref name="bound"/>, whose kind is one of
+    /// <paramref name="kinds"/> (wire names) and, where <paramref name="board"/> is not null, which are on that board, at most <paramref name="limit"/> of them (<c>events_post_actor</c>, ordered, the equality recheck made
+    /// outside the <c>LIMIT</c> so that the planner chooses the ordered scan and never the bitmap scan of the author's whole history: Task 0c, 1,016 buffers against 29 at 1,000 posts). The factory takes an actor, so by
+    /// BW4 it is named only inside <c>AgentRead</c>, which builds it for the page of the caller's own posts and for nothing else.
+    /// </summary>
+    public static ReadClause OwnPosts(string actor, long before, long bound, int limit, IEnumerable<string> kinds, string? board) => new PayloadClause(
+        PayloadMember.OwnPosts,
+        [
+            actor,
+            before.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            bound.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            limit.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            string.Join(',', kinds),
+            board ?? string.Empty,
+        ]);
+
+    /// <summary>
     /// The first <paramref name="limit"/> <c>post.accepted</c> rows of <paramref name="board"/> (exactly as written) whose kind is a discussion kind and which no <c>moderation.applied</c> row names, in <c>seq</c> order
     /// (<c>events_post_board</c>, md5 with an equality recheck, early exit, and one probe of <c>events_moderation_subject</c> per candidate): a post no moderation record names, which moderation therefore serves. It takes no list of
     /// the posts a record names (errata G94, amendment 3, SB4): the statement asks the log, so what it reads does not grow with the number of records. Its answer is the slice's <see cref="LogSlice.OutsideOf"/>.
@@ -231,6 +248,9 @@ public abstract class ReadClause
         /// <summary>The findings of an actor: <c>events_post_finding_actor</c> (db/0011).</summary>
         FindingAuthor,
 
+        /// <summary>One window of an actor's posts, newest first: <c>events_post_actor</c> (db/0009), the ordered scan (errata G108).</summary>
+        OwnPosts,
+
         /// <summary>The streams of a board's discussion posts, when every one is moderated: <c>events_post_board</c> and <c>events_moderation_subject</c> (amendment 3, SB5).</summary>
         BoardStreams,
     }
@@ -249,6 +269,7 @@ public abstract class ReadClause
         PayloadMember.ModeratedAuthor => "events_moderation_author",
         PayloadMember.QuestionAuthor => "events_post_question_actor",
         PayloadMember.FindingAuthor => "events_post_finding_actor",
+        PayloadMember.OwnPosts => ActorIndex,
         PayloadMember.BoardStreams => "events_post_board",
         _ => throw new ArgumentOutOfRangeException(nameof(member), member, "Not a payload member"),
     };

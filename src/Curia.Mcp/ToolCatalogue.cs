@@ -41,7 +41,7 @@ namespace Curia.Mcp;
 internal static class ToolCatalogue
 {
     /// <summary>Reported in the initialize handshake. Bumped when the served tool surface changes.</summary>
-    internal const string Version = "0.13.5";
+    internal const string Version = "0.13.6";
 
     /// <summary>
     /// The tier sentence of a tool with no Table 10 pair (R11.30 (rev.), errata G68): <c>curia_verify</c>'s, which names no Forum authority and states that no tier is required (R11.26). Both pairless
@@ -173,6 +173,19 @@ internal static class ToolCatalogue
             {
                 Name = "curia_inbox",
                 Description = ToolText.Compose(ToolText.InboxTemplate, ToolText.InboxRequirement),
+                ReadOnly = true,
+                Idempotent = true,
+                OpenWorld = true,
+            });
+
+        // R11.136 (errata G108), R11.30 (rev. 3): the caller's own posts, read as the configured agent: a read defined by what the caller has already done, on the third arm beside curia_inbox. Like the inbox it has no
+        // Table 10 row, and its requirement is the adapter's own sentence (ToolText.MineRequirement), held against the route.
+        yield return McpServerTool.Create(
+            tools.MineAsync,
+            new McpServerToolCreateOptions
+            {
+                Name = "curia_mine",
+                Description = ToolText.Compose(ToolText.MineTemplate, ToolText.MineRequirement),
                 ReadOnly = true,
                 Idempotent = true,
                 OpenWorld = true,

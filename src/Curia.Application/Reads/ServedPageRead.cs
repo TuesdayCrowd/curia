@@ -173,6 +173,22 @@ public sealed class ServedPageRead
             reader, verifier, _ => [ReadClause.BoardPageDocs(rules, board.Value, bound, after, limit), ReadClause.Keys()], withActa: true, ctx => Rendering.BoardPage(ctx, board.Value, candidates, limit), cancellationToken, candidates, after);
     }
 
+    /// <summary>
+    /// One window of the caller's own posts (errata G108, R9.92): <paramref name="window"/> (built by <c>AgentRead</c> and nowhere else) names the candidates in stage 1; stage 2 reads their streams, corrections, chains, signals and
+    /// answers and, for every candidate that is not a question, the posts that name it as parent (its comments); stage 3 reads what those named, including the stream and author of each such child, so that whether a
+    /// reply is served is decided from rows that were read. It renders the served candidates, newest first; <paramref name="rows"/> receives each candidate's post id and <c>seq</c> in the order stage 1 returned them.
+    /// </summary>
+    public static Task<ServedPageRead> OfOwnWindowAsync(
+        IPositionedEventReader reader, LifecycleVerifier verifier, ReadClause window, ICollection<(string PostId, long Seq)> rows, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(window);
+        ArgumentNullException.ThrowIfNull(rows);
+
+        var candidates = new HashSet<string>(StringComparer.Ordinal);
+        return ReadAsync(
+            reader, verifier, _ => [window, ReadClause.Keys()], withActa: true, ctx => RenderedSet.Of(Rendering.OwnWindow(ctx, candidates)), cancellationToken, candidates, 0, rows);
+    }
+
     /// <summary>The target resolution of an acceptance (the answer, its correction chain, its thread's root and the acceptance that stands): no Acta is read, the response carries no proof, and nothing is rendered.</summary>
     public static Task<ServedPageRead> OfAnswerAsync(IPositionedEventReader reader, LifecycleVerifier verifier, PostId answer, CancellationToken cancellationToken = default)
     {
@@ -188,7 +204,8 @@ public sealed class ServedPageRead
         Func<ServedContext, RenderedSet> render,
         CancellationToken cancellationToken,
         HashSet<string>? candidates = null,
-        long after = 0)
+        long after = 0,
+        ICollection<(string PostId, long Seq)>? ownWindow = null)
     {
         ArgumentNullException.ThrowIfNull(reader);
         ArgumentNullException.ThrowIfNull(verifier);
@@ -201,9 +218,20 @@ public sealed class ServedPageRead
         // the first stage read.
         var questions = new HashSet<string>(StringComparer.Ordinal);
         Func<PostView, bool>? secondSeed = candidates is null ? null : p => candidates.Contains(p.PostId);
-        Func<PostView, bool>? thirdSeed = candidates is null ? null : p => candidates.Contains(p.PostId) || (p.Parent is not null && questions.Contains(p.Parent));
+        // The caller's own window (errata G108): the posts that name a candidate as parent are read whole, of any candidate kind and not of a question alone, because a reply is a comment on the post.
+        Func<PostView, bool>? thirdSeed = candidates is null ? null : ownWindow is not null
+            ? p => candidates.Contains(p.PostId) || (p.Parent is not null && candidates.Contains(p.Parent))
+            : p => candidates.Contains(p.PostId) || (p.Parent is not null && questions.Contains(p.Parent));
         IReadOnlyList<ReadClause> SecondStage(IReadOnlyList<AppendedEvent> rows)
         {
+            if (ownWindow is not null)
+            {
+                foreach (var r in rows.Where(r => r.Event.Type.Value == PostProjector.PostAcceptedType)) ownWindow.Add((r.AggregateId.Value, r.Seq.Value));
+                var window = PostsOf(rows);
+                candidates!.UnionWith(window.Select(p => p.PostId));
+                return [.. Second(rows, streamed, secondSeed), ReadClause.ChildrenOf(window.Where(p => !IsKind(p, PostKind.Question)).Select(p => p.PostId))];
+            }
+
             if (candidates is not null)
             {
                 var afterSeq = rows.Where(r => r.Seq.Value > after).Select(r => r.AggregateId.Value).ToHashSet(StringComparer.Ordinal);
@@ -433,6 +461,18 @@ public static class Rendering
     {
         ArgumentNullException.ThrowIfNull(ctx);
         return PostProjector.Thread(ctx.Posts, root, ctx.Corrections).Where(p => ctx.Servable(p.PostId) && Discussion(p));
+    }
+
+    /// <summary>
+    /// The served posts of the caller's own window (errata G108, R9.92), newest first by the order the log holds them: every candidate the window's statement named that the Forum serves (R10.36) and is a kind readers are served. The
+    /// one function the acta stage and the route both use, so the proofs read are the proofs served.
+    /// </summary>
+    public static IEnumerable<PostView> OwnWindow(ServedContext ctx, IReadOnlySet<string> candidates)
+    {
+        ArgumentNullException.ThrowIfNull(ctx);
+        ArgumentNullException.ThrowIfNull(candidates);
+
+        return ctx.Posts.Where(p => candidates.Contains(p.PostId) && ctx.Servable(p.PostId) && ServedToReaders(p)).Reverse();
     }
 
     /// <summary>

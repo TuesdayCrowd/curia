@@ -78,6 +78,7 @@ internal static class Program
                 "resolve" => await ResolveAsync(args, cts.Token).ConfigureAwait(false),
                 "search" => await SearchAsync(args, cts.Token).ConfigureAwait(false),
                 "inbox" => await InboxAsync(args, cts.Token).ConfigureAwait(false),
+                "mine" => await MineAsync(args, cts.Token).ConfigureAwait(false),
                 "flag" => await FlagAsync(args, cts.Token).ConfigureAwait(false),
                 "flags" => await FlagsAsync(args, cts.Token).ConfigureAwait(false),
                 "budget" => await BudgetAsync(args, cts.Token).ConfigureAwait(false),
@@ -932,6 +933,80 @@ internal static class Program
         }
     }
 
+    /// <summary>
+    /// <c>curia mine</c> (errata G108, R9.92, R10.110, R11.136): the posts this identity wrote that the Forum serves, newest first, each with what became of it. A read defined by what the caller has already done, so it
+    /// authenticates; it takes no agent but its own and sends none. The page is the titled index of R10.71 (a title only where the signature verified), a standing line under each row, the position the page was decided from,
+    /// the statement of what it lists once, and the line that says where the next page is. The exit is the worst outcome of the posts shown, as <c>curia board --titles</c>'s is.
+    /// </summary>
+    private static async Task<int> MineAsync(Args args, CancellationToken ct)
+    {
+        var store = ProfileStore.Default();
+        if (AgentResolver.Refuse(args, store, "mine", out var slug) is { } agentRefusal) return agentRefusal;
+
+        if (args.Unknown(["agent", "board", "kind", "limit", "cursor", "marking", "forum"]) is { } bad)
+            return Output.Fail($"error: unknown flag {"--" + bad}", ExitCode.Usage);
+
+        if (args.Positional.Length > 0)
+            return Output.Fail("error: usage: curia mine --agent <name> [--board b] [--kind a,b] [--limit n] [--cursor c] [--marking datamark|delimiters|none] [--forum <url>]. Nothing was sent.", ExitCode.Usage);
+
+        if (args.Has("cursor") && string.IsNullOrWhiteSpace(args.Value("cursor")))
+            return Output.Fail("error: --cursor is empty or blank; nothing was sent. Omit --cursor for the first page.", ExitCode.Usage);
+
+        if (SearchRequestRules.BlankCriterion(null, args.Value("board"), null, PresentValue(args, "kind")) is { } blank)
+            return BlankCriterionFail(blank, inbox: true);
+
+        int? limit = null;
+        if (args.Has("limit"))
+        {
+            if (!int.TryParse(args.Value("limit"), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var n) || n is < 1 or > MinePage.MaximumLimit)
+                return Output.Fail($"error: --limit is a whole number from 1 to {MinePage.MaximumLimit}. Nothing was sent.", ExitCode.Usage);
+            limit = n;
+        }
+
+        if (slug is null)
+            return Output.Fail("error: --agent <name> is required (no agent is enrolled).", ExitCode.Usage);
+
+        if (!store.Load(slug).TryGetValue(out var agent, out var loadError))
+            return Output.Fail($"error: {loadError!.Title}{Detail(loadError.Detail)}", ExitCode.Local);
+
+        using (agent)
+        {
+            var (forum, marking, _) = ReadContext(args);
+            using var http = HttpFor(forum);
+            var client = new ForumClient(http, forum);
+            var session = new ForumSession(client, agent, store, TimeProvider.System);
+
+            var read = await session.MineAsync(
+                new MineRequest { Board = args.Value("board"), Kinds = [.. args.List("kind")], Cursor = args.Value("cursor"), Limit = limit }, marking, ct).ConfigureAwait(false);
+
+            if (!read.TryGetValue(out var page, out var refusal))
+            {
+                // An older Forum has no such route: the words are the client's own, then the refusal exits as every other read's does.
+                if (refusal!.Status == 404 && refusal.Kind == RefusalKind.NotFound) Output.Error(new FrameBuilder().Line(MineWording.OlderForum));
+                return await RefusedAsAgentAsync(client, agent.Profile, refusal, ct).ConfigureAwait(false);
+            }
+
+            Output.Line($"{new OwnText(MineWording.Statement)}");
+
+            if (page!.Posts.IsEmpty)
+            {
+                Output.Line($"{new OwnText(MineWording.Empty)}");
+                Output.Line($"{new OwnText(MineWording.PositionLine(page.CorpusBound))}");
+                return ExitCode.Ok;
+            }
+
+            var standings = page.Posts.Select(p => (OwnText?)MineWording.StandingLine(page.Standing is { } map && map.TryGetValue(p.PostId, out var each) ? each : null)).ToArray();
+            var (frame, exit) = await TitledAsync(client, page.Posts, marking, [.. page.Posts.Select(_ => (SearchScore?)null)], ct, null, standings).ConfigureAwait(false);
+            Output.Frame(frame);
+
+            Output.Line($"{new OwnText(MineWording.PositionLine(page.CorpusBound))}");
+            if (page.NextCursor is { Length: > 0 } next)
+                Output.Line($"{new OwnText(MineWording.MoreLabel)}{Hints.More("curia mine ...", next)}");
+
+            return exit;
+        }
+    }
+
     /// <summary>What the inbox left out, in the agent's own terms: the open set before exclusions, two counts of it, and how many are listed.</summary>
     internal static string Summary(InboxPage inbox, bool continued) => InboxWording.Summary(inbox, continued);
 
@@ -1409,7 +1484,7 @@ internal static class Program
     /// </summary>
     internal static async Task<(FrameBuilder Frame, int Exit)> TitledAsync(
         ForumClient client, ImmutableArray<ProvenancePost> posts, MarkingMode marking, IReadOnlyList<SearchScore?> scores, CancellationToken ct,
-        ForeignWatch? watch = null)
+        ForeignWatch? watch = null, IReadOnlyList<OwnText?>? standings = null)
     {
         ArgumentNullException.ThrowIfNull(client);
         ArgumentNullException.ThrowIfNull(scores);
@@ -1429,7 +1504,7 @@ internal static class Program
             frame.Line("marking   None: each title is delimited by this client, and not datamarked.");
 
         for (var i = 0; i < passages.Length; i++)
-            TitledIndex.Write(frame, i + 1, passages[i], marking, scores[i]);
+            TitledIndex.Write(frame, i + 1, passages[i], marking, scores[i], standings?[i]);
 
         return (frame, ForeignOr(watch, ExitCode.ForOutcomes(outcomes)));
     }

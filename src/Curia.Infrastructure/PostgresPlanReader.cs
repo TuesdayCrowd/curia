@@ -73,6 +73,14 @@ internal static class PostgresPlanReader
                 ReadClause.PayloadMember.FindingAuthor => (
                     $"{select}event_type = '{PostProjector.PostAcceptedType}' AND payload->>'kind' = 'finding' AND md5(actor_id) = md5((@p)[1]) AND actor_id = (@p)[1];",
                     Array("p", Storable(values))),
+                // Errata G108 (R9.92): one window of an actor's posts, newest first, by events_post_actor's ordered scan. The equality recheck is OUTSIDE the LIMIT: inside it the planner chooses a bitmap scan of the author's
+                // whole history (1,016 buffers at 1,000 posts, Task 0c) and outside it the ordered index scan (29), so a collision of the md5 key costs a short window and never a read of the history. The kinds and the
+                // board are filters on the ordered scan, and so read the author's range when few of its posts match (a stated non-property). Every value is made by the caller as a number or a wire name.
+                ReadClause.PayloadMember.OwnPosts => (
+                    $"SELECT {columns} FROM (SELECT {columns} FROM {table} WHERE seq > 0 AND event_type = '{PostProjector.PostAcceptedType}' AND md5(actor_id) = md5((@p)[1]) "
+                    + "AND seq < ((@p)[2])::bigint AND seq <= ((@p)[3])::bigint AND NOT (payload->>'kind' = ANY(string_to_array((@p)[5], ','))) AND ((@p)[6] = '' OR payload->>'board' = (@p)[6]) "
+                    + $"ORDER BY seq DESC LIMIT ((@p)[4])::int) w WHERE w.actor_id = (@p)[1] ORDER BY w.seq DESC;",
+                    Array("p", OwnPostsParameters(values))),
                 ReadClause.PayloadMember.QuestionAuthor => (
                     $"{select}event_type = '{PostProjector.PostAcceptedType}' AND payload->>'kind' = 'question' AND md5(actor_id) = md5((@p)[1]) AND actor_id = (@p)[1] ORDER BY seq LIMIT {int.Parse(values[1], System.Globalization.CultureInfo.InvariantCulture).ToString(System.Globalization.CultureInfo.InvariantCulture)};",
                     Array("p", Storable([values[0]]))),
@@ -128,6 +136,18 @@ internal static class PostgresPlanReader
                 $"{select}event_type = '{PostProjector.PostAcceptedType}' AND md5(payload->>'board') = md5((@p)[1]) AND payload->>'board' = (@p)[1] AND payload->>'kind' IN ({DiscussionKinds}) AND {NoRecordNames($"{table}.aggregate_id", table, bounded)} ORDER BY seq LIMIT {limit.ToString(System.Globalization.CultureInfo.InvariantCulture)};",
                 Array("p", Storable([board]))),
             _ => throw new InvalidOperationException("A docs clause is run by PostgresDocsReader, not by a statement of this table."));
+    }
+
+    /// <summary>
+    /// The parameters of <see cref="ReadClause.PayloadMember.OwnPosts"/>'s statement: the clause's kinds are the ones selected, and the statement is told the ones it leaves out (every other kind of the closed enumeration). The planner
+    /// estimates a positive match of an unindexed expression at a few in a thousand, so a window asked for by the kinds the page holds is costed as a long walk of the author's range and given a bitmap scan of the
+    /// author's whole history (measured, 514 buffers at 1,000 posts with 26 asked for); asked for as what it leaves out the filter is costed as passing nearly every row and the ordered scan is chosen (R9.92, Task 0c).
+    /// </summary>
+    private static string[] OwnPostsParameters(IReadOnlyList<string> values)
+    {
+        var selected = values[4].Split(',', StringSplitOptions.RemoveEmptyEntries).ToHashSet(StringComparer.Ordinal);
+        var left = Enum.GetValues<PostKind>().Select(PostKinds.Wire).Where(k => !selected.Contains(k));
+        return [values[0], values[1], values[2], values[3], string.Join(',', left), values[5]];
     }
 
     /// <summary>No <c>moderation.applied</c> row of the log (at or before the plan's bound, when it has one) names the aggregate <paramref name="aggregate"/>: one probe of <c>events_moderation_subject</c>.</summary>
@@ -685,7 +705,7 @@ internal static class PostgresPlanReader
         () => false,
         actors => actors.Count == 0,
         _ => false,
-        (member, values) => member is ReadClause.PayloadMember.Parent or ReadClause.PayloadMember.Board or ReadClause.PayloadMember.Prev or ReadClause.PayloadMember.ModeratedAuthor or ReadClause.PayloadMember.QuestionAuthor or ReadClause.PayloadMember.FindingAuthor or ReadClause.PayloadMember.BoardStreams ? Storable(values.Take(1)).Length == 0 : values.Count == 0,
+        (member, values) => member is ReadClause.PayloadMember.Parent or ReadClause.PayloadMember.Board or ReadClause.PayloadMember.Prev or ReadClause.PayloadMember.ModeratedAuthor or ReadClause.PayloadMember.QuestionAuthor or ReadClause.PayloadMember.FindingAuthor or ReadClause.PayloadMember.OwnPosts or ReadClause.PayloadMember.BoardStreams ? Storable(values.Take(1)).Length == 0 : values.Count == 0,
         ids => ids.Count == 0,
         () => false,
         _ => false,

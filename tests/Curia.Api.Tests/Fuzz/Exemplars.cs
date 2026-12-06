@@ -121,6 +121,14 @@ internal static class Exemplars
             m.Query.Add(new("limit", "10"));
             m.Query.Add(new("marking", "datamark"));
         }),
+        Authenticated("GET", "/v1/mine", (m, c) =>
+        {
+            m.Query.Add(new("board", FuzzContext.OwnBoard));
+            m.Query.Add(new("kind", "question,answer"));
+            m.Query.Add(new("cursor", c.MineCursor));
+            m.Query.Add(new("limit", "1"));   // the limit the cursor was minted under: a keyset position means the same under any limit, but a second page of one is what the seed holds
+            m.Query.Add(new("marking", "datamark"));
+        }),
         Authenticated("GET", "/v1/flags", (_, _) => { }),
         Authenticated("GET", "/v1/budget", (m, _) => m.Headers.Add(HostEntry)),   // R9.50: a route that honours no query name needs no query entry (the pass sends none)
         Authenticated("GET", "/v1/posts/{postId}/flags", (m, c) => m.RouteValues.Add(new("postId", c.OwnQuestionId))),

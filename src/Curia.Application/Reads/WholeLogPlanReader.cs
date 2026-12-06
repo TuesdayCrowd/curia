@@ -171,6 +171,8 @@ public static class WholeLogPlanReader
                     ? InBoardStreams(values[0], log, e, memo)
                     : member is ReadClause.PayloadMember.ModeratedAuthor or ReadClause.PayloadMember.QuestionAuthor or ReadClause.PayloadMember.FindingAuthor
                         ? InPostureRows(member, values, log, e, memo)
+                        : member is ReadClause.PayloadMember.OwnPosts
+                            ? InOwnPosts(values, log, e, memo)
                         : type == PostProjector.PostAcceptedType && PayloadValue(member, e) is { } v && values.Contains(v, StringComparer.Ordinal),
             ids => ids.Contains(e.Event.Id.Value, StringComparer.Ordinal),
             () => type == FlagProjector.FlagRaisedType,
@@ -407,6 +409,40 @@ public static class WholeLogPlanReader
         }
     }
 
+    /// <summary>
+    /// The reference of <see cref="ReadClause.OwnPosts"/> (errata G108): from the whole log, by payloads and never by an index, the actor's post rows with <c>seq</c> below the position and at most the bound, of the kinds and
+    /// board asked, newest first, the first <c>limit</c> of them. The window is memoised once per clause so that each row is decided by one pass, as the question window is.
+    /// </summary>
+    private static bool InOwnPosts(IReadOnlyList<string> values, IReadOnlyList<AppendedEvent> log, AppendedEvent e, Dictionary<string, HashSet<string>> memo)
+    {
+        if (e.Event.Type.Value != PostProjector.PostAcceptedType) return false;
+        var key = "own\u001f" + string.Join('\u001f', values);
+        lock (memo)
+        {
+            if (!memo.TryGetValue(key, out var window))
+            {
+                var actor = values[0];
+                var before = long.Parse(values[1], System.Globalization.CultureInfo.InvariantCulture);
+                var bound = long.Parse(values[2], System.Globalization.CultureInfo.InvariantCulture);
+                var limit = int.Parse(values[3], System.Globalization.CultureInfo.InvariantCulture);
+                var kinds = values[4].Split(',', StringSplitOptions.RemoveEmptyEntries);
+                var board = values[5].Length == 0 ? null : values[5];
+                window = log
+                    .Where(r => r.Event.Type.Value == PostProjector.PostAcceptedType && r.Seq.Value > 0 && r.Seq.Value < before && r.Seq.Value <= bound
+                        && string.Equals(r.Event.Actor?.Value, actor, StringComparison.Ordinal)
+                        && kinds.Contains(PayloadText(r, "kind") ?? string.Empty, StringComparer.Ordinal)
+                        && (board is null || string.Equals(PayloadText(r, "board"), board, StringComparison.Ordinal)))
+                    .OrderByDescending(r => r.Seq.Value)
+                    .Take(limit)
+                    .Select(r => r.Event.Id.Value)
+                    .ToHashSet(StringComparer.Ordinal);
+                memo[key] = window;
+            }
+
+            return window.Contains(e.Event.Id.Value);
+        }
+    }
+
     /// <summary>The first event of stream <paramref name="aggregate"/> when it is a post row (the stream's root), or null: a stream whose first event is not a post has no root (R10.60).</summary>
     private static AppendedEvent? StreamRoot(IReadOnlyList<AppendedEvent> log, string aggregate, Dictionary<string, HashSet<string>> memo)
     {
@@ -543,6 +579,7 @@ public sealed class ScopeBuilder
                     case ReadClause.PayloadMember.ModeratedAuthor:
                     case ReadClause.PayloadMember.QuestionAuthor:
                     case ReadClause.PayloadMember.FindingAuthor:
+                    case ReadClause.PayloadMember.OwnPosts:
                         _posture.Add(ReadScope.PostureKey(member, values[0]));
                         break;
                     default: throw new ArgumentOutOfRangeException(nameof(member), member, "Not a payload member");

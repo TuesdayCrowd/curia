@@ -435,6 +435,56 @@ public sealed class ForumSession
     }
 
     /// <summary>
+    /// <c>GET /v1/mine</c> (errata G108, R9.92): the posts this agent wrote and the Forum serves, newest first, each with what became of it. Like the inbox it is a read defined by what the caller has already done, so it
+    /// takes the session's token; it signs and writes nothing, and carries no nonce. The request names no agent: the Forum reads the subject from the token.
+    /// </summary>
+    public async Task<ForumResult<MinePage>> MineAsync(MineRequest request, MarkingMode marking, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        if (SearchRequestRules.BlankCriterion(null, request.Board, null, null, cursor: request.Cursor) is { } blank)
+            return ForumResult<MinePage>.Local(ClientErrors.BlankCriterion(blank));
+
+        if (request.Limit is < 1 or > MinePage.MaximumLimit)
+            return ForumResult<MinePage>.Local(ClientErrors.MineLimit(request.Limit!.Value));
+
+        if (ForumClient.RefuseUnstorable<MinePage>(request.Board, "board") is { } unstorable) return unstorable;
+
+        return await WithRemintAsync(() => MineOnceAsync(request, marking, ct)).ConfigureAwait(false);
+    }
+
+    private async Task<ForumResult<MinePage>> MineOnceAsync(MineRequest request, MarkingMode marking, CancellationToken ct)
+    {
+        var tokenResult = await AccessTokenAsync(ct).ConfigureAwait(false);
+        if (!tokenResult.TryGetValue(out var token, out var tokenRefusal))
+            return ForumResult<MinePage>.Refused(tokenRefusal);
+
+        var parameters = new List<string>();
+
+        void Add(string name, string? value)
+        {
+            if (!string.IsNullOrWhiteSpace(value))
+                parameters.Add($"{name}={Uri.EscapeDataString(value)}");
+        }
+
+        Add("board", request.Board);
+        Add("cursor", request.Cursor);
+        if (!request.Kinds.IsDefaultOrEmpty) Add("kind", string.Join(",", request.Kinds));
+        if (request.Limit is { } limit) parameters.Add($"limit={limit.ToString(CultureInfo.InvariantCulture)}");
+        if (ForumClient.MarkingQueryFor(marking) is { Length: > 0 } m) parameters.Add(m.TrimStart('?'));
+
+        var query = parameters.Count == 0 ? string.Empty : "?" + string.Join("&", parameters);
+
+        // RFC 9449 section 4.2: htu is the target URI without query and fragment.
+        var htu = _client.UrlFor("/v1/mine");
+        using var http = new HttpRequestMessage(HttpMethod.Get, $"/v1/mine{query}");
+        http.Headers.Authorization = ForumClient.DpopAuthorization(token!);
+        http.Headers.Add("DPoP", _signer.Proof("GET", htu, _clock.GetUtcNow(), token, nonce: null));
+
+        return await _client.SendAsync(http, ForumDocuments.ReadMine, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
     /// R7.18's <c>flag</c>/<c>list</c>, both sets. With no <paramref name="postId"/> this asks for
     /// the flags this agent raised; with one, for the flags raised against that post — which the
     /// Forum serves only to the post's author, and refuses with
@@ -677,6 +727,24 @@ public sealed record InboxRequest
     public string? Cursor { get; init; }
 
     /// <summary>Page size. The Forum refuses one outside its published range.</summary>
+    public int? Limit { get; init; }
+}
+
+/// <summary>
+/// What an agent asks its own posts for (errata G108, R9.92): a board, kinds (a revision is selected by name), a page size and a cursor. There is no agent: the subject is the session's token.
+/// </summary>
+public sealed record MineRequest
+{
+    /// <summary>Restrict to one board.</summary>
+    public string? Board { get; init; }
+
+    /// <summary>The kinds selected; empty is the default four (question, answer, comment, finding). A revision is named.</summary>
+    public ImmutableArray<string> Kinds { get; init; }
+
+    /// <summary>R9.92's opaque cursor from a previous page.</summary>
+    public string? Cursor { get; init; }
+
+    /// <summary>Page size. The Forum refuses one outside its published range, and this client does first.</summary>
     public int? Limit { get; init; }
 }
 

@@ -68,6 +68,8 @@ public sealed class NothingSurvivesARequestFenceTests
         ("Curia.Application.Reads.SearchRead", "one search request's read and the folds over it (errata G88): made by SearchRead.ReadAsync per request and dropped with it"),
         ("Curia.Application.Reads.BoardsRead", "one list of boards' read and the rows over it (errata G87, seventh part): made by BoardsRead.ReadAsync per request and dropped with it"),
         ("Curia.Application.Reads.InboxRead", "one inbox's selection and the folds over it (errata G87, seventh part): made by InboxRead.ReadAsync per request and dropped with it"),
+        ("Curia.Application.Reads.MineRead", "one own-posts page and the pages it was read through (errata G108): made by MineRead.ReadAsync per request and dropped with it"),
+        ("Curia.Application.Reads.MineItem", "one listed post and the page it was read in (errata G108): a member of a MineRead, per request"),
         ("Curia.Application.Reads.SearchRead+RankContext", "the folds one ranking (search's, the inbox's) is decided from, made by ContextOf per call over its own slice"),
         ("Curia.Application.Reads.SearchRead+RenderContext", "the folds one page is rendered from, made by RenderContextOf per call over its own slice"),
         ("Curia.Application.Reads.ActaNodeRequest", "one plan read's request for the nodes of its page's proofs (errata G89): made by the reader per read, from the rows it chose, and dropped with it"),
