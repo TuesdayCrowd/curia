@@ -738,7 +738,7 @@ public sealed partial class DeploymentDocsTests
 
         // roles: assigned once
         var who = At("## Who does what") >= 0 && At("## Preconditions") > At("## Who does what") ? raw[At("## Who does what")..At("## Preconditions")] : string.Empty;
-        foreach (var needed in new[] { "applies db/0001 to db/0010", "generates, backs up and publishes the three keys", "announces the instance and the three `kid`s", "application role never applies a migration" })
+        foreach (var needed in new[] { $"applies db/0001 to db/{Path.GetFileName(Directory.GetFiles(Path.Combine(Root, "db"), "*.sql").Order(StringComparer.Ordinal).Last())[..4]}", "generates, backs up and publishes the three keys", "announces the instance and the three `kid`s", "application role never applies a migration" })
             if (!Flat(who).Contains(needed, StringComparison.Ordinal)) problems.Add($"'Who does what' does not say '{needed}'");
         var pre = At("## Preconditions") >= 0 && At("## The environment") > At("## Preconditions") ? Flat(raw[At("## Preconditions")..At("## The environment")]) : string.Empty;
         if (!pre.Contains("CONFIRMS", StringComparison.Ordinal) || !pre.Contains("written note", StringComparison.Ordinal) || !pre.Contains("keeps the notes with the announcement", StringComparison.Ordinal)) problems.Add("Preconditions does not say they are what the owner CONFIRMS, in a written note the operator keeps with the announcement");
@@ -1119,6 +1119,59 @@ public sealed partial class DeploymentDocsTests
 
     [GeneratedRegex(@"BannedLiterals = \[(.*?)\];", RegexOptions.Singleline)]
     private static partial Regex BannedLiterals();
+
+    // RSD10 and RSD11 (errata G106, R11.134): the restore runbook's quoted client lines are read from the artifacts that print them, and the runbooks name every migration the database holds.
+
+    [Fact]
+    public void G106_RSD10_TheLossyControlsQuotedWordsAreInTheArtifactsThatPrintThem()
+    {
+        var runbook = Flat(Runbook("backup-restore"));
+        var clientSource = string.Concat(Directory.GetFiles(Path.Combine(Root, "src", "Curia.Client"), "*.cs").Select(File.ReadAllText));
+        var forumSource = File.ReadAllText(Path.Combine(Root, "src", "Curia.Application", "Projections", "ActaProjector.cs"));
+        var testisSource = string.Concat(Directory.GetFiles(Path.Combine(Root, "rust", "curia-testis", "src"), "*.rs").Select(File.ReadAllText));
+        // each quoted word, with the artifact it is read from
+        foreach (var (quoted, artifact, name) in new[]
+        {
+            ("COULD NOT BE CHECKED", clientSource, "Curia.Client"),
+            ("FAILED", clientSource, "Curia.Client"),
+            ("equivocated", clientSource, "Curia.Client"),
+            ("curia/log/bad-sizes", forumSource, "Curia.Application's ActaProjector"),
+            ("curia/acta/head-root-mismatch", testisSource, "curia-testis"),
+        })
+        {
+            Assert.Contains(quoted, artifact, StringComparison.Ordinal);
+            Assert.True(runbook.Contains(quoted, StringComparison.Ordinal), $"the restore runbook does not quote '{quoted}', which {name} prints");
+        }
+
+        Assert.Contains("exits 8", runbook, StringComparison.Ordinal);
+        Assert.Contains("exits 6", runbook, StringComparison.Ordinal);
+        Assert.Contains("exits 1, not 6", runbook, StringComparison.Ordinal);
+        Assert.Contains("--l0-off", runbook, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void G106_RSD11_TheRunbooksNameEveryMigrationUpToTheHighestFileInDb()
+    {
+        var highest = Directory.GetFiles(Path.Combine(Root, "db"), "*.sql").Select(f => int.Parse(Path.GetFileName(f)[..4], CultureInfo.InvariantCulture)).Max();
+        var all = string.Concat(AllRunbookPaths().Select(File.ReadAllText));
+        var stale = Regex.Matches(all, @"db/0001 to db/(\d{4})", RegexOptions.None, TimeSpan.FromSeconds(5)).Select(m => int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture)).Where(n => n != highest).Distinct().ToList();
+        Assert.True(stale.Count == 0, $"a runbook says 'db/0001 to db/NNNN' for a NNNN that is not the highest migration ({highest:0000}): {string.Join(", ", stale)}");
+        Assert.True(all.Contains($"db/{highest:0000}", StringComparison.Ordinal), $"no runbook names the highest migration, db/{highest:0000}");
+        Assert.True(all.Contains($"db/0001 to db/{highest:0000}", StringComparison.Ordinal), $"no runbook says 'db/0001 to db/{highest:0000}'");
+        var restore = Runbook("backup-restore");
+        Assert.Contains("backfill-posture", restore, StringComparison.Ordinal);
+        Assert.Contains("backfill-leaves", restore, StringComparison.Ordinal);
+        Assert.Contains($"db/{highest:0000}", restore, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void G106_SOK_TheHeadTimerRunbookSaysWhatWasRunAndWhatWasNot()
+    {
+        var timer = Flat(Runbook("head-timer"));
+        Assert.Contains("soak", timer, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("not run", timer, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("24-hour", timer, StringComparison.Ordinal);
+    }
 
     [GeneratedRegex(@"^(?:\S*/)?curia-operator sign-head --by \S+ --if-grown$")]
     private static partial Regex ExecStart();

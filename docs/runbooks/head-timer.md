@@ -74,3 +74,21 @@ sudo systemctl enable --now curia-sign-head.timer
 would be a probe that passes with nothing behind it. Point `OnFailure=` at a unit you supply (a pager, a mail, a chat hook), and delete
 the stub. Until you do, nobody is told that heads have stopped, except by readiness R7 (`tools/deploy/readiness.py`), which reads the head's
 own timestamp from outside and fails when it is older than its bound.
+
+## The soak: a developer gate, and what it has and has not shown (errata G106, R11.134, D130)
+
+`tools/deploy/soak.py` runs the timer's command for a real stretch of time on a throwaway Forum and judges it **from the log and the database, never from the timer's own account**. It is a developer gate with a dated record and not a CI
+test, and it is never compressed or given a faked clock: the trailing-24-hour budget windows rolling off, the token and nonce renewals, `authn_replay`'s expiry, a slow leak and sleep all need real time (the Forum has no clock override in Production).
+
+- It runs **the verb under a supervisor, not the unit**: the exact `ExecStart` argument vector of `deploy/systemd/curia-sign-head.service` (`curia-operator sign-head --by head-timer --if-grown`) at the unit's `*:0/15` wall-clock cadence, with an environment file of
+  the unit's shape (mode 0600; the log key and the connection and nothing else, R12.18) and a database role that is not the Forum's. **Not shown:** `Persistent=`, `RandomizedDelaySec=`, `OnFailure=`, `LimitCORE=0`, `ProtectSystem=strict`, an OS user, and
+  systemd's own multi-line `EnvironmentFile` parse. The verdict's first line says which was run.
+- **The verdict** (`soak.py verdict`) is: every head after the first follows growth by an entry other than `log.head` and `log.key` (R6.63, read from the log); ticks run = signed + unchanged + failed and signed = the heads after the first; the run held a quiet gap of at least 60 minutes with four
+  `unchanged` ticks followed by growth and a head (otherwise `NOT CHECKED`: an `unchanged` that could not have been broken is not evidence); no `5xx` at the driver and no `Error` in the Forum's own log; the time is not void (a suspended or sleeping machine makes an interval void, over 10 minutes in
+  total the run is `NOT CHECKED` and must be run again, never a pass); no entry that no head covers waiting more than 60 minutes for one (a head over a quiet log may be any age); the restart's time to the open port and `vector_pending` 0; the growth of `authn_replay`, `authn_dpop_nonces` and `agent_posture` as numbers; and the Forum's memory (warm-up of the first 2 hours excluded,
+  baseline from hours 2 to 3; a run under 3 hours is `NOT CHECKED` for this row). Exit 0 only if every row passed, 1 on any failure, 8 if none failed and one could not be judged.
+- **The stop rule** halts the load driver only, never the Forum, the timer or Postgres, so that the state at the stop is the evidence.
+- **Rehearsed, not soaked.** On 2026-12-05 and 2026-12-06 four two-hour runs on one arm64 laptop (the shipped verb under the supervisor, real time, a Forum with the real embedding model on a throwaway database; one launch in parallel for each arm) read the verdict **green** (every row PASS except the memory row, which is `NOT CHECKED` under 3 hours by rule, so exit 8) on the shipped verb,
+  and **red** on the three faults it must catch: a patched operator that always signs (`S1` FAIL, exit 1), a ticker stopped across growth (`S7` FAIL, exit 1) and every process suspended for 20 minutes (`S4` `NOT CHECKED`, exit 8, never a pass). The first rehearsal found a defect in the verdict itself: it read a head's own age over a quiet log
+  as late, and so failed a correct timer (a head 85 minutes old, an entry one minute old); the row now reads the wait of the oldest entry no head covers. **The 24-hour soak has not been run on this build** (it needs the machine held awake and on power for about 25 hours, the owner's to allow), and **the real units have not been started** (the bounded unit leg in a Linux VM has not been run).
+  Until a 24-hour record is attached here, nothing in this repository says the timer was soaked.

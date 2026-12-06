@@ -9,8 +9,12 @@ import http.server
 import importlib.util
 import json
 import os
+import re
+import shutil
+import stat
 import subprocess
 import sys
+import tempfile
 import threading
 import unittest
 
@@ -210,6 +214,30 @@ class ReadinessFullReport(unittest.TestCase):
         self.assertIn("NOT CHECKED", old.stdout.split("R13")[0].split("R12")[1])
 
 
+REPO = os.path.dirname(os.path.dirname(HERE))
+THROWAWAY = os.path.join(HERE, "throwaway.py")
+
+
+def load_module(name, path):
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    sys.path.insert(0, HERE)
+    spec.loader.exec_module(module)
+    return module
+
+
+def admin_url_from_env():
+    """CURIA_TEST_POSTGRES is an Npgsql connection string; the drill's psql wants a URL. Fails, never skips, when it is not set."""
+    raw = os.environ.get("CURIA_TEST_POSTGRES")
+    if not raw:
+        raise AssertionError("CURIA_TEST_POSTGRES is not set: the drill's database probes need an admin-capable Postgres (they fail, never skip)")
+    parts = dict(item.split("=", 1) for item in raw.split(";") if "=" in item)
+    auth = parts.get("Username", "")
+    if parts.get("Password"):
+        auth += ":" + parts["Password"]
+    return f"postgresql://{auth + '@' if auth else ''}{parts.get('Host', 'localhost')}:{parts.get('Port', '5432')}/postgres"
+
+
 class BackupDrill(unittest.TestCase):
     def test_with_no_pg_dump_on_the_path_the_drill_is_not_checked_and_never_passes(self):
         env = {"PATH": "/nonexistent"}
@@ -219,6 +247,286 @@ class BackupDrill(unittest.TestCase):
         self.assertEqual(8, run.returncode, run.stdout + run.stderr)
         self.assertIn("NOT CHECKED", run.stdout)
         self.assertNotIn("PASS", run.stdout)
+
+    def test_RSD6_every_early_exit_prints_every_check_in_the_tables_order(self):
+        drill = load_module("drill_rsd6", DRILL)
+        ids = [c for c, _ in drill.CHECKS]
+        listed = subprocess.run([sys.executable, "-I", DRILL, "--list"], capture_output=True, text=True, check=False).stdout
+        self.assertEqual(ids, [line.split("\t")[0] for line in listed.splitlines()])
+        # the paths that return before a restore: no tools, an unreadable server
+        stubs = tempfile.mkdtemp()
+        try:
+            for tool, body in (("pg_dump", "echo 'pg_dump (PostgreSQL) 1.0'"), ("pg_restore", "true"), ("psql", "exit 2")):
+                path = os.path.join(stubs, tool)
+                with open(path, "w") as f:
+                    f.write("#!/bin/sh\n" + body + "\n")
+                os.chmod(path, 0o755)
+            for path_env, label in (("/nonexistent", "no tools"), (stubs, "an unreadable server")):
+                run = subprocess.run([sys.executable, "-I", DRILL, "--admin-url", "postgresql://u@localhost/postgres", "--source-db", "x"], capture_output=True, text=True, env={"PATH": path_env}, check=False)
+                printed = [line.split()[0] for line in run.stdout.splitlines() if re.match(r"^(D|F|L)\d+ ", line)]
+                self.assertEqual(ids, printed, f"{label}: {run.stdout}")
+                self.assertEqual(8, run.returncode, label)
+        finally:
+            shutil.rmtree(stubs, ignore_errors=True)
+
+    def test_RSD6_the_scripts_add_literals_are_all_in_the_table(self):
+        with open(DRILL, encoding="utf-8") as f:
+            text = f.read()
+        ids = {c for c, _ in load_module("drill_rsd6b", DRILL).CHECKS}
+        used = set(re.findall(r'report\.add\("([DFL]\d+)"', text)) | set(re.findall(r'\("([DFL]\d+)", lambda', text)) | set(re.findall(r'\("((?:D|F|L)\d+)", "', text))
+        self.assertTrue(used <= ids, f"checks used by the script and absent from CHECKS: {used - ids}")
+        self.assertTrue(ids <= used | set(re.findall(r'"([DFL]\d+)"', text)), "a check in the table that the script never reports")
+
+    def test_RSD7_the_forum_and_lossy_rows_without_their_inputs_are_not_checked_never_pass(self):
+        drill = load_module("drill_rsd7", DRILL)
+
+        class Args:
+            forum_cmd = testis_bin = model_dir = head_file = npgsql_base = older_dump = cli_cmd = log_key_file = operator_cmd = None
+            l0_off = False
+
+        report = drill.Report()
+        drill.forum_phase(report, "postgresql://localhost/postgres", "x", Args(), tempfile.gettempdir())
+        drill.lossy_control(report, "postgresql://localhost/postgres", Args(), tempfile.gettempdir(), {})
+        for check in ("F1", "F2", "F3", "L0", "L1", "L2"):
+            self.assertEqual(drill.NOT_CHECKED, report.rows[check][0], check)
+            self.assertIn("not given", report.rows[check][1])
+
+    def test_RSD7_a_refused_start_and_a_start_that_logs_are_told_apart_by_the_log(self):
+        drill = load_module("drill_rsd7b", DRILL)
+        log = tempfile.mktemp()
+        with open(log, "w") as f:
+            f.write("fail: Curia.Api.Adapters.EventsSeqWritableCheck[7008]\n      the seq grant\ninfo: Microsoft.Hosting.Lifetime[14]\n      Now listening\n")
+        found = drill.log_ids(log)
+        self.assertEqual([("fail", 7008, "the seq grant"), ("info", 14, "Now listening")], found)
+        self.assertIn(7008, drill.STARTS_AND_LOGS_IDS)
+        self.assertIn(7030, drill.REFUSED_START_IDS)
+        self.assertIsNone(drill.refused_line(log))
+        with open(log, "w") as f:
+            f.write("curia-forum: start refused: db/0010 is not applied\n")
+        self.assertTrue(drill.refused_line(log).startswith("curia-forum: start refused:"))
+        os.remove(log)
+
+    def test_RSD3_a_source_that_moved_is_not_judged(self):
+        drill = load_module("drill_rsd3", DRILL)
+        self.assertTrue(drill.decide_source_stable("events|5|abc", "events|5|abc"))
+        self.assertFalse(drill.decide_source_stable("events|5|abc", "events|6|def"))
+        self.assertFalse(drill.decide_source_stable(None, None), "a reading that was not made is never stable")
+
+    def test_RSD2_the_content_fingerprint_excludes_exactly_the_reasoned_tables(self):
+        drill = load_module("drill_rsd2", DRILL)
+        sql = drill.runbook_blocks()["content-fingerprint"]
+        excluded = set(re.findall(r"NOT IN \(([^)]*)\)", sql)[0].replace("'", "").replace(" ", "").split(","))
+        self.assertEqual(set(drill.EXCLUDED), excluded, "every table the runbook's SQL leaves out needs a reasoned row in EXCLUDED, and every row a table")
+        self.assertTrue(all(len(reason) > 20 for reason in drill.EXCLUDED.values()))
+
+    def test_RSD4_the_expectation_is_read_from_db_and_moves_with_a_new_migration(self):
+        drill = load_module("drill_rsd4", DRILL)
+        throwaway = load_module("throwaway_rsd4", THROWAWAY)
+        base = drill.expected_catalogue()
+        for name in ("acta_nodes", "agent_posture", "agent_posture_cursor"):
+            self.assertIn(name, base["tables"])
+        self.assertIn(("events", "moderated_author_md5"), base["columns"])
+        self.assertIn("events_post_parent", base["named"])
+        self.assertIn(("events", "moderated_author_md5", "INSERT"), base["column_privs"])
+        self.assertIn(("acta_nodes", "INSERT"), base["table_privs"])
+        self.assertNotIn(("events", "INSERT"), base["table_privs"], "db/0006 revokes the table-level insert")
+        copy = tempfile.mkdtemp()
+        try:
+            for path in throwaway.migration_files():
+                shutil.copy(path, copy)
+            with open(os.path.join(copy, "0099_x.sql"), "w") as f:
+                f.write("CREATE TABLE only_in_db_0099 (a int);\nALTER TABLE events ADD COLUMN IF NOT EXISTS only_in_0099 int;\n")
+            moved = drill.expected_catalogue(copy)
+            self.assertEqual(99, throwaway.highest_migration(copy))
+            self.assertIn("only_in_db_0099", moved["tables"])
+            self.assertIn(("events", "only_in_0099"), moved["columns"])
+            self.assertNotIn("only_in_db_0099", base["tables"])
+        finally:
+            shutil.rmtree(copy, ignore_errors=True)
+
+    def test_F1_the_event_ids_that_name_a_restore_defect_are_in_the_forums_source(self):
+        drill = load_module("drill_f1", DRILL)
+        text = ""
+        for root, _, files in os.walk(os.path.join(REPO, "src", "Curia.Api")):
+            if os.sep + "obj" in root or os.sep + "bin" in root:
+                continue
+            for name in files:
+                if name.endswith(".cs"):
+                    with open(os.path.join(root, name), encoding="utf-8") as f:
+                        text += f.read()
+        for event_id in drill.REFUSED_START_IDS + drill.STARTS_AND_LOGS_IDS:
+            self.assertRegex(text, rf"\b{event_id}\b", f"EventId {event_id} is named by the drill and absent from Curia.Api")
+
+    def test_compare_fingerprints_names_what_differs(self):
+        drill = load_module("drill_cmp", DRILL)
+        self.assertEqual((True, []), drill.compare_fingerprints("a|1|x\nb|2|y", "b|2|y\na|1|x", "content"))
+        equal, names = drill.compare_fingerprints("a|1|x\nb|2|y", "a|1|x\nb|2|z", "content")
+        self.assertFalse(equal)
+        self.assertEqual(["b"], names)
+
+
+class ThrowawayFence(unittest.TestCase):
+    """RSD12: the world builder refuses, before any psql or pg_dump runs, a host that is not loopback or a socket and a name without the prefix."""
+
+    def stubbed(self, argv):
+        stubs, record = tempfile.mkdtemp(), None
+        record = os.path.join(stubs, "calls")
+        for tool in ("psql", "pg_dump", "pg_restore", "createdb", "dropdb"):
+            path = os.path.join(stubs, tool)
+            with open(path, "w") as f:
+                f.write(f"#!/bin/sh\necho {tool} >> '{record}'\n")
+            os.chmod(path, 0o755)
+        try:
+            run = subprocess.run([sys.executable, "-I", THROWAWAY] + argv, capture_output=True, text=True, env={"PATH": stubs}, check=False)
+            calls = open(record).read() if os.path.exists(record) else ""
+            return run, calls
+        finally:
+            shutil.rmtree(stubs, ignore_errors=True)
+
+    def test_RSD12_a_remote_host_is_refused_before_anything_runs(self):
+        for url in ("postgresql://u@db.example.com:5432/postgres", "postgresql://u@203.0.113.7/postgres", "postgresql://u@10.1.2.3/postgres", "postgresql://u@localhost/postgres?host=db.example.com"):
+            run, calls = self.stubbed(["create", "--admin-url", url])
+            self.assertEqual(2, run.returncode, url + run.stderr)
+            self.assertEqual("", calls, f"{url}: a tool was run: {calls}")
+            self.assertIn("refused", run.stderr)
+
+    def test_RSD12_a_name_without_the_prefix_is_refused_before_anything_runs(self):
+        for name in ("curia", "production", "curia_e2e_abc", "curia_drill_x; DROP DATABASE y", "CURIA_DRILL_X"):
+            run, calls = self.stubbed(["drop", "--admin-url", "postgresql://localhost/postgres", "--name", name])
+            self.assertEqual(2, run.returncode, name + run.stderr)
+            self.assertEqual("", calls, f"{name}: a tool was run: {calls}")
+
+    def test_RSD12_loopback_and_sockets_are_admitted_by_the_fence_itself(self):
+        throwaway = load_module("throwaway_fence", THROWAWAY)
+        for url in ("postgresql://localhost:5432/postgres", "postgresql://u@127.0.0.1/postgres", "postgresql://u@[::1]/postgres", "postgresql:///postgres", "postgresql:///postgres?host=/var/run/postgresql"):
+            throwaway.check_admin_url(url)
+        with self.assertRaises(throwaway.Refused):
+            throwaway.check_admin_url("postgresql://u@localhost,db.example.com/postgres")
+
+
+# The single-object losses of Task 0 (plan Amendment 1, A5): 13 read PASS on the base drill, and 5 failed only by accident (an unnamed exit 5). Each row names the check that must go red for its own cause.
+LOSSES = [
+    # the thirteen that were a green drill
+    ("revoke-moderated-md5-insert", "REVOKE INSERT (moderated_author_md5) ON events FROM {R}", ("D10",), False),
+    ("truncate-acta_nodes", "TRUNCATE acta_nodes", ("D11",), False),
+    ("drop-events_post_parent", "DROP INDEX events_post_parent", ("D4", "D10"), False),
+    ("drop-events_post_actor", "DROP INDEX events_post_actor", ("D4", "D10"), False),
+    ("drop-events_moderation_subject", "DROP INDEX events_moderation_subject", ("D10",), False),
+    ("null-leaf_hash", "UPDATE events SET leaf_hash = NULL", ("D12",), False),
+    ("truncate-post_embeddings", "TRUNCATE post_embeddings", ("D12",), False),
+    ("truncate-flag_details", "TRUNCATE flag_details", ("D12",), False),
+    ("truncate-agent_keys", "TRUNCATE agent_keys", ("D12",), False),
+    ("revoke-leaf-hash-insert", "REVOKE INSERT (leaf_hash, signal_target) ON events FROM {R}", ("D4", "D10"), False),
+    ("revoke-posture-insert", "REVOKE INSERT ON agent_posture FROM {R}", ("D10",), False),
+    ("grant-update-acta_nodes", "GRANT UPDATE ON acta_nodes TO {R}", ("D4",), False),
+    ("drop-search_index_versions", "DROP TABLE search_index_versions", ("D4", "D10"), False),
+    # the five the base drill failed only by accident, each with its own named cause
+    ("drop-acta_nodes", "DROP TABLE acta_nodes", ("D4", "D10"), True),
+    ("drop-agent_posture", "DROP TABLE agent_posture", ("D10",), True),
+    ("drop-agent_posture_cursor", "DROP TABLE agent_posture_cursor", ("D10",), True),
+    ("truncate-agent_posture", "TRUNCATE agent_posture", ("D12",), True),
+    ("drop-leaf_hash-column", "ALTER TABLE events DROP COLUMN leaf_hash CASCADE", ("D4", "D10"), True),
+]
+EVENTS_SEEDED = 8
+
+SEED_SQL = """
+INSERT INTO events (event_id, event_type, aggregate_id, actor_id, payload, leaf_hash)
+SELECT 'e' || n, CASE WHEN n <= 2 THEN 'agent.enrolled' WHEN n = 3 THEN 'flag.committed' ELSE 'post.accepted' END,
+       CASE WHEN n <= 2 THEN 'urn:curia:agent:a' || n WHEN n = 3 THEN 'f1' ELSE 'post' || n END,
+       'urn:curia:agent:a1', CASE WHEN n >= 4 THEN '{"kind":"question","digest":"d"}'::jsonb ELSE '{}'::jsonb END, decode(md5('leaf' || n) || md5('x' || n), 'hex')
+FROM generate_series(1, 8) AS n;
+INSERT INTO agent_keys (kid, agent_id, alg, public_key, valid_from) SELECT 'k' || n, 'urn:curia:agent:a' || n, 'ES256', decode('00', 'hex'), now() FROM generate_series(1, 2) n;
+INSERT INTO flag_details (event_id, post_id, raised_by, rationale, salt) VALUES ('e3', 'post4', 'urn:curia:agent:a2', 'r', 's');
+INSERT INTO post_embeddings (digest, model, post_id, seq, embedding, indexed_at)
+SELECT 'd' || seq, 'm', aggregate_id, seq, '[1,0,0]'::vector, now() FROM events WHERE event_type = 'post.accepted';
+INSERT INTO agent_posture (agent_id, seq, cause, questions_asked, accepted_answers) SELECT 'urn:curia:agent:a1', seq, 1, row_number() OVER (ORDER BY seq), 0 FROM events WHERE event_type = 'post.accepted';
+INSERT INTO agent_posture_cursor (seq) SELECT max(seq) FROM events;
+INSERT INTO acta_nodes (level, idx, hash, seq)
+SELECT 0, row_number() OVER (ORDER BY seq) - 1, leaf_hash, seq FROM events WHERE seq > 0;
+INSERT INTO acta_nodes (level, idx, hash) SELECT l, i, decode(md5(l || ':' || i) || md5(i || ':' || l), 'hex') FROM generate_series(1, 3) l, LATERAL generate_series(0, (8 >> l) - 1) i;
+INSERT INTO search_index_versions (index_version, tokenizer_digest, fold_digest) VALUES (1, decode(md5('t') || md5('u'), 'hex'), decode(md5('f') || md5('g'), 'hex'));
+INSERT INTO search_docs (seq, index_version, post_id, digest, board, kind, author, tags_folded, terms_truncated)
+SELECT seq, 1, aggregate_id, 'd' || seq, 'b', 'question', 'a', ARRAY[]::text[], false FROM events WHERE event_type = 'post.accepted';
+"""
+
+
+class RestoredSideMatrix(unittest.TestCase):
+    """RSD1, RSD4 and RSD5: each single-object loss, applied to a seeded database built from db/*.sql, is a named red row of the restored-side checks, and the pristine database is not. The restored-side
+    checks run over an existing database (--restored-db), so no pg_dump is needed. Every database made here carries the prefix and is dropped."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.throwaway = load_module("throwaway_matrix", THROWAWAY)
+        cls.admin = admin_url_from_env()
+        if shutil.which("psql") is None:
+            raise AssertionError("psql was not found on PATH: the drill's database probes need it (they fail, never skip)")
+        cls.pristine = cls.seeded()
+
+    @classmethod
+    def seeded(cls, skip=()):
+        """A database built from db/*.sql and seeded by SQL alone (no pg_dump: a CI runner's may be older than the server, and an older pg_dump refuses a newer server)."""
+        world = cls.throwaway.World(cls.admin, "drill", skip=skip).create()
+        rc, _, err = cls.throwaway.psql(cls.admin, world.name, None, stdin=SEED_SQL)
+        if rc != 0:
+            world.close()
+            raise AssertionError("seeding failed: " + err)
+        return world
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.pristine.close()
+
+    def rows_over(self, world):
+        run = subprocess.run([sys.executable, "-I", DRILL, "--admin-url", self.admin, "--restored-db", world.name, "--app-role", world.role], capture_output=True, text=True, timeout=300, check=False)
+        rows = {}
+        for line in run.stdout.splitlines():
+            m = re.match(r"^((?:D|F|L)\d+)\s+(PASS|FAIL|NOT CHECKED)\s+(.*)$", line)
+            if m:
+                rows[m.group(1)] = (m.group(2), m.group(3))
+        return rows
+
+    def test_RSD5_the_pristine_database_is_red_on_no_restored_side_check(self):
+        rows = self.rows_over(self.pristine)
+        red = {k: v for k, v in rows.items() if v[0] == "FAIL"}
+        self.assertEqual({}, red, "the seeded, unbroken database should read red nowhere: " + str(red))
+        for check in ("D4", "D10", "D12"):
+            self.assertEqual("PASS", rows[check][0], rows[check])
+
+    def test_RSD5_the_losses_are_the_eighteen_of_task_0_and_a_fourteenth_must_be_a_row(self):
+        names = [n for n, _, _, _ in LOSSES]
+        self.assertEqual(18, len(names))
+        self.assertEqual(18, len(set(names)))
+        self.assertEqual(13, sum(1 for _, _, _, accident in LOSSES if not accident), "Task 0 found 13 single-object losses that read PASS on the base")
+        self.assertEqual(5, sum(1 for _, _, _, accident in LOSSES if accident), "and 5 that failed only by accident")
+
+    def test_RSD5_each_loss_is_a_named_red_row(self):
+        failures = []
+        for name, sql, checks, _ in LOSSES:
+            world = self.seeded()
+            try:
+                rc, _, err = self.throwaway.psql(self.admin, world.name, sql.replace("{R}", world.role))
+                if rc != 0:
+                    failures.append(f"{name}: the loss could not be applied: {err}")
+                    continue
+                rows = self.rows_over(world)
+                for check in checks:
+                    if rows.get(check, ("?",))[0] != "FAIL":
+                        failures.append(f"{name}: {check} read {rows.get(check)}")
+            finally:
+                world.close()
+        self.assertEqual([], failures)
+
+    def test_RSD4_a_restore_without_db_0011_is_red_naming_its_objects(self):
+        world = self.throwaway.World(self.admin, "drill", skip=(11,)).create()  # SEED_SQL needs db/0011's tables, so this one is unseeded: the catalogue is what D10 reads
+        try:
+            rows = self.rows_over(world)
+            self.assertEqual("FAIL", rows["D10"][0], rows)
+            for name in ("agent_posture", "agent_posture_cursor", "moderated_author_md5", "events_moderation_subject"):
+                self.assertIn(name, rows["D10"][1], rows["D10"][1] + f" (naming {name})")
+        finally:
+            world.close()
+
+
 
 
 if __name__ == "__main__":
