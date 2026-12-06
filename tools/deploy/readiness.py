@@ -379,7 +379,7 @@ def check_r10(args):
         cross_class = sum(1 for line in lines if line.startswith("cross-class  "))
         if positionless or cross_class:
             return PASS, (f"{WARNING}lifecycle-audit exit 0: {first}; {positionless} positionless and {cross_class} cross-class line(s) in its report: read them with curia-operator lifecycle-audit "
-                          "and the entry at each log_index with GET <forum>/v1/log/entries/<index>, and hold key announcements until you have")
+                          "and the entry at each log_index with GET <forum>/v1/log/entries/<index>, and hold key announcements until you have read them")
         return PASS, f"lifecycle-audit exit 0: {first}"
     if run.returncode == 7:
         return FAIL, f"lifecycle-audit exit 7: {first} (the Forum skips rows it does not honour; read them before anything signs over them)"

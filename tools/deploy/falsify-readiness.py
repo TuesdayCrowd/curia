@@ -101,7 +101,7 @@ ROWS = [
     ("FRDY57", "OFC7", READINESS, ('line.startswith("positionless  "))', 'line.startswith("positionless"))'), "ReadinessScriptTests.OFC"),
     ("FRDY58", "OFC7", READINESS, ('line.startswith("cross-class  "))', '"cross-class" in line)'), "ReadinessScriptTests.OFC"),
     ("FRDY59", "OFC8", READINESS, ("        if NOT_CHECKED in statuses:\n            return 8", "        if NOT_CHECKED in statuses:\n            return 9 if any(s == PASS and r.startswith(WARNING) for _, s, r in self.rows) else 8"), "ReadinessScriptTests.OFC"),
-    ("FRDY60", "OFC9", READINESS, ('"and the entry at each log_index with GET <forum>/v1/log/entries/<index>, and hold key announcements until you have")', 'f"and the entry at each log_index with GET <forum>/v1/log/entries/<index>, and hold key announcements until you have ({(lines[1:2] or [\'\'])[0]})")'), "ReadinessScriptTests.OFC"),
+    ("FRDY60", "OFC9", READINESS, ('"and the entry at each log_index with GET <forum>/v1/log/entries/<index>, and hold key announcements until you have read them")', 'f"and the entry at each log_index with GET <forum>/v1/log/entries/<index>, and hold key announcements until you have read them ({(lines[1:2] or [\'\'])[0]})")'), "ReadinessScriptTests.OFC"),
     ("FRDY61", "OFC11", RUNBOOK, ("or R10's report: a `positionless`", "or R9's report: a `positionless`"), "arch:OperatorFirstContactTests.OFC11"),
     ("FBD1", "drill", DRILL, ('        report.add("D1", NOT_CHECKED, f"{\', \'.join(missing)} not found on PATH: the drill did not run")', '        report.add("D1", PASS, f"{\', \'.join(missing)} not found on PATH: the drill did not run")'), "python"),
 ]
