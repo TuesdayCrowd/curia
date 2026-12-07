@@ -1192,6 +1192,18 @@ internal sealed class StubLog : IDisposable
     /// <summary>Errata G52 (R5.23): the body the token endpoint answers <c>503</c> with, or null (the default) for a token.</summary>
     internal string? TokenRefusalJson { get; set; }
 
+    /// <summary>Errata G114: the status the token endpoint answers with when <see cref="TokenRefusalJson"/> is set (<c>503</c> by default, as G52's probes need).</summary>
+    internal HttpStatusCode TokenRefusalStatus { get; set; } = HttpStatusCode.ServiceUnavailable;
+
+    /// <summary>Errata G114: every signed write (a route that needs a token) is answered with this status and a problem document of <see cref="WriteRefusalType"/>, after the token was issued; null (the default) for none.</summary>
+    internal HttpStatusCode? WriteRefusalStatus { get; set; }
+
+    /// <summary>Errata G114: the problem type <see cref="WriteRefusalStatus"/> answers with.</summary>
+    internal string WriteRefusalType { get; set; } = "curia/authn/token-key-not-live";
+
+    /// <summary>Errata G114: answer <c>/v1/jwks</c> with this status and a problem document, the request recorded; null (the default) serves the key set. Unlike <see cref="JwksUnreachable"/> the attempt is counted.</summary>
+    internal HttpStatusCode? JwksRefusesWith { get; set; }
+
     /// <summary>R8.77 and R8.78: the post id a <see cref="RefusesSubmissionsAs"/> refusal names (the successor, or the earlier copy).</summary>
     internal string RefusalNamedPostId { get; set; } = SubmittedPostId;
 
@@ -1893,10 +1905,13 @@ internal sealed class StubLog : IDisposable
 
             if (path == "/oauth/token")
             {
-                if (log.TokenRefusalJson is { } refusedToken) return (HttpStatusCode.ServiceUnavailable, refusedToken, null);
+                if (log.TokenRefusalJson is { } refusedToken) return (log.TokenRefusalStatus, refusedToken, null);
                 log.TokenSubject = FormValue(body, "client_id");
                 return (HttpStatusCode.OK, StubLog.TokenJson(), null);
             }
+
+            if (log.WriteRefusalStatus is { } refusedWrite)
+                return (refusedWrite, Problem(log.WriteRefusalType, "The refusal a probe asked for"), null);
 
             // A lifecycle route (spec section 4.7). A guarded Forum answers before it looks at anything else.
             var lifecycle = LifecycleRoute(path);
@@ -2150,6 +2165,9 @@ internal sealed class StubLog : IDisposable
             if (path == "/v1/budget") return (log.BudgetStatus, log.BudgetBody ?? ValidBudgetJson);
 
             if (path == "/v1/boards") return (log.BoardListStatus, log.BoardListFor?.Invoke(query) ?? log.BoardListBody ?? OwnBoardList(query));
+
+            if (path.StartsWith("/v1/jwks", StringComparison.Ordinal) && log.JwksRefusesWith is { } jwksRefusal)
+                return (jwksRefusal, Problem("curia/stub/unavailable", "The key set is not served just now"));
 
             if (path.StartsWith("/v1/jwks", StringComparison.Ordinal))
                 return (HttpStatusCode.OK, log.JwksJson());
