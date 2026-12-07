@@ -23,6 +23,9 @@ namespace Curia.Api.Tests;
 public sealed class ReadinessForumFixture : ForumFixture
 {
     public ReadinessForumFixture() => UseReservedKestrelPort();
+
+    // Errata G115 (R17): a hosted Forum names how to reach its operator, so the fixture the report is run against does.
+    protected override string? OperatorContact => "mailto:operator@example.org";
 }
 
 /// <summary>R2's red twin: the host's own filter (<c>AllowedHosts</c>, item 390) lets the origin's name through and answers an HTML 400 to any other, before the Forum's check can speak.</summary>
@@ -87,7 +90,7 @@ public sealed partial class ReadinessScriptTests(ReadinessForumFixture started) 
 
     private static readonly string[] UnrunChecks = ["R5", "R6", "R9", "R10", "R11", "R14"];
 
-    private static readonly string[] RunChecks = ["R1", "R2", "R3", "R4", "R7", "R8", "R12", "R13"];
+    private static readonly string[] RunChecks = ["R1", "R2", "R3", "R4", "R7", "R8", "R12", "R13", "R17"];
 
     private sealed record Report(int Exit, Dictionary<string, (string Status, string Reason)> Checks, string Raw)
     {
@@ -100,7 +103,7 @@ public sealed partial class ReadinessScriptTests(ReadinessForumFixture started) 
     /// A full report of the real script in which every check but one is replaced by a PASS (the runner table calls <c>check_r1</c> to <c>check_r16</c> through the module's globals, so the replacement is the runner's own):
     /// the one left is the check under test, and the process's exit is the script's. A <c>--only</c> run cannot show exit 9 (every unselected check is NOT CHECKED and 8 outranks 9: trap 325).
     /// </summary>
-    private const string PatchedDriver = "import importlib.util, sys\ns = importlib.util.spec_from_file_location('readiness', sys.argv[1])\nm = importlib.util.module_from_spec(s)\ns.loader.exec_module(m)\nkeep = sys.argv[2]\nfor n in range(1, 17):\n    name = 'check_r%d' % n\n    assert hasattr(m, name), name\n    if 'R%d' % n != keep:\n        setattr(m, name, lambda *a, **k: (m.PASS, 'replaced by the probe'))\nsys.exit(m.main(sys.argv[3:]))\n";
+    private const string PatchedDriver = "import importlib.util, sys\ns = importlib.util.spec_from_file_location('readiness', sys.argv[1])\nm = importlib.util.module_from_spec(s)\ns.loader.exec_module(m)\nkeep = sys.argv[2]\nfor n in range(1, 18):\n    name = 'check_r%d' % n\n    assert hasattr(m, name), name\n    if 'R%d' % n != keep:\n        setattr(m, name, lambda *a, **k: (m.PASS, 'replaced by the probe'))\nsys.exit(m.main(sys.argv[3:]))\n";
 
     private static async Task<Report> ReadinessAsync(string[] args, Dictionary<string, string>? env = null, string? patchedExcept = null)
     {

@@ -31,6 +31,7 @@ public sealed partial class HostRefusalTests(ForumFixture forum, KestrelForumFix
         ("GET", "/oauth/jwks"),
         ("GET", "/.well-known/oauth-authorization-server"),
         ("GET", "/.well-known/reader-contract/v1"),
+        ("GET", "/.well-known/curia-operator/v1"),
         ("GET", "/no-such-path-org10"),
     ];
 

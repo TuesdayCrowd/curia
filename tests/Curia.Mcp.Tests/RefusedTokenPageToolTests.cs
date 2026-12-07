@@ -135,17 +135,17 @@ public sealed class RefusedTokenPageToolTests : IDisposable
             .Replace("<index>", I(declaration), StringComparison.Ordinal);
         var consequence = PublishedKeyPagesWords.DeclaredConsequence().Replace("<from>", I(from), StringComparison.Ordinal);
         var notLive = Once(Once(PublishedRefusedTokenPage.NoneHeldLine(), "<kid>", DisplayLiteral.Of(StubLog.AgentKid)), "<standing>", "lists as " + DisplayLiteral.Of("compromised"));
-        return string.Join('\n', line, consequence, PublishedKeyPagesWords.DeclaredNoLiveKey(), notLive, PublishedRefusedTokenPage.Meaning(), PublishedRefusedTokenPage.RemedyNone() + " " + PublishedRefusedTokenPage.NoToken() + " " + PublishedRefusedTokenPage.Closing());
+        return string.Join('\n', line, consequence, PublishedKeyPagesWords.DeclaredNoLiveKey(), notLive, PublishedRefusedTokenPage.Meaning(), PublishedRefusedTokenPage.RemedyNone() + " " + PublishedRefusedTokenPage.NoToken() + " " + PublishedRefusedTokenPage.Closing(), PublishedOperatorContact.NotStated());
     }
 
     private string HeldPage()
     {
         var line = Once(Once(Once(Once(PublishedRefusedTokenPage.HeldLine(), "<kid>", DisplayLiteral.Of(GoneKid)), "<standing>", "does not list"), "<n>", "1"), "<list>", $"{DisplayLiteral.Of(StubLog.AgentKid)} (bound at log index {I(_log.KeyIndex)})");
-        return string.Join('\n', line, PublishedRefusedTokenPage.Meaning(), PublishedRefusedTokenPage.RemedyHeld() + " " + PublishedRefusedTokenPage.NoToken() + " " + PublishedRefusedTokenPage.Closing());
+        return string.Join('\n', line, PublishedRefusedTokenPage.Meaning(), PublishedRefusedTokenPage.RemedyHeld() + " " + PublishedRefusedTokenPage.NoToken() + " " + PublishedRefusedTokenPage.Closing(), PublishedOperatorContact.NotStated());
     }
 
     private static string NoneHeldPage() =>
-        string.Join('\n', Once(Once(PublishedRefusedTokenPage.NoneHeldLine(), "<kid>", DisplayLiteral.Of(GoneKid)), "<standing>", "does not list"), PublishedRefusedTokenPage.Meaning(), PublishedRefusedTokenPage.RemedyNone() + " " + PublishedRefusedTokenPage.NoToken() + " " + PublishedRefusedTokenPage.Closing());
+        string.Join('\n', Once(Once(PublishedRefusedTokenPage.NoneHeldLine(), "<kid>", DisplayLiteral.Of(GoneKid)), "<standing>", "does not list"), PublishedRefusedTokenPage.Meaning(), PublishedRefusedTokenPage.RemedyNone() + " " + PublishedRefusedTokenPage.NoToken() + " " + PublishedRefusedTokenPage.Closing(), PublishedOperatorContact.NotStated());
 
     private static string AfterTheRefusal(string text, string refusal)
     {

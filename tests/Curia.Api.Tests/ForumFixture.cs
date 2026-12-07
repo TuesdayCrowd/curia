@@ -558,6 +558,9 @@ public class ForumFixture : WebApplicationFactory<Program>, IAsyncLifetime
         // R11.128 (errata G95): the Forum's enrolment setting. null writes nothing, which is the production default (closed); a fixture that enrols says so through the one virtual.
         if (Enrolment is not null) builder.UseSetting("Curia:Enrolment", Enrolment);
 
+        // R11.142 (errata G115): the operator's published contact; null writes nothing, which publishes none.
+        if (OperatorContact is not null) builder.UseSetting("Curia:OperatorContact", OperatorContact);
+
         // D41 (errata G82): the Forum's one name. The unmodified Forum ignores this key (it builds every URL from the request); the build that closes D41 reads it and nothing else.
         ConfigureOrigin(builder);
 
@@ -602,6 +605,12 @@ public class ForumFixture : WebApplicationFactory<Program>, IAsyncLifetime
     /// with the default <c>null</c>); the production default, which is closed, is held by a fixture that returns <c>null</c> (ENR6) and the closed-state probes say <c>"closed"</c>. <c>null</c> writes no setting.
     /// </summary>
     protected virtual string? Enrolment => "open";
+
+    /// <summary>
+    /// R11.142 (errata G115): the value of <c>Curia:OperatorContact</c> this fixture's host is started with. The suite's default publishes one (RFC 2606's <c>example.org</c>), because the closed fuzz and the fault sweeps hold that
+    /// every anonymous route answers <c>2xx</c> in a healthy Forum; a fixture that returns <c>null</c> writes nothing and publishes none (CON2's unpublished host).
+    /// </summary>
+    protected virtual string? OperatorContact => "mailto:operator@example.org";
 
     /// <summary>
     /// Errata G65 (R11.91): whether this fixture's host runs with the hashed test adapter in place of the production embedder. The one explicit door: production

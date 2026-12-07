@@ -319,6 +319,10 @@ public sealed class ForumClient
             ? Task.FromResult(unstorable)
             : GetAsync($"/v1/jwks?agent={Uri.EscapeDataString(agentId)}", ForumDocuments.ReadKeySet, ct);
 
+    /// <summary>Errata G115 (R9.93): the operator's published contact, anonymous. An older Forum answers <c>curia/request/no-route</c>; a Forum that publishes none, <c>curia/operator/contact-not-published</c>.</summary>
+    public Task<ForumResult<OperatorContactDocument>> GetOperatorContactAsync(CancellationToken ct) =>
+        GetAsync(OperatorContactWording.Path, ForumDocuments.ReadOperatorContact, ct);
+
     public Task<ForumResult<ReaderContractDocument>> GetReaderContractAsync(CancellationToken ct) =>
         GetAsync(ReaderContract.WellKnownPath, ForumDocuments.ReadContract, ct);
 

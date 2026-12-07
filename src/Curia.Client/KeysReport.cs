@@ -54,13 +54,15 @@ public static class KeysReport
         ArgumentNullException.ThrowIfNull(time);
 
         var read = await client.GetKeySetAsync(profile.AgentId, ct).ConfigureAwait(false);
-        return read.TryGetValue(out var keySet, out var refusal)
-            ? ForumResult<KeysReading>.Ok(Of(profile, keySet, time.GetUtcNow()))
-            : ForumResult<KeysReading>.Refused(refusal);
+        if (!read.TryGetValue(out var keySet, out var refusal)) return ForumResult<KeysReading>.Refused(refusal);
+
+        // Errata G115 (R10.115): the page's one line on reaching the operator, read once and written after the page's own lines and before the exit-six sentence, which R11.132 keeps last.
+        var contact = await OperatorContactWording.ReadLineAsync(client, ct).ConfigureAwait(false);
+        return ForumResult<KeysReading>.Ok(Of(profile, keySet, time.GetUtcNow(), contact));
     }
 
-    /// <summary>The report for a key set already read, as of <paramref name="now"/>: a pure function of its three values.</summary>
-    public static KeysReading Of(AgentProfile profile, KeySetDocument keySet, DateTimeOffset now)
+    /// <summary>The report for a key set already read, as of <paramref name="now"/>: a pure function of its values, <paramref name="operatorContact"/> (errata G115, the line <see cref="OperatorContactWording"/> makes) among them; none is written where it is null.</summary>
+    public static KeysReading Of(AgentProfile profile, KeySetDocument keySet, DateTimeOffset now, OperatorContactLine? operatorContact = null)
     {
         ArgumentNullException.ThrowIfNull(profile);
         ArgumentNullException.ThrowIfNull(keySet);
@@ -149,6 +151,8 @@ public static class KeysReport
         text.Append((keySet.EnabledKinds is { } enabled
             ? new FrameBuilder().Line($"lifecycle kinds this Forum enables: {(enabled.IsEmpty ? new OwnText("none (every lifecycle kind is guarded until the owner lifts the guard, R4.38)") : Literals(enabled))}")
             : new FrameBuilder().Line("lifecycle kinds this Forum enables: its key set does not say")).ToString());
+
+        if (operatorContact is not null) text.Append(new FrameBuilder().Line($"{new OwnText(operatorContact.Text)}").ToString());
 
         // R11.132: a page that exits 6 because it names a row or key the Forum does not act on ends with why it stays 6.
         if (foreign.Count > 0 || declared.Count > 0 || notLive is not null || (keySet.Skipped is { IsEmpty: false }) || (keySet.SkippedTotal ?? 0) > 0 || findings.Any(f => !f.Foreign && !f.Declared && !skippedAt.Contains(f.LogIndex)))

@@ -37,6 +37,11 @@ Checks (the runbook docs/runbooks/hosted-instance.md says what each is for):
   R15 the number of discussion posts (a post that is not a vote or a verification) equals the number the keyword index holds (errata G88, R12.19), by psql
       (--db-admin-url); without it, or without psql, NOT CHECKED: a count that was not made is never a count that matched
 
+  R17 the operator's contact (errata G115, R9.93, R11.142) is as --expect-contact says (default published): GET /.well-known/curia-operator/v1 answers 200 with a contact
+      of the closed form (mailto: or https://, ASCII, 7 to 200 bytes, no space, user part, query or fragment) and a `form` that is its form (PASS, naming the form and never
+      the value), or, with --expect-contact none, the Forum's typed 404 curia/operator/contact-not-published; a 404 where one is expected (set CURIA_OPERATOR_CONTACT and
+      restart the Forum), an older Forum's no-route 404, or a value outside the form FAILs; an unreachable origin is NOT CHECKED
+
 Deliberately not checks: the lifecycle guard's state, the embedding model's identity (the Forum does not start
 without it) and the Forum's own body bound (an edge's 413 and the Forum's share a type, not the document's bytes).
   R16 the counted standing (db/0011, errata G94, R11.126) is whole: by psql (--db-admin-url) the ledger's cursor is the log's last seq (FAIL otherwise: a decision is then served by the fold, which grows with an
@@ -62,7 +67,7 @@ import urllib.parse
 
 PASS, FAIL, NOT_CHECKED = "PASS", "FAIL", "NOT CHECKED"
 WARNING = "warning: "  # the one spelling of the marker: a PASS whose reason begins with it makes a full report exit 9 (errata G98); both producers build from it
-ALL_CHECKS = ["R1", "R2", "R3", "R4", "R5", "R6", "R7", "R8", "R9", "R10", "R11", "R12", "R13", "R14", "R15", "R16"]
+ALL_CHECKS = ["R1", "R2", "R3", "R4", "R5", "R6", "R7", "R8", "R9", "R10", "R11", "R12", "R13", "R14", "R15", "R16", "R17"]
 FOREIGN_HOST = "not-this-forum.invalid"
 HOST_NOT_SERVED = "curia/request/host-not-served"
 ENROLMENT_CLOSED = "curia/edge/enrolment-closed"
@@ -595,6 +600,52 @@ def check_r13(t, args):
     return PASS, f"POST {' and '.join(ENROL_SPELLINGS)} each reached the Forum's own 400 {PROOF_REQUIRED}: enrolment is open, as expected (the edge's addresses are listed in {ALLOW_FILE})"
 
 
+CONTACT_PATH = "/.well-known/curia-operator/v1"
+CONTACT_NOT_PUBLISHED = "curia/operator/contact-not-published"
+
+
+def contact_form(value):
+    """The closed form of errata G115 (R11.142), written again here from the requirement's text and not from the Forum's code: ASCII graphic, 7 to 200 bytes, mailto:<one address> or https://<host>[:port][/path]."""
+    if not isinstance(value, str) or not 7 <= len(value) <= 200 or any(not 0x21 <= ord(c) <= 0x7E for c in value):
+        return None
+    if value.startswith("mailto:"):
+        local, at, host = value[7:].partition("@")
+        ok = bool(local) and at == "@" and "@" not in host and len(local) <= 64 and all(c.isalnum() or c in "._%+-" for c in local)
+        return "mailto" if ok and dns_name(host) else None
+    if value.startswith("https://"):
+        rest = value[8:]
+        authority, slash, path = rest.partition("/")
+        host, colon, port = authority.partition(":")
+        port_ok = not colon or (port.isdigit() and 1 <= len(port) <= 5 and not port.startswith("0") and int(port) <= 65535)
+        return "https" if dns_name(host) and port_ok and all(c.isalnum() or c in "/._~%-" for c in slash + path) else None
+    return None
+
+
+def dns_name(host):
+    labels = host.split(".")
+    return len(labels) >= 2 and len(host) <= 253 and all(1 <= len(l) <= 63 and not l.startswith("-") and not l.endswith("-") and all(c.isalnum() and c.isascii() or c == "-" for c in l) for l in labels)
+
+
+def check_r17(t, args):
+    try:
+        status, _, text = t.request("GET", CONTACT_PATH)
+    except (OSError, http.client.HTTPException, ssl.SSLError) as error:
+        return NOT_CHECKED, f"{fault(error)} while asking for the operator's contact"
+    doc = as_json(text)
+    if status == 200:
+        form = contact_form(doc.get("operator_contact")) if doc else None
+        if form is None or doc.get("form") != form:
+            return FAIL, f"GET {CONTACT_PATH} answered 200 with a value outside the closed form (R11.142) or a form that is not the value's: set CURIA_OPERATOR_CONTACT to exactly one of mailto:<address> or https://<host>[/path]"
+        if args.expect_contact == "none":
+            return FAIL, f"GET {CONTACT_PATH} served a contact and --expect-contact none was given; unset CURIA_OPERATOR_CONTACT and restart the Forum, or run readiness without the none expectation"
+        return PASS, f"GET {CONTACT_PATH} served a contact of form {form} (the value is the owner's and is not printed here)"
+    if status == 404 and doc and doc.get("type") == CONTACT_NOT_PUBLISHED:
+        if args.expect_contact == "none":
+            return PASS, f"GET {CONTACT_PATH} answered the Forum's typed 404 {CONTACT_NOT_PUBLISHED}: no contact is published, as expected"
+        return FAIL, f"GET {CONTACT_PATH} answered 404 {CONTACT_NOT_PUBLISHED}: no contact is published; set CURIA_OPERATOR_CONTACT to mailto:<address> or https://<host>[/path] and restart the Forum, so that the key pages can say how to reach its operator"
+    return FAIL, f"GET {CONTACT_PATH} answered {status} and not the contact or the Forum's typed 404 {CONTACT_NOT_PUBLISHED}: this Forum may be older than errata G115, or the edge answered"
+
+
 EXIT_CODES = """exit codes (the module's docstring says the same; errata G100, R11.110 (add.)):
   0  only if every check PASSed with no warning
   1  if any FAILed
@@ -637,6 +688,7 @@ def parse(argv):
     p.add_argument("--event-ceiling", type=int, default=13029, help="R12 FAILs a log of more events than this (errata G86, R11.110 (add.))")
     p.add_argument("--event-warn", type=int, default=9772, help="R12 PASSes with a warning above this many events")
     p.add_argument("--expect-enrolment", choices=("closed", "open"), default="closed", help="R13: closed (the default, edge refuses) or open (the Forum's own refusal of a proofless body)")
+    p.add_argument("--expect-contact", choices=("published", "none"), default="published", help="R17: published (the default; a hosted Forum names how to reach its operator) or none (the Forum's typed 404)")
     p.add_argument("--max-head-age", type=int, default=7200)
     p.add_argument("--operator-cmd", default="curia-operator", help="R10 only: no operator verb counts events, so R12 does not use it")
     p.add_argument("--only", help="comma list of check ids; every other check reports NOT CHECKED; a partial run never exits 9: every check not selected is NOT CHECKED, and 8 outranks 9")
@@ -660,7 +712,7 @@ def main(argv):
         "R5": lambda: check_r5(target), "R6": lambda: check_r6(target, args), "R7": lambda: check_r7(target, args),
         "R8": lambda: check_r8(target), "R9": lambda: check_r9(target, args), "R10": lambda: check_r10(args), "R11": lambda: check_r11(args),
         "R12": lambda: check_r12(target, args), "R13": lambda: check_r13(target, args), "R14": lambda: check_r14(args),
-        "R15": lambda: check_r15(args), "R16": lambda: check_r16(args),
+        "R15": lambda: check_r15(args), "R16": lambda: check_r16(args), "R17": lambda: check_r17(target, args),
     }
     report = Report()
     for check in ALL_CHECKS:

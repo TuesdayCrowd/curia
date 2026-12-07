@@ -432,6 +432,12 @@ public sealed class Program
             error => throw new StartRefusedException(error.Detail ?? error.Title)));
         builder.Services.AddHostedService<EnrolmentStartNote>();
 
+        // R11.142 (errata G115): the operator's optional published contact, read from Curia:OperatorContact then CURIA_OPERATOR_CONTACT; absent publishes none, a value outside the form refuses the start.
+        builder.Services.AddSingleton(_ => OperatorContactSetting.Read(builder.Configuration).Match(
+            setting => setting,
+            error => throw new StartRefusedException(error.Detail ?? error.Title)));
+        builder.Services.AddHostedService<OperatorContactStartNote>();
+
         // R5.27 (errata G82): first of all, on every route, before a store is read: a request not addressed to the Forum's name is refused in the Forum's own words.
         // A startup filter, so that it is outside a forwarding middleware registered after it (see HostNotServed.Filter).
         builder.Services.AddSingleton<IStartupFilter>(sp => new HostNotServed.Filter(sp.GetRequiredService<PublicOrigin>()));
@@ -473,6 +479,9 @@ public sealed class Program
 
         // R11.128: the enrolment setting, before anything else is read; a value that is neither closed nor open stops the start.
         _ = app.Services.GetRequiredService<EnrolmentSetting>();
+
+        // R11.142: the operator contact, before anything else is read; a value outside the form stops the start.
+        _ = app.Services.GetRequiredService<OperatorContactSetting>();
 
         // Lock 2 at startup: the gate is built now, so a refused opt-in fails the start rather than the
         // first append.

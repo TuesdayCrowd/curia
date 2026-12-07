@@ -51,6 +51,7 @@ internal static class Exemplars
         // R5.27 (errata G82, ORG12): the Host header is a read the Forum makes on every route, so it is varied, over the closed set of Variations.HostValues and the string class, on three routes: an anonymous one, the contract's and an authenticated one.
         Anonymous("GET", "/health", (m, _) => m.Headers.Add(HostEntry)),
         Anonymous("GET", ReaderContract.WellKnownPath, (m, _) => m.Headers.Add(HostEntry)),
+        Anonymous("GET", "/.well-known/curia-operator/v1"),   // R9.93 (errata G115): reads no query name and no body; CON7
         Anonymous("GET", "/oauth/jwks"),
         Anonymous("GET", "/.well-known/oauth-authorization-server"),
         Anonymous("GET", "/v1/enroll/nonce"),   // R4.47: reads no query name, so the pass sends none

@@ -271,7 +271,7 @@ public sealed partial class ReadinessScriptTests
         var above = await CountedWithAsync(warn + 1, true, false);
         var at = await CountedWithAsync(warn, true, false);
         Assert.True(
-            above.Exit == 9 && above.Raw.Contains("; " + words[0].Replace("<n>", "9", StringComparison.Ordinal), StringComparison.Ordinal) && above.Raw.Contains("16 PASS, 0 FAIL, 0 NOT CHECKED", StringComparison.Ordinal) && above.Raw.TrimEnd().EndsWith(words[3], StringComparison.Ordinal),
+            above.Exit == 9 && above.Raw.Contains("; " + words[0].Replace("<n>", "9", StringComparison.Ordinal), StringComparison.Ordinal) && above.Raw.Contains("17 PASS, 0 FAIL, 0 NOT CHECKED", StringComparison.Ordinal) && above.Raw.TrimEnd().EndsWith(words[3], StringComparison.Ordinal),
             $"{warn + 1} events, full report: exit {above.Exit}: {above.Raw}");
         Assert.True(at.Exit == 0 && !at.Raw.Contains(words[3], StringComparison.Ordinal) && at.Raw.Contains("exit 0", StringComparison.Ordinal), $"{warn} events, full report: exit {at.Exit}: {at.Raw}");
     }

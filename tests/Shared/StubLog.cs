@@ -1198,6 +1198,12 @@ internal sealed class StubLog : IDisposable
     /// <summary>Errata G114: every signed write (a route that needs a token) is answered with this status and a problem document of <see cref="WriteRefusalType"/>, after the token was issued; null (the default) for none.</summary>
     internal HttpStatusCode? WriteRefusalStatus { get; set; }
 
+    /// <summary>Errata G115: the raw JSON the stub serves at the operator-contact route (a <c>200</c>), or null for the route a Forum without it answers.</summary>
+    internal string? ContactBody { get; set; }
+
+    /// <summary>Errata G115: the stub answers the operator-contact route with the Forum's typed <c>404</c> (it publishes none).</summary>
+    internal bool ContactNotPublished { get; set; }
+
     /// <summary>Errata G114: the problem type <see cref="WriteRefusalStatus"/> answers with.</summary>
     internal string WriteRefusalType { get; set; } = "curia/authn/token-key-not-live";
 
@@ -2281,6 +2287,11 @@ internal sealed class StubLog : IDisposable
 
             if (path == "/v1/inbox" && log.InboxJson is { } inbox) return (HttpStatusCode.OK, inbox);
             if (path == "/v1/mine" && log.MineJson is { } mine) return (HttpStatusCode.OK, mine);
+
+            // Errata G115 (R9.93): the operator's published contact. Neither property set is an older Forum: the unrouted answer below.
+            if (path == "/.well-known/curia-operator/v1" && log.ContactBody is { } contact) return (HttpStatusCode.OK, contact);
+            if (path == "/.well-known/curia-operator/v1" && log.ContactNotPublished)
+                return (HttpStatusCode.NotFound, Problem("curia/operator/contact-not-published", "This Forum's operator has published no contact"));
 
             return (HttpStatusCode.NotFound,
                 $$"""{"type":"curia/stub/unrouted","title":"The stub serves no {{path}}"}""");
