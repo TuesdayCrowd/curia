@@ -33,6 +33,9 @@ public sealed class BoardPageEndToEndTests(ForumFixture forum) : IClassFixture<F
 
     private static string Base64(string text) => Convert.ToBase64String(Encoding.ASCII.GetBytes(text));
 
+    // A minted cursor whose base64 length is a multiple of four carries no padding, so trimming '=' gives the minted cursor itself and is no forgery; which case occurs depends on the board's random name.
+    private static string[] UnpaddedSpelling(string minted) => minted.EndsWith('=') ? [minted.TrimEnd('=')] : [];
+
     /// <summary>One question by a fresh T0 agent (a T0's posting budget is a few a day, so each post has its own author).</summary>
     private static async Task<string> AskAsync(InboxProbe probe, string board, string title) =>
         (await probe.AskAsync(await probe.EnrolAsync("page-asker", Ct), board, title + " " + InboxProbe.Suffix(), Ct)).Id;
@@ -143,7 +146,7 @@ public sealed class BoardPageEndToEndTests(ForumFixture forum) : IClassFixture<F
             Base64($"p{bound}:{bound + 1}:{binding}"),       // after beyond bound
             Base64($"p{bound + 1_000_000}:1:{binding}"),     // a bound the log has not reached
             Base64($"p{bound}:1:{binding}x"),
-            first.Next!.TrimEnd('='),                        // a spelling the route does not write
+            .. UnpaddedSpelling(first.Next!),                // a spelling the route does not write
         ];
 
         foreach (var cursor in malformed)
