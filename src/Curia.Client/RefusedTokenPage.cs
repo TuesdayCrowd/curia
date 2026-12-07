@@ -37,7 +37,7 @@ public static class RefusedTokenPage
     public const string NoToken = "curia_search, curia_read, curia_verify and curia_boards need no token and still work.";
 
     /// <summary>R10.114 words, the closing sentence of every page.</summary>
-    public const string Closing = "This page does not say how an identity is recovered. curia_keys reads the whole key page and changes nothing.";
+    public const string Closing = "curia_keys reads the whole key page and changes nothing.";
 
     /// <summary>R10.114 words, the page when the key set could not be read.</summary>
     public const string Unreadable = "The Forum's key set could not be read just now, so this page states nothing about this agent's key; curia_keys reads it again and changes nothing.";

@@ -61,9 +61,9 @@ public interface IAuthorKeyRegistry
     /// <see cref="AuthorKeyErrors.MaterialImmutable"/>. A kid whose bytes could be replaced is a
     /// kid whose past signatures stop verifying and whose future ones someone else makes.</item>
     /// <item>The identifier holds any other key: refused, <see cref="AuthorKeyErrors.AlreadyEnrolled"/>.
-    /// An enrolled identity gains a key only through R4.18: by rotation, signed by a key it already
-    /// holds, or by recovery on its owner's re-authorization. An enrollment that added one with
-    /// neither would be a rotation that proved nothing.</item>
+    /// An enrolled identity gains a key only by rotation, signed by a key it already holds (R4.18);
+    /// no recovery is built, and an identity every one of whose keys is ended is terminal (errata G116,
+    /// D131, R4.49). An enrollment that added one would be a rotation that proved nothing.</item>
     /// </list>
     ///
     /// <para><b>And, as before, a <c>kid</c> registered to a different agent is refused</b>
@@ -291,8 +291,8 @@ public static class AuthorKeyErrors
         AlreadyEnrolledType,
         "That agent identifier is already enrolled with a different key",
         $"agent={agentId}: nothing was registered. An enrolled identity gains a key only through " +
-        "R4.18, by rotation signed by a key it already holds or by recovery on its owner's " +
-        "re-authorization; a new identity needs an agent identifier of its own.");
+        "R4.18, by rotation signed by a key it already holds; no recovery exists, so an identity " +
+        "whose keys are all ended is terminal (R4.49), and a new identity needs an agent identifier of its own.");
 
     /// <summary>
     /// R4.32: this <c>kid</c> is registered with other material, under another algorithm or with

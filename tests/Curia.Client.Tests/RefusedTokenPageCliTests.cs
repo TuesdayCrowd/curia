@@ -25,10 +25,11 @@ public sealed class RefusedTokenPageCliTests
         DeclaredWording.Append(frame, profile, keySet, [.. findings.Where(f => f.Declared)]);
         SigningKeyStanding.AppendLine(frame, profile, keySet, SigningKeyStanding.Read(profile, keySet)!);
 
-        const string BasePrinted =
+        var BasePrinted =
             "COMPROMISE DECLARED: the Forum's operator declared keys \"alice-37dea23e\", \"alice-f8ea8ddc\" compromised from log index 1; the declaration is at log index 16.\n"
             + "A post signed under such a key from log index 1 up to the declaration is disputed: the Forum marks it, and the readers exit 9 on it (R6.57); a post before that index stands. The key set does not say why the keys were declared compromised, and this page does not.\n"
             + "The Forum's key set serves no live key for this identity.\n"
+            + Curia.Tests.Shared.PublishedEndedIdentity.ThreeLines()
             + "SIGNING KEY NOT LIVE: this profile signs with key \"alice-f8ea8ddc\", which the Forum's key set lists as \"compromised\", and the Forum serves no key this profile holds. There is nothing in this profile to sign with: do not enrol again and do not retry. Report to the Forum's operator that agent \"urn:curia:agent:alice\" cannot get a token.\n";
 
         Assert.True(string.Equals(BasePrinted, frame.ToString(), StringComparison.Ordinal), $"Expected: {BasePrinted}  Actual: {frame}");

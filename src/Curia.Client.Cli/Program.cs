@@ -140,7 +140,8 @@ internal static class Program
         var store = ProfileStore.Default();
 
         Result<EnrolledAgent> created;
-        if (ContinuableProfile(store, slug, agentId, forum, args.Value("kid"), signerCommand))
+        var continued = ContinuableProfile(store, slug, agentId, forum, args.Value("kid"), signerCommand);
+        if (continued)
         {
             // R11.107: a profile that was created and records no enrollment is continued with its own keys; nothing is generated or replaced.
             created = store.Load(slug);
@@ -172,6 +173,14 @@ internal static class Program
                 return EnrolWording.For(refusal!, store.DirectoryFor(slug)) is { } words
                     ? Output.Fail($"error: {new OwnText(words)}", ExitCode.For(refusal!))
                     : Output.Fail(refusal);
+            }
+
+            // Errata G116 (R10.116 words, R11.143): the Forum answers a re-announcement of a key its log already binds as it answers a first enrolment, so a continued profile whose key the Forum
+            // lists as ended was registered nowhere. It is told so, and is not recorded as enrolled.
+            if (continued && await EndedKeyAfterEnrolAsync(client, agent.Profile, ct).ConfigureAwait(false) is { } ended)
+            {
+                Output.Error(ended);
+                return ExitCode.Unverified;
             }
 
             store.RecordEnrollment(agent.Profile, receipt.EnrolledAt);
@@ -214,6 +223,23 @@ internal static class Program
         && profile.Forum == forum
         && (kid is null || string.Equals(profile.Kid, kid, StringComparison.Ordinal))
         && string.Equals(profile.Signer, signerCommand, StringComparison.Ordinal);
+
+    /// <summary>
+    /// Errata G116 (R10.116 words): after a continued profile's enrolment is answered, the Forum's key set for the identity. Null when it lists the profile's signing key live or could not be read (the
+    /// enrolment is then reported as before); otherwise the page that says nothing was registered and, where every key is ended, what follows.
+    /// </summary>
+    private static async Task<FrameBuilder?> EndedKeyAfterEnrolAsync(ForumClient client, AgentProfile profile, CancellationToken ct)
+    {
+        var read = await client.GetKeySetAsync(profile.AgentId, ct).ConfigureAwait(false);
+        if (!read.TryGetValue(out var keySet, out _)) return null;
+        if (SigningKeyStanding.Read(profile, keySet) is not { } notLive) return null;
+
+        var standing = new OwnText(notLive.Status is null ? "does not list it" : "lists it as " + DisplayLiteral.Of(notLive.Status));
+        var frame = new FrameBuilder();
+        frame.Line($"NOT ENROLLED: the Forum already holds {new OwnText(DisplayLiteral.Of(profile.AgentId))} and its key set {standing}: nothing was registered, and this profile is not recorded as enrolled.");
+        EndedIdentityWording.Append(frame, keySet);
+        return frame;
+    }
 
     /// <summary>A verb's usage when its first argument asks for help, or null.</summary>
     internal static string? HelpRequested(string[] argv) =>

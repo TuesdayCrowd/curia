@@ -65,6 +65,8 @@ public static class DeclaredWording
         var live = SigningKeyStanding.Sorted(keySet).Where(k => string.Equals(k.Status, "active", StringComparison.Ordinal)).ToList();
         frame.Line($"{new OwnText(live.Count == 0 ? NoLiveKey : LiveKeys.Replace("<kids>", string.Join(", ", live.Select(k => DisplayLiteral.Of(k.Kid))), StringComparison.Ordinal))}");
 
+        EndedIdentityWording.Append(frame, keySet);
+
         if (SigningKeyStanding.Read(profile, keySet) is null)
             frame.Line($"{new OwnText(CanSign.Replace("<kid>", DisplayLiteral.Of(profile.Kid), StringComparison.Ordinal))}");
     }
