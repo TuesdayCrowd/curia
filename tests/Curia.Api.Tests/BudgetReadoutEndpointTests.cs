@@ -69,8 +69,9 @@ public sealed class BudgetReadoutEndpointTests(ForumFixture forum) : IClassFixtu
 
         var problems = new List<string>();
         var members = reply.Body.EnumerateObject().Select(p => p.Name).Order(StringComparer.Ordinal).ToArray();
-        if (!members.SequenceEqual(PublishedBudgetReadout.ResponseMembers().Order(StringComparer.Ordinal), StringComparer.Ordinal))
-            problems.Add($"members: Expected: {string.Join(',', PublishedBudgetReadout.ResponseMembers())} Actual: {string.Join(',', members)}");
+        string[] expectedMembers = [.. PublishedBudgetReadout.ResponseMembers(), "standing"];   // errata G117 (R9.94) adds `standing`, last
+        if (!members.SequenceEqual(expectedMembers.Order(StringComparer.Ordinal), StringComparer.Ordinal))
+            problems.Add($"members: Expected: {string.Join(',', expectedMembers)} Actual: {string.Join(',', members)}");
 
         var budgets = reply.Body.GetProperty("budgets").EnumerateArray().ToArray();
         if (!budgets.Select(b => b.GetProperty("name").GetString()).SequenceEqual(PublishedBudgetReadout.Names()))
@@ -553,9 +554,9 @@ public sealed class BudgetReadoutEndpointTests(ForumFixture forum) : IClassFixtu
         }
 
         Collect(reply.Body);
-        var allowed = PublishedBudgetReadout.Names().Concat(PublishedBudgetReadout.CredentialWords()).Concat(["T0", "T1", "T2", "T3"]).ToHashSet(StringComparer.Ordinal);
+        var allowed = PublishedBudgetReadout.Names().Concat(PublishedBudgetReadout.CredentialWords()).Concat(["T0", "T1", "T2", "T3"]).Concat(PublishedStanding.NamedByTheErrata()).Concat(["seconds", "count", "fact", "evidence"]).ToHashSet(StringComparer.Ordinal);   // errata G117: the standing's condition names, units and group
         var stray = strings.Where(s => !allowed.Contains(s) && !DateTimeOffset.TryParseExact(s, "O", CultureInfo.InvariantCulture, DateTimeStyles.None, out _)).ToArray();
-        Assert.True(stray.Length == 0, $"Expected: only names, tier and credential words and instants Actual: {string.Join(" | ", stray)}");
+        Assert.True(stray.Length == 0, $"Expected: only names, tier and credential words, the standing's closed words and instants Actual: {string.Join(" | ", stray)}");
 
         var surface = forum.Services.GetRequiredService<Microsoft.AspNetCore.Routing.EndpointDataSource>().Endpoints.OfType<Microsoft.AspNetCore.Routing.RouteEndpoint>()
             .Single(e => e.RoutePattern.RawText == "/v1/budget").Metadata.GetMetadata<Curia.Api.ServingSurface>();

@@ -32,6 +32,8 @@ public static class BudgetLines
 
         text.Line($"as of       {standing.AsOf}   (counted over the trailing {standing.WindowSeconds} seconds)");
 
+        StandingWording.Append(text, standing.Next);
+
         foreach (var entry in standing.Budgets)
         {
             var next = NextWords(entry);

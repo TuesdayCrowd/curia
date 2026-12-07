@@ -810,6 +810,7 @@ internal sealed partial class ForumTools
         // from a call, and this one needs no such guard because its only input is an enum pair.
         RefusalKind.Authorization when refusal.IsTierDenial => new McpException(refusal.WithNothingRecorded(new FrameBuilder()
             .Append($"REFUSED at this agent's trust tier: {refusal.Error.Title} ({refusal.Error.Detail}). {new OwnText(TierSpan.For(resource, action))} ")
+            .Append($"{new OwnText(refusal.StandingWhere)} ")
             .Append($"Retrying will not change this.")
             .ToString())),
 

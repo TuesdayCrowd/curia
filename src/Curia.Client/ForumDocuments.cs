@@ -1104,7 +1104,69 @@ internal static class ForumDocuments
             entries.Add(new BudgetEntryStanding(name, numbers.Limit, numbers.Used, numbers.Remaining, next));
         }
 
-        return Result<BudgetStanding>.Ok(new BudgetStanding(tier, credential, asOf, window!.Value, entries.ToImmutable()));
+        if (!ReadNextTier(o).TryGetValue(out var standingStated, out var nextError)) return Result<BudgetStanding>.Fail(nextError!);
+
+        return Result<BudgetStanding>.Ok(new BudgetStanding(tier, credential, asOf, window!.Value, entries.ToImmutable(), standingStated));
+    }
+
+    private static readonly string[] StandingUnits = ["seconds", "count", "fact"];
+
+    /// <summary>
+    /// R9.94 (errata G117): the <c>standing</c> member, read strictly where it is present and absent (null) where it is not: a condition has a name, a known unit, whole non-negative
+    /// <c>have</c> and <c>need</c> and a <c>met</c> that says what <c>have</c> against <c>need</c> says; no next tier has no condition and no instant. A page that contradicted itself would be printed as the Forum's word, so it is malformed instead.
+    /// </summary>
+    private static Result<NextTierStanding?> ReadNextTier(JsonValue.Object o)
+    {
+        const string What = "budget readout: standing";
+        if (ClientJson.Member(o, "standing") is not { } member) return Result<NextTierStanding?>.Ok(null);
+        if (member is not JsonValue.Object s) return Result<NextTierStanding?>.Fail(ClientErrors.ResponseMalformed($"{What} is not an object"));
+
+        string? nextTier;
+        switch (ClientJson.Member(s, "next_tier"))
+        {
+            case JsonValue.Null: nextTier = null; break;
+            case JsonValue.String { Value.Length: > 0 } t: nextTier = t.Value; break;
+            default: return Result<NextTierStanding?>.Fail(ClientErrors.ResponseMalformed($"{What}: next_tier is neither a tier nor null"));
+        }
+
+        if (ClientJson.Member(s, "conditions") is not JsonValue.Array list)
+            return Result<NextTierStanding?>.Fail(ClientErrors.ResponseMalformed($"{What}: conditions is missing or not what R9.94 publishes"));
+
+        var rows = ImmutableArray.CreateBuilder<StandingConditionRow>(list.Items.Length);
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var item in list.Items)
+        {
+            if (item is not JsonValue.Object c
+                || ClientJson.String(c, "name") is not { Length: > 0 } name
+                || ClientJson.String(c, "unit") is not { } unit || !StandingUnits.Contains(unit)
+                || CountOf(c, "have") is not { } have || CountOf(c, "need") is not { } need
+                || ClientJson.Member(c, "met") is not JsonValue.Bool { Value: var conditionMet })
+                return Result<NextTierStanding?>.Fail(ClientErrors.ResponseMalformed($"{What}: a condition is not what R9.94 publishes"));
+
+            string? anyOf = null;
+            if (ClientJson.Member(c, "any_of") is { } group)
+            {
+                if (group is not JsonValue.String { Value.Length: > 0 } g) return Result<NextTierStanding?>.Fail(ClientErrors.ResponseMalformed($"{What}: any_of is not a name"));
+                anyOf = g.Value;
+            }
+
+            if (conditionMet != have >= need || (unit == "fact" && (need != 1 || have > 1)) || !seen.Add(name))
+                return Result<NextTierStanding?>.Fail(ClientErrors.ResponseMalformed($"{What}: a condition contradicts itself or is named twice"));
+
+            rows.Add(new StandingConditionRow(name, unit, have, need, conditionMet, anyOf));
+        }
+
+        string? earliest = null;
+        if (ClientJson.Member(s, "earliest_at") is { } at)
+        {
+            if (at is not JsonValue.String { Value: var instant } || !IsInstant(instant)) return Result<NextTierStanding?>.Fail(ClientErrors.ResponseMalformed($"{What}: earliest_at is not an instant"));
+            earliest = instant;
+        }
+
+        if (nextTier is null && (rows.Count > 0 || earliest is not null))
+            return Result<NextTierStanding?>.Fail(ClientErrors.ResponseMalformed($"{What}: a standing with no next tier states a condition or an instant"));
+
+        return Result<NextTierStanding?>.Ok(new NextTierStanding(nextTier, rows.ToImmutable(), earliest));
     }
 
     /// <summary>

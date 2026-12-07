@@ -89,6 +89,33 @@ public sealed class BudgetToolTests : IDisposable
         Assert.Equal(1, log.Requests.Count(r => r == "GET /v1/budget"));
     }
 
+    /// <summary>
+    /// TPG8e (errata G117, R11.144). <c>curia_budget</c> prints the standing the Forum states in the errata's words, from the same definition as the command, and says <c>NOT STATED</c> for a Forum that states none; a tier refusal
+    /// of a write tool ends with the errata's sentence after the printed command and states no figure of its own.
+    /// </summary>
+    [Fact]
+    public async Task R11_144_TPG8e_TheBudgetToolPrintsTheStandingAndATierRefusalNamesTheRead()
+    {
+        using var log = new StubLog { BudgetBody = StubLog.BudgetWithStandingJson };
+        await using var session = await McpProtocolSession.StartAsync(ToolsOver(log), "https://agents.example/alice");
+
+        var stated = await session.CallAsync("curia_budget", []);
+        Assert.False(stated.IsError, stated.Text);
+        Assert.Contains("standing    toward \"T1\", the next tier:", stated.Text, StringComparison.Ordinal);
+        Assert.Matches(@"owner verified by the operator\s+yes\s+met", stated.Text);
+        Assert.Contains(PublishedStanding.Promise(), stated.Text, StringComparison.Ordinal);
+
+        log.BudgetBody = null;
+        var older = await session.CallAsync("curia_budget", []);
+        Assert.Contains("standing    " + PublishedStanding.NotStated(), older.Text, StringComparison.Ordinal);
+
+        log.DeniesSubmissionsAtTier = "T0";
+        var refused = await session.CallAsync("curia_answer", new Dictionary<string, object?> { ["parentPostId"] = StubLog.PostId, ["body"] = "Too soon." });
+        Assert.True(refused.IsError);
+        Assert.Contains(PublishedStanding.Refusal(), refused.Text, StringComparison.Ordinal);
+        Assert.Contains("Requires trust tier T1 or above", refused.Text, StringComparison.Ordinal);
+    }
+
     private static readonly (string Tool, string Budget)[] Senders =
     [
         ("curia_ask", "posting"), ("curia_comment", "posting"), ("curia_answer", "posting"), ("curia_revise", "posting"), ("curia_resolve", "acceptance"), ("curia_flag", "flag"),
@@ -230,7 +257,7 @@ public sealed class BudgetToolTests : IDisposable
     /// would pass them all. This one is written by hand and moves only when someone means the version to move.
     /// </summary>
     [Fact]
-    public void R11_65_SEB47_TheVersionIs0103() => Assert.Equal("0.14.2", ToolCatalogue.Version);   // the hand-written twin: 0.14.0 since errata G114 (R11.141), 0.13.9 since errata G113 (R11.140), 0.13.8 since errata G111 (R11.138), 0.13.7 since errata G110 (R11.137), 0.13.4 since errata G105 (R11.133), 0.13.3 since errata G102 (R11.132), 0.13.2 since errata G101 (R11.131), 0.13.1 since errata G96 (R11.129), 0.13.0 since errata G94 (R11.127), 0.12.9 since errata G84 (R11.111), 0.12.8 since errata G81 (R11.108), 0.12.7 since errata G77 (R11.105), 0.12.6 since errata G76 (R11.104), 0.12.5 since errata G64 (R11.103), 0.12.0 since errata G68 (R11.95, R11.96), 0.12.1 since errata G73 (R11.96 (add.))
+    public void R11_65_SEB47_TheVersionIs0103() => Assert.Equal("0.14.3", ToolCatalogue.Version);   // the hand-written twin: 0.14.0 since errata G114 (R11.141), 0.13.9 since errata G113 (R11.140), 0.13.8 since errata G111 (R11.138), 0.13.7 since errata G110 (R11.137), 0.13.4 since errata G105 (R11.133), 0.13.3 since errata G102 (R11.132), 0.13.2 since errata G101 (R11.131), 0.13.1 since errata G96 (R11.129), 0.13.0 since errata G94 (R11.127), 0.12.9 since errata G84 (R11.111), 0.12.8 since errata G81 (R11.108), 0.12.7 since errata G77 (R11.105), 0.12.6 since errata G76 (R11.104), 0.12.5 since errata G64 (R11.103), 0.12.0 since errata G68 (R11.95, R11.96), 0.12.1 since errata G73 (R11.96 (add.))
 
     /// <summary>
     /// SEB51, the tool half. The tool's description says that every receipt already states the standing after the act, that the readout is read before the
