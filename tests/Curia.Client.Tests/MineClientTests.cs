@@ -111,6 +111,16 @@ public sealed class MineClientTests
         Assert.Equal(MineWording.Statement, statement);
     }
 
+    /// <summary>RDN2 (Amendment 1): the older-Forum sentence says what to read instead (search by author, both clients' forms) and that the full page waits on the Forum being upgraded.</summary>
+    [Fact]
+    public void R11_140_RDN2_TheOlderForumSentenceSaysWhatToReadInstead()
+    {
+        var sentence = PublishedMineWords.OlderForum();
+        string[] needed = ["curia search --author", "curia_search with author", "waits on the Forum being upgraded"];
+        Assert.Equal(string.Empty, string.Join("; ", needed.Where(n => !sentence.Contains(n, StringComparison.Ordinal))));
+        Assert.Equal(MineWording.OlderForum, sentence);
+    }
+
     /// <summary>RM9: no test and no file of the clients but <c>MineWording</c> holds a copy of the statement (RM9's fence reads the source for a typed copy).</summary>
     [Fact]
     public void R10_110_RM9_NoSourceHoldsATypedCopyOfTheStatement()

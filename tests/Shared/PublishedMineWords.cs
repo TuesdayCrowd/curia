@@ -28,7 +28,7 @@ internal static class PublishedMineWords
 
     internal static string Empty() => Span("The empty page:");
 
-    internal static string OlderForum() => Span("The older Forum:");
+    internal static string OlderForum() => PublishedKeyPagesWords.Span(PublishedKeyPagesWords.Paragraph("**R10.110 words (rev.).**"), "The older Forum:");
 
     /// <summary>Every span a test source must not hold a copy of (RM9).</summary>
     internal static string[] AllSpans() => [Statement(), Empty(), OlderForum()];

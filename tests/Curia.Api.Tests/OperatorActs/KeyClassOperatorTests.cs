@@ -163,7 +163,7 @@ public sealed class KeyClassOperatorTests
         if (!note.StartsWith("positionless-note  " + glossary, StringComparison.Ordinal)) problems.Add("the note does not open with the class glossary");
         if (!help.Contains(Squash(glossary), StringComparison.Ordinal)) problems.Add("the lifecycle-audit help lacks the class glossary");
         if (!help.Contains(Squash(Curia.Tests.Shared.PublishedRound2Words.PositionlessHelp()), StringComparison.Ordinal)) problems.Add("the lifecycle-audit help lacks the help's sentence");
-        foreach (var needed in new[] { "the log does not say which", "a public read that needs no credential", "database's own connection log" })
+        foreach (var needed in new[] { "the log does not say which", "a public read that needs no credential", "database's own connection log", "until you know who wrote these rows" })
             if (!note.Contains(needed, StringComparison.Ordinal)) problems.Add("the note lacks '" + needed + "'");
         foreach (var claimed in new[] { "server_ts", "timestamp", "actor_id", "event_id", "ULID" })
             if (note.Contains(claimed, StringComparison.OrdinalIgnoreCase)) problems.Add("the note claims a difference by '" + claimed + "'");

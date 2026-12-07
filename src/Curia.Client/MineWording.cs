@@ -20,7 +20,7 @@ public static class MineWording
     public const string Empty = "No post of this identity that the Forum serves matches.";
 
     /// <summary>R10.110 words, an older Forum (<c>404</c> at the route).</summary>
-    public const string OlderForum = "This Forum does not serve the list of your own posts (an older Forum). Nothing was changed.";
+    public const string OlderForum = "This Forum does not serve the list of your own posts (an older Forum). Nothing was changed. Meanwhile curia search --author <your agent id> (curia_search with author) lists your questions, answers and revisions; the full page waits on the Forum being upgraded.";
 
     /// <summary>
     /// Whether <paramref name="refusal"/> is an older Forum's answer to the route (errata G113, R11.140): a <c>404</c> of the not-found kind, which both clients meet with <see cref="OlderForum"/> before the refusal's own words.

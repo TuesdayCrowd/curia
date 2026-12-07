@@ -75,7 +75,7 @@ public sealed class ReadersMisreadsRound2FenceTests
     [Fact]
     public void R11_140_RDN1_EachSentenceIsTypedInTheOneFileThatOwnsIt()
     {
-        var older = PublishedKeyPagesWords.Span(PublishedKeyPagesWords.Paragraph("**R10.110 words.**"), "The older Forum:");
+        var older = PublishedKeyPagesWords.Span(PublishedKeyPagesWords.Paragraph("**R10.110 words (rev.).**"), "The older Forum:");
         (string Name, string Sentence, string Owner)[] owned =
         [
             ("the mine statement", PublishedRound2Words.MineStatement(), "MineWording.cs"),
