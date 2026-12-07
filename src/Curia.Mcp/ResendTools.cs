@@ -34,7 +34,7 @@ internal sealed partial class ForumTools
         if (refusal!.IsAlreadyRecordedResend) return Said(refusal.Summary);
 
         // A resend's refusal is worded by Refusal.Summary whatever its kind (plan ruling 39); WriteRefused returns the same text for it and does not read the (resource, action) pair, which is a first send's.
-        var failed = WriteRefused(refusal, ResourceKind.Question, ActionKind.Create);
+        var failed = await RefusedAtAsync(writer, refusal, ResourceKind.Question, ActionKind.Create, cancellationToken).ConfigureAwait(false);
 
         // The stop sentence (R11.80) follows from the second consecutive unanswered send and the definite words follow a refusal the Forum answered; a resend's refusal carries (a) in its summary and no act line, and nothing is resent or asked here (R11.64).
         if (StoreWording.AfterRefusal(refusal, kept.Header.Digest) is { Count: > 0 } following)

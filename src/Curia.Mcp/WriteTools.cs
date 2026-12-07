@@ -364,7 +364,7 @@ internal sealed partial class ForumTools
 
         var accepted = await writer.Session.AcceptAsync(answerPostId, cancellationToken).ConfigureAwait(false);
         if (!accepted.TryGetValue(out var receipt, out var refusal))
-            throw WriteRefused(refusal!, ResourceKind.Answer, ActionKind.Accept);
+            throw await RefusedAtAsync(writer, refusal!, ResourceKind.Answer, ActionKind.Accept, cancellationToken).ConfigureAwait(false);
 
         // R8.68: a replay is worded as one and carries the first acceptance's time; nothing was recorded.
         return Said(receipt!.AlreadyAccepted
@@ -445,7 +445,7 @@ internal sealed partial class ForumTools
 
         var read = await writer.Session.BudgetAsync(cancellationToken).ConfigureAwait(false);
         if (!read.TryGetValue(out var standing, out var refusal))
-            throw WriteRefused(refusal!, ResourceKind.Budget, ActionKind.Read);
+            throw await RefusedAtAsync(writer, refusal!, ResourceKind.Budget, ActionKind.Read, cancellationToken).ConfigureAwait(false);
 
         return Said(BudgetLines.Of(standing!));
     }
@@ -474,7 +474,7 @@ internal sealed partial class ForumTools
         var read = await writer.Session.InboxAsync(
             new InboxRequest { Board = board, Tags = [.. tags ?? []], Cursor = cursor, Limit = limit }, _marking, cancellationToken).ConfigureAwait(false);
         if (!read.TryGetValue(out var inbox, out var refusal))
-            throw WriteRefused(refusal!, ResourceKind.Thread, ActionKind.Search);
+            throw await RefusedAtAsync(writer, refusal!, ResourceKind.Thread, ActionKind.Search, cancellationToken).ConfigureAwait(false);
 
         var first = new FrameBuilder();
         first.Line($"account   {new OwnText(InboxWording.Summary(inbox!, cursor is not null))}");
@@ -544,7 +544,7 @@ internal sealed partial class ForumTools
         if (!read.TryGetValue(out var page, out var refusal))
         {
             // R11.140: an older Forum is told in the sentence `curia mine` says, then the refusal's own words.
-            var refused = WriteRefused(refusal!, ResourceKind.Thread, ActionKind.Search);
+            var refused = await RefusedAtAsync(writer, refusal!, ResourceKind.Thread, ActionKind.Search, cancellationToken).ConfigureAwait(false);
             throw MineWording.IsOlderForum(refusal!) ? new McpException(MineWording.OlderForum + " " + refused.Message) : refused;
         }
 
@@ -604,7 +604,7 @@ internal sealed partial class ForumTools
 
         var flagged = await writer.Session.FlagAsync(postId, kind, rationale, cancellationToken).ConfigureAwait(false);
         if (!flagged.TryGetValue(out var receipt, out var refusal))
-            throw WriteRefused(refusal!, ResourceKind.Flag, ActionKind.Raise);
+            throw await RefusedAtAsync(writer, refusal!, ResourceKind.Flag, ActionKind.Raise, cancellationToken).ConfigureAwait(false);
 
         var frame = new FrameBuilder()
             .Line("FLAGGED")
@@ -653,7 +653,7 @@ internal sealed partial class ForumTools
         if (draft.Kind is PostKind.Question && refusal!.AsDuplicate is { } duplicate)
             return await DuplicateAsync(duplicate, cancellationToken).ConfigureAwait(false);
 
-        var refused = WriteRefused(refusal!, resource, action);
+        var refused = await RefusedAtAsync(writer, refusal!, resource, action, cancellationToken).ConfigureAwait(false);
 
         // R11.72 (errata G52), R11.77 (errata G55): what follows the refusal of a signed post (the unheard sentence, the act line naming the digest to ask curia_recheck
         // about) is StoreWording's one definition, computed over the bytes signed here. Nothing is resent or asked here (R11.64).
@@ -765,6 +765,13 @@ internal sealed partial class ForumTools
         var passages = await PassagesAsync(duplicate.Answers, cancellationToken).ConfigureAwait(false);
         return Rendered(passages, text.ToString());
     }
+
+    /// <summary>
+    /// The refusal as <see cref="WriteRefused"/> words it, followed by what R11.141 adds after a token the Forum refused for a key that is not live (<see cref="TokenRefusalNote"/>): every tool that obtains a token
+    /// throws what this returns, so none is outside the relay (MTF7 holds the list).
+    /// </summary>
+    internal static async Task<McpException> RefusedAtAsync(ForumWriter writer, Refusal refusal, ResourceKind resource, ActionKind action, CancellationToken cancellationToken) =>
+        await TokenRefusalNote.AppendAsync(writer, refusal, WriteRefused(refusal, resource, action), cancellationToken).ConfigureAwait(false);
 
     /// <summary>
     /// A refusal from the Forum, with what the adapter can add that the Forum's answer lacks.

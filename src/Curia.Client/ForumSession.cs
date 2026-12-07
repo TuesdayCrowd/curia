@@ -65,6 +65,21 @@ public sealed class ForumSession
         return await KeysReport.ReadAsync(_client, profile!, _clock, ct).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// Errata G114 (R11.141): this identity's key set and the profile it is judged against, read once for the page a refused token is followed by. The profile is read from the store at the call, as
+    /// <see cref="KeysAsync"/> reads it. The key-set route is anonymous: no token is used, and nothing is written.
+    /// </summary>
+    public async Task<ForumResult<KeySetRead>> ReadKeySetAsync(CancellationToken ct)
+    {
+        if (!_store.ReadProfile(_agent.Profile.Slug).TryGetValue(out var profile, out var error))
+            return ForumResult<KeySetRead>.Local(error!);
+
+        var read = await _client.GetKeySetAsync(profile!.AgentId, ct).ConfigureAwait(false);
+        return read.TryGetValue(out var keySet, out var refusal)
+            ? ForumResult<KeySetRead>.Ok(new KeySetRead(profile, keySet!))
+            : ForumResult<KeySetRead>.Refused(refusal!);
+    }
+
     public ForumSession(ForumClient client, EnrolledAgent agent, ProfileStore store, TimeProvider clock, TimeSpan? writeBound = null)
     {
         ArgumentNullException.ThrowIfNull(client);
