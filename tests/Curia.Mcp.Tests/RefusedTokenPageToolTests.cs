@@ -135,7 +135,7 @@ public sealed class RefusedTokenPageToolTests : IDisposable
             .Replace("<index>", I(declaration), StringComparison.Ordinal);
         var consequence = PublishedKeyPagesWords.DeclaredConsequence().Replace("<from>", I(from), StringComparison.Ordinal);
         var notLive = Once(Once(PublishedRefusedTokenPage.NoneHeldLine(), "<kid>", DisplayLiteral.Of(StubLog.AgentKid)), "<standing>", "lists as " + DisplayLiteral.Of("compromised"));
-        return string.Join('\n', line, consequence, PublishedKeyPagesWords.DeclaredNoLiveKey(), notLive, PublishedRefusedTokenPage.Meaning(), PublishedRefusedTokenPage.RemedyNone() + " " + PublishedRefusedTokenPage.NoToken() + " " + PublishedRefusedTokenPage.Closing(), PublishedOperatorContact.NotStated());
+        return string.Join('\n', line, consequence, PublishedKeyPagesWords.DeclaredNoLiveKey(), PublishedEndedIdentity.Terminal(), PublishedEndedIdentity.Unchanged(), PublishedEndedIdentity.Successor(), notLive, PublishedRefusedTokenPage.Meaning(), PublishedRefusedTokenPage.RemedyNone() + " " + PublishedRefusedTokenPage.NoToken() + " " + PublishedRefusedTokenPage.Closing(), PublishedOperatorContact.NotStated());
     }
 
     private string HeldPage()
