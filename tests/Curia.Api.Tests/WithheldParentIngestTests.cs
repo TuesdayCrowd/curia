@@ -331,5 +331,14 @@ public sealed class WithheldParentIngestTests(ForumFixture forum) : IClassFixtur
 
         public Task<Result<IReadOnlyList<AppendedEvent>>> ReadForwardAsync(EventSequence afterSeq, int? maxCount = null, CancellationToken cancellationToken = default) =>
             store.ReadForwardAsync(afterSeq, maxCount, cancellationToken);
+
+        // Errata G87, sixth part: the parent is read inside the submission's read plan (its stream is named by an Aggregates clause of the plan's first stage), so the read that cannot be had is that plan, as the store itself fails one (R11.71).
+        public Task<Curia.Application.Reads.LogSlice> ReadAsync(Curia.Application.Reads.ReadPlan plan, CancellationToken cancellationToken = default) =>
+            true && NamesParent(plan)
+                ? throw new LogUnreadableException(Refused.Type) { Refusal = Refused }
+                : store.ReadAsync(plan, cancellationToken);
+
+        private bool NamesParent(Curia.Application.Reads.ReadPlan plan) =>
+            plan.Stages[0]([]).Any(c => c.Match(ids => ids.Contains(parent, StringComparer.Ordinal), () => false, _ => false, _ => false, (_, _) => false, _ => false, () => false, _ => false, _ => false, () => false, _ => false, _ => false, (_, _) => false, _ => false));
     }
 }

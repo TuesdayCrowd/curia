@@ -35,6 +35,7 @@ public sealed class BrowseStateTests
         ["NextPassage"] = OutcomeRule.NoLoad,
         ["ShowHelp"] = OutcomeRule.NoLoad,
         ["ShowCommand"] = OutcomeRule.NoLoad,
+        ["MorePosts"] = OutcomeRule.Counted,   // errata G92, R11.123: the next page of a board is a fresh load
     };
 
     [Fact]

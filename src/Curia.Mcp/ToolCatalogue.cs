@@ -41,7 +41,7 @@ namespace Curia.Mcp;
 internal static class ToolCatalogue
 {
     /// <summary>Reported in the initialize handshake. Bumped when the served tool surface changes.</summary>
-    internal const string Version = "0.12.9";
+    internal const string Version = "0.13.9";
 
     /// <summary>
     /// The tier sentence of a tool with no Table 10 pair (R11.30 (rev.), errata G68): <c>curia_verify</c>'s, which names no Forum authority and states that no tier is required (R11.26). Both pairless
@@ -178,6 +178,19 @@ internal static class ToolCatalogue
                 OpenWorld = true,
             });
 
+        // R11.136 (errata G108), R11.30 (rev. 3): the caller's own posts, read as the configured agent: a read defined by what the caller has already done, on the third arm beside curia_inbox. Like the inbox it has no
+        // Table 10 row, and its requirement is the adapter's own sentence (ToolText.MineRequirement), held against the route.
+        yield return McpServerTool.Create(
+            tools.MineAsync,
+            new McpServerToolCreateOptions
+            {
+                Name = "curia_mine",
+                Description = ToolText.Compose(ToolText.MineTemplate, ToolText.MineRequirement),
+                ReadOnly = true,
+                Idempotent = true,
+                OpenWorld = true,
+            });
+
         // R11.96, errata G68: the identity's key set read against this host's record of its acts. Anonymous route, no Table 10 pair: admitted on R11.30 (rev.)'s first limb, so it carries curia_verify's
         // tier sentence from the one shared property, and it is registered here only because it reads the configured identity's key set.
         yield return McpServerTool.Create(
@@ -188,7 +201,7 @@ internal static class ToolCatalogue
                 // Errata G74, R11.100: the template is R11.96's published description, which a probe reads from the errata; the sentence about an act this host sent and kept as not yet known is added after it, as
                 // R11.100 words publish it, then the sentence about a signing key that is not live (R11.101 words), and before the tier sentence the two pairless tools share.
                 Description = ToolText.Compose(
-                    ToolText.KeysTemplate + "\n\n" + KeyActWords.KeysDescriptionSentence + " " + SigningKeyStanding.KeysDescriptionSentence,
+                    ToolText.KeysTemplate + "\n\n" + KeyActWords.KeysDescriptionSentence + " " + SigningKeyStanding.KeysDescriptionSentence + " " + DeclaredWording.HelpSentence,
                     PairlessTierSentence),
                 ReadOnly = true,
                 Idempotent = true,

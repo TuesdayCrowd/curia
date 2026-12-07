@@ -31,6 +31,7 @@ public sealed class PostgresAdapters : IAsyncDisposable
     private readonly TimeProvider _clock;
     private readonly ILifecycleAppendGate _lifecycleGate;
     private readonly PostgresAgentWriteGate _agentWriteGate;
+    private readonly Curia.Application.Reads.ActaNodeDiagnostics _actaNodes;
 
     public PostgresAdapters(string connectionString, TimeProvider clock, ILifecycleAppendGate lifecycleGate)
     {
@@ -57,17 +58,21 @@ public sealed class PostgresAdapters : IAsyncDisposable
         _agentDataSource = NpgsqlDataSource.Create(agent.ConnectionString);
         _clock = clock;
         _lifecycleGate = lifecycleGate;
+        _actaNodes = new Curia.Application.Reads.ActaNodeDiagnostics(clock);
         _agentWriteGate = new PostgresAgentWriteGate(_agentDataSource, clock, Curia.Application.Budget.AgentWriteGateBounds.Wait, Curia.Application.Budget.AgentWriteGateBounds.Waiters);
     }
 
+    /// <summary>Errata G89: the node path's counters and bounded notices, shared by every store this factory makes; the composition root gives <see cref="Curia.Application.Reads.ActaNodeDiagnostics.Sink"/> a logger.</summary>
+    public Curia.Application.Reads.ActaNodeDiagnostics ActaNodes => _actaNodes;
+
     /// <summary>The append-only event log (R11.6), which is the system of record.</summary>
-    public IEventStore EventStore => new PostgresEventStore(_dataSource, _clock, _lifecycleGate);
+    public IEventStore EventStore => new PostgresEventStore(_dataSource, _clock, _lifecycleGate, diagnostics: _actaNodes);
 
     /// <summary>
     /// The read half. CS-15: a component typed to this has no member reaching the write surface, so
     /// a read path cannot append even by accident.
     /// </summary>
-    public IEventReader EventReader => new PostgresEventStore(_dataSource, _clock, _lifecycleGate);
+    public IEventReader EventReader => new PostgresEventStore(_dataSource, _clock, _lifecycleGate, diagnostics: _actaNodes);
 
     /// <summary>Errata G69: whether the Forum's own role can name an event's <c>seq</c>, asked at every start.</summary>
     public IEventsPositionGrant EventsPositionGrant => new PostgresEventsPositionGrant(_dataSource);
@@ -87,6 +92,15 @@ public sealed class PostgresAdapters : IAsyncDisposable
     /// and wonder why a key registered through one does not resolve through another.</para>
     /// </summary>
     public PostgresAgentKeyStore AgentKeys => new(_dataSource);
+
+    /// <summary>Errata G89: the Acta's stored subtrees, read whole, for the audit, <c>lifecycle-audit</c> and <c>sign-head</c>.</summary>
+    public Curia.Application.Ports.IActaNodeStore ActaNodeStore => new PostgresActaNodeStore(_dataSource);
+
+    /// <summary>Errata G94: the counted standing's ledger, its cursor and the moderation key column, read whole for <c>lifecycle-audit</c> and <c>sign-head</c>.</summary>
+    public Curia.Application.Ports.IPostureAuditStore PostureAuditStore => new PostgresPostureAuditStore(_dataSource);
+
+    /// <summary>Errata G88: the keyword channel's index, insert-only, for the start-up check, the reconcile and the audit. The append writes its rows through the event store.</summary>
+    public ISearchIndex SearchIndex => new PostgresSearchIndex(_dataSource);
 
     public IVectorIndex VectorIndex => new PostgresVectorIndex(_dataSource, _clock);
 

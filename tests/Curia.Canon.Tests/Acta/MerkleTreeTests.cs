@@ -33,11 +33,17 @@ public sealed class MerkleTreeTests
     /// The runner's half of R6.45: the family is not directory-shaped, so
     /// <see cref="ConformanceIndexTests"/> cannot see whether anything here loads it. This does.
     /// </summary>
+    private static readonly int[] AddedSizes = [15, 16, 17, 31, 32, 33, 63, 64, 65, 127, 128, 129, 1023, 1024, 1025, 13, 97, 769];
+
     [Fact]
     public void R6_45_ThisRunnerLoadsEveryMerkleVectorTheIndexDeclares()
     {
         Assert.Equal(MerkleVectorLoader.DeclaredCount(), Vectors.Count);
-        Assert.Equal(Enumerable.Range(0, Vectors.Count), Vectors.Select(v => v.Size).Order());
+
+        // Errata G89, R14.17 (an edited probe, H7): sizes 0 to 8 are the CT reference's and are all present; the adversarial sizes of the stored subtrees are added to them, each named for its size once.
+        Assert.Equal(Enumerable.Range(0, 9), Vectors.Select(v => v.Size).Order().Take(9));
+        Assert.Equal(Vectors.Count, Vectors.Select(v => v.Size).Distinct().Count());
+        Assert.All(AddedSizes, size => Assert.Contains(Vectors, v => v.Size == size));
         Assert.All(Vectors, v => Assert.False(string.IsNullOrWhiteSpace(v.Requirement), $"{v.Name} cites no requirement"));
     }
 
@@ -78,7 +84,7 @@ public sealed class MerkleTreeTests
     public void R6_23_EveryAuditPathMatchesTheReferenceAndVerifies()
     {
         var cases = Vectors.SelectMany(v => v.Inclusion.Select(c => (v, c))).ToList();
-        Assert.Equal(36, cases.Count);
+        Assert.Equal(36, cases.Count(c => c.v.Size <= 8));   // sizes above 130 carry a stated sample (conformance/README.md)
         foreach (var (v, c) in cases)
         {
             var leaves = LeafHashes(v);
@@ -96,7 +102,7 @@ public sealed class MerkleTreeTests
     public void R6_23_EveryConsistencyPathMatchesTheReferenceAndVerifies()
     {
         var cases = Vectors.SelectMany(v => v.Consistency.Select(c => (v, c))).ToList();
-        Assert.Equal(36, cases.Count);
+        Assert.Equal(36, cases.Count(c => c.v.Size <= 8));
         foreach (var (v, c) in cases)
         {
             var path = MerkleTree.ConsistencyPath(LeafHashes(v), c.From);

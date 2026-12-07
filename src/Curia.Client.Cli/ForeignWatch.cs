@@ -18,12 +18,21 @@ internal sealed class ForeignWatch(AgentProfile profile)
     /// <summary>The entries the Forum published for that identity that its profile did not make, as read so far.</summary>
     internal List<LifecycleFinding> Foreign { get; } = [];
 
+    /// <summary>The compromise declarations the key set named (errata G111): the operator's act, never foreign, and said with the key set they were read from.</summary>
+    internal List<LifecycleFinding> Declared { get; } = [];
+
+    /// <summary>The key set the declarations were read from, kept so the lines name the key set's own numbers.</summary>
+    internal KeySetDocument? DeclaredFrom { get; private set; }
+
     /// <summary>Compares a key set just read for the watched identity, once: a second read of it adds nothing a first did not.</summary>
     internal void Observe(KeySetDocument keySet)
     {
         ArgumentNullException.ThrowIfNull(keySet);
 
-        if (Foreign.Count > 0) return;
-        Foreign.AddRange(LifecycleWatch.Compare(Profile, keySet).Where(f => f.Foreign));
+        if (Foreign.Count > 0 || Declared.Count > 0) return;
+        var findings = LifecycleWatch.Compare(Profile, keySet);
+        Foreign.AddRange(findings.Where(f => f.Foreign));
+        Declared.AddRange(findings.Where(f => f.Declared));
+        if (Declared.Count > 0) DeclaredFrom = keySet;
     }
 }

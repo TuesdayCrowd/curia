@@ -61,6 +61,16 @@ public static class SearchWording
     public const string IgnoredWholeQueryClause =
         ". The whole query was made of them, so the keyword channel took no term and matched no post by words; search again with a word that names the subject";
 
+    /// <summary>R10.109: what a default hit line carries and does not, and where the words are read. <c>curia search</c> prints it once, under a page's own statement, when the page lists hits without titles.</summary>
+    public const string HitStatement =
+        "A hit line shows a post's id, its score, its verification level, what chose it and, for a question, its answer count, and not the post's words: read a post with curia read <post-id>.";
+
+    /// <summary>R10.109: the page's label for <c>corpus_bound</c> (the Forum's member keeps its name, R9.58): a position in the log, never a count.</summary>
+    public static string PositionLabel(long corpusBound) => string.Create(CultureInfo.InvariantCulture, $"log position {corpusBound} (corpus_bound)");
+
+    /// <summary>R10.109: what the position is, once, beside its label.</summary>
+    public const string PositionStatement = "A log position is the newest event this page was decided from; it is not a number of posts.";
+
     /// <summary>R10.99: what the score is.</summary>
     public const string ScoreSentence =
         "The score is the fusion score in millionths that orders the page; it is not a cosine and is not comparable with the vector floor.";
@@ -161,6 +171,7 @@ public static class SearchWording
         if (TallyLine(page) is { } tally) lines.Add(tally);
         lines.Add(DiversifiedLine(page));
         lines.Add(page.KeywordIgnored is null ? Gloss : KeywordGloss);
+        if (AnswerStanding.ListingLine(page.Results.Select(r => r.Post)) is { } authors) lines.Add(authors.Text);
         lines.Add(ScoreSentence);
 
         return lines.ToImmutable();

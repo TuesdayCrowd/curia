@@ -85,7 +85,7 @@ public sealed partial class ReadinessScriptTests(ReadinessForumFixture started) 
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private static readonly string[] UnrunChecks = ["R5", "R6", "R9", "R10", "R11"];
+    private static readonly string[] UnrunChecks = ["R5", "R6", "R9", "R10", "R11", "R14"];
 
     private static readonly string[] RunChecks = ["R1", "R2", "R3", "R4", "R7", "R8", "R12", "R13"];
 
@@ -96,12 +96,25 @@ public sealed partial class ReadinessScriptTests(ReadinessForumFixture started) 
         internal string Says() => string.Join(" | ", Checks.OrderBy(c => int.Parse(c.Key[1..], CultureInfo.InvariantCulture)).Select(c => $"{c.Key} {c.Value.Status}"));
     }
 
-    private static async Task<Report> ReadinessAsync(string[] args, Dictionary<string, string>? env = null)
+    /// <summary>
+    /// A full report of the real script in which every check but one is replaced by a PASS (the runner table calls <c>check_r1</c> to <c>check_r16</c> through the module's globals, so the replacement is the runner's own):
+    /// the one left is the check under test, and the process's exit is the script's. A <c>--only</c> run cannot show exit 9 (every unselected check is NOT CHECKED and 8 outranks 9: trap 325).
+    /// </summary>
+    private const string PatchedDriver = "import importlib.util, sys\ns = importlib.util.spec_from_file_location('readiness', sys.argv[1])\nm = importlib.util.module_from_spec(s)\ns.loader.exec_module(m)\nkeep = sys.argv[2]\nfor n in range(1, 17):\n    name = 'check_r%d' % n\n    assert hasattr(m, name), name\n    if 'R%d' % n != keep:\n        setattr(m, name, lambda *a, **k: (m.PASS, 'replaced by the probe'))\nsys.exit(m.main(sys.argv[3:]))\n";
+
+    private static async Task<Report> ReadinessAsync(string[] args, Dictionary<string, string>? env = null, string? patchedExcept = null)
     {
         var script = Path.Combine(PublishedEdge.RepoRoot(), "tools", "deploy", "readiness.py");
         var start = new ProcessStartInfo("python3") { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
         start.ArgumentList.Add("-I");
+        if (patchedExcept is not null)
+        {
+            start.ArgumentList.Add("-c");
+            start.ArgumentList.Add(PatchedDriver);
+        }
+
         start.ArgumentList.Add(script);
+        if (patchedExcept is not null) start.ArgumentList.Add(patchedExcept);
         foreach (var a in args) start.ArgumentList.Add(a);
         start.Environment.Remove("CURIA_EVENTS_POSTGRES");
         start.Environment.Remove("CURIA_READINESS_DB_URL");
@@ -449,9 +462,14 @@ public sealed partial class ReadinessScriptTests(ReadinessForumFixture started) 
         var suffix = Guid.NewGuid().ToString("N")[..10];
         var withoutSix = $"curia_rdy_a_{suffix}";
         var withoutTwo = $"curia_rdy_b_{suffix}";
+        var withoutSeven = $"curia_rdy_c_{suffix}";
+        var withoutEight = $"curia_rdy_d_{suffix}";
+        var withoutTarget = $"curia_rdy_e_{suffix}";
+        var withoutNine = $"curia_rdy_f_{suffix}";
+        var withoutPrev = $"curia_rdy_g_{suffix}";
         var admin = new NpgsqlConnectionStringBuilder(f.ConnectionString) { Database = "postgres" }.ConnectionString;
         await using var source = new NpgsqlDataSourceBuilder(admin).Build();
-        async Task BuildAsync(string name, IEnumerable<string> files)
+        async Task BuildAsync(string name, IEnumerable<string> files, string? afterwards = null)
         {
             await using (var create = source.CreateCommand($"CREATE DATABASE \"{name}\"")) await create.ExecuteNonQueryAsync(Ct);
             await using var target = new NpgsqlDataSourceBuilder(new NpgsqlConnectionStringBuilder(admin) { Database = name }.ConnectionString).Build();
@@ -460,30 +478,76 @@ public sealed partial class ReadinessScriptTests(ReadinessForumFixture started) 
                 await using var apply = target.CreateCommand(SchemaMigrations.Render(file, name, "pw-" + suffix));
                 await apply.ExecuteNonQueryAsync(Ct);
             }
+
+            if (afterwards is not null)
+            {
+                await using var more = target.CreateCommand(afterwards);
+                await more.ExecuteNonQueryAsync(Ct);
+            }
         }
 
         try
         {
             await BuildAsync(withoutSix, SchemaMigrations.FileNames.Where(n => n != SchemaMigrations.EventInsertColumnsFile));
             await BuildAsync(withoutTwo, [SchemaMigrations.FileNames[0], SchemaMigrations.EventInsertColumnsFile]);
+            await BuildAsync(withoutSeven, SchemaMigrations.FileNames.Where(n => n != SchemaMigrations.StoredLeafHashFile));
+            await BuildAsync(withoutEight, SchemaMigrations.FileNames.Where(n => n != SchemaMigrations.SearchIndexFile));
+            await BuildAsync(withoutNine, SchemaMigrations.FileNames.Where(n => n != SchemaMigrations.PostIndexesFile));
+            await BuildAsync(withoutTarget, SchemaMigrations.FileNames, $"REVOKE INSERT (signal_target) ON events FROM \"{withoutTarget}\";");
+            await BuildAsync(withoutPrev, SchemaMigrations.FileNames, "DROP INDEX events_post_prev;");
             string[] common = ["--origin", "http://127.0.0.1:1", "--only", "R11"];
             var good = await ReadinessAsync([.. common, "--db-admin-url", AdminUrl(f.ConnectionString, new NpgsqlConnectionStringBuilder(f.ConnectionString).Database!), "--app-role", f.RoleName]);
             var noSix = await ReadinessAsync([.. common, "--db-admin-url", AdminUrl(f.ConnectionString, withoutSix), "--app-role", withoutSix]);
             var noTwo = await ReadinessAsync([.. common, "--db-admin-url", AdminUrl(f.ConnectionString, withoutTwo), "--app-role", withoutTwo]);
+            var noSeven = await ReadinessAsync([.. common, "--db-admin-url", AdminUrl(f.ConnectionString, withoutSeven), "--app-role", withoutSeven]);
+            var noEight = await ReadinessAsync([.. common, "--db-admin-url", AdminUrl(f.ConnectionString, withoutEight), "--app-role", withoutEight]);
+            var noTarget = await ReadinessAsync([.. common, "--db-admin-url", AdminUrl(f.ConnectionString, withoutTarget), "--app-role", withoutTarget]);
+            var noPrev = await ReadinessAsync([.. common, "--db-admin-url", AdminUrl(f.ConnectionString, withoutPrev), "--app-role", withoutPrev]);
+            var noNine = await ReadinessAsync([.. common, "--db-admin-url", AdminUrl(f.ConnectionString, withoutNine), "--app-role", withoutNine]);
             var unset = await ReadinessAsync(common);
             Assert.True(
                 good.Status("R11") == "PASS" && noSix.Status("R11") == "FAIL" && noSix.Checks["R11"].Reason.Contains("events.seq", StringComparison.Ordinal)
                 && noTwo.Status("R11") == "FAIL" && noTwo.Checks["R11"].Reason.Contains("authn_replay", StringComparison.Ordinal) && unset.Status("R11") == "NOT CHECKED",
                 $"full / without 0006 / without 0002 / no url: R11 was {good.Status("R11")} / {noSix.Status("R11")} / {noTwo.Status("R11")} / {unset.Status("R11")}; {good.Raw} {noSix.Raw} {noTwo.Raw}");
+            Assert.True(
+                noEight.Status("R11") == "FAIL" && noEight.Checks["R11"].Reason.Contains("search_docs", StringComparison.Ordinal),
+                $"without 0008: R11 was {noEight.Status("R11")}: {noEight.Raw}");
+            // Errata G87, fifth part (R12.20): an index a read clause names that the database lacks is a FAIL naming it, and the Forum would have started.
+            Assert.True(
+                noNine.Status("R11") == "FAIL" && noNine.Checks["R11"].Reason.Contains("events_post_board,events_post_parent", StringComparison.Ordinal),
+                $"without 0009: R11 was {noNine.Status("R11")}: {noNine.Raw}");
+            Assert.True(
+                noPrev.Status("R11") == "FAIL" && noPrev.Checks["R11"].Reason.Contains("events_post_prev", StringComparison.Ordinal) && !noPrev.Checks["R11"].Reason.Contains("events_post_parent", StringComparison.Ordinal),
+                $"without events_post_prev alone: R11 was {noPrev.Status("R11")}: {noPrev.Raw}");
+            Assert.True(
+                noTarget.Status("R11") == "FAIL" && noTarget.Checks["R11"].Reason.Contains("events.signal_target", StringComparison.Ordinal),
+                $"without the signal_target grant: R11 was {noTarget.Status("R11")}: {noTarget.Raw}");
+            Assert.True(
+                noSeven.Status("R11") == "FAIL" && noSeven.Checks["R11"].Reason.Contains("events.leaf_hash", StringComparison.Ordinal),
+                $"without 0007: R11 was {noSeven.Status("R11")}: {noSeven.Raw}");
         }
         finally
         {
-            foreach (var name in new[] { withoutSix, withoutTwo })
+            foreach (var name in new[] { withoutSix, withoutTwo, withoutSeven, withoutEight, withoutTarget, withoutNine, withoutPrev })
             {
                 await using (var drop = source.CreateCommand($"DROP DATABASE IF EXISTS \"{name}\" WITH (FORCE)")) await drop.ExecuteNonQueryAsync(CancellationToken.None);
                 await using (var dropRole = source.CreateCommand($"DROP ROLE IF EXISTS \"{name}\"")) await dropRole.ExecuteNonQueryAsync(CancellationToken.None);
             }
         }
+    }
+
+    /// <summary>
+    /// RDY11b (R12.20, errata G87, fifth part): the index names readiness checks are the closed clause list's own (<c>ReadClause.ReadIndexes</c>), read from the script's text and not typed twice in a test.
+    /// </summary>
+    [Fact]
+    public void G87_RDY11b_TheIndexesReadinessChecksAreTheOnesTheReadClausesName()
+    {
+        var script = File.ReadAllText(Path.Combine(PublishedEdge.RepoRoot(), "tools", "deploy", "readiness.py"));
+        var line = Regex.Match(script, @"^READ_INDEXES = \((?<names>[^)]*)\)", RegexOptions.Multiline | RegexOptions.CultureInvariant);
+        Assert.True(line.Success, "readiness.py names no READ_INDEXES");
+        var names = Regex.Matches(line.Groups["names"].Value, "\"(?<n>[a-z_]+)\"", RegexOptions.CultureInvariant).Select(m => m.Groups["n"].Value).Order(StringComparer.Ordinal).ToArray();
+
+        Assert.Equal([.. Curia.Application.Reads.ReadClause.ReadIndexes.Order(StringComparer.Ordinal)], names);
     }
 
     /// <summary>

@@ -61,12 +61,12 @@ internal sealed partial class ForumTools
         };
 
         string? line = null;
-        if (SubmissionBuilder.LocalRefusal(writer.Agent.Profile.AgentId, draft, writer.Now) is null)
+        if (SubmissionBuilder.LocalRefusal(writer.Agent, draft, writer.Now) is null)
         {
             var flagGiven = newBoard;
             var check = await BoardCheck.CheckAsync(_forum, board, cancellationToken).ConfigureAwait(false);
             if (check.Outcome is BoardCheckOutcome.Unreadable)
-                return NotSentText(BoardListWording.Unreadable(board, check.Fault!));
+                return NotSentText(BoardListWording.Unreadable(board, check.Fault!, _forum.Forum));
 
             if (check.Outcome is BoardCheckOutcome.NotOnList && !flagGiven)
             {
@@ -477,13 +477,13 @@ internal sealed partial class ForumTools
             throw WriteRefused(refusal!, ResourceKind.Thread, ActionKind.Search);
 
         var first = new FrameBuilder();
-        first.Line($"account   {new OwnText(InboxWording.Summary(inbox!))}");
+        first.Line($"account   {new OwnText(InboxWording.Summary(inbox!, cursor is not null))}");
 
         // R10.97: the Forum's word on the board named, the line `curia inbox` prints, from the one definition.
         if (NameWording.FiltersLine(board, null, inbox!.UnmatchedFilters) is { } filters)
             first.Line($"{new OwnText(filters)}");
 
-        if (inbox.Results.IsDefaultOrEmpty && !NameWording.AnyUnmatched(board, null, inbox.UnmatchedFilters) && inbox.OpenBeforeExclusions is 0)
+        if (inbox.Results.IsDefaultOrEmpty && !NameWording.AnyUnmatched(board, null, inbox.UnmatchedFilters) && InboxWording.StatesNoneOpen(inbox))
             first.Line($"{new OwnText(NameWording.InboxEmptySentence(board, inbox.UnmatchedFilters)!)}");
 
         if (inbox.NextCursor is { Length: > 0 } next)
@@ -492,6 +492,9 @@ internal sealed partial class ForumTools
             first.Line("next      no further pages (this is the last page)");
 
         first.Line($"order     {new OwnText(InboxWording.WhatChoseTheRows)}");
+
+        // R10.106, R11.131: what an authors clause on a row counts, once, where a row carries one (the rows themselves carry the short clause only).
+        if (AnswerStanding.ListingLine(inbox.Results) is { } authors) first.Line($"authors   {authors}");
         first.Line("rows      each question below is a block of its own: its title and where it stands, never its text. Read a question with curia_read before you answer it.");
 
         var passages = await PassagesAsync(inbox.Results, cancellationToken).ConfigureAwait(false);
@@ -504,6 +507,70 @@ internal sealed partial class ForumTools
             TitledIndex.Write(row, number, passage, _marking, null);
 
             // R10.56: the standing warning is each row's own, after the row's closing span or its no-title line and never inside a span; TitledIndex.Write is unchanged, so the CLI's page keeps its one header warning.
+            row.Line(Curia.Domain.Serving.Provenance.StandardWarning);
+            content.Add(new EmbeddedResourceBlock
+            {
+                Resource = new TextResourceContents
+                {
+                    Uri = "curia://post/" + Uri.EscapeDataString(passage.Post.PostId),
+                    MimeType = "text/plain",
+                    Text = row.ToString(),
+                },
+            });
+        }
+
+        return new CallToolResult { Content = content };
+    }
+
+    /// <summary>
+    /// R11.136's <c>curia_mine</c> (errata G108, R9.92, R10.110): the posts this adapter's agent wrote and the Forum serves, newest first, each with what became of it. A read defined by what the caller has already done
+    /// (R11.30 (rev. 3)), so it takes the session's token; it signs and writes nothing and takes no agent. The first block is this adapter's own, outside every post's frame: the statement of what the page lists
+    /// (<see cref="MineWording.Statement"/>), the log position, the cursor or that there is none. Each post is a block of its own, the titled form of R10.71 with its standing line, followed by the standing warning after the row's
+    /// closing span; a row whose signature does not verify is listed without a title and saying why.
+    /// </summary>
+    internal async Task<CallToolResult> MineAsync(
+        string? board = null, string[]? kind = null, int? limit = null, string? cursor = null, CancellationToken cancellationToken = default)
+    {
+        if (ArgumentGuards.PresentValue(board, nameof(board)) is { } blankBoard) return blankBoard;
+        if (ArgumentGuards.StorableIdentifier(board, nameof(board)) is { } unstorableBoard) return unstorableBoard;
+        if (ArgumentGuards.PresentValue(cursor, nameof(cursor)) is { } blankCursor) return blankCursor;
+        if (ArgumentGuards.StorableIdentifier(cursor, nameof(cursor)) is { } unstorableCursor) return unstorableCursor;
+        if (ArgumentGuards.Items(kind, nameof(kind), blankToo: true) is { } blankKind) return blankKind;
+        if (ArgumentGuards.StorableItems(kind, nameof(kind)) is { } unstorableKind) return unstorableKind;
+        if (ArgumentGuards.Range(limit, nameof(limit), 1, MinePage.MaximumLimit) is { } outOfRange) return outOfRange;
+        var writer = Writer();
+
+        var read = await writer.Session.MineAsync(new MineRequest { Board = board, Kinds = [.. kind ?? []], Cursor = cursor, Limit = limit }, _marking, cancellationToken).ConfigureAwait(false);
+        if (!read.TryGetValue(out var page, out var refusal))
+        {
+            // R11.140: an older Forum is told in the sentence `curia mine` says, then the refusal's own words.
+            var refused = WriteRefused(refusal!, ResourceKind.Thread, ActionKind.Search);
+            throw MineWording.IsOlderForum(refusal!) ? new McpException(MineWording.OlderForum + " " + refused.Message) : refused;
+        }
+
+        var first = new FrameBuilder();
+        first.Line($"lists     {new OwnText(MineWording.Statement)}");
+        if (AnswerStanding.ListingLine(page!.Posts) is { } authors) first.Line($"authors   {authors}");
+        first.Line($"position  {new OwnText(MineWording.PositionLine(page.CorpusBound))}");
+        if (page.Posts.IsEmpty) first.Line($"empty     {new OwnText(MineWording.Empty)}");
+
+        if (page.NextCursor is { Length: > 0 } next)
+            first.Line($"next      call curia_mine again with the same filters and the cursor {next}");
+        else
+            first.Line("next      no further pages (this is the last page)");
+
+        first.Line("rows      each post below is a block of its own: its title and where it stands, never its text. Read a post with curia_read.");
+
+        var passages = await PassagesAsync(page.Posts, cancellationToken).ConfigureAwait(false);
+        var content = new List<ContentBlock>(passages.Length + 1) { new TextContentBlock { Text = first.ToString() } };
+        var number = 0;
+        foreach (var passage in passages)
+        {
+            number++;
+            var row = new FrameBuilder();
+            TitledIndex.Write(row, number, passage, _marking, null, MineWording.StandingLine(page.Standing is { } map && map.TryGetValue(passage.Post.PostId, out var each) ? each : null));
+
+            // R10.56: the standing warning is each row's own, after the row's closing span or its no-title line and never inside a span.
             row.Line(Curia.Domain.Serving.Provenance.StandardWarning);
             content.Add(new EmbeddedResourceBlock
             {
@@ -779,7 +846,7 @@ internal sealed partial class ForumTools
         // Every other kind is reported as the reference client words it. Named, not discarded, so a
         // refusal kind added to the client fails the build here and gets a decision.
         RefusalKind.Local or RefusalKind.Transport or RefusalKind.Malformed or RefusalKind.Authentication
-            or RefusalKind.Content or RefusalKind.NotFound or RefusalKind.Conflict or RefusalKind.ServerFault
+            or RefusalKind.Content or RefusalKind.NotFound or RefusalKind.Conflict or RefusalKind.ServerFault or RefusalKind.Limited
             => Refused(refusal),
 
         // CS8524: a C# enum is not sealed to its named members.
@@ -808,6 +875,10 @@ internal sealed partial class ForumTools
     /// <summary>A local refusal: nothing was sent, and for credential material that is the point.</summary>
     private static string NotSent(Error error)
     {
+        // Errata G110 (R11.137, R10.111): ADMIT's own check refused the draft before it was signed, kept or sent; the Forum's type, then R10.111's sentence.
+        if (AdmitWording.IsAdmitRefusal(error))
+            return new FrameBuilder().Append($"NOT SENT: {new OwnText(error.Title)} ({new OwnText(error.Type)}). {new OwnText(error.Detail ?? string.Empty)} {new OwnText(AdmitWording.McpNext)}").ToString();
+
         var text = new FrameBuilder()
             .Append($"NOT SENT: {error.Title}{new OwnText(error.Detail is { Length: > 0 } detail ? ": " + DisplayLiteral.Of(detail) : string.Empty)}");
 

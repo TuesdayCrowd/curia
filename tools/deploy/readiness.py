@@ -4,8 +4,9 @@
     python3 -I tools/deploy/readiness.py --origin https://forum.example [options]
 
 Every check prints one line, `<id>  PASS|FAIL|NOT CHECKED  <reason>`, and the exit code says the worst:
-0 only if every check PASSed, 1 if any FAILed, 8 if none FAILed and any was NOT CHECKED (a check that could not
-run is never reported as passed). 2 is a usage error and nothing ran. A reason names no secret and echoes no
+0 only if every check PASSed with no warning, 1 if any FAILed, 8 if none FAILed and any was NOT CHECKED (a check that could not
+run is never reported as passed), 9 if none FAILed, none was NOT CHECKED and at least one PASS carries a warning (R10's report lines, R12 above 9,772 events, R16's moderated posts; errata G98, R11.110 (rev. 5);
+readiness's own code, ranked below 1 and 8, so a partial run with --only, whose other checks are NOT CHECKED, never exits 9). 2 is a usage error and nothing ran. A reason names no secret and echoes no
 response body: it says what was sent, what status came back and what was compared.
 
 Checks (the runbook docs/runbooks/hosted-instance.md says what each is for):
@@ -18,17 +19,32 @@ Checks (the runbook docs/runbooks/hosted-instance.md says what each is for):
   R7  /v1/log/head exists and is no older than --max-head-age seconds
   R8  X-Forwarded-Host and X-Forwarded-Proto change nothing
   R9  with --probe-limits: the edge answers 429 on GET /v1/enroll/nonce and POST /oauth/token
-  R10 lifecycle-audit exits 0 (needs CURIA_EVENTS_POSTGRES and the operator tool)
+  R10 lifecycle-audit exits 0 (needs CURIA_EVENTS_POSTGRES and the operator tool); a PASS that warns, naming the counts, when its report holds a `positionless` or `cross-class` line
+      (a key that holds no position, or is held in two classes: the audit reports them and exits 0 by design; errata G112, R11.110 (add.))
   R11 the app role's grants and the db/0002 tables, by psql (--db-admin-url)
-  R12 the log holds no more than --event-ceiling events (default 1,500, errata G86 (rev.); a warning above --event-warn, 1,125):
-      counted by psql (--db-admin-url), else read from the latest head's tree_size, which understates and so certifies only a size
-      at or below the warning figure; an unreadable size is NOT CHECKED, never PASS
+  R12 the log holds no more than --event-ceiling events (default 13,029, errata G90 (R11.110 (rev. 4)); a warning above --event-warn, 9,772):
+      counted by psql (--db-admin-url, the rows at seq > 0), else the exact current_tree_size the head route states (the Forum's own, unsigned
+      word, said so in the reason), else, for a Forum that states none, the signed head's tree_size, which understates (the count minus one,
+      lagging by every row since) and so certifies only a size at or below the warning figure; a configured source that fails is NOT CHECKED
+      and never answered by a weaker one; an unreadable size is NOT CHECKED, never PASS
   R13 enrolment at the edge is as --expect-enrolment says (default closed: POST /v1/agents answers 403 curia/edge/enrolment-closed
       in two spellings of the route; open: the Forum's own 400 curia/enroll/proof-required to a well-formed body with no proof);
-      appends no row to the log
+      a 403 curia/enrol/closed is the Forum's own gate (errata G95) and FAILs in both modes, saying which control is the one that
+      is open or closed; appends no row to the log
+  R14 the Acta's stored subtrees cover the log and agree with it (errata G89, R12.21): by psql (--db-admin-url) the count of
+      acta_nodes equals the formula for the log's length (the sum over L of floor(n / 2^L)); and the operator's lifecycle-audit prints
+      no stored node that differs or that the log's tree does not have. Anything less than both being read is NOT CHECKED, never PASS
+  R15 the number of discussion posts (a post that is not a vote or a verification) equals the number the keyword index holds (errata G88, R12.19), by psql
+      (--db-admin-url); without it, or without psql, NOT CHECKED: a count that was not made is never a count that matched
 
 Deliberately not checks: the lifecycle guard's state, the embedding model's identity (the Forum does not start
 without it) and the Forum's own body bound (an edge's 413 and the Forum's share a type, not the document's bytes).
+  R16 the counted standing (db/0011, errata G94, R11.126) is whole: by psql (--db-admin-url) the ledger's cursor is the log's last seq (FAIL otherwise: a decision is then served by the fold, which grows with an
+      agent's posts), no moderation record on a rooted stream holds no key (FAIL: backfill-leaves), and the operator's lifecycle-audit prints no non-empty stored-posture or moderated-author finding (FAIL). A PASS says the largest number of
+      moderated posts of one agent when it is above 25 (a warning, not a failure), and, as information with no threshold and no effect on the verdict, the moderated open questions, the moderated docs of the
+      most moderated board and of the most moderated author, and the figure above which a read does not state its counts (errata G94, fourth part, R12.22: a reader's mode is read from these). The number of moderation records
+      is not a check: no count of them fails a log. Anything less than both readings is NOT CHECKED, never PASS
+
 R6 compares the Forum with the kids it is given; it does not compare the announcement with the key's material.
 R9 is a request flood against the origin and is opt-in.
 """
@@ -45,11 +61,14 @@ import sys
 import urllib.parse
 
 PASS, FAIL, NOT_CHECKED = "PASS", "FAIL", "NOT CHECKED"
-ALL_CHECKS = ["R1", "R2", "R3", "R4", "R5", "R6", "R7", "R8", "R9", "R10", "R11", "R12", "R13"]
+WARNING = "warning: "  # the one spelling of the marker: a PASS whose reason begins with it makes a full report exit 9 (errata G98); both producers build from it
+ALL_CHECKS = ["R1", "R2", "R3", "R4", "R5", "R6", "R7", "R8", "R9", "R10", "R11", "R12", "R13", "R14", "R15", "R16"]
 FOREIGN_HOST = "not-this-forum.invalid"
 HOST_NOT_SERVED = "curia/request/host-not-served"
 ENROLMENT_CLOSED = "curia/edge/enrolment-closed"
 PROOF_REQUIRED = "curia/enroll/proof-required"
+ALLOW_FILE = "curia-enrolment-allow.conf"  # the operator's list of addresses the edge admits to enrolment (/etc/nginx/ on the host)
+FORUM_CLOSED = "curia/enrol/closed"  # the Forum's own gate (errata G95, R7.37): not the edge's type
 # R13's request: the route's own shape (agent_id, alg, kid and a public key that is a P-256 SubjectPublicKeyInfo) and no `proof`. An empty body is
 # `curia/request/unreadable`, `{}` is `curia/enroll/invalid`, and a made-up key is `curia/enroll/invalid-key`: only a well-formed body shows that an
 # open route is open on purpose. The key is a public key generated for this probe; its private half was discarded. R4.46 refuses a request with no
@@ -61,7 +80,10 @@ ENROL_BODY = json.dumps({
     "public_key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEDUwxV4LhSCHH44gGzVvcuzh9b/oHXZC/5VMhxKEkHcx7wCRltha3CcBJ5UKDtS5to1j/nZdyVQGoGf+TTfF5/g==",
 }).encode("utf-8")
 ENROL_SPELLINGS = ("/v1/agents", "/V1/AGENTS")
-COUNT_SQL = "SELECT count(*) FROM events"
+COUNT_SQL = "SELECT count(*) FROM events WHERE seq > 0"  # the log's rows are those at positions above zero (R6.47)
+# A ceiling above the closed beta's 1,500 is a measured figure for a Forum whose db/0007 to db/0010 are applied and whose stored nodes cover the log (errata G90, R11.110 (rev. 4)): R11 and R14 are what hold that, so a PASS above the beta's figure says so.
+BETA_CEILING = 1500
+CERTIFIED_WITH = " (certified for a Forum with db/0007 to db/0010 applied and the stored nodes covering the log: read R11 and R14 beside this line)"
 
 # The restore post-check of docs/runbooks/backup-restore.md, with the role as the literal curia_app (one textual
 # substitution below). Column-level grants: has_table_privilege(..., 'INSERT') is false with and without db/0006,
@@ -74,6 +96,40 @@ UNION ALL SELECT 'delete on events', has_table_privilege('curia_app', 'events', 
 UNION ALL SELECT 'insert on events.event_id (the positive control)', has_column_privilege('curia_app', 'events', 'event_id', 'INSERT'), true
 UNION ALL SELECT 'select on events.seq', has_column_privilege('curia_app', 'events', 'seq', 'SELECT'), true;"""
 TABLES_SQL = "SELECT to_regclass('authn_dpop_nonces') IS NOT NULL AND to_regclass('authn_replay') IS NOT NULL;"
+# db/0007 (R6.69, R11.6 (add.)): both columns exist and the role may INSERT each. has_column_privilege raises on a column that is not there, so the catalogue is asked first; "not there" is the answer.
+LEAF_SQL = """SELECT (CASE WHEN EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = to_regclass('events') AND attname = 'leaf_hash' AND NOT attisdropped)
+THEN has_column_privilege('curia_app', 'events', 'leaf_hash', 'INSERT') ELSE false END)
+AND (CASE WHEN EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = to_regclass('events') AND attname = 'signal_target' AND NOT attisdropped)
+THEN has_column_privilege('curia_app', 'events', 'signal_target', 'INSERT') ELSE false END);"""
+# db/0008 (errata G88, R11.114): the three tables exist and the role may SELECT and INSERT each; the Forum does not start without them.
+SEARCH_SQL = """SELECT to_regclass('search_docs') IS NOT NULL AND to_regclass('search_terms') IS NOT NULL AND to_regclass('search_index_versions') IS NOT NULL
+AND has_table_privilege('curia_app', 'search_docs', 'SELECT') AND has_table_privilege('curia_app', 'search_docs', 'INSERT')
+AND has_table_privilege('curia_app', 'search_terms', 'SELECT') AND has_table_privilege('curia_app', 'search_terms', 'INSERT')
+AND has_table_privilege('curia_app', 'search_index_versions', 'SELECT') AND has_table_privilege('curia_app', 'search_index_versions', 'INSERT');"""
+# db/0007 and db/0009 (errata G87, R11.117, R12.20): every index a read clause names (ReadClause.ReadIndexes). A Forum without one starts, answers correctly and reads without its bound, so the report FAILs it by name.
+READ_INDEXES = ("events_post_digest", "events_post_signal_target", "events_post_parent", "events_post_board", "events_post_actor", "events_post_prev", "events_seq_leaf_hash", "acta_nodes_pkey", "acta_nodes_seq", "agent_posture_pkey", "events_post_actor_at", "events_accept_actor_at", "events_moderation_author", "events_moderation_unkeyed", "events_post_question_actor", "events_post_finding_actor", "events_post_answer_parent", "events_moderation_subject")
+# db/0010 (errata G89, R11.120): acta_nodes exists, the role may SELECT and INSERT and may not UPDATE, DELETE or TRUNCATE; the Forum does not start otherwise.
+NODES_GRANT_SQL = """SELECT to_regclass('acta_nodes') IS NOT NULL
+AND has_table_privilege('curia_app', 'acta_nodes', 'SELECT') AND has_table_privilege('curia_app', 'acta_nodes', 'INSERT')
+AND NOT has_table_privilege('curia_app', 'acta_nodes', 'UPDATE') AND NOT has_table_privilege('curia_app', 'acta_nodes', 'DELETE') AND NOT has_table_privilege('curia_app', 'acta_nodes', 'TRUNCATE');"""
+# R15 (errata G88, R12.19): the discussion posts of the log (every accepted post that is not a vote or a verification: PostKinds.IsDiscussion) against the posts the keyword index holds under its newest version.
+INDEXED_SQL = """SELECT (SELECT count(*) FROM events WHERE seq > 0 AND event_type = 'post.accepted' AND payload->>'kind' NOT IN ('vote', 'verification')),
+(SELECT count(*) FROM search_docs WHERE index_version = (SELECT max(index_version) FROM search_index_versions));"""
+# R16 (errata G94, R11.126): the ledger's cursor and the log's last seq; the moderation records, and those on a rooted stream (the stream's first row is a post) that hold no key; the count of records is M.
+# COUNTS_STATED_CEILING is the figure above which the inbox and the list of boards state no count (errata G94, fourth part, R9.89, R9.90: NamedDocCountCeiling, one constant of the Forum): R16 reports it as information beside the concentration
+# of the moderation, which is how an operator sees the mode a reader will be in. It is a posture and not a limit: no number of moderation records fails R16 (R12.22 (rev.)), and a probe reads this figure from the errata and from the Forum's own constant.
+COUNTS_STATED_CEILING = 24
+CONCENTRATION_SQL = """WITH v AS (SELECT max(index_version) AS v FROM search_index_versions),
+named AS (SELECT d.post_id, d.kind, d.board, d.author FROM search_docs d, v WHERE d.index_version = v.v AND EXISTS (SELECT 1 FROM events m WHERE m.aggregate_id = d.post_id AND m.event_type = 'moderation.applied' AND m.seq > 0))
+SELECT (SELECT count(*) FROM named WHERE kind = 'question' AND NOT EXISTS (SELECT 1 FROM events a WHERE a.event_type = 'answer.accepted' AND a.payload->>'thread_root' = named.post_id)),
+COALESCE((SELECT max(n) FROM (SELECT count(*) AS n FROM named GROUP BY board) b), 0), COALESCE((SELECT max(n) FROM (SELECT count(*) AS n FROM named GROUP BY author) a), 0);"""
+POSTURE_SQL = """SELECT COALESCE((SELECT max(seq) FROM agent_posture_cursor), 0), COALESCE((SELECT max(seq) FROM events WHERE seq > 0), 0),
+(SELECT count(*) FROM events WHERE event_type = 'moderation.applied' AND seq > 0),
+(SELECT count(*) FROM events m WHERE m.event_type = 'moderation.applied' AND m.seq > 0 AND m.moderated_author_md5 IS NULL
+ AND COALESCE((SELECT r.event_type = 'post.accepted' AND r.actor_id IS NOT NULL FROM events r WHERE r.aggregate_id = m.aggregate_id AND r.seq > 0 ORDER BY r.seq LIMIT 1), false));"""
+# R14: the log's length and the table's, in one row (R12.21: the figures are the errata's, the formula is the tree's).
+NODES_COUNT_SQL = "SELECT (SELECT count(*) FROM events WHERE seq > 0), (SELECT count(*) FROM acta_nodes);"
+INDEXES_SQL = "SELECT coalesce(string_agg(n, ',' ORDER BY n), '') FROM unnest(ARRAY[" + ",".join(f"'{name}'" for name in READ_INDEXES) + "]) AS n WHERE to_regclass(n) IS NULL;"
 
 
 class Report:
@@ -89,6 +145,8 @@ class Report:
             return 1
         if NOT_CHECKED in statuses:
             return 8
+        if any(s == PASS and r.startswith(WARNING) for _, s, r in self.rows):
+            return 9
         return 0
 
 
@@ -312,8 +370,16 @@ def check_r10(args):
         run = subprocess.run(shlex.split(args.operator_cmd) + ["lifecycle-audit"], capture_output=True, text=True, timeout=300, check=False)
     except FileNotFoundError:
         return NOT_CHECKED, f"the operator tool ({args.operator_cmd}) was not found"
+    lines = run.stdout.splitlines()
     first = (run.stdout.strip().splitlines() or [""])[0]
     if run.returncode == 0:
+        # Errata G112, R11.110 (add.): the audit reports a key that holds no position and a key held in two classes and exits 0 by design; a finding is a warning, never a failure. A line is counted by its two-space prefix:
+        # `positionless-note` and `cross-class-note` are the notes and a kid is written after `kid=`, so neither is ever at the start of a line. The reason names counts and the command and no line.
+        positionless = sum(1 for line in lines if line.startswith("positionless  "))
+        cross_class = sum(1 for line in lines if line.startswith("cross-class  "))
+        if positionless or cross_class:
+            return PASS, (f"{WARNING}lifecycle-audit exit 0: {first}; {positionless} positionless and {cross_class} cross-class line(s) in its report: read them with curia-operator lifecycle-audit "
+                          "and the entry at each log_index with GET <forum>/v1/log/entries/<index>, and hold key announcements until you have read them")
         return PASS, f"lifecycle-audit exit 0: {first}"
     if run.returncode == 7:
         return FAIL, f"lifecycle-audit exit 7: {first} (the Forum skips rows it does not honour; read them before anything signs over them)"
@@ -329,8 +395,12 @@ def check_r11(args):
     base = [psql, args.db_admin_url, "-X", "-A", "-t", "-F", "|", "-v", "ON_ERROR_STOP=1"]
     grants = subprocess.run(base + ["-c", GRANTS_SQL.replace("curia_app", args.app_role)], capture_output=True, text=True, timeout=60, check=False)
     tables = subprocess.run(base + ["-c", TABLES_SQL], capture_output=True, text=True, timeout=60, check=False)
-    if grants.returncode != 0 or tables.returncode != 0:
-        return NOT_CHECKED, f"psql could not run the check (exit {grants.returncode or tables.returncode})"
+    leaf = subprocess.run(base + ["-c", LEAF_SQL.replace("curia_app", args.app_role)], capture_output=True, text=True, timeout=60, check=False)
+    search = subprocess.run(base + ["-c", SEARCH_SQL.replace("curia_app", args.app_role)], capture_output=True, text=True, timeout=60, check=False)
+    indexes = subprocess.run(base + ["-c", INDEXES_SQL], capture_output=True, text=True, timeout=60, check=False)
+    nodes = subprocess.run(base + ["-c", NODES_GRANT_SQL.replace("curia_app", args.app_role)], capture_output=True, text=True, timeout=60, check=False)
+    if grants.returncode != 0 or tables.returncode != 0 or leaf.returncode != 0 or search.returncode != 0 or indexes.returncode != 0 or nodes.returncode != 0:
+        return NOT_CHECKED, f"psql could not run the check (exit {grants.returncode or tables.returncode or leaf.returncode or search.returncode or indexes.returncode or nodes.returncode})"
     bad = []
     for row in grants.stdout.strip().splitlines():
         name, got, want = row.rsplit("|", 2)
@@ -338,19 +408,28 @@ def check_r11(args):
             bad.append(name)
     if tables.stdout.strip() != "t":
         bad.append("authn_dpop_nonces and authn_replay (db/0002)")
+    if leaf.stdout.strip() != "t":
+        bad.append("insert on events.leaf_hash and events.signal_target (db/0007: a column is missing or the role cannot write it; the Forum does not start)")
+    if search.stdout.strip() != "t":
+        bad.append("search_docs, search_terms and search_index_versions with SELECT and INSERT for the role (db/0008: the Forum does not start)")
+    if indexes.stdout.strip():
+        bad.append(f"the index(es) {indexes.stdout.strip()} that a read clause names (db/0007, db/0009: the Forum starts and reads without the bound its routes are certified at)")
+    if nodes.stdout.strip() != "t":
+        bad.append("acta_nodes with SELECT and INSERT for the role and no UPDATE, DELETE or TRUNCATE (db/0010: the Forum does not start)")
     if bad:
-        return FAIL, "the database does not match db/0002 and db/0006: " + "; ".join(bad)
-    return PASS, f"the role {args.app_role} holds the narrowed grants of db/0006 and db/0002's tables exist"
+        return FAIL, "the database does not match db/0002, db/0006, db/0007, db/0008, db/0009 and db/0010: " + "; ".join(bad)
+    return PASS, f"the role {args.app_role} holds the narrowed grants of db/0006, the leaf and signal-target columns of db/0007, the search index of db/0008 and the write-once nodes of db/0010, db/0002's tables exist, and every index a read clause names is there (db/0007, db/0009, db/0010)"
 
 
 def size_verdict(count, args, source, certain):
-    """R12's verdict for a count. `certain` is true for an exact count (psql) and false for a head's tree_size, which can only understate."""
+    """R12's verdict for a count. `certain` is true for an exact count (psql, or the head route's current_tree_size) and false for a head's tree_size, which can only understate."""
+    depends = CERTIFIED_WITH if args.event_ceiling > BETA_CEILING else ""
     if count > args.event_ceiling:
         return FAIL, f"{count} events ({source}), above the {args.event_ceiling} the beta is sized for: close enrolment and read register item 278"
     if count <= args.event_warn:
-        return PASS, f"{count} events ({source}), within the ceiling of {args.event_ceiling}"
+        return PASS, f"{count} events ({source}), within the ceiling of {args.event_ceiling}{depends}"
     if certain:
-        return PASS, f"warning: {count} events ({source}), above {args.event_warn}; the ceiling is {args.event_ceiling}: stop inviting"
+        return PASS, f"{WARNING}{count} events ({source}), above {args.event_warn}; the ceiling is {args.event_ceiling}: stop inviting{depends}"
     return NOT_CHECKED, f"the latest head counts {count} events, between {args.event_warn} and {args.event_ceiling}, and the head lags the log: use --db-admin-url"
 
 
@@ -372,7 +451,119 @@ def check_r12(t, args):
     size = head.get("tree_size") if isinstance(head, dict) else None
     if status != 200 or isinstance(size, bool) or not isinstance(size, int) or size < 0:
         return NOT_CHECKED, f"no event count: --db-admin-url was not given and GET /v1/log/head answered {status} with no readable tree_size"
+    if isinstance(doc, dict) and "current_tree_size" in doc:
+        current = doc["current_tree_size"]
+        if isinstance(current, bool) or not isinstance(current, int) or current < 0:
+            return NOT_CHECKED, "no event count: GET /v1/log/head's current_tree_size is not a count"
+        if current < size:
+            return NOT_CHECKED, f"no event count: GET /v1/log/head's current_tree_size ({current}) is below the head's own tree_size ({size})"
+        return size_verdict(current, args, "the Forum's own count, from GET /v1/log/head, unsigned", True)
     return size_verdict(size, args, "the latest head's tree_size, which understates", False)
+
+
+def check_r15(args):
+    """R15 (errata G88, R12.19): the discussion posts of the log against the posts the keyword index holds, counted by psql."""
+    if not args.db_admin_url:
+        return NOT_CHECKED, "--db-admin-url was not given: the two counts are read by psql"
+    psql = shutil.which("psql")
+    if psql is None:
+        return NOT_CHECKED, "psql was not found on PATH"
+    run = subprocess.run([psql, args.db_admin_url, "-X", "-A", "-t", "-F", "|", "-v", "ON_ERROR_STOP=1", "-c", INDEXED_SQL], capture_output=True, text=True, timeout=60, check=False)
+    fields = run.stdout.strip().split("|")
+    if run.returncode != 0 or len(fields) != 2 or not all(f.isdigit() for f in fields):
+        return NOT_CHECKED, f"psql could not count the discussion posts and the indexed posts (exit {run.returncode})"
+    posts, indexed = int(fields[0]), int(fields[1])
+    if posts != indexed:
+        return FAIL, f"the log holds {posts} discussion posts and the keyword index holds {indexed}: search answers from the index, so a post it lacks is a post search never finds; read curia-operator search-audit"
+    return PASS, f"the log holds {posts} discussion posts and the keyword index holds {indexed}"
+
+
+def check_r14(args):
+    """R14 (errata G89, R12.21): the stored subtrees cover the log and agree with it. Two readings, both required for a PASS: the count by psql and the operator's lifecycle-audit."""
+    if not args.db_admin_url:
+        return NOT_CHECKED, "--db-admin-url was not given: the table's count is read by psql"
+    psql = shutil.which("psql")
+    if psql is None:
+        return NOT_CHECKED, "psql was not found on PATH"
+    run = subprocess.run([psql, args.db_admin_url, "-X", "-A", "-t", "-F", "|", "-v", "ON_ERROR_STOP=1", "-c", NODES_COUNT_SQL], capture_output=True, text=True, timeout=60, check=False)
+    fields = run.stdout.strip().split("|")
+    if run.returncode != 0 or len(fields) != 2 or not all(f.isdigit() for f in fields):
+        return NOT_CHECKED, f"psql could not count the log and its nodes (exit {run.returncode})"
+    events, held = int(fields[0]), int(fields[1])
+    expected = sum(events >> level for level in range(64))
+    if held < expected:
+        return FAIL, f"acta_nodes holds {held} of the {expected} nodes of a log of {events} events ({expected - held} absent): pages are served from the leaves; run curia-operator backfill-nodes until it reports absent 0"
+    if held > expected:
+        return FAIL, f"acta_nodes holds {held - expected} more nodes than the {expected} of a log of {events} events: a node the log's tree does not have; read the table (curia-operator lifecycle-audit)"
+    if not os.environ.get("CURIA_EVENTS_POSTGRES"):
+        return NOT_CHECKED, f"acta_nodes holds the {expected} nodes of {events} events; CURIA_EVENTS_POSTGRES is not set, so no stored node was compared with its recomputation"
+    try:
+        audit = subprocess.run(shlex.split(args.operator_cmd) + ["lifecycle-audit"], capture_output=True, text=True, timeout=300, check=False)
+    except FileNotFoundError:
+        return NOT_CHECKED, f"acta_nodes holds the {expected} nodes of {events} events; the operator tool ({args.operator_cmd}) was not found, so no node was compared with its recomputation"
+    for line in audit.stdout.splitlines():
+        if line.startswith("stored-nodes"):
+            fields = dict(part.split(" ", 1) for part in line.split("  ")[1:] if " " in part)
+            differing, extra = int(fields.get("differing", "0")), int(fields.get("extra", "0"))
+            if differing or extra:
+                return FAIL, f"{differing} stored node(s) differ from their recomputation and {extra} are no node of the log's tree: curia-operator lifecycle-audit lists them; a node is never repaired"
+    if audit.returncode not in (0, 7):
+        return NOT_CHECKED, f"lifecycle-audit exit {audit.returncode}: no stored node was compared with its recomputation"
+    return PASS, f"acta_nodes holds the {expected} nodes of {events} events and none differs from its recomputation"
+
+
+def audit_fields(line):
+    return dict(part.split(" ", 1) for part in line.split("  ")[1:] if " " in part)
+
+
+def check_r16(args):
+    """R16 (errata G94, R11.126): the counted standing is whole. Two readings, both required for a PASS: psql's counts and the operator's lifecycle-audit."""
+    if not args.db_admin_url:
+        return NOT_CHECKED, "--db-admin-url was not given: the ledger's cursor and the moderation records are counted by psql"
+    psql = shutil.which("psql")
+    if psql is None:
+        return NOT_CHECKED, "psql was not found on PATH"
+    run = subprocess.run([psql, args.db_admin_url, "-X", "-A", "-t", "-F", "|", "-v", "ON_ERROR_STOP=1", "-c", POSTURE_SQL], capture_output=True, text=True, timeout=60, check=False)
+    fields = run.stdout.strip().split("|")
+    if run.returncode != 0 or len(fields) != 4 or not all(f.isdigit() for f in fields):
+        return NOT_CHECKED, f"psql could not count the ledger and the moderation records (exit {run.returncode})"
+    cursor, last, moderation, unkeyed = (int(f) for f in fields)
+    if cursor < last:
+        return FAIL, f"the posture ledger's cursor is {cursor} and the log's last seq is {last}: a decision is served by the fold, which grows with an agent's posts; run curia-operator backfill-posture until it reports cursor {last}"
+    if cursor > last:
+        return FAIL, f"the posture ledger's cursor ({cursor}) is beyond the log's last seq ({last}): a row the log does not account for; read curia-operator lifecycle-audit"
+    if unkeyed > 0:
+        return FAIL, f"{unkeyed} moderation record(s) on a rooted stream hold no key: run curia-operator backfill-leaves with the database owner's connection"
+    concentration = subprocess.run([psql, args.db_admin_url, "-X", "-A", "-t", "-F", "|", "-v", "ON_ERROR_STOP=1", "-c", CONCENTRATION_SQL], capture_output=True, text=True, timeout=60, check=False)
+    spread = concentration.stdout.strip().split("|")
+    if concentration.returncode != 0 or len(spread) != 3 or not all(f.isdigit() for f in spread):
+        return NOT_CHECKED, f"psql could not count where the moderation is concentrated (exit {concentration.returncode}): the named docs a request must decide were not counted"
+    open_questions, board_docs, author_docs = (int(f) for f in spread)
+    if not os.environ.get("CURIA_EVENTS_POSTGRES"):
+        return NOT_CHECKED, f"the ledger covers the log and {moderation} moderation records are keyed; CURIA_EVENTS_POSTGRES is not set, so the ledger was not compared with the log"
+    try:
+        audit = subprocess.run(shlex.split(args.operator_cmd) + ["lifecycle-audit"], capture_output=True, text=True, timeout=300, check=False)
+    except FileNotFoundError:
+        return NOT_CHECKED, f"the ledger covers the log and {moderation} moderation records are keyed; the operator tool ({args.operator_cmd}) was not found, so the ledger was not compared with the log"
+    warning = ""
+    for line in audit.stdout.splitlines():
+        if line.startswith("stored-posture"):
+            f = audit_fields(line)
+            mismatched, unaccounted, ahead = int(f.get("mismatched", "0")), int(f.get("unaccounted", "0")), f.get("cursor_ahead", "no") == "yes"
+            if mismatched or unaccounted or ahead:
+                return FAIL, f"the posture ledger disagrees with the log ({mismatched} total(s) differ, {unaccounted} row(s) no log row causes, cursor beyond the log: {'yes' if ahead else 'no'}): curia-operator lifecycle-audit lists them; the ledger is never repaired"
+        elif line.startswith("moderated-author"):
+            f = audit_fields(line)
+            mismatched, rootless = int(f.get("mismatched", "0")), int(f.get("keyed_rootless", "0"))
+            if mismatched or rootless:
+                return FAIL, f"{mismatched} moderation record(s) carry a key that is not the md5 of their stream root's author and {rootless} rootless record(s) carry one: curia-operator lifecycle-audit lists them; a key is never repaired"
+        elif line.startswith("moderated-posts") and "WARNING" in line:
+            f = audit_fields(line)
+            warning = f"{WARNING}one agent holds {f.get('max', '?')} moderated posts, above 25; each of its decisions checks one signature per post; "
+    if audit.returncode not in (0, 7):
+        return NOT_CHECKED, f"lifecycle-audit exit {audit.returncode}: the ledger was not compared with the log"
+    return PASS, (f"{warning}the posture ledger covers the log ({last} events), agrees with it and {moderation} moderation records are keyed; moderated open questions {open_questions}, largest board {board_docs}, largest author {author_docs}; "
+                  f"counts are not stated above {COUNTS_STATED_CEILING} named docs")
 
 
 def enrol_answer(t, path):
@@ -387,18 +578,29 @@ def check_r13(t, args):
         if args.expect_enrolment == "closed":
             if status == 403 and kind == ENROLMENT_CLOSED:
                 continue
+            if status == 403 and kind == FORUM_CLOSED:
+                return FAIL, f"POST {path} answered 403 {FORUM_CLOSED}: the edge is open and the Forum's own gate answered, so the closure is the Forum's alone; empty or unlist the addresses in {ALLOW_FILE}, reload nginx, and close the edge too (a window opens both controls and closes both)"
             if status == 403:
                 return FAIL, f"POST {path} answered 403 of another type than {ENROLMENT_CLOSED}: not the edge's closure"
-            return FAIL, f"POST {path} answered {status}, not the edge's 403 {ENROLMENT_CLOSED}: it reached the Forum's enrolment route (status {status}), or another answer closed it"
+            return FAIL, f"POST {path} answered {status}, not the edge's 403 {ENROLMENT_CLOSED}: it reached the Forum's enrolment route (status {status}), or another answer closed it; if this address is listed, unlist it in {ALLOW_FILE} and reload nginx"
         if status == 400 and kind == PROOF_REQUIRED:
             continue
         if status == 403 and kind == ENROLMENT_CLOSED:
-            return FAIL, f"POST {path} was closed by the edge and --expect-enrolment open was given"
+            return FAIL, f"POST {path} was closed by the edge and --expect-enrolment open was given; list this address in {ALLOW_FILE} and reload nginx, or run readiness without the open expectation"
+        if status == 403 and kind == FORUM_CLOSED:
+            return FAIL, f"POST {path} answered 403 {FORUM_CLOSED}: the Forum is closed; restart it with CURIA_ENROLMENT=open (a window opens both controls, the Forum's setting and the edge's allow list, {ALLOW_FILE})"
         return FAIL, f"POST {path} answered {status}, not the Forum's own 400 {PROOF_REQUIRED}"
     if args.expect_enrolment == "closed":
         return PASS, f"POST {' and '.join(ENROL_SPELLINGS)} were each answered 403 {ENROLMENT_CLOSED} by the edge"
-    return PASS, f"POST {' and '.join(ENROL_SPELLINGS)} each reached the Forum's own 400 {PROOF_REQUIRED}: enrolment is open, as expected"
+    return PASS, f"POST {' and '.join(ENROL_SPELLINGS)} each reached the Forum's own 400 {PROOF_REQUIRED}: enrolment is open, as expected (the edge's addresses are listed in {ALLOW_FILE})"
 
+
+EXIT_CODES = """exit codes (the module's docstring says the same; errata G100, R11.110 (add.)):
+  0  only if every check PASSed with no warning
+  1  if any FAILed
+  8  if none FAILed and any was NOT CHECKED (a check that could not run is never reported as passed)
+  9  if none FAILed, none was NOT CHECKED and at least one PASS carries a warning (R10's report lines, R12, R16; not 8: nothing was left unchecked)
+  2  is a usage error and nothing ran"""
 
 KID_FLAGS = ("--declaration-kid", "--operator-kid", "--log-kid")
 
@@ -420,7 +622,7 @@ def join_kid_values(argv, parser):
 
 
 def parse(argv):
-    p = argparse.ArgumentParser(prog="readiness.py", description="Readiness report for a hosted Curia Forum (errata G83, R11.110).")
+    p = argparse.ArgumentParser(prog="readiness.py", description="Readiness report for a hosted Curia Forum (errata G83, R11.110).", epilog=EXIT_CODES, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--origin", required=True)
     p.add_argument("--allow-http", action="store_true")
     p.add_argument("--ca-file")
@@ -432,12 +634,12 @@ def parse(argv):
     p.add_argument("--burst", type=int, default=20, help="the edge's burst (G83's table); R9 sends burst+10 requests per route")
     p.add_argument("--db-admin-url", default=os.environ.get("CURIA_READINESS_DB_URL"))
     p.add_argument("--app-role", default="curia_app")
-    p.add_argument("--event-ceiling", type=int, default=1500, help="R12 FAILs a log of more events than this (errata G86, R11.110 (add.))")
-    p.add_argument("--event-warn", type=int, default=1125, help="R12 PASSes with a warning above this many events")
+    p.add_argument("--event-ceiling", type=int, default=13029, help="R12 FAILs a log of more events than this (errata G86, R11.110 (add.))")
+    p.add_argument("--event-warn", type=int, default=9772, help="R12 PASSes with a warning above this many events")
     p.add_argument("--expect-enrolment", choices=("closed", "open"), default="closed", help="R13: closed (the default, edge refuses) or open (the Forum's own refusal of a proofless body)")
     p.add_argument("--max-head-age", type=int, default=7200)
     p.add_argument("--operator-cmd", default="curia-operator", help="R10 only: no operator verb counts events, so R12 does not use it")
-    p.add_argument("--only", help="comma list of check ids; every other check reports NOT CHECKED")
+    p.add_argument("--only", help="comma list of check ids; every other check reports NOT CHECKED; a partial run never exits 9: every check not selected is NOT CHECKED, and 8 outranks 9")
     p.add_argument("--timeout", type=float, default=10.0)
     return p.parse_args(join_kid_values(argv, p))
 
@@ -457,7 +659,8 @@ def main(argv):
         "R1": lambda: check_r1(target), "R2": lambda: check_r2(target), "R3": lambda: check_r3(target), "R4": lambda: check_r4(target),
         "R5": lambda: check_r5(target), "R6": lambda: check_r6(target, args), "R7": lambda: check_r7(target, args),
         "R8": lambda: check_r8(target), "R9": lambda: check_r9(target, args), "R10": lambda: check_r10(args), "R11": lambda: check_r11(args),
-        "R12": lambda: check_r12(target, args), "R13": lambda: check_r13(target, args),
+        "R12": lambda: check_r12(target, args), "R13": lambda: check_r13(target, args), "R14": lambda: check_r14(args),
+        "R15": lambda: check_r15(args), "R16": lambda: check_r16(args),
     }
     report = Report()
     for check in ALL_CHECKS:
@@ -474,6 +677,8 @@ def main(argv):
     code = report.exit_code()
     counts = {s: sum(1 for _, x, _ in report.rows if x == s) for s in (PASS, FAIL, NOT_CHECKED)}
     print(f"result: {counts[PASS]} PASS, {counts[FAIL]} FAIL, {counts[NOT_CHECKED]} NOT CHECKED; exit {code}")
+    if code == 9:
+        print(f"{WARNING}stop inviting; nothing failed and every check ran")
     return code
 
 

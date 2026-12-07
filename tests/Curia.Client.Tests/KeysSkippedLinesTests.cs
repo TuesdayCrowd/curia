@@ -137,7 +137,7 @@ public sealed class KeysCommandSkippedTests
         WholeText.Same(
             "exit 6; the second words; 1 line(s) at the index; no MISSING",
             $"exit {exit}; {(PublishedClientWords.Says(stdout, words) ? "the second words" : "no such line: " + Lines(stdout, "SKIPPED"))}; {atIndex} line(s) at the index; "
-            + (stdout.Contains("MISSING", StringComparison.Ordinal) ? "MISSING printed: " + Lines(stdout, "MISSING") : "no MISSING"));
+            + (stdout.Split('\n').Any(l => l.StartsWith("MISSING:", StringComparison.Ordinal)) ? "MISSING printed: " + Lines(stdout, "MISSING:") : "no MISSING"));
     }
 
     /// <summary>(c) a hostile type or predicate is written as a display literal.</summary>

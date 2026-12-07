@@ -121,7 +121,9 @@ public sealed class RevisionGateFenceTests
         Assert.NotEmpty(attempt);
 
         var reachable = attempt.Where(s => s.CalleeType == ForumEndpointsType).Select(s => s.CalleeMember).Append("SubmitAttemptAsync").ToHashSet(StringComparer.Ordinal);
-        var callsTheCheck = sites.Any(s => reachable.Contains(s.CallerMethod) && s.CalleeType == "Curia.Application.Ingest.SubmissionChecks" && s.CalleeMember == "RevisionRefusal");
+        // Errata G87, sixth part: the route asks the extracted decision (SubmissionDecider.Revision), which asks the one check function.
+        var callsTheDecider = sites.Any(s => reachable.Contains(s.CallerMethod) && s.CalleeType == "Curia.Application.Ingest.SubmissionDecider" && s.CalleeMember == "Revision");
+        var callsTheCheck = callsTheDecider && IlCallSites.CallSites(AssemblyOf("Curia.Application")).Any(s => s.CallerType == "Curia.Application.Ingest.SubmissionDecider" && s.CallerMethod == "Revision" && s.CalleeType == "Curia.Application.Ingest.SubmissionChecks" && s.CalleeMember == "RevisionRefusal");
 
         // Errata G57, ruling 49: the route's check and the append's guard share one core, StandingSuccessor, which RevisionRefusal calls and which asks CorrectionIndex.
         var inChecks = IlCallSites.CallSites(AssemblyOf("Curia.Application")).Where(s => s.CallerType == "Curia.Application.Ingest.SubmissionChecks" && s.CallerMethod is "RevisionRefusal" or "StandingSuccessor").ToArray();

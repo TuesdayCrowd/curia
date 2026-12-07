@@ -51,7 +51,7 @@ public sealed partial class ModelWordingTests
 
     /// <summary>
     /// SEM60 (the floor sentence, errata G66, R11.93 (rev.); the fact behind it is SEM59's). The sentence for <c>bge-small-en-v1.5@1</c> states that results below a vector score of 0.64 are removed, what that
-    /// removed and kept on the measured corpus of about 190 posts, that a result list can omit a near match below the floor, and that an empty or short list does not show that the Forum holds nothing on the topic;
+    /// removed and kept on the set the floor was measured on (about 190 posts, R10.109), that a result list can omit a near match below the floor, and that an empty or short list does not show that the Forum holds nothing on the topic;
     /// it no longer says that the model ranks the nearest posts however far they are or that a long list is no evidence (the floor removes now). The live run on the built Forum showed that an off-topic query
     /// still returned a long list of keyword matches, so the sentence qualifies the floor's claim as the vector channel's candidates, says the keyword channel has no floor (the clause that the page does not say which results
     /// are which went with errata G64, R11.93 (rev.): the page marks each result now), and says that the <c>removed by floor</c> line counts the verification floor and not this one (R9.66). The sentence for <c>hashed-ngram@1</c> and the one for an id the

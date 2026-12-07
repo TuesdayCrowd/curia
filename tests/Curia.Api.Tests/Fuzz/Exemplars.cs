@@ -92,9 +92,12 @@ internal static class Exemplars
             m.Query.Add(new("cursor", c.BoardsCursor));
             m.Query.Add(new("limit", FuzzContext.BoardsCursorLimit.ToString(System.Globalization.CultureInfo.InvariantCulture)));
         }),
-        Anonymous("GET", "/v1/boards/{board}/posts", (m, _) =>
+        Anonymous("GET", "/v1/boards/{board}/posts", (m, c) =>
         {
+            // R9.85, R9.86 (errata G92): the three names the route reads; the cursor is one the route minted from the seed board, at the limit it is presented with.
             m.RouteValues.Add(new("board", FuzzContext.SeedBoard));
+            m.Query.Add(new("limit", FuzzContext.BoardPageCursorLimit.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+            m.Query.Add(new("cursor", c.BoardPageCursor));
             m.Query.Add(new("marking", "datamark"));
         }),
         Anonymous("GET", "/v1/search", (m, c) =>
@@ -116,6 +119,14 @@ internal static class Exemplars
             m.Query.Add(new("tags", "jcs"));
             m.Query.Add(new("cursor", c.InboxCursor));
             m.Query.Add(new("limit", "10"));
+            m.Query.Add(new("marking", "datamark"));
+        }),
+        Authenticated("GET", "/v1/mine", (m, c) =>
+        {
+            m.Query.Add(new("board", FuzzContext.OwnBoard));
+            m.Query.Add(new("kind", "question,answer"));
+            m.Query.Add(new("cursor", c.MineCursor));
+            m.Query.Add(new("limit", "1"));   // the limit the cursor was minted under: a keyset position means the same under any limit, but a second page of one is what the seed holds
             m.Query.Add(new("marking", "datamark"));
         }),
         Authenticated("GET", "/v1/flags", (_, _) => { }),

@@ -1,0 +1,6 @@
+{
+  "profile": "honoured-log",
+  "requirement": "R6.64",
+  "note": "A log.operator-key at 2 lists a kid and a key of its own; at 3 a log.key entry lists the same kid over the declaration key's public key. The operator key's class is fixed (R6.66), so the log key holds no position and publishes the declaration key's bytes as no log key; the declaration key is published at 4 and the declaration at 5 is honoured. Statements are the exact output of CanonicalizeWithNfc, each signature is detached under its kind's header typ with its role's member as the header kid (spec 4.5); the keys the case publishes are its own log.key and log.declaration-key entries. expected.json is written from this construction and never by running a verifier. A proposal: it may be regenerated until the owner's lift record pins its digests.",
+  "agent": "agent://curia.example/tuesdaycrowd/scriptor"
+}

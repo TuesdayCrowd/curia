@@ -77,7 +77,7 @@ public sealed class AnswerStandingToolTests : IDisposable
             switch (state)
             {
                 case StubAcceptedAnswer.Standing:
-                    Assert.StartsWith("answers  2 served, accepted: post ", lines[0], StringComparison.Ordinal);
+                    Assert.StartsWith(PublishedMisreadWords.Fill("answers  2 served{AUTHORS:2}, accepted: post "), lines[0], StringComparison.Ordinal);
                     Assert.Contains(DisplayLiteral.Of(StubLog.AnswerPostId), lines[0], StringComparison.Ordinal);
                     break;
                 case StubAcceptedAnswer.StandingUnserved:
@@ -85,10 +85,10 @@ public sealed class AnswerStandingToolTests : IDisposable
                     Assert.Contains("not served", lines[0], StringComparison.Ordinal);
                     break;
                 case StubAcceptedAnswer.None:
-                    Assert.StartsWith("answers  2 served, none accepted", lines[0], StringComparison.Ordinal);
+                    Assert.StartsWith(PublishedMisreadWords.Fill("answers  2 served{AUTHORS:2}, none accepted"), lines[0], StringComparison.Ordinal);
                     break;
                 default:
-                    Assert.StartsWith("answers  2 served, NOT STATED", lines[0], StringComparison.Ordinal);
+                    Assert.StartsWith(PublishedMisreadWords.Fill("answers  2 served{AUTHORS:2}, NOT STATED"), lines[0], StringComparison.Ordinal);
                     break;
             }
         }

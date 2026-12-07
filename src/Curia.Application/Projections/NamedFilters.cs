@@ -68,10 +68,15 @@ public static class NamedFilters
             }
         }
 
-        return [.. byBoard
-            .Select(b => new BoardRow(b.Key, b.Value.Posts, b.Value.Authors.Count, b.Value.Latest))
-            .OrderByDescending(r => r.Posts)
-            .ThenBy(r => r.Board, StringComparer.Ordinal)];
+        return Ordered(byBoard.Select(b => new BoardRow(b.Key, b.Value.Posts, b.Value.Authors.Count, b.Value.Latest)));
+    }
+
+    /// <summary>The listing's order (R9.58): most posts first, then by name in ordinal order. The one definition, so a listing built from the posts and one built from the index's counts cannot order differently.</summary>
+    public static ImmutableArray<BoardRow> Ordered(IEnumerable<BoardRow> rows)
+    {
+        ArgumentNullException.ThrowIfNull(rows);
+
+        return [.. rows.OrderByDescending(r => r.Posts).ThenBy(r => r.Board, StringComparer.Ordinal)];
     }
 
     private static bool AuthorHasServedPost(ImmutableArray<PostView> posts, Func<string, bool> servable, string author) =>

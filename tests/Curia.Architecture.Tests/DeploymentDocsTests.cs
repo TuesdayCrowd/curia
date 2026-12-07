@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
+using System.Net;
 using System.Text;
 using System.Text.RegularExpressions;
 using Curia.Tests.Shared;
@@ -11,8 +12,8 @@ namespace Curia.Architecture.Tests;
 /// <summary>
 /// The deployment pack's document probes (errata G83; plan <c>docs/superpowers/plans/2026-11-26-the-deployment-pack.md</c>): every command in a runbook is read against the tool that runs it, every
 /// configuration file against the rule it carries, each from an artifact the document is not (the shipped binaries' help, the source's variable names, the errata's table, the white paper's R6.39,
-/// the source's string literals). The shipped binaries are <b>run</b> the way an operator runs them (trap 303): <c>curia-operator --help</c> exits 3 without a database variable, and DPK1 and DPK5
-/// supply a dummy one in the child's environment only, DPK1b holding the defect (item 397 (g)) so that it cannot be fixed with the probes still papering over it.
+/// the source's string literals). The shipped binaries are <b>run</b> the way an operator runs them (trap 303): DPK1 and DPK5 supply a dummy database variable in the child's environment only (the help
+/// needs none since errata G112; DPK1b holds that).
 /// DPK1 to DPK5, DPK7 and DPK9 live here; DPK6 (the restore post-check's SQL) is in <c>Curia.Infrastructure.Tests</c> and DPK8 (the monitor line) in <c>Curia.Api.Tests</c>.
 /// </summary>
 [SuppressMessage("Naming", "CA1707:Identifiers should not contain underscores", Justification = "Test names carry the requirement IDs they enforce verbatim.")]
@@ -95,7 +96,7 @@ public sealed partial class DeploymentDocsTests
 
     /// <summary>
     /// DPK1. Every <c>curia-operator &lt;verb&gt;</c> in every runbook and in the README's fences is a verb the shipped tool's <c>--help</c> names; every variable in a fence that runs the operator is one
-    /// that help names; the five runbooks between them name the verbs the pack needs; and the hosting runbook says, in one sentence, that the help needs the database variable set to any value (P3 (c)).
+    /// that help names; and the five runbooks between them name the verbs the pack needs. (The sentence that the help needs the database variable went with errata G112's fix: OFC11 holds its absence.)
     /// Red on the seam: a runbook naming a removed verb, or one that is empty.
     /// </summary>
     [Fact]
@@ -132,24 +133,21 @@ public sealed partial class DeploymentDocsTests
             if (!named.Contains(needed))
                 problems.Add($"no runbook runs curia-operator {needed}");
 
-        var hosting = Flat(Runbook("hosted-instance"));
-        if (!HelpNeedsVariableSentence().IsMatch(hosting))
-            problems.Add("hosted-instance.md does not say that curia-operator --help needs CURIA_EVENTS_POSTGRES set to any value");
-
         Assert.True(problems.Count == 0, string.Join("; ", problems));
     }
 
     /// <summary>
-    /// DPK1b, a known-defect row (item 397 (g), trap 303): the shipped binary run without <c>CURIA_EVENTS_POSTGRES</c> exits 3 on <c>--help</c>. It passes today and goes red the day the operator's
-    /// help works offline; that day its author deletes the dummy from DPK1 and DPK5, this row and the runbook's sentence.
+    /// DPK1b, flipped by errata G112 (R11.139, item 397 (g)): it held the defect, the shipped binary run without <c>CURIA_EVENTS_POSTGRES</c> exiting 3 on <c>--help</c>, and said in its own words that it would
+    /// go red the day the help worked offline. That day came with this stage; the row now asserts the fix (the full set is <c>OperatorFirstContactTests</c> OFC1 to OFC4) and stays as the pack's own check that
+    /// the one form the runbooks print first, <c>curia-operator --help</c>, is readable on a machine that has been given nothing.
     /// </summary>
     [Fact]
-    public async Task G83_DPK1b_TheOperatorsHelpStillNeedsTheDatabaseVariable()
+    public async Task G83_DPK1b_TheOperatorsHelpNeedsNoDatabaseVariable()
     {
         var run = await RunShippedAsync("curia-operator", ["--help"]).ConfigureAwait(true);
         Assert.True(
-            run.Exit == 3 && run.Err.Contains("CURIA_EVENTS_POSTGRES is not set", StringComparison.Ordinal),
-            $"curia-operator --help without CURIA_EVENTS_POSTGRES now exits {run.Exit}: item 397 (g) is fixed. Delete the dummy variable from DPK1 and DPK5, this row, the sentence in docs/runbooks/hosted-instance.md and G83's non-property (f).");
+            run.Exit == 0 && run.Out.Contains("curia-operator sign-head", StringComparison.Ordinal) && !run.Err.Contains("is not set", StringComparison.Ordinal),
+            $"curia-operator --help without CURIA_EVENTS_POSTGRES exits {run.Exit} (stderr '{run.Err.Trim()}'): errata G112's fix is gone (R11.139, item 397 (g)).");
     }
 
     // ---------------------------------------------------------------- DPK2
@@ -271,6 +269,11 @@ public sealed partial class DeploymentDocsTests
     /// <summary>The arguments of the enrolment route's location (G86): case-insensitive, anchored at both ends, an optional trailing slash. Task 0 measured that <c>location = /v1/agents</c> lets 9 of the 17 spellings the Forum accepts through.</summary>
     private const string EnrolmentLocationArgs = "~* ^/v1/agents/?$";
 
+    /// <summary>G100 (R7.38): the nonce and token routes' locations, in the same form (Task 0 measured 11 of 22 and 9 of 20 accepted spellings leaking through the exact matches).</summary>
+    private const string NonceLocationArgs = "~* ^/v1/enroll/nonce/?$";
+
+    private const string TokenLocationArgs = "~* ^/oauth/token/?$";
+
     private static IEnumerable<string> ProxySetHeader(IEnumerable<NgxDirective> locations, string header) =>
         NginxConf.Find(locations, "proxy_set_header").Where(d => d.Args.Count == 2 && string.Equals(d.Args[0], header, StringComparison.OrdinalIgnoreCase)).Select(d => d.Args[1]);
 
@@ -336,8 +339,8 @@ public sealed partial class DeploymentDocsTests
             if (!declared.Args.Contains("$binary_remote_addr", StringComparer.Ordinal)) problems.Add($"{zone.Name} is not keyed on $binary_remote_addr");
 
             var path = zone.Route.Split('?')[0];
-            // G86: the enrolment zone's location is the case-insensitive pattern, not an exact match (an exact match is the bypass, DPK4g)
-            var locationArgs = zone.Name == "curia_enrol" ? EnrolmentLocationArgs : "= " + path;
+            // G86, G100: every limited zone's location is the case-insensitive pattern anchored at both ends, with an optional trailing slash, never an exact match (an exact match is the bypass, DPK4g, DPK4f)
+            var locationArgs = $"~* ^{path}/?$";
             var location = NginxConf.Location(recipe.Locations, locationArgs);
             var limit = location?.Children("limit_req").FirstOrDefault(l => l.Args.Contains($"zone={zone.Name}", StringComparer.Ordinal));
             if (limit is null) { problems.Add($"location {locationArgs} has no limit_req zone={zone.Name}"); continue; }
@@ -369,10 +372,10 @@ public sealed partial class DeploymentDocsTests
             if (!answer.Value.Body.Contains($"\"{member}\":\"{value}\"", StringComparison.Ordinal)) problems.Add($"{target}'s body has no \"{member}\":\"{value}\"");
         }
 
-        Answers("= /v1/enroll/nonce", 429, "application/problem+json", "type", "curia/edge/rate-limited");
-        Answers("= /v1/enroll/nonce", 413, "application/problem+json", "type", tooLargeType);
-        Answers("= /oauth/token", 429, "application/json", "error", "temporarily_unavailable");
-        Answers("= /oauth/token", 413, "application/json", "error", "invalid_request");
+        Answers(NonceLocationArgs, 429, "application/problem+json", "type", "curia/edge/rate-limited");
+        Answers(NonceLocationArgs, 413, "application/problem+json", "type", tooLargeType);
+        Answers(TokenLocationArgs, 429, "application/json", "error", "temporarily_unavailable");
+        Answers(TokenLocationArgs, 413, "application/json", "error", "invalid_request");
         Answers("/", 413, "application/problem+json", "type", tooLargeType);
 
         // /health is public: no allow, deny or limit
@@ -396,6 +399,27 @@ public sealed partial class DeploymentDocsTests
         foreach (var name in new[] { "Host", "X-Forwarded-Host", "X-Forwarded-Proto", "X-Forwarded-For", "Forwarded" })
             if (!banned.Success || !banned.Groups[1].Value.Contains($"\"{name}\"", StringComparison.Ordinal))
                 problems.Add($"OriginFenceTests' BannedLiterals no longer bans \"{name}\", so 'no Forum code reads a forwarded header' is undischarged");
+
+        Assert.True(problems.Count == 0, string.Join("; ", problems));
+    }
+
+    /// <summary>
+    /// G100_DPK4f (errata G100, R7.38): a rule on the recipe and not a list of routes. No location that carries a <c>limit_req</c> is an exact (<c>=</c>) or case-sensitive (<c>~</c>) match, because nginx matches a path
+    /// case-sensitively and the Forum's router does not. <c>= /health</c> is exempt as a reasoned row: it carries no limit by design (the monitor and readiness R1 read it from the public side), and DPK4 holds that it has none.
+    /// </summary>
+    [Fact]
+    public void G100_DPK4f_NoLocationThatLimitsIsAnExactMatch()
+    {
+        var problems = new List<string>();
+        var recipe = Recipe.Load();
+        var limited = NginxConf.Find(recipe.Locations, "location").Where(l => l.Children("limit_req").Any()).ToList();
+        if (limited.Count < 3) problems.Add($"only {limited.Count} locations carry a limit_req; the nonce, token and enrolment routes are three");
+        foreach (var location in limited)
+        {
+            var kind = location.Args.Count == 2 ? location.Args[0] : "(prefix)";
+            if (kind != "~*") problems.Add($"location {string.Join(' ', location.Args)} carries a limit_req and is {kind}, not a case-insensitive pattern");
+            else if (!location.Args[1].EndsWith("/?$", StringComparison.Ordinal) || !location.Args[1].StartsWith('^')) problems.Add($"location {string.Join(' ', location.Args)} is not anchored at both ends with an optional trailing slash");
+        }
 
         Assert.True(problems.Count == 0, string.Join("; ", problems));
     }
@@ -711,7 +735,7 @@ public sealed partial class DeploymentDocsTests
 
         // roles: assigned once
         var who = At("## Who does what") >= 0 && At("## Preconditions") > At("## Who does what") ? raw[At("## Who does what")..At("## Preconditions")] : string.Empty;
-        foreach (var needed in new[] { "applies db/0001 to db/0006", "generates, backs up and publishes the three keys", "announces the instance and the three `kid`s", "application role never applies a migration" })
+        foreach (var needed in new[] { $"applies db/0001 to db/{Path.GetFileName(Directory.GetFiles(Path.Combine(Root, "db"), "*.sql").Order(StringComparer.Ordinal).Last())[..4]}", "generates, backs up and publishes the three keys", "announces the instance and the three `kid`s", "application role never applies a migration" })
             if (!Flat(who).Contains(needed, StringComparison.Ordinal)) problems.Add($"'Who does what' does not say '{needed}'");
         var pre = At("## Preconditions") >= 0 && At("## The environment") > At("## Preconditions") ? Flat(raw[At("## Preconditions")..At("## The environment")]) : string.Empty;
         if (!pre.Contains("CONFIRMS", StringComparison.Ordinal) || !pre.Contains("written note", StringComparison.Ordinal) || !pre.Contains("keeps the notes with the announcement", StringComparison.Ordinal)) problems.Add("Preconditions does not say they are what the owner CONFIRMS, in a written note the operator keeps with the announcement");
@@ -753,8 +777,10 @@ public sealed partial class DeploymentDocsTests
 
         var proxy = Flat(Runbook("reverse-proxy"));
         if (proxy.Contains("is not measured by this document", StringComparison.Ordinal)) problems.Add("reverse-proxy.md still says curia's behaviour on a 429 is not measured");
-        foreach (var needed in new[] { "does not wait and does not retry on a `429`", "exits **8**", "must read the printed type" })
-            if (!proxy.Contains(needed, StringComparison.Ordinal)) problems.Add($"reverse-proxy.md does not state the measured 429 behaviour: '{needed}'");
+        // Errata G105 (R11.133, D129): a limit is exit 10 and the client prints the wait the answer stated; it still neither waits nor retries.
+        foreach (var needed in new[] { "does not wait and does not retry on a `429`", "exits **10**", "reads `Retry-After` only to print it" })
+            if (!proxy.Contains(needed, StringComparison.Ordinal)) problems.Add($"reverse-proxy.md does not state the 429 behaviour: '{needed}'");
+        if (proxy.Contains("exits **8**", StringComparison.Ordinal)) problems.Add("reverse-proxy.md still says curia exits 8 on a 429");
 
         Assert.True(problems.Count == 0, string.Join("; ", problems));
     }
@@ -866,6 +892,38 @@ public sealed partial class DeploymentDocsTests
     [GeneratedRegex(@"no bound of its own( on a request body)?( until D125)?|has no body bound of its own|the only 1 MiB bound", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 5000)]
     private static partial Regex NoBoundOfItsOwn();
 
+    // ---------------------------------------------------------------- SR7 (errata G99)
+
+    /// <summary>
+    /// SR7 (errata G99, R11.130). The unit does not restart a refusal (<c>RestartPreventExitStatus=78</c>, the source's <c>StartRefusedException.ExitCode</c>) and still bounds a fault, and the hosting runbook's section on a refused
+    /// start states the prefix and the code read from the source's constants, and the fault's abort. Red on the tree: the source has no constants and the unit and the runbook say a refusal is a stack and 134.
+    /// </summary>
+    [Fact]
+    public void R11_130_SR7_TheUnitAndTheRunbookStateTheRefusalsLineAndExitCode()
+    {
+        var problems = new List<string>();
+        var source = Text("src/Curia.Api/StartRefusedException.cs");
+        var prefix = Regex.Match(source, "const string Prefix = \"([^\"]+)\"");
+        var code = Regex.Match(source, "const int ExitCode = (\\d+)");
+        if (!prefix.Success || !code.Success) problems.Add("StartRefusedException does not declare Prefix and ExitCode as constants");
+        else
+        {
+            var service = Unit("deploy/systemd/curia-forum.service");
+            var prevent = service.GetValueOrDefault("RestartPreventExitStatus")?.FirstOrDefault();
+            if (prevent != code.Groups[1].Value) problems.Add($"RestartPreventExitStatus is '{prevent}', not the source's exit code {code.Groups[1].Value}");
+            var raw = Runbook("hosted-instance");
+            var start = raw.IndexOf("What a refused start looks like", StringComparison.Ordinal);
+            var end = start < 0 ? -1 : raw.IndexOf("\n## ", start, StringComparison.Ordinal);
+            var section = Flat(start < 0 ? string.Empty : end < 0 ? raw[start..] : raw[start..end]);
+            if (!section.Contains(prefix.Groups[1].Value, StringComparison.Ordinal)) problems.Add($"the section does not quote the prefix '{prefix.Groups[1].Value}'");
+            if (!section.Contains("exits " + code.Groups[1].Value, StringComparison.Ordinal)) problems.Add($"the section does not say the process exits {code.Groups[1].Value}");
+            if (!section.Contains("a fault", StringComparison.Ordinal) || !section.Contains("134", StringComparison.Ordinal)) problems.Add("the section does not say what a fault is and that it still aborts (134)");
+            if (section.Contains("does not print a tidy error", StringComparison.Ordinal)) problems.Add("the section still says a refusal does not print a tidy error");
+        }
+
+        Assert.True(problems.Count == 0, string.Join("; ", problems));
+    }
+
     // ---------------------------------------------------------------- DPK9
 
     /// <summary>The text of every string literal in a C# file, concatenated in order, with the two origin constants expanded and any other interpolation replaced by a marker.</summary>
@@ -925,13 +983,129 @@ public sealed partial class DeploymentDocsTests
     [GeneratedRegex(@"--[a-z][a-z-]*")]
     private static partial Regex Flag();
 
-    [GeneratedRegex(@"curia-operator --help[^.]{0,120}CURIA_EVENTS_POSTGRES[^.]{0,120}any value")]
-    private static partial Regex HelpNeedsVariableSentence();
-
     [GeneratedRegex(@"AllowedHosts[^.]{0,200}\b(unset|not set|left unset)\b|\b(unset|not set|left unset)\b[^.]{0,200}AllowedHosts")]
     private static partial Regex AllowedHostsUnset();
 
-    [GeneratedRegex(@"throw new InvalidOperationException\((?:[^;]*?)\);", RegexOptions.Singleline)]
+    // ---------------------------------------------------------------- G98_DPK (errata G98, R11.110 (rev. 5))
+
+    /// <summary>
+    /// G98_DPK: the hosting runbook's Readiness section states the four codes including 9, says a partial run never exits 9, names the three sources of R12's count in order with the head route's <c>current_tree_size</c> as
+    /// exact and the Forum's own unsigned word, and no longer says a warning exits 0; the spans it must agree with are G98's <c>R11.110 words.</c>, read from the errata. Red on the tree: the section says a warning exits 0.
+    /// </summary>
+    [Fact]
+    public void G98_DPK_TheReadinessSectionStatesExitNineTheThreeSourcesAndThatAPartialRunNeverExitsNine()
+    {
+        var words = PublishedEdge.ReadinessWords();
+        var raw = Runbook("hosted-instance");
+        var start = raw.IndexOf("## Readiness", StringComparison.Ordinal);
+        var end = raw.IndexOf("\n## ", start + 4, StringComparison.Ordinal);
+        var section = Flat(end < 0 ? raw[start..] : raw[start..end]);
+        var problems = new List<string>();
+        foreach (var needle in new[] { "9 if none failed", "never exits 9", "current_tree_size", "GET /v1/log/head", "unsigned", "WHERE seq > 0", "tree_size" })
+            if (!section.Contains(needle, StringComparison.Ordinal)) problems.Add($"the Readiness section does not say '{needle}'");
+        if (section.Contains("and exits 0: read the line", StringComparison.Ordinal) || section.Contains("a warning exit code is a lead, not built", StringComparison.Ordinal)) problems.Add("the Readiness section still says a warning exits 0");
+        if (!words[1].StartsWith("a partial run never exits 9", StringComparison.Ordinal)) problems.Add("G98's help span no longer begins as the runbook says it");
+        if (!words[2].Contains("GET /v1/log/head", StringComparison.Ordinal) || !words[2].Contains("unsigned", StringComparison.Ordinal)) problems.Add("G98's reason span no longer names the route and says unsigned");
+        Assert.True(problems.Count == 0, string.Join("; ", problems));
+    }
+
+    // ---------------------------------------------------------------- ENRD (errata G95)
+
+    /// <summary>
+    /// ENRD1 (errata G95, R11.128): the runbooks name <c>CURIA_ENROLMENT</c>, say that opening it is a restart, and name <b>both controls in one paragraph</b>: the Forum's setting and the edge's allow file
+    /// (<c>curia-enrolment-allow.conf</c>). Red on the tree: no runbook knows the variable.
+    /// </summary>
+    [Fact]
+    public void G95_ENRD1_TheRunbooksNameTheSettingTheRestartAndBothControlsInOneParagraph()
+    {
+        var problems = new List<string>();
+        foreach (var name in new[] { "hosted-instance", "reverse-proxy" })
+        {
+            var text = Runbook(name);
+            if (!text.Contains("CURIA_ENROLMENT", StringComparison.Ordinal)) problems.Add($"{name}.md does not name CURIA_ENROLMENT");
+        }
+
+        var paragraphs = Regex.Split(Runbook("hosted-instance").Replace("\r\n", "\n", StringComparison.Ordinal), "\n\\s*\n", RegexOptions.None, TimeSpan.FromSeconds(5));
+        var both = paragraphs.Where(p => p.Contains("CURIA_ENROLMENT", StringComparison.Ordinal) && p.Contains("curia-enrolment-allow.conf", StringComparison.Ordinal) && p.Contains("restart", StringComparison.OrdinalIgnoreCase)).ToList();
+        if (both.Count == 0) problems.Add("no paragraph of hosted-instance.md names CURIA_ENROLMENT, curia-enrolment-allow.conf and the restart together");
+        Assert.True(problems.Count == 0, string.Join("; ", problems));
+    }
+
+    /// <summary>ENRD2: <c>forum.env.example</c> names <c>CURIA_ENROLMENT</c> with <c>closed</c> and sets no value of <c>open</c>. Red on the tree: the variable is not named.</summary>
+    [Fact]
+    public void G95_ENRD2_TheEnvironmentExampleNamesTheSettingClosed()
+    {
+        var lines = Text("deploy/systemd/forum.env.example").Split('\n').Select(l => l.Trim()).ToList();
+        Assert.True(lines.Any(l => l.Contains("CURIA_ENROLMENT", StringComparison.Ordinal) && l.Contains("closed", StringComparison.Ordinal)), "forum.env.example does not name CURIA_ENROLMENT with closed");
+        Assert.DoesNotContain(lines, l => Regex.IsMatch(l, "^CURIA_ENROLMENT\\s*=\\s*open", RegexOptions.None, TimeSpan.FromSeconds(5)));
+    }
+
+    /// <summary>ENRD3: no unit, example or recipe under <c>deploy/</c> sets <c>CURIA_ENROLMENT</c> to <c>open</c> (an assignment, in the forms <c>NAME=open</c> and <c>NAME: open</c>): an unattended Forum starts closed. Green on the tree.</summary>
+    [Fact]
+    public void G95_ENRD3_NoDeployFileOpensEnrolment()
+    {
+        var problems = new List<string>();
+        foreach (var file in Directory.EnumerateFiles(Path.Combine(Root, "deploy"), "*", SearchOption.AllDirectories))
+            foreach (var (line, number) in File.ReadAllLines(file).Select((l, i) => (l, i + 1)))
+                if (Regex.IsMatch(line, "^\\s*[^#\\s][^#]*CURIA_ENROLMENT\\s*[=:]\\s*['\"]?open\\b", RegexOptions.IgnoreCase, TimeSpan.FromSeconds(5)) || Regex.IsMatch(line, "^\\s*CURIA_ENROLMENT\\s*=\\s*['\"]?open\\b", RegexOptions.IgnoreCase, TimeSpan.FromSeconds(5)))
+                    problems.Add($"{Path.GetRelativePath(Root, file)}:{number}: {line.Trim()}");
+        Assert.True(problems.Count == 0, string.Join("; ", problems));
+    }
+
+    // ---------------------------------------------------------------- G100_DPK12
+
+    /// <summary>The name of the Forum's unit, from the unit that runs the published <c>Curia.Api</c> and not from a runbook.</summary>
+    private static string ForumUnitName()
+    {
+        var unit = Directory.GetFiles(Path.Combine(Root, "deploy", "systemd"), "*.service")
+            .Single(f => File.ReadAllLines(f).Any(l => l.StartsWith("ExecStart=", StringComparison.Ordinal) && l.TrimEnd().EndsWith("/Curia.Api", StringComparison.Ordinal)));
+        return Path.GetFileNameWithoutExtension(unit);
+    }
+
+    private static string Section(string markdown, string heading)
+    {
+        var start = markdown.IndexOf("\n## " + heading + "\n", StringComparison.Ordinal);
+        Assert.True(start >= 0, $"no section '## {heading}'");
+        var end = markdown.IndexOf("\n## ", start + 4, StringComparison.Ordinal);
+        return end < 0 ? markdown[start..] : markdown[start..end];
+    }
+
+    /// <summary>
+    /// G100_DPK12 (errata G100; register items 418 (c), 419 (f), 421 (a)): the window's words in the runbooks are read against the artifacts they name. (i) the restart command is <c>systemctl restart &lt;unit&gt;</c> with the unit's name taken
+    /// from <c>deploy/systemd</c> (the service that runs <c>Curia.Api</c>), at least twice in "Invitations" (the opening and the close); (ii) the Invitations section and the reverse-proxy runbook each write an IPv6 <c>allow</c> line (an address and
+    /// a /64) inside the documentation prefix 2001:db8::/32 that parses as an address or a network, and say that a client rotates within its /64; (iii) both name <c>curia-enrolment-allow.conf</c>.
+    /// </summary>
+    [Fact]
+    public void G100_DPK12_TheWindowNamesTheUnitTheIpv6FormAndTheFile()
+    {
+        var problems = new List<string>();
+        var unit = ForumUnitName();
+        var invitations = Section(Runbook("hosted-instance"), "Invitations");
+        var proxy = Runbook("reverse-proxy");
+        var restarts = Regex.Matches(invitations, @"systemctl restart ([A-Za-z0-9_.@-]+)", RegexOptions.None, TimeSpan.FromSeconds(5)).Select(m => m.Groups[1].Value).ToList();
+        if (restarts.Count < 2) problems.Add($"Invitations gives the restart command {restarts.Count} times, not at the opening and at the close");
+        foreach (var name in restarts.Where(n => n != unit)) problems.Add($"Invitations restarts '{name}', not the Forum's unit '{unit}'");
+
+        var documentation = IPNetwork.Parse("2001:db8::/32");
+        foreach (var (where, text) in new[] { ("Invitations", invitations), ("reverse-proxy.md", proxy) })
+        {
+            if (!text.Contains("curia-enrolment-allow.conf", StringComparison.Ordinal)) problems.Add($"{where} does not name curia-enrolment-allow.conf");
+            var lines = Regex.Matches(text, @"allow ([0-9a-fA-F:]*:[0-9a-fA-F:]*(?:/\d+)?);", RegexOptions.None, TimeSpan.FromSeconds(5)).Select(m => m.Groups[1].Value).ToList();
+            if (!lines.Any(l => !l.Contains('/', StringComparison.Ordinal))) problems.Add($"{where} shows no IPv6 allow line for one address");
+            if (!lines.Any(l => l.EndsWith("/64", StringComparison.Ordinal))) problems.Add($"{where} shows no IPv6 allow line for a /64");
+            foreach (var l in lines)
+            {
+                var ok = l.Contains('/', StringComparison.Ordinal) ? IPNetwork.TryParse(l, out var net) && documentation.Contains(net.BaseAddress) : IPAddress.TryParse(l, out var one) && documentation.Contains(one);
+                if (!ok) problems.Add($"{where}: 'allow {l};' is not an address or network inside the documentation prefix 2001:db8::/32");
+            }
+
+            if (!Flat(text).Contains("/64", StringComparison.Ordinal) || !Regex.IsMatch(Flat(text), "rotates? within (?:its|their|a|the) /64", RegexOptions.IgnoreCase, TimeSpan.FromSeconds(5))) problems.Add($"{where} does not say that a client rotates within its /64");
+        }
+
+        Assert.True(problems.Count == 0, string.Join("; ", problems));
+    }
+
+    [GeneratedRegex(@"throw new (?:InvalidOperationException|StartRefusedException)\((?:[^;]*?)\);", RegexOptions.Singleline)]
     private static partial Regex StartRefusal();
 
     [GeneratedRegex(@"const string EnvironmentVariable = ""(CURIA_[A-Z_]+)""")]
@@ -939,6 +1113,59 @@ public sealed partial class DeploymentDocsTests
 
     [GeneratedRegex(@"BannedLiterals = \[(.*?)\];", RegexOptions.Singleline)]
     private static partial Regex BannedLiterals();
+
+    // RSD10 and RSD11 (errata G106, R11.134): the restore runbook's quoted client lines are read from the artifacts that print them, and the runbooks name every migration the database holds.
+
+    [Fact]
+    public void G106_RSD10_TheLossyControlsQuotedWordsAreInTheArtifactsThatPrintThem()
+    {
+        var runbook = Flat(Runbook("backup-restore"));
+        var clientSource = string.Concat(Directory.GetFiles(Path.Combine(Root, "src", "Curia.Client"), "*.cs").Select(File.ReadAllText));
+        var forumSource = File.ReadAllText(Path.Combine(Root, "src", "Curia.Application", "Projections", "ActaProjector.cs"));
+        var testisSource = string.Concat(Directory.GetFiles(Path.Combine(Root, "rust", "curia-testis", "src"), "*.rs").Select(File.ReadAllText));
+        // each quoted word, with the artifact it is read from
+        foreach (var (quoted, artifact, name) in new[]
+        {
+            ("COULD NOT BE CHECKED", clientSource, "Curia.Client"),
+            ("FAILED", clientSource, "Curia.Client"),
+            ("equivocated", clientSource, "Curia.Client"),
+            ("curia/log/bad-sizes", forumSource, "Curia.Application's ActaProjector"),
+            ("curia/acta/head-root-mismatch", testisSource, "curia-testis"),
+        })
+        {
+            Assert.Contains(quoted, artifact, StringComparison.Ordinal);
+            Assert.True(runbook.Contains(quoted, StringComparison.Ordinal), $"the restore runbook does not quote '{quoted}', which {name} prints");
+        }
+
+        Assert.Contains("exits 8", runbook, StringComparison.Ordinal);
+        Assert.Contains("exits 6", runbook, StringComparison.Ordinal);
+        Assert.Contains("exits 1, not 6", runbook, StringComparison.Ordinal);
+        Assert.Contains("--l0-off", runbook, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void G106_RSD11_TheRunbooksNameEveryMigrationUpToTheHighestFileInDb()
+    {
+        var highest = Directory.GetFiles(Path.Combine(Root, "db"), "*.sql").Select(f => int.Parse(Path.GetFileName(f)[..4], CultureInfo.InvariantCulture)).Max();
+        var all = string.Concat(AllRunbookPaths().Select(File.ReadAllText));
+        var stale = Regex.Matches(all, @"db/0001 to db/(\d{4})", RegexOptions.None, TimeSpan.FromSeconds(5)).Select(m => int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture)).Where(n => n != highest).Distinct().ToList();
+        Assert.True(stale.Count == 0, $"a runbook says 'db/0001 to db/NNNN' for a NNNN that is not the highest migration ({highest:0000}): {string.Join(", ", stale)}");
+        Assert.True(all.Contains($"db/{highest:0000}", StringComparison.Ordinal), $"no runbook names the highest migration, db/{highest:0000}");
+        Assert.True(all.Contains($"db/0001 to db/{highest:0000}", StringComparison.Ordinal), $"no runbook says 'db/0001 to db/{highest:0000}'");
+        var restore = Runbook("backup-restore");
+        Assert.Contains("backfill-posture", restore, StringComparison.Ordinal);
+        Assert.Contains("backfill-leaves", restore, StringComparison.Ordinal);
+        Assert.Contains($"db/{highest:0000}", restore, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void G106_SOK_TheHeadTimerRunbookSaysWhatWasRunAndWhatWasNot()
+    {
+        var timer = Flat(Runbook("head-timer"));
+        Assert.Contains("soak", timer, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("not run", timer, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("24-hour", timer, StringComparison.Ordinal);
+    }
 
     [GeneratedRegex(@"^(?:\S*/)?curia-operator sign-head --by \S+ --if-grown$")]
     private static partial Regex ExecStart();

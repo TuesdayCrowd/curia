@@ -176,8 +176,8 @@ internal static partial class PublishedClientWords
 
     // ----- R11.96 words (errata G68): the SKIPPED lines of curia keys -----
 
-    /// <summary>The <c>SKIPPED</c> line for a row the profile did not make, with <c>&lt;type&gt;</c>, <c>&lt;i&gt;</c> and <c>&lt;predicate&gt;</c> left in (R11.96 words).</summary>
-    internal static string SkippedNotMade => One(Group(Labelled("A row the profile did not make:"), Paragraph("R11.96 words"), "R11.96's not-made line"));
+    /// <summary>The <c>SKIPPED</c> line for a row the profile did not make, with <c>&lt;type&gt;</c>, <c>&lt;i&gt;</c> and <c>&lt;predicate&gt;</c> left in (R11.96 words (rev.), errata G96: no article before the type).</summary>
+    internal static string SkippedNotMade => One(Group(Labelled("A row the profile did not make:"), Paragraph("R11.96 words (rev.)"), "R11.96 (rev.)'s not-made line"));
 
     /// <summary>The <c>SKIPPED</c> line for a row the profile made, with <c>&lt;type&gt;</c>, <c>&lt;i&gt;</c> and <c>&lt;predicate&gt;</c> left in (R11.96 words).</summary>
     internal static string SkippedMade => One(Group(Labelled("A row the profile made:"), Paragraph("R11.96 words"), "R11.96's made line"));
@@ -187,6 +187,29 @@ internal static partial class PublishedClientWords
 
     /// <summary>The line for a key set without the members (R11.96 words).</summary>
     internal static string SkippedNoMembers => One(Group(Labelled("No members:"), Paragraph("R11.96 words"), "R11.96's no-members line"));
+
+    // ----- errata G96 (R10.105 words, R11.129 words): an inbox that did not count, and the boards' two states -----
+
+    /// <summary>The account sentence of a first page of an inbox the Forum did not count, listed (R10.105 words).</summary>
+    internal static string InboxFirstListed => One(Group(Labelled("First page, listed:"), Paragraph("R10.105 words"), "R10.105's first listed page"));
+
+    /// <summary>The account sentence of a first page of an inbox the Forum did not count, empty (R10.105 words).</summary>
+    internal static string InboxFirstEmpty => One(Group(Labelled("First page, empty:"), Paragraph("R10.105 words"), "R10.105's first empty page"));
+
+    /// <summary>The account sentence of a continued page, listed (R10.105 words).</summary>
+    internal static string InboxContinuedListed => One(Group(Labelled("Continued page, listed:"), Paragraph("R10.105 words"), "R10.105's continued listed page"));
+
+    /// <summary>The account sentence of a continued page, empty (R10.105 words).</summary>
+    internal static string InboxContinuedEmpty => One(Group(Labelled("Continued page, empty:"), Paragraph("R10.105 words"), "R10.105's continued empty page"));
+
+    /// <summary>The first paragraph of <c>curia boards --help</c> (R11.129 words).</summary>
+    internal static string BoardsHelpParagraph => One(Group(Labelled("The boards help, first paragraph:"), Paragraph("R11.129 words"), "R11.129's help paragraph"));
+
+    /// <summary>The overview's <c>boards</c> entry clause (R11.129 words).</summary>
+    internal static string BoardsOverviewClause => One(Group(Labelled("The overview's boards entry:"), Paragraph("R11.129 words"), "R11.129's overview clause"));
+
+    /// <summary>The first sentence of <c>curia_boards</c>'s description (R11.129 words).</summary>
+    internal static string BoardsToolFirstSentence => One(Group(Labelled("The boards tool's first sentence:"), Paragraph("R11.129 words"), "R11.129's tool sentence"));
 
     private static Regex Labelled(string label) => new(@"\*" + Regex.Escape(label) + @"\* `([^`]+)`", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(5));
 

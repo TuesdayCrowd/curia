@@ -13,6 +13,7 @@ using Curia.Domain.Credentials;
 using Curia.Domain.Moderation;
 using Curia.Domain.Primitives;
 using Curia.Domain.Primitives.Boundary;
+using Curia.Infrastructure;
 using Curia.Infrastructure.Migrations;
 using Curia.Tests.Shared;
 using Microsoft.AspNetCore.Hosting;
@@ -166,6 +167,18 @@ public class ForumFixture : WebApplicationFactory<Program>, IAsyncLifetime
     internal string ConnectionString => _connectionString;
 
     /// <summary>
+    /// Fills the counted-standing ledger over the shared database (errata G94): several tests of this suite insert rows by hand as the administrator, which the append never saw, and a ledger that does not cover the log is read by the
+    /// fold (exact, and one more plan a decision). A test that counts a request's plans covers it first, as the owner runs <c>backfill-posture</c> before a Forum is certified.
+    /// </summary>
+    internal async Task CoverLedgerAsync(CancellationToken cancellationToken)
+    {
+        await using var source = new NpgsqlDataSourceBuilder(_connectionString).Build();
+        await using var backfill = new PostgresPostureBackfill(source);
+        var report = await backfill.RunAsync(cancellationToken);
+        Assert.True(report.TryGetValue(out _, out var error), error?.Detail);
+    }
+
+    /// <summary>
     /// The connection string the host itself connects with. Today's is the administrator's (<see cref="ConnectionString"/>), so the Api suite's hosts run as the
     /// database owner and a <c>REVOKE</c> from the application role changes nothing for them (the D95 PR's Task 0, ruling 13); a fixture that must exercise R11.6's
     /// grants overrides it (<c>RoleForumFixture</c>). Nothing else reads it.
@@ -311,6 +324,9 @@ public class ForumFixture : WebApplicationFactory<Program>, IAsyncLifetime
             new("board", new JsonValue.String(Text("board"))),
             new("kind", new JsonValue.String(Text("kind"))),
             new("parent", envelope.Members.Any(m => m.Key == "parent") ? Member(envelope, "parent") : new JsonValue.Null()),
+
+            // Errata G87, sixth part: the append writes the signed `prev` beside `parent` (null but for a revision), and the successor clause reads that member; a stored post with none is the shape of a log written before the fifth part (non-property (c)).
+            new("prev", envelope.Members.Any(m => m.Key == "prev") ? Member(envelope, "prev") : new JsonValue.Null()),
             new("server_ts", new JsonValue.String(Now.ToUniversalTime().ToString("o", System.Globalization.CultureInfo.InvariantCulture))),
             new("risk_flags", new JsonValue.Array([])),
         ]);
@@ -539,6 +555,9 @@ public class ForumFixture : WebApplicationFactory<Program>, IAsyncLifetime
         // R11.112 (errata G85): a host the factory builds is Development unless it says otherwise, and a Forum whose public origin is not loopback does not start there.
         if (HostingEnvironment is not null) builder.UseEnvironment(HostingEnvironment);
 
+        // R11.128 (errata G95): the Forum's enrolment setting. null writes nothing, which is the production default (closed); a fixture that enrols says so through the one virtual.
+        if (Enrolment is not null) builder.UseSetting("Curia:Enrolment", Enrolment);
+
         // D41 (errata G82): the Forum's one name. The unmodified Forum ignores this key (it builds every URL from the request); the build that closes D41 reads it and nothing else.
         ConfigureOrigin(builder);
 
@@ -577,6 +596,12 @@ public class ForumFixture : WebApplicationFactory<Program>, IAsyncLifetime
     /// the shape the hosted Forum runs. A fixture that forgets fails its own start with the guard's words (DEV9).
     /// </summary>
     protected virtual string? HostingEnvironment => null;
+
+    /// <summary>
+    /// R11.128 (errata G95): the value of <c>Curia:Enrolment</c> this fixture's host is started with. The suite's default is <c>"open"</c>, because nearly every test enrols (the whole-run proof of G95's Status: 220 of 287 classes fail
+    /// with the default <c>null</c>); the production default, which is closed, is held by a fixture that returns <c>null</c> (ENR6) and the closed-state probes say <c>"closed"</c>. <c>null</c> writes no setting.
+    /// </summary>
+    protected virtual string? Enrolment => "open";
 
     /// <summary>
     /// Errata G65 (R11.91): whether this fixture's host runs with the hashed test adapter in place of the production embedder. The one explicit door: production

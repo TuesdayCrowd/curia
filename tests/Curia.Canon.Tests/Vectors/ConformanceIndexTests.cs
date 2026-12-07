@@ -154,7 +154,7 @@ public sealed class ConformanceIndexTests
         var dir = Path.Combine(VectorLoader.ConformanceRoot, entry.Name);
         return entry.Shape switch
         {
-            "directory" or "envelope" or "merkle" or "display" or "lifecycle" or "honoured" or "operator-acts" or "enroll-proof" => [.. Directory.EnumerateDirectories(dir)
+            "directory" or "envelope" or "merkle" or "acta-nodes" or "display" or "lifecycle" or "honoured" or "operator-acts" or "enroll-proof" => [.. Directory.EnumerateDirectories(dir)
                 .Select(d => Path.GetFileName(d))
                 .Order(StringComparer.Ordinal)],
             "file-pairs" => [.. Directory.EnumerateFiles(dir, "input-*.json")

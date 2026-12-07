@@ -74,7 +74,7 @@ public sealed partial class BoardGrammarCliEndToEndTests(KestrelForumFixture for
     {
         var text = await forum.Client.GetStringAsync(new Uri($"{Address}/v1/boards/{Uri.EscapeDataString(board)}/posts", UriKind.Absolute), Ct);
         using var json = JsonDocument.Parse(text);
-        return [.. json.RootElement.EnumerateArray().Select(e => e.GetProperty("post_id").GetString()!)];
+        return [.. json.RootElement.GetProperty("posts").EnumerateArray().Select(e => e.GetProperty("post_id").GetString()!)];
     }
 
     private async Task<string[]> SearchedAsync(string board)

@@ -384,7 +384,7 @@ public sealed class BoardGrammarEndToEndTests(PassThroughGateForumFixture forum)
         var text = await response.Content.ReadAsStringAsync(Ct);
         Assert.True(response.StatusCode == HttpStatusCode.OK, $"{(int)response.StatusCode}: {text}");
         using var json = JsonDocument.Parse(text);
-        return [.. json.RootElement.EnumerateArray().Select(e => e.GetProperty("post_id").GetString()!)];
+        return [.. json.RootElement.GetProperty("posts").EnumerateArray().Select(e => e.GetProperty("post_id").GetString()!)];
     }
 
     private async Task<string[]> SearchedAsync(string board)

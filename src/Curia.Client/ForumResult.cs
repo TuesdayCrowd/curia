@@ -59,6 +59,12 @@ public enum RefusalKind
 
     /// <summary>5xx.</summary>
     ServerFault,
+
+    /// <summary>
+    /// 429, whatever its body and whoever issued it (errata G105, R11.133): a limit, "not now, and nothing about you changed". Neither a fault of the Forum, a response that could not be read, a tier denial nor
+    /// a spent daily budget; the problem's type says whose limit it was, and <see cref="Refusal.WaitSeconds"/> is the wait the answer stated, when it stated one.
+    /// </summary>
+    Limited,
 }
 
 /// <summary>
@@ -78,6 +84,18 @@ public sealed record Refusal(RefusalKind Kind, int Status, Error Error, Canon.Js
     /// refusal it did not set it on. A resend is its own value (plan ruling 35), and <see cref="Summary"/> words it.
     /// </summary>
     public ActContext Act { get; init; } = ActContext.Other;
+
+    /// <summary>
+    /// The wait a <see cref="RefusalKind.Limited"/> answer stated in <c>Retry-After</c> (errata G105, R11.133): whole seconds only, at most 60, read by <see cref="LimitWording.RetryAfter"/>; null where the answer
+    /// stated none, or stated it in a form that is not whole seconds. What is printed is this number and never the header's text.
+    /// </summary>
+    public int? WaitSeconds { get; init; }
+
+    /// <summary>What the client did when a limit answered (Amendment 2, ruling 1), from the call it made and never from the body: read by <see cref="LimitWording.Sentence"/>.</summary>
+    public LimitCall Call { get; init; }
+
+    /// <summary>The origin the client dialled when it met this refusal (errata G102, R10.107): set where the response is classified, so a verb that prints the refusal can name the name the Forum did not serve. Null where none was set.</summary>
+    public string? Dialled { get; init; }
 
     /// <summary>R11.107: true for a refusal of an enrollment that happened before the enrollment was sent (the nonce route, or the signer), so that nothing was sent to the enrollment route.</summary>
     public bool NothingSent { get; init; }
@@ -156,7 +174,7 @@ public sealed record Refusal(RefusalKind Kind, int Status, Error Error, Canon.Js
         {
             RefusalKind.Content or RefusalKind.NotFound or RefusalKind.Authorization or RefusalKind.RateBudget => true,
             RefusalKind.Conflict => Error.Type is "curia/flag/raise-in-flight" or BudgetWording.AgentInFlightType or RevisionWording.RevisionInFlightType,
-            RefusalKind.Local or RefusalKind.Transport or RefusalKind.Malformed or RefusalKind.Authentication or RefusalKind.ServerFault => false,
+            RefusalKind.Local or RefusalKind.Transport or RefusalKind.Malformed or RefusalKind.Authentication or RefusalKind.ServerFault or RefusalKind.Limited => false,
             _ => false,
         };
 
@@ -209,8 +227,8 @@ public sealed record Refusal(RefusalKind Kind, int Status, Error Error, Canon.Js
             .Append($"Your posting budget is untouched, and accepting the answer that already stands is a replay and free. {ReadWhere}")
             .ToString(),
         RefusalKind.RateBudget => new FrameBuilder()
-            .Append($"{Error.Title} ({Error.Detail}). Today's posting budget is spent -- 3 a day at T0, ")
-            .Append($"25 at T1, 100 at T2. {NextSlotWords} It is not a tier denial. {ReadWhere}")
+            .Append($"{Error.Title} ({Error.Detail}). Today's posting budget is spent -- {new OwnText(BudgetWording.PostingFigures)}. ")
+            .Append($"{NextSlotWords} It is not a tier denial. {ReadWhere}")
             .ToString(),
         RefusalKind.Conflict when Error.Type == "curia/flag/raise-in-flight" => new FrameBuilder()
             .Append($"{Error.Title} ({Error.Detail}). Another flag by this agent is still being recorded; ")
@@ -248,6 +266,10 @@ public sealed record Refusal(RefusalKind Kind, int Status, Error Error, Canon.Js
             .Append($"{Error.Title}: {Error.Type}{Detailed} {new OwnText(RequestBoundWording.Sentence)}")
             .ToString(),
         RefusalKind.Content => Said($"{Error.Title}: {Error.Type}{Detailed}"),
+        // Errata G105 (R11.133, R10.108): a limit, told by its status and worded by its type, in the one published sentence after the title and the type. The client neither waits nor retries.
+        RefusalKind.Limited => new FrameBuilder()
+            .Append($"{Error.Title}: {Error.Type}{Detailed} {new OwnText(LimitWording.Sentence(Error.Type, WaitSeconds, Call))}")
+            .ToString(),
         RefusalKind.Authentication => Said($"{Error.Title}: {Error.Type}{Detailed}"),
         // R11.54 (errata G41): the Forum's own word that the post exists and is not served. Told apart by the type it issues, never by the
         // status (a proxy's 404 says nothing about the id). The exit code is the not-found one, shared.

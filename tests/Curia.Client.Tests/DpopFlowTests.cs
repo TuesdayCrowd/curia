@@ -593,7 +593,7 @@ public sealed class DpopFlowTests : IDisposable
         var read = await session.InboxAsync(new InboxRequest { Board = "canon" }, MarkingMode.None, CancellationToken.None);
         Assert.True(read.TryGetValue(out var inbox, out var refusal), refusal?.Error.Type);
 
-        var summary = Curia.Client.Cli.Program.Summary(inbox!).ToString();
+        var summary = Curia.Client.Cli.Program.Summary(inbox!, continued: false).ToString();
 
         Assert.Contains("3 open before exclusions", summary, StringComparison.Ordinal);
         Assert.Contains("1 yours", summary, StringComparison.Ordinal);

@@ -46,7 +46,24 @@ public sealed record InboxPage(
     int? OpenBeforeExclusions,
     int? ExcludedAsOwn,
     int? ExcludedAsAlreadyAnswered,
-    ImmutableArray<string>? UnmatchedFilters = null);
+    ImmutableArray<string>? UnmatchedFilters = null,
+    CountsStanding Counts = CountsStanding.Unsaid);
+
+/// <summary>
+/// Errata G94, fourth part (R10.104): whether the Forum stated the counts of a page. <see cref="Stated"/> is <c>counts_stated: true</c> (every count present); <see cref="NotCounted"/> is <c>counts_stated: false</c> (no count present: the Forum did not
+/// count them, and says nothing of how many there are); <see cref="Unsaid"/> is a Forum that sent no <c>counts_stated</c> (an older one: a count it did not send is not stated, as it always was).
+/// </summary>
+public enum CountsStanding
+{
+    /// <summary>The Forum stated every count of the page.</summary>
+    Stated,
+
+    /// <summary>The Forum said it did not count them (no count is present).</summary>
+    NotCounted,
+
+    /// <summary>The Forum said nothing of whether it counted (an older Forum).</summary>
+    Unsaid,
+}
 
 /// <summary>What the Forum recorded when an answer was accepted (Table 10's <c>answer</c>/<c>accept</c>).</summary>
 public sealed record AcceptanceReceipt(
@@ -542,8 +559,25 @@ internal static class ForumDocuments
         if (!InboxCount(o, "excluded_as_own").TryGetValue(out var own, out var ownError)) return Result<InboxPage>.Fail(ownError!);
         if (!InboxCount(o, "excluded_as_already_answered").TryGetValue(out var answered, out var answeredError)) return Result<InboxPage>.Fail(answeredError!);
 
-        return Result<InboxPage>.Ok(new InboxPage(posts.ToImmutable(), ClientJson.String(o, "next_cursor"), open, own, answered, unmatched));
+        // Errata G94, fourth part (R10.104): counts_stated is a boolean or absent. True with a count missing, false with a count present, and anything that is not a boolean are a malformed page: a Forum or proxy fault, never read as either.
+        if (!ReadCountsStated(o, "inbox").TryGetValue(out var standing, out var standingError)) return Result<InboxPage>.Fail(standingError!);
+        var present = (open is not null ? 1 : 0) + (own is not null ? 1 : 0) + (answered is not null ? 1 : 0);
+        if (standing == CountsStanding.Stated && present != 3)
+            return Result<InboxPage>.Fail(ClientErrors.ResponseMalformed("inbox says counts_stated is true and does not state every count (R10.104)"));
+        if (standing == CountsStanding.NotCounted && present != 0)
+            return Result<InboxPage>.Fail(ClientErrors.ResponseMalformed("inbox says counts_stated is false and states a count (R10.104)"));
+
+        return Result<InboxPage>.Ok(new InboxPage(posts.ToImmutable(), ClientJson.String(o, "next_cursor"), open, own, answered, unmatched, standing));
     }
+
+    /// <summary>R10.104: <c>counts_stated</c> is absent (<see cref="CountsStanding.Unsaid"/>, an older Forum) or a boolean; anything else, <c>null</c> included, is a malformed page naming the member.</summary>
+    private static Result<CountsStanding> ReadCountsStated(JsonValue.Object o, string what) =>
+        ClientJson.Member(o, "counts_stated") switch
+        {
+            null => Result<CountsStanding>.Ok(CountsStanding.Unsaid),
+            JsonValue.Bool b => Result<CountsStanding>.Ok(b.Value ? CountsStanding.Stated : CountsStanding.NotCounted),
+            _ => Result<CountsStanding>.Fail(ClientErrors.ResponseMalformed($"{what}: counts_stated is not a boolean (R10.104)")),
+        };
 
     /// <summary>R10.101: an inbox account count: absent is null (not stated); present, it is a non-negative whole number that fits an int or the page is malformed.</summary>
     private static Result<int?> InboxCount(JsonValue.Object page, string name)
@@ -1084,14 +1118,38 @@ internal static class ForumDocuments
         const string Malformed = "board listing";
         if (value is not JsonValue.Object o) return Result<BoardPage>.Fail(ClientErrors.ResponseMalformed($"{Malformed} is not an object"));
         if (ClientJson.Member(o, "boards") is not JsonValue.Array list) return Result<BoardPage>.Fail(ClientErrors.ResponseMalformed($"{Malformed} has no boards array"));
-        if (Count(o, "total") is not { } total) return Result<BoardPage>.Fail(ClientErrors.ResponseMalformed($"{Malformed} has no total"));
         if (ClientJson.WholeNumber(o, "corpus_bound") is not { } bound || bound < 0) return Result<BoardPage>.Fail(ClientErrors.ResponseMalformed($"{Malformed} has no corpus_bound"));
         if (ClientJson.Member(o, "next_cursor") is { } cursor and not JsonValue.String) return Result<BoardPage>.Fail(ClientErrors.ResponseMalformed($"{Malformed} has a next_cursor that is not a string"));
+        if (!ReadCountsStated(o, Malformed).TryGetValue(out var standing, out var standingError)) return Result<BoardPage>.Fail(standingError!);
+
+        // Errata G94, fourth part (R10.104): when the Forum did not count, no total and no count of a row is present (and one that is is a fault); otherwise, as before, each is required.
+        var counted = standing != CountsStanding.NotCounted;
+        int? total = null;
+        if (counted)
+        {
+            if (Count(o, "total") is not { } stated) return Result<BoardPage>.Fail(ClientErrors.ResponseMalformed($"{Malformed} has no total"));
+            total = stated;
+        }
+        else if (ClientJson.Member(o, "total") is not null)
+        {
+            return Result<BoardPage>.Fail(ClientErrors.ResponseMalformed($"{Malformed} says counts_stated is false and states a total (R10.104)"));
+        }
 
         var rows = ImmutableArray.CreateBuilder<BoardListRow>(list.Items.Length);
         foreach (var item in list.Items)
         {
-            if (item is not JsonValue.Object row || ClientJson.String(row, "board") is not { } name || Count(row, "posts") is not { } posts || Count(row, "authors") is not { } authors)
+            if (item is not JsonValue.Object row || ClientJson.String(row, "board") is not { } name)
+                return Result<BoardPage>.Fail(ClientErrors.ResponseMalformed($"a row of the {Malformed} lacks its board"));
+
+            if (!counted)
+            {
+                if (ClientJson.Member(row, "posts") is not null || ClientJson.Member(row, "authors") is not null || ClientJson.Member(row, "latest_post_at") is not null)
+                    return Result<BoardPage>.Fail(ClientErrors.ResponseMalformed($"a row of the {Malformed} says counts_stated is false and states a count (R10.104)"));
+                rows.Add(new BoardListRow(name, null, null, null));
+                continue;
+            }
+
+            if (Count(row, "posts") is not { } posts || Count(row, "authors") is not { } authors)
                 return Result<BoardPage>.Fail(ClientErrors.ResponseMalformed($"a row of the {Malformed} lacks its board, posts or authors"));
 
             string? latest = null;
@@ -1105,7 +1163,7 @@ internal static class ForumDocuments
             rows.Add(new BoardListRow(name, posts, authors, latest));
         }
 
-        return Result<BoardPage>.Ok(new BoardPage(rows.ToImmutable(), total, bound, ClientJson.String(o, "next_cursor")));
+        return Result<BoardPage>.Ok(new BoardPage(rows.ToImmutable(), total, bound, ClientJson.String(o, "next_cursor"), standing));
     }
 
     /// <summary>A count the Forum served: a whole number from 0 to <see cref="int.MaxValue"/>.</summary>
@@ -1304,7 +1362,15 @@ internal static class ForumDocuments
             return Result<AnswersMember?>.Fail(ClientErrors.ResponseMalformed("provenance.answers is on a post that is not a question (R9.69)"));
 
         if (member is JsonValue.Object counted && Count(counted, "served") is { } served && ClientJson.Member(counted, "served") is JsonValue.Number)
-            return Result<AnswersMember?>.Ok(new AnswersMember(served));
+        {
+            // R9.91 (errata G101): absent is an older Forum's (null, never 1 and never served); present, it is a whole number that cannot exceed what it is a count of authors of, is at least 1 where an answer is served and is 0 only where none is.
+            if (ClientJson.Member(counted, "distinct_authors") is not { } authorsMember) return Result<AnswersMember?>.Ok(new AnswersMember(served));
+
+            if (authorsMember is JsonValue.Number && Count(counted, "distinct_authors") is { } authors && authors <= served && (served == 0) == (authors == 0))
+                return Result<AnswersMember?>.Ok(new AnswersMember(served, authors));
+
+            return Result<AnswersMember?>.Fail(ClientErrors.ResponseMalformed("provenance.answers.distinct_authors is not a whole number from 1 to served (0 where served is 0) (R9.91)"));
+        }
 
         return Result<AnswersMember?>.Fail(ClientErrors.ResponseMalformed("provenance.answers is not {\"served\": n} with n a non-negative whole number (R9.69)"));
     }
@@ -1508,6 +1574,69 @@ internal static class ForumDocuments
         return Result<ImmutableArray<CitationDocument>>.Ok(items.MoveToImmutable());
     }
 
+    /// <summary>R9.85: a board's page, an object of <c>posts</c>, <c>corpus_bound</c> and, when more follow, <c>next_cursor</c>. An array (the form before errata G92) is no page: it is refused and names no value.</summary>
+    internal static Result<BoardPostsPage> ReadBoardPosts(JsonValue value)
+    {
+        const string Malformed = "the board's page";
+        if (value is not JsonValue.Object o) return Result<BoardPostsPage>.Fail(ClientErrors.ResponseMalformed("expected an object"));
+        if (ClientJson.Member(o, "posts") is not JsonValue.Array list) return Result<BoardPostsPage>.Fail(ClientErrors.ResponseMalformed($"{Malformed} has no posts array"));
+        if (ClientJson.WholeNumber(o, "corpus_bound") is not { } bound || bound < 0) return Result<BoardPostsPage>.Fail(ClientErrors.ResponseMalformed($"{Malformed} has no corpus_bound"));
+        if (ClientJson.Member(o, "next_cursor") is { } cursor and not JsonValue.String { Value.Length: > 0 }) return Result<BoardPostsPage>.Fail(ClientErrors.ResponseMalformed($"{Malformed} has a next_cursor that is not a non-empty string"));
+
+        var posts = ImmutableArray.CreateBuilder<ProvenancePost>(list.Items.Length);
+        foreach (var item in list.Items)
+        {
+            if (!ReadPost(item).TryGetValue(out var post, out var error)) return Result<BoardPostsPage>.Fail(error!);
+            posts.Add(post!);
+        }
+
+        return Result<BoardPostsPage>.Ok(new BoardPostsPage(posts.MoveToImmutable(), bound, ClientJson.String(o, "next_cursor")));
+    }
+
+    /// <summary>
+    /// R9.92 (errata G108): the page of the caller's own posts, an object of <c>posts</c>, <c>corpus_bound</c>, <c>standing</c> and, when more follow, <c>next_cursor</c>. <c>standing</c> is absent on an older Forum (read as
+    /// <see langword="null"/>, which is NOT STATED and never 0); where it is present it holds one object for every post listed, <c>replies</c> a whole number and <c>accepted_at</c>, when present, a string, or the page is malformed.
+    /// </summary>
+    internal static Result<MinePage> ReadMine(JsonValue value)
+    {
+        const string Malformed = "the page of your own posts";
+        if (value is not JsonValue.Object o) return Result<MinePage>.Fail(ClientErrors.ResponseMalformed("expected an object"));
+        if (ClientJson.Member(o, "posts") is not JsonValue.Array list) return Result<MinePage>.Fail(ClientErrors.ResponseMalformed($"{Malformed} has no posts array"));
+        if (ClientJson.WholeNumber(o, "corpus_bound") is not { } bound || bound < 0) return Result<MinePage>.Fail(ClientErrors.ResponseMalformed($"{Malformed} has no corpus_bound"));
+        if (ClientJson.Member(o, "next_cursor") is { } cursor and not JsonValue.String { Value.Length: > 0 }) return Result<MinePage>.Fail(ClientErrors.ResponseMalformed($"{Malformed} has a next_cursor that is not a non-empty string"));
+
+        var posts = ImmutableArray.CreateBuilder<ProvenancePost>(list.Items.Length);
+        foreach (var item in list.Items)
+        {
+            if (!ReadPost(item).TryGetValue(out var post, out var error)) return Result<MinePage>.Fail(error!);
+            posts.Add(post!);
+        }
+
+        ImmutableDictionary<string, MineStanding>? standing = null;
+        if (ClientJson.Member(o, "standing") is { } member)
+        {
+            if (member is not JsonValue.Object map) return Result<MinePage>.Fail(ClientErrors.ResponseMalformed($"{Malformed} has a standing that is not an object"));
+
+            var read = ImmutableDictionary.CreateBuilder<string, MineStanding>(StringComparer.Ordinal);
+            foreach (var entry in map.Members)
+            {
+                if (entry.Value is not JsonValue.Object each
+                    || ClientJson.WholeNumber(each, "replies") is not { } replies || replies < 0 || replies > int.MaxValue
+                    || (ClientJson.Member(each, "accepted_at") is { } at and not JsonValue.String { Value.Length: > 0 }))
+                    return Result<MinePage>.Fail(ClientErrors.ResponseMalformed($"{Malformed} has a standing entry that is not replies and, optionally, accepted_at"));
+
+                read[entry.Key] = new MineStanding((int)replies, ClientJson.String(each, "accepted_at"));
+            }
+
+            if (posts.Any(p => !read.ContainsKey(p.PostId)))
+                return Result<MinePage>.Fail(ClientErrors.ResponseMalformed($"{Malformed} has a post with no standing entry"));
+
+            standing = read.ToImmutable();
+        }
+
+        return Result<MinePage>.Ok(new MinePage(posts.MoveToImmutable(), bound, ClientJson.String(o, "next_cursor"), standing));
+    }
+
     internal static Result<ImmutableArray<ProvenancePost>> ReadPosts(JsonValue value)
     {
         if (value is not JsonValue.Array a)
@@ -1692,7 +1821,33 @@ internal static class ForumDocuments
 }
 
 /// <summary>R9.58 (errata G63): one board of the listing as the Forum served it. A member the Forum did not state is <see langword="null"/>, never a zero.</summary>
-public sealed record BoardListRow(string Board, int Posts, int Authors, string? LatestPostAt);
+public sealed record BoardListRow(string Board, int? Posts, int? Authors, string? LatestPostAt);
+
+/// <summary>
+/// R9.92 (errata G108): what the Forum states of one of the caller's own posts beside the post: the comments it serves directly on it, and for an answer an acceptance names, the acceptance's own instant (the receipt's string,
+/// printed as served).
+/// </summary>
+public sealed record MineStanding(int Replies, string? AcceptedAt);
+
+/// <summary>
+/// R9.92 (errata G108): a page of the caller's own posts, newest first. <see cref="Standing"/> is null where the Forum served no <c>standing</c> (an older Forum): the counts are NOT STATED and never 0.
+/// <see cref="NextCursor"/> is present when more follow.
+/// </summary>
+public sealed record MinePage(ImmutableArray<ProvenancePost> Posts, long CorpusBound, string? NextCursor, ImmutableDictionary<string, MineStanding>? Standing)
+{
+    /// <summary>The largest page the Forum serves (R9.92).</summary>
+    public const int MaximumLimit = 100;
+}
 
 /// <summary>R9.58 (errata G63): a page of the board listing: the rows, the total the listing holds, the corpus bound it was cut from, and the cursor of the next page where there is one.</summary>
-public sealed record BoardPage(ImmutableArray<BoardListRow> Boards, int Total, long CorpusBound, string? NextCursor);
+/// <summary>R9.85 (errata G92): a page of a board's posts, oldest first; <see cref="NextCursor"/> is present when more follow. The page states no count of the board.</summary>
+public sealed record BoardPostsPage(ImmutableArray<ProvenancePost> Posts, long CorpusBound, string? NextCursor)
+{
+    /// <summary>The largest page the Forum serves (R9.85).</summary>
+    public const int MaximumLimit = 100;
+
+    /// <summary>The page the Forum serves when no limit is sent (R9.85).</summary>
+    public const int DefaultLimit = 25;
+}
+
+public sealed record BoardPage(ImmutableArray<BoardListRow> Boards, int? Total, long CorpusBound, string? NextCursor, CountsStanding Counts = CountsStanding.Unsaid);

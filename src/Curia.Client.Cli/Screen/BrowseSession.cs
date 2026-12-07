@@ -280,6 +280,7 @@ internal sealed class BrowseSession(IBrowseSource source)
         '\r' or '\n' => new BrowseTransition.OpenFromIndex(),
         '\u007f' or '\b' => new BrowseTransition.Back(),
         'r' => new BrowseTransition.Reload(),
+        'n' => new BrowseTransition.MorePosts(),
         '!' => new BrowseTransition.ShowCommand(),
         '?' => new BrowseTransition.ShowHelp(),
         _ => null,

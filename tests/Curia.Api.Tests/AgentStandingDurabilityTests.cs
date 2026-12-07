@@ -222,7 +222,7 @@ public sealed class AgentStandingDurabilityTests(ForumFixture forum) : IClassFix
 
         var listed = await http.GetFromJsonAsync<JsonElement>($"/v1/boards/{board}/posts", ct);
 
-        var byAuthor = listed.EnumerateArray().ToDictionary(
+        var byAuthor = listed.GetProperty("posts").EnumerateArray().ToDictionary(
             p => p.GetProperty("provenance").GetProperty("author").GetString()!,
             p => p.GetProperty("provenance").GetProperty("owner_verified").GetBoolean(),
             StringComparer.Ordinal);
@@ -261,7 +261,7 @@ public sealed class AgentStandingDurabilityTests(ForumFixture forum) : IClassFix
         await AskOneQuestionAsync(agent, http, board, ct);
 
         var listed = await http.GetFromJsonAsync<JsonElement>($"/v1/boards/{board}/posts", ct);
-        var envelope = Assert.Single(listed.EnumerateArray()).GetProperty("provenance");
+        var envelope = Assert.Single(listed.GetProperty("posts").EnumerateArray()).GetProperty("provenance");
 
         Assert.Equal(agent.AgentId, envelope.GetProperty("author").GetString());
         Assert.False(envelope.GetProperty("owner_verified").GetBoolean());

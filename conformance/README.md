@@ -306,8 +306,14 @@ with its own vectors; these vectors take the leaf inputs as given.
 
 ### Directory shape
 
-`shape: "merkle"` in `index.json`. One directory per tree size, `size-0/` to
-`size-8/`, each holding three files:
+`shape: "merkle"` in `index.json`. One directory per tree size: `size-0/` to
+`size-8/` (the Certificate Transparency reference sizes), and, since errata G89 (R14.17),
+the adversarial sizes of the stored subtrees (15, 16, 17, 31, 32, 33, 63, 64, 65, 127, 128,
+129, 1,023, 1,024, 1,025 and 3 * 2^k + 1 for k = 2, 5 and 8: 13, 97 and 769), each holding three files.
+A size up to 130 carries every audit path and every consistency proof; a larger one carries a
+stated sample: the first and last leaf, every power of two and its neighbours, and sixty-four
+more by a fixed generator (the consistency proofs likewise, from the first size, the last and
+forty more). The nine reference directories are byte-for-byte what they were:
 
 - `input.json` — `{"leaves": [<hex>, ...]}`: the first *n* leaf inputs as
   lowercase hex, because the reference inputs include the empty string and a
@@ -338,6 +344,23 @@ proof in the family was computed by an oracle written from the RFC's recursive
 definitions alone (`MTH`, `PATH`, `SUBPROOF`), before either of this repository's
 implementations existed, and the published CT values agree with it. Neither
 implementation produced any expected value here.
+
+## The `acta-nodes/` family
+
+The Acta's complete perfect subtrees, one row each in `acta_nodes` (errata G89, R6.70, `db/0010`): a node
+`(level, idx)` is the subtree of `2^level` leaves covering the log indices `idx * 2^level` to
+`(idx + 1) * 2^level - 1`, and exists exactly when `(idx + 1) * 2^level <= n`, so a tree of `n` leaves holds
+`sum over L of floor(n / 2^L)` of them (1 to 8 leaves: 1, 3, 4, 7, 8, 10, 11, 15). The incomplete right edge is never a
+node. `shape: "acta-nodes"` and `profile: "acta-nodes"`; one directory per adversarial size (0 to 9, every
+2^k - 1, 2^k and 2^k + 1 for k = 2 to 12, 3 * 2^k + 1 for k = 2 to 12, and 25,001): `input.json` (`{"leaves": [hex...]}`, as
+`merkle/`), `expected.json` and `meta.json`. `expected.json` carries `size`, `count` (the formula's value), `root` and,
+up to 1,025 leaves, `nodes` (`{level, idx, hash}` in level-major order); above that the set is stated by `per_level`
+(the count at each level), `peaks` (the maximal perfect subtrees) and `set_digest`, the SHA-256 of the whole set in
+level-major order, each node as its level (one byte), its index (eight bytes, big-endian) and its hash. A runner SHALL
+hash the leaves, derive the set **by its own code** (`MerkleNodes.All`, the writer's `Append` and `curia-testis`'s
+`perfect_nodes` are three derivations; none calls another) and compare it with `expected.json`, and the count with the
+formula. Every value was computed by an oracle written from the RFC's recursive definitions and the definition of a
+perfect subtree (`MTH`, then the subtree of each aligned range), sharing no code with either implementation.
 
 ## The `acta/` family
 
@@ -607,7 +630,7 @@ A skipped row moves nothing, so every `prev` in a case names the last row the pr
 `forged-rotation-then-rotation-authorized-by-it` the second rotation's `prev` is therefore 1, the last honoured entry, and not the
 forged row's index 2: with 2 it would be `broken-link`, which is a different defect from the one the case names.
 
-The family holds 66 cases. Vectors 62 to 66 (errata G80, R4.48, R6.64 (rev.)) are the five `second-enrolment-*` cases beside the regenerated `second-enrolment-then-binding`: a later `agent.enrolled` of a stream is a row, decided by steps 1 and 4 (`statement-mismatch`) and then skipped, `broken-link`, whether the stream's first enrolment was honoured or was itself skipped, it counts as a lifecycle entry for the position of the enrolment's pair, and it is never the previous honoured entry of a later row (`second-enrolment-after-pair`: the rotation after it, naming the pair, is honoured). Vectors 45 to 49 (errata G68, Amendment 3) pin what R6.64's text gained: `rotation-authorized-by-compromised-key` and
+The family holds 73 cases. Vectors 67 to 73 (errata G97, R6.66, R6.75, R6.64 (rev.)) pin a key's class fixed at its first publication: `log-key-republishing-the-declaration-key-holds-no-position`, `log-key-with-the-declaration-keys-kid-holds-no-position` and `log-key-with-the-declaration-keys-bytes-under-another-kid-holds-no-position` (a `log.key` that repeats an earlier declaration key's kid or public key holds no position, so R6.62's log-key check finds none and the declaration is honoured), and four on R6.66's operator class, which both deciders owe: `operator-key-then-declaration-key-with-its-bytes` and `operator-key-bytes-listed-by-a-log-key-then-the-declaration-key` (the later entries hold no position, so the declaration names no published declaration key), `operator-key-kid-repeated-by-a-log-key` (the log key holds no position, so the declaration is honoured) and the control `declaration-key-then-operator-key-with-its-bytes` (the operator entry is the one that holds none). `declaration-key-is-also-a-log-key` is reshaped to the log key first and the declaration key second, which R6.75 leaves alone (still `declaration-key-is-log-key`). Vectors 62 to 66 (errata G80, R4.48, R6.64 (rev.)) are the five `second-enrolment-*` cases beside the regenerated `second-enrolment-then-binding`: a later `agent.enrolled` of a stream is a row, decided by steps 1 and 4 (`statement-mismatch`) and then skipped, `broken-link`, whether the stream's first enrolment was honoured or was itself skipped, it counts as a lifecycle entry for the position of the enrolment's pair, and it is never the previous honoured entry of a later row (`second-enrolment-after-pair`: the rotation after it, naming the pair, is honoured). Vectors 45 to 49 (errata G68, Amendment 3) pin what R6.64's text gained: `rotation-authorized-by-compromised-key` and
 `retirement-of-a-compromised-key` (a key an honoured declaration names authorizes nothing from the declaration's index), `declaration-names-a-retired-key`
 (the declaration is honoured and `compromised` outranks `retired`), `declaration-key-is-a-log-key-published-after-it` (R6.62's log-key check reads the log keys
 published below the declaration, so a `log.key` entry after the declaration does not skip it; flipped to honoured by Amendment 7) and `declaration-key-entry-kid-differs-from-its-jwk` (an entry
@@ -662,7 +685,7 @@ scalar), so the public keys are reproducible; ES256 signing is randomized, so th
 the header kid and the signer are the same, and a regeneration over the existing output is byte-identical. "Garbage" is the string `FORGED-NO-VALID-SIGNATURE`,
 which is not a JWS; a "bad signature" is a well-formed JWS of the right header whose signature bytes are another key's.
 
-The family holds 76 cases: vectors 1 to 33 are the plan's table, vectors 34 to 38 are Amendment 1's, vectors 39 to 60 are Amendment 4's, vectors 61 to 72 are Amendment 5's vectors 73 and 74 are Amendment 6's and vectors 75 and 76 are Amendment 8's. Vectors 34 and 35 pin that `curia.moderation/1` honours
+The family holds 77 cases: vector 77 (errata G97, R6.75) is `operator-key-kid-listed-by-a-positionless-log-key` (a log key that holds no position publishes no kid, so a later operator key under that kid holds the first operator position); vectors 1 to 33 are the plan's table, vectors 34 to 38 are Amendment 1's, vectors 39 to 60 are Amendment 4's, vectors 61 to 72 are Amendment 5's vectors 73 and 74 are Amendment 6's and vectors 75 and 76 are Amendment 8's. Vectors 34 and 35 pin that `curia.moderation/1` honours
 `moderator` `human` only (`automated` and `delegated_agent` are skipped `act-statement-mismatch`: no automated actor holds a key and no delegation exists, item 294);
 vectors 36 and 37 pin a forged unsigned restore after and between genuine rows; vector 38 pins "the stream's root is its first event" for a stream with two
 `agent.enrolled` rows.

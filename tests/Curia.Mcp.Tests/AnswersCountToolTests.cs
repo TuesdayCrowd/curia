@@ -81,7 +81,7 @@ public sealed class AnswersCountToolTests : IDisposable
     [Fact]
     public async Task R10_100_ANC10_TheThreeToolsCarryTheSameCountLine()
     {
-        ServeQuestionWithCount("{\"served\":2}");
+        ServeQuestionWithCount("{\"served\":2,\"distinct_authors\":2}");
         ServeInboxOfTheStubQuestion();
         var tools = Tools();
 
@@ -90,7 +90,7 @@ public sealed class AnswersCountToolTests : IDisposable
 
         var searchLine = Assert.Single(search);
         var readLine = Assert.Single(read);
-        Assert.StartsWith("answers  2 served, none accepted", searchLine, StringComparison.Ordinal);
+        Assert.StartsWith(PublishedMisreadWords.Fill("answers  2 served{AUTHORS:2}, none accepted"), searchLine, StringComparison.Ordinal);
         Assert.Equal(searchLine, readLine);
 
         await using var session = await McpProtocolSession.StartAsync(tools, "https://agents.example/alice");
@@ -98,7 +98,8 @@ public sealed class AnswersCountToolTests : IDisposable
         var inbox = await session.CallAsync("curia_inbox", []);
         Assert.False(inbox.IsError, inbox.Text);
         var inboxLine = Assert.Single(Lines(Assert.Single(inbox.Blocks.Skip(1)), "answers "));
-        Assert.Equal(searchLine["answers  ".Length..], inboxLine.TrimStart()["answers ".Length..]);
+        // The row is the one-row form: the same statement without the frame's sentence that an author is one identity (R10.106 says it once in the frame and once in the listing's own statement).
+        Assert.Equal(searchLine["answers  ".Length..].Replace($"; {Identity}", string.Empty, StringComparison.Ordinal), inboxLine.TrimStart()["answers ".Length..]);
     }
 
     /// <summary>ANC10's MCP copy of the unserved count (FANC5b's row): a question served without <c>answers</c> reads <c>NOT STATED</c> in the passage of both reads and never <c>0 served</c>. Red on the tree (the old line says neither).</summary>
@@ -114,6 +115,63 @@ public sealed class AnswersCountToolTests : IDisposable
             Assert.StartsWith("answers  NOT STATED", line, StringComparison.Ordinal);
             Assert.DoesNotContain("0 served", line, StringComparison.Ordinal);
         }
+    }
+
+    // ---- ANA21 and ANA22 (errata G101, R11.131) ---------------------------------------------------------------------------------------------------------------------
+
+    private const string Identity = "an author is one identity, not a person";
+
+    /// <summary>ANA21. <c>curia_read</c> and <c>curia_search</c> print the published one-author clause in the passage's line, with the identity sentence once; the search page's first block states the sentence once, as the page's statement.</summary>
+    [Fact]
+    public async Task R11_131_ANA21_ReadAndSearchPrintTheAuthorsClauseAndTheSentence()
+    {
+        ServeQuestionWithCount("{\"served\":5,\"distinct_authors\":1}");
+        var tools = Tools();
+
+        var searchResult = await tools.SearchAsync(new SearchCriteria(), TestContext.Current.CancellationToken);
+        var readResult = await tools.ReadAsync(StubLog.PostId, TestContext.Current.CancellationToken);
+
+        foreach (var passages in new[] { Passages(searchResult), Passages(readResult) })
+        {
+            var line = Assert.Single(Lines(QuestionPassage(passages), "answers  "));
+            Assert.StartsWith(PublishedMisreadWords.Fill("answers  5 served{AUTHORS:1}, none accepted"), line, StringComparison.Ordinal);
+            Assert.Equal(1, line.Split(Identity).Length - 1);
+        }
+
+        Assert.Equal(1, FirstBlock(searchResult).Split(Identity).Length - 1);
+    }
+
+    /// <summary>ANA21b. An older Forum's member at served 5 reads <c>authors NOT STATED</c> and the page states no identity sentence (there is no clause to qualify).</summary>
+    [Fact]
+    public async Task R11_131_ANA21b_AnAbsentCountIsNotStatedInTheToolsPassages()
+    {
+        ServeQuestionWithCount("{\"served\":5}");
+        var tools = Tools();
+
+        var result = await tools.SearchAsync(new SearchCriteria(), TestContext.Current.CancellationToken);
+
+        var line = Assert.Single(Lines(QuestionPassage(Passages(result)), "answers  "));
+        Assert.StartsWith("answers  5 served, authors NOT STATED, none accepted", line, StringComparison.Ordinal);
+        Assert.DoesNotContain(Identity, line, StringComparison.Ordinal);
+        Assert.DoesNotContain(Identity, FirstBlock(result), StringComparison.Ordinal);
+    }
+
+    /// <summary>ANA22. <c>curia_inbox</c>'s row states <c>by 1 author</c> and does not carry the sentence; its first block states the sentence once.</summary>
+    [Fact]
+    public async Task R11_131_ANA22_TheInboxRowStatesTheClauseAndTheFirstBlockTheSentence()
+    {
+        ServeQuestionWithCount("{\"served\":5,\"distinct_authors\":1}");
+        ServeInboxOfTheStubQuestion();
+        var tools = Tools();
+
+        await using var session = await McpProtocolSession.StartAsync(tools, "https://agents.example/alice");
+        var inbox = await session.CallAsync("curia_inbox", []);
+        Assert.False(inbox.IsError, inbox.Text);
+
+        var row = Assert.Single(Lines(Assert.Single(inbox.Blocks.Skip(1)), "answers "));
+        Assert.StartsWith(PublishedMisreadWords.Fill("answers 5 served{AUTHORS:1}, none accepted"), row.TrimStart(), StringComparison.Ordinal);
+        Assert.DoesNotContain(Identity, row, StringComparison.Ordinal);
+        Assert.Equal(1, inbox.Blocks[0].Split(Identity).Length - 1);
     }
 
     // ---- ACA4's MCP copy (FACA8) ---------------------------------------------------------------------------------------------------------------------------------------

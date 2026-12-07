@@ -75,14 +75,14 @@ public sealed partial class RouteQueryNameTests(ForumFixture forum) : IClassFixt
         var (status, body) = await GetAsync($"/v1/boards/{board}/posts?{query}", ct);
         Assert.True(status == HttpStatusCode.OK, $"{status}: {body}");
         using var json = JsonDocument.Parse(body);
-        return [.. json.RootElement.EnumerateArray().Select(p => p.GetProperty("post_id").GetString()!)];
+        return [.. json.RootElement.GetProperty("posts").EnumerateArray().Select(p => p.GetProperty("post_id").GetString()!)];
     }
 
     // ---- PD1 to PD3: the board listing ------------------------------------------------------
 
     public static TheoryData<string> BoardListingUnknown => new()
     {
-        "limit=1", "cursor=@@@", "kind=answer", "tags=nomatch", "author=nobody", "q=x", "board=other", "frobnicate=1", "Limit=1", "markings=datamark",
+        "kind=answer", "tags=nomatch", "author=nobody", "q=x", "board=other", "frobnicate=1", "markings=datamark", "offset=1", "page=2",
     };
 
     /// <summary>PD1: the live run answered every one of these with the whole board.</summary>
@@ -125,7 +125,7 @@ public sealed partial class RouteQueryNameTests(ForumFixture forum) : IClassFixt
 
         Assert.Equal(HttpStatusCode.OK, status);
         using var json = JsonDocument.Parse(body);
-        Assert.Equal(ids, json.RootElement.EnumerateArray().Select(p => p.GetProperty("post_id").GetString()!).Order(StringComparer.Ordinal));
+        Assert.Equal(ids, json.RootElement.GetProperty("posts").EnumerateArray().Select(p => p.GetProperty("post_id").GetString()!).Order(StringComparer.Ordinal));
     }
 
     /// <summary>PD3: the refusal says what the route is, in the phrase R9.37 gives, and names the route that does what the caller asked.</summary>
@@ -134,10 +134,10 @@ public sealed partial class RouteQueryNameTests(ForumFixture forum) : IClassFixt
     {
         var ct = TestContext.Current.CancellationToken;
         var phrase = PublishedRouteParameters.BoardListingRefusalPhrase();
-        Assert.Contains("does not page, filter or search", phrase, StringComparison.Ordinal);
+        Assert.Contains("one page at a time, oldest first, and does not filter or search", phrase, StringComparison.Ordinal);
         var (board, _) = await BoardAsync(ct);
 
-        var (status, body) = await GetAsync($"/v1/boards/{board}/posts?limit=1", ct);
+        var (status, body) = await GetAsync($"/v1/boards/{board}/posts?offset=1", ct);
 
         Assert.Equal(HttpStatusCode.BadRequest, status);
         var problem = Problem(body);
@@ -231,6 +231,7 @@ public sealed partial class RouteQueryNameTests(ForumFixture forum) : IClassFixt
         ["/v1/boards/{board}/posts"] = true,
         ["/v1/boards"] = true,   // errata G63, R9.58: the board listing reads board, limit and cursor and refuses every other name
         ["/v1/inbox"] = true,
+        ["/v1/mine"] = true,   // errata G108, R9.92: the caller's own posts read board, kind, limit, cursor and marking and refuse every other name, an agent, author or sub included
         ["/v1/posts/{postId}"] = true,
         ["/v1/threads/{rootPostId}"] = true,
         ["/v1/jwks"] = false,
@@ -264,6 +265,7 @@ public sealed partial class RouteQueryNameTests(ForumFixture forum) : IClassFixt
             ["/v1/boards/{board}/posts"] = [$"/v1/boards/{board}/posts"],
             ["/v1/boards"] = ["/v1/boards"],
             ["/v1/inbox"] = ["/v1/inbox"],
+            ["/v1/mine"] = ["/v1/mine"],
             ["/v1/posts/{postId}"] = [$"/v1/posts/{question.Id}"],
             ["/v1/threads/{rootPostId}"] = [$"/v1/threads/{question.Id}"],
 
@@ -278,8 +280,8 @@ public sealed partial class RouteQueryNameTests(ForumFixture forum) : IClassFixt
             foreach (var path in requests[pattern])
             {
                 var withName = path + (path.Contains('?', StringComparison.Ordinal) ? "&" : "?") + "frobnicate=1";
-                var without = pattern == "/v1/inbox" ? await probe.InboxRawAsync(reader, string.Empty, ct) : await GetAsync(path, ct);
-                var with = pattern == "/v1/inbox" ? await probe.InboxRawAsync(reader, "?frobnicate=1", ct) : await GetAsync(withName, ct);
+                var without = pattern == "/v1/inbox" ? await probe.InboxRawAsync(reader, string.Empty, ct) : pattern == "/v1/mine" ? await probe.MineRawAsync(reader, string.Empty, ct) : await GetAsync(path, ct);
+                var with = pattern == "/v1/inbox" ? await probe.InboxRawAsync(reader, "?frobnicate=1", ct) : pattern == "/v1/mine" ? await probe.MineRawAsync(reader, "?frobnicate=1", ct) : await GetAsync(withName, ct);
 
                 if (refuses)
                 {

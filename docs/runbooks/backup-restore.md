@@ -28,7 +28,7 @@ pg_restore --no-owner -d "$TARGET_URL" "$DUMP_FILE"
 
 The restore's exit code does not say the grants came back. **The post-check does.** A restore from a backup that predates db/0006
 re-opens the application role's `INSERT` on `events.seq`, and the Forum's log says so at every start (EventId 7008): re-apply
-`db/0006_events_insert_columns.sql` as the table's owner, and run the post-check again.
+`db/0006_events_insert_columns.sql` as the table's owner, and run the post-check again. Re-applying `db/0006_events_insert_columns.sql` revokes the column grants with its table-level `REVOKE`, so apply `db/0007_store_leaf_hashes.sql` after it (the Forum does not start without the `leaf_hash` and `signal_target` grants, EventId 7014), then run `curia-operator backfill-leaves` as the owner and `curia-operator lifecycle-audit`. `db/0008_create_search_index.sql` (the keyword channel's index, errata G88) is a table set of its own that a dump holds, and the drill's D6 and D7 compare its row counts and run `search-audit` over the restored copy; a restore from a backup that predates it is a database without those tables, and the Forum does not start there until the owner applies it. **`db/0010_store_acta_nodes.sql` (the Acta's stored subtrees, errata G89) is likewise a table a dump holds; a restore from a backup that predates it is a database without `acta_nodes`, and the Forum does not start there (EventId 7030) until the owner applies it. After it, and after any restore, run `curia-operator backfill-nodes` (the Forum's own role is enough) until it prints `absent 0`, then `curia-operator lifecycle-audit`: its `stored-nodes` line names a node that differs from its recomputation (exit 7), which is never repaired.**
 
 ## The restore post-check
 
@@ -75,12 +75,108 @@ restored Forum, and do not sign a head over it until the owner has read the diff
 
 ## The drill, a developer gate and not a CI test
 
-`tools/deploy/backup-drill.py` runs the whole round trip against a database you name: dump, restore into a fresh database, the row count,
-the grants block above, and `lifecycle-audit`. It reports `PASS`, `FAIL` or `NOT CHECKED` per check and exits 8, not 0, when it could not
-run: **`pg_dump` absent, or older than the server** (an older client refuses a newer server). CI is not known to have a `pg_dump` of the
-server's major, which is why this is a script that says so and not a test that skips. No CI step runs it; run it before you rely on a
-backup.
+`tools/deploy/backup-drill.py` runs the whole round trip against a database you name. It dumps the source inside one `REPEATABLE READ` snapshot (`pg_dump --snapshot`), so a source that is taking writes is compared exactly, restores into a fresh
+`curia_drill_<hex>` database, and reports `PASS`, `FAIL` or `NOT CHECKED` for **every** check on **every** path (`--list` prints the ids), exiting 8, not 0, when it could not run: **`pg_dump` absent, or older than the server**
+(an older client refuses a newer server). CI is not known to have a `pg_dump` of the server's major, which is why this is a script that says so and not a test that skips. No CI step runs it; **run it before you rely on a backup**, and
+never point the throwaway world builder (`tools/deploy/throwaway.py`) at the hosted database: it refuses an admin URL whose host is not loopback or a socket and any name without the `curia_drill_` or `curia_soak_` prefix.
 
 ```bash
-python3 -I tools/deploy/backup-drill.py --admin-url "$ADMIN_URL" --source-db curia --app-role curia_app
+python3 -I tools/deploy/backup-drill.py --admin-url "$ADMIN_URL" --source-db curia --app-role curia_app \
+  --operator-cmd curia-operator --npgsql-base "$NPGSQL_BASE" \
+  --forum-cmd "$FORUM_BIN" --testis-bin "$TESTIS_BIN" --model-dir "$MODEL_DIR" --head-file head-before-dump.json \
+  --older-dump older.dump --cli-cmd "$CLI_BIN" --log-key-file log-key.pem
 ```
+
+| Check | What it shows |
+|---|---|
+| D1 | `pg_dump`, `pg_restore` and `psql` are present and `pg_dump` is not older than the server |
+| D2 | the source dumps and restores into a fresh database (a missing application role or a failed dump is said with its first stderr line) |
+| D3 | the restored `events` equal the source's, row for row |
+| D4 | readiness R11 over the restored copy: the grants, the db/0002 tables, the leaf columns, the search tables, **every read index** and the write-once nodes (the same function readiness runs) |
+| D5, D7 | `lifecycle-audit` and `search-audit` over the restored copy; a failure prints the audit's first stderr line, because an exit 5 is a store fault whose cause is on stderr |
+| D6 | `search_docs` and `search_terms` equal the source's |
+| D8 | the schema fingerprint below equals the source's |
+| D9 | the content fingerprint below equals the source's, table by table; **it states each table it excludes and why** |
+| D10 | the restored database holds every table, column, index and grant that `db/*.sql` create, read at run time (a db/0012 changes the expectation with no edit to the drill): two databases that agree can both lack a migration |
+| D11 | readiness R14 (the stored nodes cover the log), R15 (the keyword index) and R16 (the counted standing) over the restored copy |
+| D12 | the derived tables cover the log: every leaf stored, every enrolled agent a key row, every committed flag its details, every discussion post an embedding, the posture ledger the questions |
+| F1 | a Forum is started in Production on the copy and must log none of EventIds 7008, 7014, 7020, 7030, 7031, 7032, 7033, 7034 and 7035, and `vector_pending` must be 0. **A Forum that started is not a restore that passed**: a missing `seq` grant (7008) or a missing read index (7020) is logged and the process stays up |
+| F2, F3 | `curia-testis` verifies, offline and under the log's own published key, a consistency proof from the head you kept before the dump and inclusion proofs of the first and last entries. Keep a head **smaller** than the one the restored Forum serves if you want to see a proof of an extension and not two equal heads |
+| L0 to L2 | the lossy-restore control (below) |
+
+The SQL of D8, D9 and D12 is these three blocks, read by the drill by their first-line tag, so what you paste is what it ran. The role is the literal `curia_app`, replaced by the application role's name.
+
+**D8, the schema fingerprint:** every relation's columns, indexes and constraints, and the application role's table and column privileges. Two databases that agree print the same rows.
+
+```sql
+-- schema-fingerprint
+SELECT 'column|' || c.relname || '|' || a.attname || '|' || format_type(a.atttypid, a.atttypmod) || '|' || a.attnotnull || '|' || coalesce(pg_get_expr(d.adbin, d.adrelid), '')
+FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
+LEFT JOIN pg_attrdef d ON d.adrelid = c.oid AND d.adnum = a.attnum
+WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p')
+UNION ALL SELECT 'index|' || tablename || '|' || indexname || '|' || indexdef FROM pg_indexes WHERE schemaname = 'public'
+UNION ALL SELECT 'constraint|' || c.relname || '|' || k.conname || '|' || pg_get_constraintdef(k.oid)
+FROM pg_constraint k JOIN pg_class c ON c.oid = k.conrelid JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public'
+UNION ALL SELECT 'table-acl|' || c.relname || '|' || x.privilege_type
+FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace, LATERAL aclexplode(c.relacl) x
+WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p') AND x.grantee = 'curia_app'::regrole
+UNION ALL SELECT 'column-acl|' || c.relname || '|' || a.attname || '|' || x.privilege_type
+FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped, LATERAL aclexplode(a.attacl) x
+WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p') AND x.grantee = 'curia_app'::regrole
+ORDER BY 1;
+```
+
+**D9, the content fingerprint:** for every table in `public` the row count and the md5 of its rows rendered as text in row order, so `post_embeddings` (vectors), `acta_nodes`, `agent_posture`, `agent_posture_cursor` and `events` with its derived columns are compared whole.
+`authn_replay` and `authn_dpop_nonces` are the only tables it leaves out, because the Forum prunes them on an idle database (a Forum with no writes went from 1,128 rows to 7 within minutes): operational state, not the log.
+
+```sql
+-- content-fingerprint
+SELECT c.relname || '|' || x.n || '|' || x.h
+FROM pg_class c JOIN pg_namespace ns ON ns.oid = c.relnamespace,
+LATERAL (SELECT (xpath('/row/n/text()', t))[1]::text AS n, (xpath('/row/h/text()', t))[1]::text AS h
+         FROM (SELECT query_to_xml(format('SELECT count(*) AS n, md5(coalesce(string_agg(r::text, chr(10) ORDER BY r::text), '''')) AS h FROM %I.%I r', ns.nspname, c.relname), false, true, '') AS t) q) x
+WHERE ns.nspname = 'public' AND c.relkind IN ('r', 'p') AND c.relname NOT IN ('authn_replay', 'authn_dpop_nonces')
+ORDER BY 1;
+```
+
+**D12, the derived state:** each row is a count of what the log says should be there and is not; **every count must be 0**. A restore whose source was already short of these (a truncated `acta_nodes`, `post_embeddings`, `flag_details` or `agent_keys`, a nulled `leaf_hash`)
+agrees with its source, so only the log can say so.
+
+```sql
+-- derived-state
+SELECT 'events with no stored leaf_hash (run curia-operator backfill-leaves as the owner)', count(*) FROM events WHERE seq > 0 AND leaf_hash IS NULL
+UNION ALL SELECT 'enrolled agents with no row in agent_keys', count(*) FROM (SELECT DISTINCT aggregate_id FROM events WHERE seq > 0 AND event_type = 'agent.enrolled') e
+  WHERE NOT EXISTS (SELECT 1 FROM agent_keys k WHERE k.agent_id = e.aggregate_id)
+UNION ALL SELECT 'committed flags with no row in flag_details', count(*) FROM events e
+  WHERE e.seq > 0 AND e.event_type = 'flag.committed' AND NOT EXISTS (SELECT 1 FROM flag_details d WHERE d.event_id = e.event_id)
+UNION ALL SELECT 'discussion posts with no row in post_embeddings (the Forum would reindex them at start)', count(*) FROM events e
+  WHERE e.seq > 0 AND e.event_type = 'post.accepted' AND e.payload->>'kind' NOT IN ('vote', 'verification')
+  AND NOT EXISTS (SELECT 1 FROM post_embeddings p WHERE p.post_id = e.aggregate_id)
+UNION ALL SELECT 'questions the posture ledger has no row for (run curia-operator backfill-posture)',
+  CASE WHEN (SELECT coalesce(max(seq), 0) FROM agent_posture_cursor) >= (SELECT coalesce(max(seq), 0) FROM events)
+  THEN greatest((SELECT count(*) FROM events WHERE seq > 0 AND event_type = 'post.accepted' AND payload->>'kind' = 'question') - (SELECT count(*) FROM agent_posture), 0) ELSE 0 END;
+```
+
+### A restore that lost rows: three outcomes
+
+A Forum **starts cleanly** on a restore that lost rows: nothing at start compares the log with any client's head, and a Forum started on a shorter log serves the old signed head and its proofs with no log key in its environment. What detects the loss is
+a client or a verifier that **holds a head the restore does not cover** (a client that holds none sees nothing). The control `L0` to `L2` restores an older dump and requires that the loss is detected:
+
+- **L0, the precondition.** The older dump's latest head must be strictly shorter than the head you kept; otherwise the control is `NOT CHECKED`, because a restore to a point the head already covers detects nothing and its green would be the sound of a check that cannot be red.
+- **L1, a log shorter than the kept head.** The Forum answers a consistency proof from the kept head's size `400` `curia/log/bad-sizes`; `curia verify` of an older post prints `consistency COULD NOT BE CHECKED` and **exits 8**; the retained head is kept, so the check recurs.
+- **L2, a fork** (the restored log grown past the kept head with different posts and a head signed with the same key). `curia verify` prints `consistency FAILED` and says the log has equivocated, and **exits 6**; `curia-testis log consistency` prints `curia/acta/head-root-mismatch` and **exits 1, not 6**: a script that keys on 6 across both tools reads the Rust one wrongly. A fork that stays **smaller** than the kept head reads as L1 (exit 8), not L2: the arms are told apart by size.
+
+In every case: **announce nothing, sign no head over the restored log, and keep the output.** If the fork is real, rotating the log key is R12.17's procedure and **the owner's decision**; this runbook states the consequence and decides nothing. The drill's rows pass only when the loss is **detected**, and each arm has a negative
+(`--l0-off` with the newer dump as the "older" one): a restore that lost nothing must make L1 and L2 say the control did not detect the loss.
+
+### A restore from a backup that predates db/0011 (and db/0009)
+
+`db/0009_index_posts_by_parent_and_board.sql` (the read indexes) and `db/0011_count_standing.sql` (the counted standing: `agent_posture`, `agent_posture_cursor`, `events.moderated_author_md5`) are the owner's to apply, as the table's owner. A restore from a backup that predates db/0011 is a database the Forum does not start on (EventId 7032), and one that predates db/0009
+**starts, answers correctly and unbounded, and logs EventId 7020 at Error** (R11.117): a Forum that started is not a restore that passed, and D4 and D10 are what fail it. After applying db/0009 to db/0011 in order as the owner: `curia-operator backfill-leaves` as the owner (it keys the moderation records' authors), then
+`curia-operator backfill-posture` until it reports the cursor at the log's last `seq`, then `curia-operator backfill-nodes` and `curia-operator lifecycle-audit`, and run the drill's restored-side checks again over the result (`--restored-db NAME`).
+
+### Measured on
+
+The reindex of the keyword and vector indexes at the Forum's start (the port stays closed until it ends) took **0.038 s a post**, linear, from 3,000 to 9,000 events: 68 s for 1,779 posts and 210 s for 5,529 (2026-12-05, one arm64 laptop, 16 cores, Postgres 18.7, the bge-small-en-v1.5@1 model on CPU). **The hosted box's figure is its own and is the owner's to measure.**
+A dump and restore of 9,221 events (76 MB) took 1.5 s and 0.9 s, and the whole drill 5.4 s, on the same machine.

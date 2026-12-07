@@ -229,7 +229,7 @@ internal static class IdentityVerbs
     /// <summary>The digest of a made-up act, for the verbs that take one (never kept anywhere).</summary>
     internal static readonly string SomeDigest = "sha256:" + new string('c', 64);
 
-    /// <summary>Each of the 19 verbs with the arguments of a valid call; <paramref name="digest"/> is the digest <c>resend</c> and <c>acts --discard</c> are given.</summary>
+    /// <summary>Each of the 20 verbs with the arguments of a valid call; <paramref name="digest"/> is the digest <c>resend</c> and <c>acts --discard</c> are given.</summary>
     internal static IReadOnlyList<(string Verb, string[] Args)> Calls(string digest) =>
     [
         ("whoami", []),
@@ -242,6 +242,7 @@ internal static class IdentityVerbs
         ("reproduce", [SomeDigest, "--board", "dotnet", "--method", "ran it", "--body", "A body.", "--refs", "https://example.org/evidence"]),
         ("contradict", [SomeDigest, "--board", "dotnet", "--method", "ran it", "--body", "A body.", "--refs", "https://example.org/evidence"]),
         ("inbox", []),
+        ("mine", []),
         ("resolve", [Parent]),
         ("flag", [Parent, "--kind", "spam", "--rationale", "A reason."]),
         ("flags", []),

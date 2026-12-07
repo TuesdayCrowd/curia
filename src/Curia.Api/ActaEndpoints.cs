@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using Curia.Application.Ports;
+using Curia.Application.Reads;
 using Curia.Application.Projections;
 using Curia.AuthN.Dpop;
 using Curia.Canon.Canonical;
@@ -95,7 +96,154 @@ public static class ActaEndpoints
         app.MapGet("/v1/log/jwks", GetLogJwksAsync).Serves(ServedContent.None);
     }
 
+    // Errata G91, R6.73, R6.74: each route reads one plan (the heads, the three published-key types and what it asks of the stored nodes) in one snapshot and serves what it assembled and checked. Where the reader abandoned the nodes
+    // (a missing node, a table that does not cover the snapshot, a failed check: the reader counted it) the route runs the whole-log handler below, unchanged, which is also the oracle; nothing built from the abandoned read is served.
+
     private static async Task<IResult> GetHeadAsync(
+        IPositionedEventReader positioned, IEventReader events, IReadOnlyDictionary<string, IContentVerifier> verifiers, CancellationToken cancellationToken)
+    {
+        var slice = await positioned.ReadAsync(ActaRoutePlans.Head(), cancellationToken).ConfigureAwait(false);
+        return ServeHead(slice, verifiers) ?? await GetHeadWholeAsync(events, verifiers, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static IResult? ServeHead(LogSlice slice, IReadOnlyDictionary<string, IContentVerifier> verifiers)
+    {
+        if (slice.Route is not { } route) return null;
+        if (!ActaRouteFacts.Read(slice.Rows).TryGetValue(out var facts, out var failure)) return new ServerFault(StatusCodes.Status500InternalServerError, failure!);
+
+        if (facts!.LatestHead is not { } head)
+        {
+            var e = ActaErrors.NoHead(route.TreeSize);
+            return Results.NotFound(new Problem(e.Type, e.Title, e.Detail));
+        }
+
+        return Results.Ok(new LogHeadResponse(ToObject(head.Document), head.Kid, head.Signature, head.LogIndex, SignatureValid(facts.Keys, head, verifiers), route.TreeSize));
+    }
+
+    private static async Task<IResult> GetProofAsync(
+        long index, [FromQuery(Name = "tree_size")] long? treeSize, IPositionedEventReader positioned, IEventReader events, CancellationToken cancellationToken)
+    {
+        var slice = await positioned.ReadAsync(ActaRoutePlans.Proof(index, treeSize), cancellationToken).ConfigureAwait(false);
+        return ServeProof(slice, index, treeSize) ?? await GetProofWholeAsync(index, treeSize, events, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static IResult? ServeProof(LogSlice slice, long index, long? treeSize)
+    {
+        if (slice.Route is not { } route) return null;
+        if (!ActaRouteFacts.Read(slice.Rows).TryGetValue(out var facts, out var failure)) return new ServerFault(StatusCodes.Status500InternalServerError, failure!);
+
+        var size = facts!.ProofSize(index, treeSize, route.TreeSize);
+        if (!ActaRouteFacts.ValidProof(index, size, route.TreeSize))
+        {
+            var e = ActaErrors.NotALeaf(index, treeSize ?? route.TreeSize);
+            return Results.NotFound(new Problem(e.Type, e.Title, e.Detail));
+        }
+
+        return route.Proofs.TryGetValue((index, size), out var proof) ? Results.Ok(ProofResponse(proof, facts.Heads)) : null;
+    }
+
+    private static async Task<IResult> GetConsistencyAsync(
+        [FromQuery] long from, [FromQuery] long? to, IPositionedEventReader positioned, IEventReader events, CancellationToken cancellationToken)
+    {
+        var slice = await positioned.ReadAsync(ActaRoutePlans.Consistency(from, to), cancellationToken).ConfigureAwait(false);
+        return ServeConsistency(slice, from, to) ?? await GetConsistencyWholeAsync(from, to, events, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static IResult? ServeConsistency(LogSlice slice, long from, long? to)
+    {
+        if (slice.Route is not { } route) return null;
+        if (!ActaRouteFacts.Read(slice.Rows).TryGetValue(out _, out var failure)) return new ServerFault(StatusCodes.Status500InternalServerError, failure!);
+
+        var toSize = to ?? route.TreeSize;
+        if (!ActaRouteFacts.ValidConsistency(from, toSize, route.TreeSize))
+        {
+            var e = ActaErrors.BadSizes(from, toSize, route.TreeSize);
+            return Results.BadRequest(new Problem(e.Type, e.Title, e.Detail));
+        }
+
+        return route.Consistencies.TryGetValue((from, toSize), out var proof) ? Results.Ok(ConsistencyResponse(proof)) : null;
+    }
+
+    private static async Task<IResult> GetEntryAsync(long index, IPositionedEventReader positioned, IEventReader events, CancellationToken cancellationToken)
+    {
+        var slice = await positioned.ReadAsync(ActaRoutePlans.Entry(index), cancellationToken).ConfigureAwait(false);
+        return ServeEntry(slice, index) ?? await GetEntryWholeAsync(index, events, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static IResult? ServeEntry(LogSlice slice, long index)
+    {
+        if (slice.Route is not { } route) return null;
+        if (!ActaRouteFacts.Read(slice.Rows).TryGetValue(out _, out var failure)) return new ServerFault(StatusCodes.Status500InternalServerError, failure!);
+
+        if (index < 0 || index >= route.TreeSize)
+        {
+            var e = ActaErrors.NotALeaf(index, route.TreeSize);
+            return Results.NotFound(new Problem(e.Type, e.Title, e.Detail));
+        }
+
+        var row = slice.Rows.Where(r => r.LogIndex == index).Select(r => (PositionedEvent?)r).FirstOrDefault();
+        return row is not null && route.Leaves.TryGetValue(index, out var leaf)
+            ? Results.Ok(new LogEntryResponse(index, LogEntries.Prefixed(leaf), ToObject(LogLeaf.Entry(row.Value.Event))))
+            : null;
+    }
+
+    /// <summary>R6.50 / R12.16 (see <see cref="GetLogJwksWholeAsync"/>), from the heads' and keys' rows of one snapshot (errata G91): no node and no leaf.</summary>
+    private static async Task<IResult> GetLogJwksAsync(IPositionedEventReader positioned, IEventReader events, CancellationToken cancellationToken)
+    {
+        var slice = await positioned.ReadAsync(ActaRoutePlans.Jwks(), cancellationToken).ConfigureAwait(false);
+        return ServeJwks(slice) ?? await GetLogJwksWholeAsync(events, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static IResult? ServeJwks(LogSlice slice)
+    {
+        if (slice.Route is null) return null;
+        if (!ActaRouteFacts.Read(slice.Rows).TryGetValue(out var facts, out var failure)) return new ServerFault(StatusCodes.Status500InternalServerError, failure!);
+
+        return Results.Ok(KeySet(facts!.Keys, facts.DeclarationKeys, facts.OperatorKeys));
+    }
+
+    private static InclusionProofResponse ProofResponse(InclusionProof proof, ImmutableArray<SignedHead> heads) => new(
+        proof.LogIndex,
+        proof.TreeSize,
+        LogEntries.Prefixed(proof.LeafHash),
+        [.. proof.AuditPath.Select(LogEntries.Prefixed)],
+        LogEntries.Prefixed(proof.Root),
+        heads.Any(h => h.TreeSize == proof.TreeSize));
+
+    private static ConsistencyProofResponse ConsistencyResponse(ConsistencyProof proof) => new(
+        proof.FromSize,
+        proof.ToSize,
+        LogEntries.Prefixed(proof.FromRoot),
+        LogEntries.Prefixed(proof.ToRoot),
+        [.. proof.Path.Select(LogEntries.Prefixed)]);
+
+    private static JsonObject KeySet(IEnumerable<LogKey> logKeys, IEnumerable<DeclarationKey> declarationKeys, IEnumerable<OperatorKey> operatorKeys)
+    {
+        static JsonObject Entry(CanonJson.JsonValue.Object jwk, string validFrom, long logIndex)
+        {
+            var node = ToObject(jwk);
+            node["valid_from"] = validFrom;
+            node["log_index"] = logIndex;
+            return node;
+        }
+
+        var keys = new JsonArray();
+        foreach (var key in logKeys) keys.Add(Entry(key.Jwk, key.ValidFrom, key.LogIndex));
+
+        // Errata G67, R6.62: the declaration keys are a member of their own, always present on a Forum of this build (empty when none is published), and never
+        // in "keys": no key that signs a head can sign a declaration, and no key that signs a declaration can sign a head.
+        var declarations = new JsonArray();
+        foreach (var key in declarationKeys) declarations.Add(Entry(key.Jwk, key.ValidFrom, key.LogIndex));
+
+        // Errata G70, R6.66: the operator keys, a member of their own after the two others, always present (an empty array when none is published), and never in "keys" or "declaration_keys".
+        var operators = new JsonArray();
+        foreach (var key in operatorKeys) operators.Add(Entry(key.Jwk, key.ValidFrom, key.LogIndex));
+
+        return new JsonObject { ["keys"] = keys, ["declaration_keys"] = declarations, ["operator_keys"] = operators };
+    }
+
+    // The whole-log handlers below are today's, kept verbatim: the counted fall-back of the five routes above and the oracle the probes hold them to (errata G91).
+    private static async Task<IResult> GetHeadWholeAsync(
         IEventReader events, IReadOnlyDictionary<string, IContentVerifier> verifiers, CancellationToken cancellationToken)
     {
         var (acta, failure) = await FoldAsync(events, cancellationToken).ConfigureAwait(false);
@@ -116,8 +264,8 @@ public static class ActaEndpoints
             acta.TreeSize));
     }
 
-    private static async Task<IResult> GetProofAsync(
-        long index, [FromQuery(Name = "tree_size")] long? treeSize, IEventReader events, CancellationToken cancellationToken)
+    private static async Task<IResult> GetProofWholeAsync(
+        long index, long? treeSize, IEventReader events, CancellationToken cancellationToken)
     {
         var (acta, failure) = await FoldAsync(events, cancellationToken).ConfigureAwait(false);
         if (failure is not null) return failure;
@@ -132,8 +280,8 @@ public static class ActaEndpoints
         return Results.Ok(proof);
     }
 
-    private static async Task<IResult> GetConsistencyAsync(
-        [FromQuery] long from, [FromQuery] long? to, IEventReader events, CancellationToken cancellationToken)
+    private static async Task<IResult> GetConsistencyWholeAsync(
+        long from, long? to, IEventReader events, CancellationToken cancellationToken)
     {
         var (acta, failure) = await FoldAsync(events, cancellationToken).ConfigureAwait(false);
         if (failure is not null) return failure;
@@ -146,15 +294,10 @@ public static class ActaEndpoints
             return Results.BadRequest(new Problem(e.Type, e.Title, e.Detail));
         }
 
-        return Results.Ok(new ConsistencyProofResponse(
-            proof.FromSize,
-            proof.ToSize,
-            LogEntries.Prefixed(proof.FromRoot),
-            LogEntries.Prefixed(proof.ToRoot),
-            [.. proof.Path.Select(LogEntries.Prefixed)]));
+        return Results.Ok(ConsistencyResponse(proof));
     }
 
-    private static async Task<IResult> GetEntryAsync(long index, IEventReader events, CancellationToken cancellationToken)
+    private static async Task<IResult> GetEntryWholeAsync(long index, IEventReader events, CancellationToken cancellationToken)
     {
         var (acta, failure) = await FoldAsync(events, cancellationToken).ConfigureAwait(false);
         if (failure is not null) return failure;
@@ -178,42 +321,12 @@ public static class ActaEndpoints
     /// nothing to hold. Separate from the issuer's and the agents' JWKS on purpose: one document
     /// holding both invites one rotation procedure (R11.7).
     /// </summary>
-    private static async Task<IResult> GetLogJwksAsync(IEventReader events, CancellationToken cancellationToken)
+    private static async Task<IResult> GetLogJwksWholeAsync(IEventReader events, CancellationToken cancellationToken)
     {
         var (acta, failure) = await FoldAsync(events, cancellationToken).ConfigureAwait(false);
         if (failure is not null) return failure;
 
-        var keys = new JsonArray();
-        foreach (var key in acta!.Keys)
-        {
-            var node = ToObject(key.Jwk);
-            node["valid_from"] = key.ValidFrom;
-            node["log_index"] = key.LogIndex;
-            keys.Add(node);
-        }
-
-        // Errata G67, R6.62: the declaration keys are a member of their own, always present on a Forum of this build (empty when none is published), and never
-        // in "keys": no key that signs a head can sign a declaration, and no key that signs a declaration can sign a head.
-        var declarationKeys = new JsonArray();
-        foreach (var key in acta.DeclarationKeys)
-        {
-            var node = ToObject(key.Jwk);
-            node["valid_from"] = key.ValidFrom;
-            node["log_index"] = key.LogIndex;
-            declarationKeys.Add(node);
-        }
-
-        // Errata G70, R6.66: the operator keys, a member of their own after the two others, always present (an empty array when none is published), and never in "keys" or "declaration_keys".
-        var operatorKeys = new JsonArray();
-        foreach (var key in acta.OperatorKeys)
-        {
-            var node = ToObject(key.Jwk);
-            node["valid_from"] = key.ValidFrom;
-            node["log_index"] = key.LogIndex;
-            operatorKeys.Add(node);
-        }
-
-        return Results.Ok(new JsonObject { ["keys"] = keys, ["declaration_keys"] = declarationKeys, ["operator_keys"] = operatorKeys });
+        return Results.Ok(KeySet(acta!.Keys, acta.DeclarationKeys, acta.OperatorKeys));
     }
 
     /// <summary>
@@ -221,7 +334,7 @@ public static class ActaEndpoints
     /// against the whole log as it stands -- and the response says which (R6.48). A caller may
     /// name a size instead, to reproduce a proof against a head it retained.
     /// </summary>
-    public static InclusionProofResponse? ProofFor(ActaLog acta, long index, long? requestedTreeSize)
+    public static InclusionProofResponse? ProofFor(IActaView acta, long index, long? requestedTreeSize)
     {
         ArgumentNullException.ThrowIfNull(acta);
 
@@ -229,13 +342,7 @@ public static class ActaEndpoints
         var proof = acta.Inclusion(index, size);
         if (proof is null) return null;
 
-        return new InclusionProofResponse(
-            proof.LogIndex,
-            proof.TreeSize,
-            LogEntries.Prefixed(proof.LeafHash),
-            [.. proof.AuditPath.Select(LogEntries.Prefixed)],
-            LogEntries.Prefixed(proof.Root),
-            acta.Heads.Any(h => h.TreeSize == proof.TreeSize));
+        return ProofResponse(proof, acta.Heads);
     }
 
     /// <summary>
@@ -260,9 +367,11 @@ public static class ActaEndpoints
         return (acta, null);
     }
 
-    private static bool SignatureValid(ActaLog acta, SignedHead head, IReadOnlyDictionary<string, IContentVerifier> verifiers)
+    private static bool SignatureValid(ActaLog acta, SignedHead head, IReadOnlyDictionary<string, IContentVerifier> verifiers) => SignatureValid(acta.Keys, head, verifiers);
+
+    private static bool SignatureValid(ImmutableArray<LogKey> keys, SignedHead head, IReadOnlyDictionary<string, IContentVerifier> verifiers)
     {
-        var key = acta.Keys.LastOrDefault(k => string.Equals(k.Kid, head.Kid, StringComparison.Ordinal));
+        var key = keys.LastOrDefault(k => string.Equals(k.Kid, head.Kid, StringComparison.Ordinal));
         if (key is null) return false;
 
         if (!LogEntries.HeadCanonical(head.Document).TryGetValue(out var canonical, out _)) return false;

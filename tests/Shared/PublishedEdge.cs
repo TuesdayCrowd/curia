@@ -57,18 +57,72 @@ internal static partial class PublishedEdge
         return m[0].Groups[1].Value;
     }
 
-    /// <summary>R11.110 (add.)'s ceiling (a log above it FAILs) and warning figure, read from the errata.</summary>
-    internal static (int Ceiling, int Warn) EventBand()
+    /// <summary>The paragraph that states the log's event ceiling and warning figure: R11.110 (rev. 4) (errata G90 re-run through G94), else (rev. 2), else R11.110 (add.) as G86 revised it.</summary>
+    private static readonly string[] EventBandAnchors = ["**R11.110 (rev. 4)**", "**R11.110 (rev. 2)**", "**R11.110 (add.)**"];
+
+    /// <summary>R11.110's ceiling (a log above it FAILs) and warning figure, read from the errata: the (rev. 2) paragraph when the errata has one, else (add.).</summary>
+    internal static (int Ceiling, int Warn) EventBand() => EventBandOf(Read("curia-whitepaper-ERRATA-AND-ADDENDUM.md"));
+
+    /// <summary>
+    /// The two figures of the paragraph an errata text states them in. Each is read by a phrase that must occur exactly once in that paragraph (a paragraph with a second figure, or whose sentence changed shape, is refused and not read
+    /// as its first match), so an edit that restates the ceiling turns a probe red by name and does not move what it compares.
+    /// </summary>
+    internal static (int Ceiling, int Warn) EventBandOf(string errata)
     {
-        var errata = Read("curia-whitepaper-ERRATA-AND-ADDENDUM.md");
-        var start = errata.IndexOf("**R11.110 (add.)**", StringComparison.Ordinal);
-        if (start < 0) throw new InvalidOperationException("the errata has no R11.110 (add.) (G86)");
+        ArgumentNullException.ThrowIfNull(errata);
+        var anchor = EventBandAnchors.FirstOrDefault(a => errata.Contains(a, StringComparison.Ordinal))
+            ?? throw new InvalidOperationException("the errata has none of R11.110 (rev. 4), (rev. 2) and (add.)");
+        var start = errata.IndexOf(anchor, StringComparison.Ordinal);
         var end = errata.IndexOf("\n\n", start, StringComparison.Ordinal);
-        var text = errata[start..end];
+        var text = end < 0 ? errata[start..] : errata[start..end];
         var ceiling = EventCeiling().Matches(text);
         var warn = EventWarn().Matches(text);
-        if (ceiling.Count != 1 || warn.Count != 1) throw new InvalidOperationException($"R11.110 (add.) should state the ceiling once and the warning figure once; it states {ceiling.Count} and {warn.Count}");
+        if (ceiling.Count != 1 || warn.Count != 1) throw new InvalidOperationException($"{anchor} should state the ceiling once and the warning figure once; it states {ceiling.Count} and {warn.Count}");
         return (int.Parse(ceiling[0].Groups[1].Value.Replace(",", "", StringComparison.Ordinal), CultureInfo.InvariantCulture), int.Parse(warn[0].Groups[1].Value.Replace(",", "", StringComparison.Ordinal), CultureInfo.InvariantCulture));
+    }
+
+    /// <summary>The certified size of shape (c) (30 KB posts), when the paragraph of <see cref="EventBandOf"/> states one: the phrase "shape (c)) is **N**" once; null when it states none.</summary>
+    internal static int? ShapeCFigureOf(string errata)
+    {
+        ArgumentNullException.ThrowIfNull(errata);
+        var anchor = EventBandAnchors.FirstOrDefault(a => errata.Contains(a, StringComparison.Ordinal));
+        if (anchor is null) return null;
+        var start = errata.IndexOf(anchor, StringComparison.Ordinal);
+        var end = errata.IndexOf("\n\n", start, StringComparison.Ordinal);
+        var matches = ShapeC().Matches(end < 0 ? errata[start..] : errata[start..end]);
+        if (matches.Count > 1) throw new InvalidOperationException($"{anchor} states the shape (c) figure {matches.Count} times");
+        return matches.Count == 0 ? null : int.Parse(matches[0].Groups[1].Value.Replace(",", "", StringComparison.Ordinal), CultureInfo.InvariantCulture);
+    }
+
+    internal static bool HasRevisionTwo() => EventBandAnchors[..2].Any(a => Read("curia-whitepaper-ERRATA-AND-ADDENDUM.md").Contains(a, StringComparison.Ordinal));
+
+    /// <summary>True when the errata's figure paragraph is R11.110 (rev. 4): the owner's figure is restated and may be below what the grid certifies.</summary>
+    internal static bool HasRevisionFour() => Read("curia-whitepaper-ERRATA-AND-ADDENDUM.md").Contains(EventBandAnchors[0], StringComparison.Ordinal);
+
+    /// <summary>The size the figure paragraph says the committed grid certifies for shape (b): the phrase "certifies **N** events for 2 KB posts" once; null when it says none.</summary>
+    internal static int? GridCertifiesOf(string errata)
+    {
+        ArgumentNullException.ThrowIfNull(errata);
+        var anchor = EventBandAnchors.FirstOrDefault(a => errata.Contains(a, StringComparison.Ordinal));
+        if (anchor is null) return null;
+        var start = errata.IndexOf(anchor, StringComparison.Ordinal);
+        var end = errata.IndexOf("\n\n", start, StringComparison.Ordinal);
+        var matches = GridCertifies().Matches(end < 0 ? errata[start..] : errata[start..end]);
+        if (matches.Count > 1) throw new InvalidOperationException($"{anchor} states what the grid certifies {matches.Count} times");
+        return matches.Count == 0 ? null : int.Parse(matches[0].Groups[1].Value.Replace(",", "", StringComparison.Ordinal), CultureInfo.InvariantCulture);
+    }
+
+    /// <summary>The four spans of G98's <c>**R11.110 words.**</c> paragraph, in order: the report's last-line form, the <c>--only</c> help sentence, R12's reason from the head route, and the sentence printed once when the code is 9. Each probe reads its words from here.</summary>
+    internal static IReadOnlyList<string> ReadinessWords()
+    {
+        var errata = Read("curia-whitepaper-ERRATA-AND-ADDENDUM.md");
+        const string anchor = "**R11.110 words.**";
+        var start = errata.IndexOf(anchor, StringComparison.Ordinal);
+        if (start < 0 || errata.IndexOf(anchor, start + 1, StringComparison.Ordinal) >= 0) throw new InvalidOperationException("the errata should hold G98's '**R11.110 words.**' paragraph once");
+        var end = errata.IndexOf("\n\n", start, StringComparison.Ordinal);
+        var spans = Regex.Matches(errata[start..end], "`([^`]+)`", RegexOptions.None, TimeSpan.FromSeconds(5)).Select(m => m.Groups[1].Value).ToList();
+        if (spans.Count != 4) throw new InvalidOperationException($"G98's R11.110 words paragraph should hold four spans and holds {spans.Count}");
+        return spans;
     }
 
     /// <summary>R6.39's submission size in bytes, as the white paper states it (1 MiB, 1,048,576 bytes).</summary>
@@ -91,6 +145,12 @@ internal static partial class PublishedEdge
 
     [GeneratedRegex(@"above \*\*([\d,]+)\*\* as a warning")]
     private static partial Regex EventWarn();
+
+    [GeneratedRegex(@"certifies \*\*([\d,]+)\*\* events for 2 KB posts")]
+    private static partial Regex GridCertifies();
+
+    [GeneratedRegex(@"shape \(c\)\) is \*\*([\d,]+)\*\*")]
+    private static partial Regex ShapeC();
 
     [GeneratedRegex(@"maximum submission size \*\*1 MiB\*\* \(([\d,]+) bytes\)")]
     private static partial Regex CapPhrase();

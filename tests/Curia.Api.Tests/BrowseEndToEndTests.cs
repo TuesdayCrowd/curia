@@ -37,6 +37,12 @@ public sealed class BrowseForumFixture : ForumFixture
     /// <summary>A request path to the number of requests still answered before the Forum accepts every later one and never answers it.</summary>
     internal ConcurrentDictionary<string, Stall> Stalls { get; } = new(StringComparer.Ordinal);
 
+    /// <summary>Errata G101 (ANA20, ANA24): while true, a post or thread body is served without <c>distinct_authors</c>, as an older Forum serves it, so a probe can read the same question both ways.</summary>
+    internal bool StripDistinctAuthors { get; set; }
+
+    /// <summary>Errata G101: while true, a question's <c>answers</c> member is served as <c>{"served":0,"distinct_authors":0}</c>, which prints no authors clause in the same width: the baseline a clause's row cost is measured against.</summary>
+    internal bool ZeroAnswers { get; set; }
+
     /// <summary>The requests to a path that are answered before the rest hang (spec 14.6 item 6: a Forum that accepts and never answers).</summary>
     internal sealed class Stall(int answered)
     {
@@ -47,10 +53,10 @@ public sealed class BrowseForumFixture : ForumFixture
     {
         ArgumentNullException.ThrowIfNull(builder);
         base.ConfigureWebHost(builder);
-        builder.ConfigureServices(services => services.AddTransient<IStartupFilter>(_ => new SwapKeySets(KeySetSwaps, Stalls)));
+        builder.ConfigureServices(services => services.AddTransient<IStartupFilter>(_ => new SwapKeySets(KeySetSwaps, Stalls, () => StripDistinctAuthors, () => ZeroAnswers)));
     }
 
-    private sealed class SwapKeySets(ConcurrentDictionary<string, string> swaps, ConcurrentDictionary<string, Stall> stalls) : IStartupFilter
+    private sealed class SwapKeySets(ConcurrentDictionary<string, string> swaps, ConcurrentDictionary<string, Stall> stalls, Func<bool> strip, Func<bool> zero) : IStartupFilter
     {
         public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
         {
@@ -67,6 +73,30 @@ public sealed class BrowseForumFixture : ForumFixture
                         // The client gave up, which is what the fact is about.
                     }
 
+                    return;
+                }
+
+                if ((strip() || zero()) && (context.Request.Path.StartsWithSegments("/v1/posts", StringComparison.Ordinal) || context.Request.Path.StartsWithSegments("/v1/threads", StringComparison.Ordinal)))
+                {
+                    var original = context.Response.Body;
+                    using var buffer = new MemoryStream();
+                    context.Response.Body = buffer;
+                    try
+                    {
+                        await pass();
+                    }
+                    finally
+                    {
+                        context.Response.Body = original;
+                    }
+
+                    var text = Encoding.UTF8.GetString(buffer.ToArray());
+                    text = zero()
+                        ? System.Text.RegularExpressions.Regex.Replace(text, "\"served\":[0-9]+,\"distinct_authors\":[0-9]+", "\"served\":0,\"distinct_authors\":0")
+                        : System.Text.RegularExpressions.Regex.Replace(text, ",\"distinct_authors\":[0-9]+", string.Empty);
+                    var bytes = Encoding.UTF8.GetBytes(text);
+                    context.Response.ContentLength = bytes.Length;
+                    await original.WriteAsync(bytes);
                     return;
                 }
 

@@ -41,11 +41,10 @@ public sealed class PublishDeclarationKey
             return Result<long>.Fail(foldError!);
 
         // R6.66: a key is published in the class it was first published in and in no other, by kid and by public key (a log key by kid only was all this compared before).
+        // The class rule is one function (KeyClassRule, R6.76), judged again inside the append below against whatever was appended since this read.
         var firstUnder = PublishedKeys.OfLog(log!).FirstPublishedClass(key.Kid, key.PublicJwk());
-        if (string.Equals(firstUnder, LogEntries.KeyType, StringComparison.Ordinal))
-            return Result<long>.Fail(KeyActErrors.DeclarationKeyIsLogKey());
-        if (string.Equals(firstUnder, LogEntries.OperatorKeyType, StringComparison.Ordinal))
-            return Result<long>.Fail(KeyActErrors.DeclarationKeyIsOperatorKey());
+        if (KeyClassRule.Refusal(LogEntries.DeclarationKeyType, firstUnder) is { } classRefusal)
+            return Result<long>.Fail(classRefusal);
         if (!acta!.DeclarationKeys.IsEmpty)
             return Result<long>.Fail(KeyActErrors.DeclarationKeyAlreadyPublished());
 
@@ -69,7 +68,9 @@ public sealed class PublishDeclarationKey
             new(LogEntries.ValidFromMember, new JsonValue.String(LogLeaf.RenderServerTimestamp(ServerTimestamp.At(_clock.GetUtcNow())))),
         ]);
 
-        var appended = await _events.AppendAsync(aggregate!, version!, [new DomainEvent(eventId!, type!, operatorName, payload)], ct).ConfigureAwait(false);
+        // R6.76 (errata G104): the append is conditioned on this aggregate's version alone, so a rival verb publishing this key in another class is caught by the guard, under the log's lock.
+        var appended = await _events.AppendAsync(
+            aggregate!, version!, [new DomainEvent(eventId!, type!, operatorName, payload)], null, KeyClassGuard.For(log!, key.Kid, key.PublicJwk(), LogEntries.DeclarationKeyType), ct).ConfigureAwait(false);
         return appended.Map(entries => (long)log.Count);
     }
 }

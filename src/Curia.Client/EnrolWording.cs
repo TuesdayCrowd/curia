@@ -37,6 +37,12 @@ public static class EnrolWording
 
     private const string EdgeClosedType = "curia/edge/enrolment-closed";
 
+    /// <summary>The Forum's own <c>403</c> of type <c>curia/enrol/closed</c> (errata G95, R7.37): the span <c>Forum closed</c>.</summary>
+    private const string ForumClosed =
+        "Enrolment is closed at this Forum: its operator has not opened it, and the Forum refuses every enrolment whatever the address. Nothing was registered; ask the operator to open enrolment, and once it is open the same command enrols.";
+
+    private const string ForumClosedType = "curia/enrol/closed";
+
     /// <summary>Printed when <c>curia enrol</c> resumes a profile that was created and records no enrollment.</summary>
     public const string Continuing = "continuing an enrollment that was not completed, with the keys already in this profile: an earlier attempt the Forum refused registered nothing, and one whose answer was lost is confirmed, not repeated, by this run.";
 
@@ -55,9 +61,13 @@ public static class EnrolWording
         ArgumentNullException.ThrowIfNull(refusal);
         ArgumentNullException.ThrowIfNull(profileDirectory);
 
+        var type = refusal.Error.Type;
+
+        // The nonce fetch always precedes any send, so the Forum's own closure is met there and the refusal is NothingSent: its type is tested first (errata G95, Amendment 1 ruling 5).
+        if (refusal.Status == 403 && string.Equals(type, ForumClosedType, StringComparison.Ordinal)) return ForumClosed;
+
         if (refusal.NothingSent) return refusal.Status == 404 ? NonceAbsent : null;
 
-        var type = refusal.Error.Type;
         if (refusal.Status == 403 && string.Equals(type, EdgeClosedType, StringComparison.Ordinal)) return EdgeClosed;
 
         if (refusal.Kind == RefusalKind.Content && refusal.Status == 400 && Array.IndexOf(ProofTypes, type) >= 0)

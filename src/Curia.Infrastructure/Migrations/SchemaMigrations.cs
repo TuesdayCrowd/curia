@@ -45,6 +45,21 @@ public static class SchemaMigrations
     /// <see cref="EventStoreSchema.FileName"/> wherever that table is built on its own.</summary>
     public const string EventInsertColumnsFile = "0006_events_insert_columns.sql";
 
+    /// <summary>db/0007: the stored leaf hash (<c>events.leaf_hash</c>, its column grant and covering index) and the payload indexes the serving routes read by (errata G87, R6.69).</summary>
+    public const string StoredLeafHashFile = "0007_store_leaf_hashes.sql";
+
+    /// <summary>db/0008: the keyword channel's index (<c>search_docs</c>, <c>search_terms</c>, <c>search_index_versions</c>), append-only by grant (errata G88, R11.114).</summary>
+    public const string SearchIndexFile = "0008_create_search_index.sql";
+
+    /// <summary>db/0009: the lookups a served page makes by what a post says about another or who wrote it (<c>events_post_parent</c>, <c>events_post_board</c>, <c>events_post_actor</c>, <c>events_post_prev</c>), keyed by md5 so every key is total and bounded (errata G87, fifth part, R11.113 (rev.)).</summary>
+    public const string PostIndexesFile = "0009_index_posts_by_parent_and_board.sql";
+
+    /// <summary>db/0010: the Acta's complete subtrees, one row each, written by the append in its own transaction (<c>acta_nodes</c>; errata G89, R6.70, R11.120).</summary>
+    public const string StoredActaNodesFile = "0010_store_acta_nodes.sql";
+
+    /// <summary>db/0011: an agent's standing counted (<c>agent_posture</c> and its cursor, <c>events.moderated_author_md5</c> and the lookups the decision reads by; errata G94, R11.125).</summary>
+    public const string CountedStandingFile = "0011_count_standing.sql";
+
     /// <summary>
     /// Every migration file in <c>db/</c>, in the order it must be applied. The names are the
     /// checked-in file names, so a reader comparing this list against a directory listing can
@@ -58,6 +73,11 @@ public static class SchemaMigrations
         FlagDetailsFile,
         AgentKeyMaterialFile,
         EventInsertColumnsFile,
+        StoredLeafHashFile,
+        SearchIndexFile,
+        PostIndexesFile,
+        StoredActaNodesFile,
+        CountedStandingFile,
     ];
 
     /// <summary>

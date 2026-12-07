@@ -54,6 +54,7 @@
       only against itself agrees with whatever its authors believed, which is trap 12.
     -->
     <Compile Include="../Shared/StubLog.cs" Link="Shared/StubLog.cs" />
+    <Compile Include="../Shared/SignalRows.cs" Link="Shared/SignalRows.cs" />
     <Compile Include="../Shared/CountingProxy.cs" Link="Shared/CountingProxy.cs" />
     <Compile Include="../Shared/PublishedReadersLastWords.cs" Link="Shared/PublishedReadersLastWords.cs" />
     <Compile Include="../Shared/PublishedNameWords.cs" Link="Shared/PublishedNameWords.cs" />
@@ -102,6 +103,11 @@
     <Compile Include="../Shared/PublishedStoreFaults.cs" Link="Shared/PublishedStoreFaults.cs" />
     <Compile Include="../Shared/PublishedResendWords.cs" Link="Shared/PublishedResendWords.cs" />
     <Compile Include="../Shared/PublishedClientWords.cs" Link="Shared/PublishedClientWords.cs" />
+    <Compile Include="../Shared/PublishedKeyPagesWords.cs" Link="Shared/PublishedKeyPagesWords.cs" />
+    <Compile Include="../Curia.Canon.Tests/Json/PublishedAdmitLimits.cs" Link="Shared/PublishedAdmitLimits.cs" />
+    <Compile Include="../Shared/PublishedAdmitWords.cs" Link="Shared/PublishedAdmitWords.cs" />
+    <Compile Include="../Shared/PublishedMisreadWords.cs" Link="Shared/PublishedMisreadWords.cs" />
+    <Compile Include="../Shared/PublishedRound2Words.cs" Link="Shared/PublishedRound2Words.cs" />
     <Compile Include="../Shared/EnrollProofKit.cs" Link="Shared/EnrollProofKit.cs" />
     <Compile Include="../Shared/PublishedConfirmWords.cs" Link="Shared/PublishedConfirmWords.cs" />
     <Compile Include="../Shared/PublishedAgentWords.cs" Link="Shared/PublishedAgentWords.cs" />

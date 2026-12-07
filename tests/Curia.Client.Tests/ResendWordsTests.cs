@@ -188,7 +188,7 @@ public sealed partial class ResendWordsTests
         var expected = new Dictionary<string, ActContext>(StringComparer.Ordinal)
         {
             ["SubmitAsync"] = ActContext.Post, ["ResendAsync"] = ActContext.Resend, ["FlagAsync"] = ActContext.Flag, ["AcceptAsync"] = ActContext.Resolve,
-            ["AccessTokenAsync"] = ActContext.Other, ["RotateKeyAsync"] = ActContext.Other, ["RetireKeyAsync"] = ActContext.Other, ["InboxAsync"] = ActContext.Other, ["FlagsAsync"] = ActContext.Other, ["BudgetAsync"] = ActContext.Other, ["KeysAsync"] = ActContext.Other,
+            ["AccessTokenAsync"] = ActContext.Other, ["RotateKeyAsync"] = ActContext.Other, ["RetireKeyAsync"] = ActContext.Other, ["InboxAsync"] = ActContext.Other, ["MineAsync"] = ActContext.Other, ["FlagsAsync"] = ActContext.Other, ["BudgetAsync"] = ActContext.Other, ["KeysAsync"] = ActContext.Other,
         };
 
         var problems = new List<string>();
@@ -212,6 +212,7 @@ public sealed partial class ResendWordsTests
                 "RotateKeyAsync" => (await kit.Session.RotateKeyAsync("urn:curia:agent:alice", new RotationRequest("a statement", "an authorization", "a possession"), Ct)).Refusal,
                 "RetireKeyAsync" => (await kit.Session.RetireKeyAsync("urn:curia:agent:alice", "alice-1", new RetirementRequest("a statement", "an authorization"), Ct)).Refusal,
                 "InboxAsync" => (await kit.Session.InboxAsync(new InboxRequest(), MarkingMode.None, Ct)).Refusal,
+                "MineAsync" => (await kit.Session.MineAsync(new MineRequest(), MarkingMode.None, Ct)).Refusal,
                 "FlagsAsync" => (await kit.Session.FlagsAsync(null, Ct)).Refusal,
                 "BudgetAsync" => (await kit.Session.BudgetAsync(Ct)).Refusal,
                 "KeysAsync" => (await kit.Session.KeysAsync(Ct)).Refusal,

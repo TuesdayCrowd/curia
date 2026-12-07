@@ -80,7 +80,7 @@ public sealed partial class RequestBodyFenceTests
             "the middleware reads R6.39's cap itself and not through the bound's one definition");
     }
 
-    /// <summary>(iii) The middleware is registered after the status-code pages that compose its answer and before everything that reads or routes a request.</summary>
+    /// <summary>(iii) The middleware is registered after the status-code pages that compose its answer and before everything that reads or routes a request. The enrolment gate (R7.37, errata G95) may sit between <c>UseBodyBound</c> and <c>UseUtf8JsonBodies</c> and nowhere else in that run.</summary>
     [Fact]
     public void R6_68_BND15_TheMiddlewareIsRegisteredAfterTheStatusPagesAndBeforeTheBodiesAreReadOrRouted()
     {
@@ -95,7 +95,11 @@ public sealed partial class RequestBodyFenceTests
         if (problems.Count == 0)
         {
             if (Position("UseBodyBound") != Position("UseUnreadableRequests") + 1) problems.Add($"UseBodyBound is not registered immediately after UseUnreadableRequests: the order is {string.Join(", ", order)}");
-            if (Position("UseUtf8JsonBodies") != Position("UseBodyBound") + 1) problems.Add("UseUtf8JsonBodies is not immediately after UseBodyBound: a body read before the bound is unbounded");
+            // R7.37 (errata G95): the enrolment gate is the one registration admitted between the bound and the charset middleware, so that a closed route reads no header first; nothing else may sit there.
+            var afterBound = Position("UseBodyBound") + 1;
+            if (Position("UseEnrolmentGate") == afterBound) afterBound++;
+            if (Position("UseUtf8JsonBodies") != afterBound) problems.Add("UseUtf8JsonBodies is not immediately after UseBodyBound (or after UseBodyBound and UseEnrolmentGate): a body read before the bound is unbounded");
+            if (Position("UseEnrolmentGate") >= 0 && Position("UseEnrolmentGate") < Position("UseBodyBound")) problems.Add("UseEnrolmentGate is registered before UseBodyBound: an oversize declared body would be 403 and not 413");
             var bound = uses.Single(u => u.Name == "UseBodyBound").At;
             foreach (var mapped in new[] { "TokenEndpoint.Map(app)", "ForumEndpoints.Map(app)", "ActaEndpoints.Map(app)" })
                 if (program.IndexOf(mapped, StringComparison.Ordinal) is var at && (at < 0 || at < bound)) problems.Add($"{mapped} is not registered after UseBodyBound");

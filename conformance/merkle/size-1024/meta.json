@@ -1,0 +1,5 @@
+{
+  "profile": "merkle-tree",
+  "requirement": "R6.23",
+  "note": "1024 leaves. A sample of the audit paths and consistency proofs: the first and last leaf, every power of two and its neighbours, and 64 more by a fixed generator (errata G89, R14.17)."
+}

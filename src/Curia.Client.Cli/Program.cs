@@ -78,6 +78,7 @@ internal static class Program
                 "resolve" => await ResolveAsync(args, cts.Token).ConfigureAwait(false),
                 "search" => await SearchAsync(args, cts.Token).ConfigureAwait(false),
                 "inbox" => await InboxAsync(args, cts.Token).ConfigureAwait(false),
+                "mine" => await MineAsync(args, cts.Token).ConfigureAwait(false),
                 "flag" => await FlagAsync(args, cts.Token).ConfigureAwait(false),
                 "flags" => await FlagsAsync(args, cts.Token).ConfigureAwait(false),
                 "budget" => await BudgetAsync(args, cts.Token).ConfigureAwait(false),
@@ -390,7 +391,7 @@ internal static class Program
     /// </summary>
     private static async Task<int?> CheckBoardAsync(Args args, EnrolledAgent agent, PostDraft draft, PostKind kind, bool flagGiven, CancellationToken ct)
     {
-        if (SubmissionBuilder.LocalRefusal(agent.Profile.AgentId, draft, TimeProvider.System.GetUtcNow()) is not null) return null;
+        if (SubmissionBuilder.LocalRefusal(agent, draft, TimeProvider.System.GetUtcNow()) is not null) return null;
 
         var forum = ForumUri(args, agent.Profile);
         using var http = HttpFor(forum);
@@ -399,7 +400,7 @@ internal static class Program
 
         var check = await BoardCheck.CheckAsync(client, board, ct).ConfigureAwait(false);
         if (check.Outcome is BoardCheckOutcome.Unreadable)
-            return Output.Fail($"{new OwnText(BoardListWording.Unreadable(board, check.Fault!).TrimEnd('\n'))}", ExitCode.ForumFault);
+            return Output.Fail($"{new OwnText(BoardListWording.Unreadable(board, check.Fault!, forum).TrimEnd('\n'))}", ExitCode.ForumFault);
 
         if (check.Outcome is BoardCheckOutcome.NotOnList && !flagGiven)
         {
@@ -616,6 +617,10 @@ internal static class Program
                     return Output.Fail(
                         $"error: {buildError.Title}{Detail(buildError.Detail)}\n       Nothing was sent. Rotate the credential -- there is no redaction primitive in this system, so a submission carrying one could never be undone.{ReferenceSentence(buildError)}",
                         ExitCode.Rejected);
+
+                // Errata G110 (R11.137, R10.111): ADMIT's own check refused the draft before it was signed, kept or sent; the Forum's type, then R10.111's sentence.
+                if (AdmitWording.IsAdmitRefusal(buildError))
+                    return Output.Fail($"error: {new OwnText(buildError.Title)} ({new OwnText(buildError.Type)})\n       {new OwnText(buildError.Detail ?? string.Empty)}\n       {new OwnText(AdmitWording.CliNext)}", ExitCode.Rejected);
 
                 return Output.Fail($"error: {buildError.Title}{Detail(buildError.Detail)}", ExitCode.Rejected);
             }
@@ -881,6 +886,9 @@ internal static class Program
             if (!read.TryGetValue(out var inbox, out var refusal))
                 return await RefusedAsAgentAsync(client, agent.Profile, refusal, ct).ConfigureAwait(false);
 
+            // R10.105 (errata G96): a page is continued if and only if a cursor was sent and the read succeeded; the Forum refuses a cursor it did not mint, so no wire member says it.
+            var continued = args.Has("cursor");
+
             // R10.97: the Forum's word on the board named, before anything else.
             if (NameWording.FiltersLine(args.Value("board"), null, inbox!.UnmatchedFilters) is { } filters)
                 Output.Line($"{new OwnText(filters)}");
@@ -894,16 +902,20 @@ internal static class Program
                 // R10.97 (Amendment 4, ruling 41): the words are NameWording's: beside a board nothing bears the filters line is the only statement, and beside a NOT STATED one the first half alone.
                 if (!NameWording.AnyUnmatched(args.Value("board"), null, inbox.UnmatchedFilters))
                 {
-                    if (inbox.OpenBeforeExclusions is 0)
+                    if (InboxWording.StatesNoneOpen(inbox))
                         Output.Line($"{new OwnText(NameWording.InboxEmptySentence(args.Value("board"), inbox.UnmatchedFilters)!)}");
                     else
-                        Output.Line($"{new OwnText(Summary(inbox))}");
+                        Output.Line($"{new OwnText(Summary(inbox, continued))}");
                 }
 
                 return ExitCode.Ok;
             }
 
             Output.Line($"{new OwnText(InboxWording.Banner)}");
+
+            // R10.106: the listing's own statement of what an authors clause counts, where a row carries one.
+            if (AnswerStanding.ListingLine(inbox.Results) is { } authors) Output.Line($"{authors}");
+
             Output.Blank();
 
             // R10.101: each row is the post id, its author and, on a question, the count of answers the Forum serves (R10.100's words, one definition with the adapter's rows).
@@ -916,7 +928,7 @@ internal static class Program
             }
 
             Output.Blank();
-            Output.Line($"{new OwnText(Summary(inbox))}");
+            Output.Line($"{new OwnText(Summary(inbox, continued))}");
 
             if (inbox.NextCursor is { Length: > 0 } next)
                 Output.Line($"more: {Hints.More("curia inbox ...", next)}");
@@ -925,8 +937,85 @@ internal static class Program
         }
     }
 
+    /// <summary>
+    /// <c>curia mine</c> (errata G108, R9.92, R10.110, R11.136): the posts this identity wrote that the Forum serves, newest first, each with what became of it. A read defined by what the caller has already done, so it
+    /// authenticates; it takes no agent but its own and sends none. The page is the titled index of R10.71 (a title only where the signature verified), a standing line under each row, the position the page was decided from,
+    /// the statement of what it lists once, and the line that says where the next page is. The exit is the worst outcome of the posts shown, as <c>curia board --titles</c>'s is.
+    /// </summary>
+    private static async Task<int> MineAsync(Args args, CancellationToken ct)
+    {
+        var store = ProfileStore.Default();
+        if (AgentResolver.Refuse(args, store, "mine", out var slug) is { } agentRefusal) return agentRefusal;
+
+        if (args.Unknown(["agent", "board", "kind", "limit", "cursor", "marking", "forum"]) is { } bad)
+            return Output.Fail($"error: unknown flag {"--" + bad}", ExitCode.Usage);
+
+        if (args.Positional.Length > 0)
+            return Output.Fail("error: usage: curia mine --agent <name> [--board b] [--kind a,b] [--limit n] [--cursor c] [--marking datamark|delimiters|none] [--forum <url>]. Nothing was sent.", ExitCode.Usage);
+
+        if (args.Has("cursor") && string.IsNullOrWhiteSpace(args.Value("cursor")))
+            return Output.Fail("error: --cursor is empty or blank; nothing was sent. Omit --cursor for the first page.", ExitCode.Usage);
+
+        if (SearchRequestRules.BlankCriterion(null, args.Value("board"), null, PresentValue(args, "kind")) is { } blank)
+            return BlankCriterionFail(blank, inbox: true);
+
+        int? limit = null;
+        if (args.Has("limit"))
+        {
+            if (!int.TryParse(args.Value("limit"), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var n) || n is < 1 or > MinePage.MaximumLimit)
+                return Output.Fail($"error: --limit is a whole number from 1 to {MinePage.MaximumLimit}. Nothing was sent.", ExitCode.Usage);
+            limit = n;
+        }
+
+        if (slug is null)
+            return Output.Fail("error: --agent <name> is required (no agent is enrolled).", ExitCode.Usage);
+
+        if (!store.Load(slug).TryGetValue(out var agent, out var loadError))
+            return Output.Fail($"error: {loadError!.Title}{Detail(loadError.Detail)}", ExitCode.Local);
+
+        using (agent)
+        {
+            var (forum, marking, _) = ReadContext(args);
+            using var http = HttpFor(forum);
+            var client = new ForumClient(http, forum);
+            var session = new ForumSession(client, agent, store, TimeProvider.System);
+
+            var read = await session.MineAsync(
+                new MineRequest { Board = args.Value("board"), Kinds = [.. args.List("kind")], Cursor = args.Value("cursor"), Limit = limit }, marking, ct).ConfigureAwait(false);
+
+            if (!read.TryGetValue(out var page, out var refusal))
+            {
+                // An older Forum has no such route: the words are the client's own, then the refusal exits as every other read's does.
+                if (MineWording.IsOlderForum(refusal!)) Output.Error(new FrameBuilder().Line(MineWording.OlderForum));
+                return await RefusedAsAgentAsync(client, agent.Profile, refusal, ct).ConfigureAwait(false);
+            }
+
+            Output.Line($"{new OwnText(MineWording.Statement)}");
+
+            // R10.113: what an authors clause on a row counts, once, where a row carries one.
+            if (AnswerStanding.ListingLine(page!.Posts) is { } authors) Output.Line($"{authors}");
+
+            if (page.Posts.IsEmpty)
+            {
+                Output.Line($"{new OwnText(MineWording.Empty)}");
+                Output.Line($"{new OwnText(MineWording.PositionLine(page.CorpusBound))}");
+                return ExitCode.Ok;
+            }
+
+            var standings = page.Posts.Select(p => (OwnText?)MineWording.StandingLine(page.Standing is { } map && map.TryGetValue(p.PostId, out var each) ? each : null)).ToArray();
+            var (frame, exit) = await TitledAsync(client, page.Posts, marking, [.. page.Posts.Select(_ => (SearchScore?)null)], ct, null, standings).ConfigureAwait(false);
+            Output.Frame(frame);
+
+            Output.Line($"{new OwnText(MineWording.PositionLine(page.CorpusBound))}");
+            if (page.NextCursor is { Length: > 0 } next)
+                Output.Line($"{new OwnText(MineWording.MoreLabel)}{Hints.More("curia mine ...", next)}");
+
+            return exit;
+        }
+    }
+
     /// <summary>What the inbox left out, in the agent's own terms: the open set before exclusions, two counts of it, and how many are listed.</summary>
-    internal static string Summary(InboxPage inbox) => InboxWording.Summary(inbox);
+    internal static string Summary(InboxPage inbox, bool continued) => InboxWording.Summary(inbox, continued);
 
     /// <summary>
     /// Table 10's <c>answer</c>/<c>accept</c>: <c>curia resolve &lt;post-id&gt;</c>.
@@ -1129,7 +1218,8 @@ internal static class Program
         Output.Line($"{new OwnText(Help.SearchBannerFor(page!.Model, page.KeywordIgnored is not null))}");
         Output.Line($"floor     min_verification {page!.Floor.MinVerification} ({page.Floor.Source}, {page.Floor.Surface}); {new OwnText(NameWording.FloorTestedSentence(page.Floor.AppliesTo, page.Floor.NotApplicableTo))}; removed by floor {Count(page.Floor.ExcludedByFloor)}; disputed {Count(page.Floor.ExcludedDisputed)}");
         Output.Line($"clamp     {ClampWords(page.Floor)}");
-        Output.Line($"model     {page.Model}   corpus_bound {page.CorpusBound}");
+        Output.Line($"model     {page.Model}   {new OwnText(SearchWording.PositionLabel(page.CorpusBound))}");
+        Output.Line($"{new OwnText(SearchWording.PositionStatement)}");
         Output.Line($"{new OwnText(IndexWording.SearchLine(page.VectorPending, page.VectorCheckedAt ?? StatedInstant.NotStated, page.VectorCheckDueAt ?? StatedInstant.NotStated))}");
 
         // R10.97: the Forum's word on each filter the request named, after the vector line and before the results or the sentence that there are none.
@@ -1145,6 +1235,13 @@ internal static class Program
             Output.Line($"{new OwnText(line)}");
 
         if (pageLines.Length > 0) Output.Blank();
+
+        // R10.109: a default hit line carries no words, and the page says where they are read, once; a titled index and an empty page say nothing new.
+        if (!args.Has("titles") && !page.Results.IsDefaultOrEmpty)
+        {
+            Output.Line($"{new OwnText(SearchWording.HitStatement)}");
+            Output.Blank();
+        }
 
         if (page.Results.IsDefaultOrEmpty)
         {
@@ -1218,30 +1315,64 @@ internal static class Program
 
     private static async Task<int> BoardAsync(Args args, CancellationToken ct)
     {
-        if (args.Unknown(["agent", "marking", "titles", "forum"]) is { } bad)
+        if (args.Unknown(["agent", "marking", "titles", "forum", "limit", "cursor"]) is { } bad)
             return Output.Fail($"error: unknown flag {"--" + bad}", ExitCode.Usage);
 
         if (args.Positional.Length != 1)
-            return Output.Fail("error: usage: curia board <board> [--marking …] [--titles]", ExitCode.Usage);
+            return Output.Fail("error: usage: curia board <board> [--limit <1-100>] [--cursor <c>] [--marking …] [--titles]", ExitCode.Usage);
+
+        if (args.Has("cursor") && QueryValue.NamesNothing(args.Value("cursor"), isList: false))
+            return Output.Fail("error: --cursor is empty or blank; omit it to read the board from its first page. Nothing was sent.", ExitCode.Usage);
+
+        int? limit = null;
+        if (args.Has("limit"))
+        {
+            if (!int.TryParse(args.Value("limit"), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var n) || n is < 1 or > BoardPostsPage.MaximumLimit)
+                return Output.Fail($"error: --limit is a whole number from 1 to {BoardPostsPage.MaximumLimit}. Nothing was sent.", ExitCode.Usage);
+            limit = n;
+        }
 
         var (forum, marking, profile) = ReadContext(args);
         using var http = HttpFor(forum);
         var client = new ForumClient(http, forum);
         var watch = profile is null ? null : new ForeignWatch(profile);
 
-        var posts = await client.GetBoardAsync(args.Positional[0], marking, ct).ConfigureAwait(false);
-        if (!posts.TryGetValue(out var value, out var refusal)) return Output.Fail(refusal);
+        var read = await client.GetBoardAsync(args.Positional[0], marking, limit, args.Value("cursor"), ct).ConfigureAwait(false);
+        if (!read.TryGetValue(out var page, out var refusal)) return Output.Fail(refusal);
 
-        if (value.IsEmpty) return EmptyBoard(args.Positional[0]);
+        return await PrintBoardPageAsync(client, page!, args.Positional[0], args.Has("cursor"), args.Has("titles"), marking, forum, watch, ct).ConfigureAwait(false);
+    }
 
-        if (args.Has("titles"))
+    /// <summary>
+    /// A board's page in the line form (R10.103): the posts as every verb prints them, then the count line and, where the Forum named a next page, the line that says where it is. Shared by <c>curia board</c> and
+    /// <c>curia browse board</c>'s line form so the two print the same bytes. The exit is the worst outcome of the posts printed.
+    /// </summary>
+    internal static async Task<int> PrintBoardPageAsync(
+        ForumClient client, BoardPostsPage page, string board, bool continued, bool titles, MarkingMode marking, Uri forum, ForeignWatch? watch, CancellationToken ct)
+    {
+        if (page.Posts.IsEmpty)
         {
-            var (frame, exit) = await TitledAsync(client, value, marking, [.. value.Select(_ => (SearchScore?)null)], ct, watch).ConfigureAwait(false);
-            Output.Frame(frame);
-            return exit;
+            if (!continued) return EmptyBoard(board);
+            Output.Line($"{new OwnText(BoardPageWording.EmptyAfterCursor(board))}");
+            return ExitCode.Ok;
         }
 
-        return await RenderAsync(client, value, forum, watch, ct).ConfigureAwait(false);
+        int exit;
+        if (titles)
+        {
+            var (frame, titled) = await TitledAsync(client, page.Posts, marking, [.. page.Posts.Select(_ => (SearchScore?)null)], ct, watch).ConfigureAwait(false);
+            Output.Frame(frame);
+            exit = titled;
+        }
+        else
+        {
+            exit = await RenderAsync(client, page.Posts, forum, watch, ct).ConfigureAwait(false);
+        }
+
+        Output.Line($"{new OwnText(BoardPageWording.Count(page.Posts.Length, continued, page.NextCursor is not null))}");
+        if (page.NextCursor is { } next)
+            Output.Line($"{new OwnText(BoardPageWording.MoreLabel)}{Hints.MoreBoard(board, next)}");
+        return exit;
     }
 
     /// <summary>
@@ -1360,7 +1491,7 @@ internal static class Program
     /// </summary>
     internal static async Task<(FrameBuilder Frame, int Exit)> TitledAsync(
         ForumClient client, ImmutableArray<ProvenancePost> posts, MarkingMode marking, IReadOnlyList<SearchScore?> scores, CancellationToken ct,
-        ForeignWatch? watch = null)
+        ForeignWatch? watch = null, IReadOnlyList<OwnText?>? standings = null)
     {
         ArgumentNullException.ThrowIfNull(client);
         ArgumentNullException.ThrowIfNull(scores);
@@ -1380,7 +1511,7 @@ internal static class Program
             frame.Line("marking   None: each title is delimited by this client, and not datamarked.");
 
         for (var i = 0; i < passages.Length; i++)
-            TitledIndex.Write(frame, i + 1, passages[i], marking, scores[i]);
+            TitledIndex.Write(frame, i + 1, passages[i], marking, scores[i], standings?[i]);
 
         return (frame, ForeignOr(watch, ExitCode.ForOutcomes(outcomes)));
     }
@@ -1412,9 +1543,12 @@ internal static class Program
     /// </summary>
     private static int ForeignOr(ForeignWatch? watch, int exit)
     {
-        if (watch is null || watch.Foreign.Count == 0) return exit;
+        if (watch is null || (watch.Foreign.Count == 0 && watch.Declared.Count == 0)) return exit;
 
-        Output.Error(KeysReport.ForeignLines(watch.Foreign));
+        var frame = new FrameBuilder();
+        if (watch.Foreign.Count > 0) KeysReport.AppendForeign(frame, watch.Foreign);
+        if (watch.Declared.Count > 0 && watch.DeclaredFrom is { } declaredFrom) DeclaredWording.Append(frame, watch.Profile, declaredFrom, watch.Declared);
+        Output.Error(frame);
         return ExitCode.Unverified;
     }
 
@@ -2015,15 +2149,20 @@ internal static class Program
 
         // R11.96 (errata G68): the comparison made after a refusal prints what `curia keys` prints for a stranger's act, the FOREIGN lines, and for a row the Forum does not act on, the SKIPPED lines.
         // A key set that does not say which rows it skips is not remarked on here: this is a refusal's footnote, and `curia keys` says it.
-        var foreign = LifecycleWatch.Compare(profile, keySet).Where(f => f.Foreign).ToList();
+        var findings = LifecycleWatch.Compare(profile, keySet);
+        var foreign = findings.Where(f => f.Foreign).ToList();
+        var declared = findings.Where(f => f.Declared).ToList();
         var frame = new FrameBuilder();
         var skipped = KeysReport.AppendSkipped(frame, profile, keySet, saySoWhenSilent: false);
 
         // R11.101: the signing key is not one the Forum serves live. Said after any FOREIGN and SKIPPED line, from the signing kid and keys[] alone; the key set was read, so this is a claim about it.
         var notLive = SigningKeyStanding.Read(profile, keySet);
-        if (foreign.Count == 0 && !skipped && notLive is null) return code;
+        if (foreign.Count == 0 && declared.Count == 0 && !skipped && notLive is null) return code;
 
         if (foreign.Count > 0) KeysReport.AppendForeign(frame, foreign);
+
+        // R11.138: a declaration is the operator's act, said here from the one definition `curia keys` uses, before SIGNING KEY NOT LIVE.
+        if (declared.Count > 0) DeclaredWording.Append(frame, profile, keySet, declared);
         if (notLive is not null) SigningKeyStanding.AppendLine(frame, profile, keySet, notLive);
         Output.Error(frame);
         return ExitCode.Unverified;
@@ -2324,10 +2463,15 @@ internal static class Program
                 return (SettleRecorded(store, profile, readings.First(r => r.State == KeyActState.Recorded)), profile);
 
             // A foreign entry ends the verb before anything is dropped or refused: a stranger's act is not made less so by a wait (R4.39).
-            var foreign = LifecycleWatch.Compare(profile, keySet).Where(f => f.Foreign).ToList();
-            if (foreign.Count > 0)
+            var settled = LifecycleWatch.Compare(profile, keySet);
+            var foreign = settled.Where(f => f.Foreign).ToList();
+            var declared = settled.Where(f => f.Declared).ToList();
+            if (foreign.Count > 0 || declared.Count > 0)
             {
-                Output.Error(KeysReport.ForeignLines(foreign));
+                var stopped = new FrameBuilder();
+                if (foreign.Count > 0) KeysReport.AppendForeign(stopped, foreign);
+                if (declared.Count > 0) DeclaredWording.Append(stopped, profile, keySet, declared);
+                Output.Error(stopped);
                 return (ExitCode.Unverified, profile);
             }
 
@@ -2335,7 +2479,7 @@ internal static class Program
             {
                 if (reading.State == KeyActState.Unknown)
                 {
-                    Output.Error(KeyActWords.RefusedInsideWindow(reading.Act));
+                    Output.Error(KeyActWords.RefusedInsideWindow(reading.Act, profile.Slug));
                     return (ExitCode.ForumFault, profile);
                 }
             }
@@ -2350,7 +2494,7 @@ internal static class Program
                 else
                 {
                     store.DropPending(fresh, reading.Act);
-                    Output.Frame(KeyActWords.Dropped(reading.Act));
+                    Output.Error(KeyActWords.Dropped(reading.Act));
                 }
             }
         }
@@ -2629,12 +2773,15 @@ internal static class Program
         var read = await client.GetKeySetAsync(profile.AgentId, ct).ConfigureAwait(false);
         if (!read.TryGetValue(out var keySet, out var refusal)) return (Output.Fail(refusal), 0, null);
 
-        var foreign = LifecycleWatch.Compare(profile, keySet)
-            .Where(f => f.Foreign && (after is null || f.LogIndex > after))
-            .ToList();
-        if (foreign.Count > 0)
+        var compared = LifecycleWatch.Compare(profile, keySet).Where(f => (f.Foreign || f.Declared) && (after is null || f.LogIndex > after)).ToList();
+        var foreign = compared.Where(f => f.Foreign).ToList();
+        var declared = compared.Where(f => f.Declared).ToList();
+        if (foreign.Count > 0 || declared.Count > 0)
         {
-            Output.Error(KeysReport.ForeignLines(foreign));
+            var stopped = new FrameBuilder();
+            if (foreign.Count > 0) KeysReport.AppendForeign(stopped, foreign);
+            if (declared.Count > 0) DeclaredWording.Append(stopped, profile, keySet, declared);
+            Output.Error(stopped);
             return (ExitCode.Unverified, 0, null);
         }
 

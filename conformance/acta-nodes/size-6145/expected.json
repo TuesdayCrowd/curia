@@ -1,0 +1,38 @@
+{
+  "size": 6145,
+  "count": 12287,
+  "root": "c939b5a8c41b795784031607e63d59ee39151d54dafe56102c919dc947962b98",
+  "per_level": [
+    6145,
+    3072,
+    1536,
+    768,
+    384,
+    192,
+    96,
+    48,
+    24,
+    12,
+    6,
+    3,
+    1
+  ],
+  "peaks": [
+    {
+      "level": 12,
+      "idx": 0,
+      "hash": "c12563b48723983918df0ab71e9a5d5b426cd276774d3a66f92c8bfdee8d974f"
+    },
+    {
+      "level": 11,
+      "idx": 2,
+      "hash": "12853b28cfd5ad4933d3e6c4068f3c826d5e2e638e471455ebe6a34f41329441"
+    },
+    {
+      "level": 0,
+      "idx": 6144,
+      "hash": "a2e00de2bd85c99e2a8f4cd2192ad932c1acbd1a70a50b0c309fcf56801d356b"
+    }
+  ],
+  "set_digest": "e9ee36e3035af8c550a0146e69de5a8e557947f8e7b686000cd584211e5a7b51"
+}

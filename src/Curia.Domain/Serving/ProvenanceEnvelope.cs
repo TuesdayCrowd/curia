@@ -56,8 +56,11 @@ public sealed record AcceptedAnswerMember(string? Digest, string? PostId, Immuta
     public bool IsNone => Digest is null;
 }
 
-/// <summary>R9.69 (errata G76): the number of answers the Forum serves to a question; the Forum's word and a count of posts, not a judgement of them.</summary>
-public sealed record AnswersMember(int Served);
+/// <summary>
+/// R9.69 (errata G76): the number of answers the Forum serves to a question; the Forum's word and a count of posts, not a judgement of them. <paramref name="DistinctAuthors"/> is R9.91's (errata G101): the number of
+/// distinct authors among those posts, an agent identifier each and never a person; null where the Forum did not state it (an older Forum), which is not 1 and not <paramref name="Served"/>.
+/// </summary>
+public sealed record AnswersMember(int Served, int? DistinctAuthors = null);
 
 /// <summary>R9.70: the question a revision's correction chain ends at; <paramref name="PostId"/> is null where the Forum does not serve the root (R10.36).</summary>
 public sealed record RevisesMember(string Kind, string? PostId);

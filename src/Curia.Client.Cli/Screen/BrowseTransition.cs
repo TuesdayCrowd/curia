@@ -32,7 +32,7 @@ internal abstract record BrowseTransition
     internal static IReadOnlyList<BrowseTransition> All { get; } =
     [
         new Open(new ViewSource(ViewKind.Read, string.Empty)), new OpenFromIndex(), new Back(), new Reload(),
-        new Scroll(0, Relative: true), new NextPassage(), new ShowHelp(), new ShowCommand(),
+        new Scroll(0, Relative: true), new NextPassage(), new ShowHelp(), new ShowCommand(), new MorePosts(),
     ];
 
     /// <summary>The row of spec 8.2 for this transition.</summary>
@@ -44,7 +44,8 @@ internal abstract record BrowseTransition
         _ => OutcomeRule.NoLoad,
         _ => OutcomeRule.NoLoad,
         _ => OutcomeRule.NoLoad,
-        _ => OutcomeRule.NoLoad);
+        _ => OutcomeRule.NoLoad,
+        _ => OutcomeRule.Counted);
 
     internal T Match<T>(
         Func<Open, T> open,
@@ -54,7 +55,8 @@ internal abstract record BrowseTransition
         Func<Scroll, T> scroll,
         Func<NextPassage, T> nextPassage,
         Func<ShowHelp, T> showHelp,
-        Func<ShowCommand, T> showCommand)
+        Func<ShowCommand, T> showCommand,
+        Func<MorePosts, T> morePosts)
     {
         ArgumentNullException.ThrowIfNull(open);
         ArgumentNullException.ThrowIfNull(openFromIndex);
@@ -64,6 +66,7 @@ internal abstract record BrowseTransition
         ArgumentNullException.ThrowIfNull(nextPassage);
         ArgumentNullException.ThrowIfNull(showHelp);
         ArgumentNullException.ThrowIfNull(showCommand);
+        ArgumentNullException.ThrowIfNull(morePosts);
 
         return this switch
         {
@@ -75,7 +78,8 @@ internal abstract record BrowseTransition
             NextPassage n => nextPassage(n),
             ShowHelp h => showHelp(h),
             ShowCommand c => showCommand(c),
-            _ => throw new InvalidOperationException("a transition is one of the eight kinds spec 8.2 has a row for"),
+            MorePosts m => morePosts(m),
+            _ => throw new InvalidOperationException("a transition is one of the nine kinds spec 8.2 has a row for"),
         };
     }
 
@@ -99,4 +103,10 @@ internal abstract record BrowseTransition
 
     /// <summary>The equivalent <c>curia</c> command, on the status row.</summary>
     internal sealed record ShowCommand : BrowseTransition;
+
+    /// <summary>
+    /// <c>n</c> on a board (R10.103, R11.123): the next page of its posts, fetched and verified as every load is, and appended. A fresh load, so every passage it brings is counted in the exit code whatever the
+    /// person did next.
+    /// </summary>
+    internal sealed record MorePosts : BrowseTransition;
 }

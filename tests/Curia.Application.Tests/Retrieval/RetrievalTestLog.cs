@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using System.Globalization;
 using Curia.Application.Ports;
 using Curia.Application.Projections;
+using Curia.Application.Tests.Reads;
 using Curia.Application.Retrieval;
 using Curia.Application.Tests.InMemory;
 using Curia.Canon.Canonical;
@@ -102,7 +103,7 @@ internal static class RetrievalTestLog
     {
         var prepared = await search.PrepareAsync(surface, query, ct).ConfigureAwait(false);
         return prepared.TryGetValue(out var ready, out var error)
-            ? search.Search(TestVerifier.Empty.OfLog(log), ready!, verification)
+            ? WholeLogSearch.Search(search, TestVerifier.Empty.OfLog(log), ready!, verification)
             : Result<SearchPage>.Fail(error!);
     }
 

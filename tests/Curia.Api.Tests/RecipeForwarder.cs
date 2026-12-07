@@ -23,7 +23,7 @@ namespace Curia.Api.Tests;
 internal sealed class RecipeForwarder : IAsyncDisposable
 {
     /// <summary>The mutations the falsification rows apply to the model (FPX1 to FPX4): off by default.</summary>
-    internal sealed record Options(bool DropBucket = false, bool RewriteHost = false, bool TrustXForwardedHost = false, bool HtmlOn429 = false, string? EnrolmentAllow = null, bool IgnoreDeny = false, bool CaseSensitiveRegex = false, bool DropAnchor = false, bool KeepFragment = false);
+    internal sealed record Options(bool DropBucket = false, bool RewriteHost = false, bool TrustXForwardedHost = false, bool HtmlOn429 = false, string? EnrolmentAllow = null, bool IgnoreDeny = false, bool CaseSensitiveRegex = false, bool DropAnchor = false, bool KeepFragment = false, string? LocationsText = null);
 
     private sealed record Answer(int Status, string ContentType, string Body);
 
@@ -85,7 +85,7 @@ internal sealed class RecipeForwarder : IAsyncDisposable
     {
         var root = PublishedEdge.RepoRoot();
         var http = NginxConf.Parse(await File.ReadAllTextAsync(Path.Combine(root, "deploy", "proxy", "curia-http.conf")).ConfigureAwait(false));
-        var locations = NginxConf.Parse(await File.ReadAllTextAsync(Path.Combine(root, "deploy", "proxy", "curia-locations.conf")).ConfigureAwait(false));
+        var locations = NginxConf.Parse(options?.LocationsText ?? await File.ReadAllTextAsync(Path.Combine(root, "deploy", "proxy", "curia-locations.conf")).ConfigureAwait(false));
         var builder = WebApplication.CreateSlimBuilder();
         builder.Logging.ClearProviders();
         builder.WebHost.ConfigureKestrel(k =>

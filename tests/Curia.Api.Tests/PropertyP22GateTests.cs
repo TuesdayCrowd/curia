@@ -204,7 +204,7 @@ public sealed class PropertyP22GateTests(ForumFixture forum) : IClassFixture<For
             "forms for routes that are not content routes: none; content routes with neither a form nor a place among the undriven: none",
             "forms for routes that are not content routes: " + (driven.Where(r => !content.Contains(r)).ToArray() is { Length: > 0 } stray ? string.Join(", ", stray) : "none")
             + "; content routes with neither a form nor a place among the undriven: "
-            + (content.Except(driven, StringComparer.Ordinal).Except(["/v1/inbox", "/v1/posts", "/v1/posts/batch"], StringComparer.Ordinal).ToArray() is { Length: > 0 } loose ? string.Join(", ", loose) : "none"));
+            + (content.Except(driven, StringComparer.Ordinal).Except(["/v1/inbox", "/v1/mine", "/v1/posts", "/v1/posts/batch"], StringComparer.Ordinal).ToArray() is { Length: > 0 } loose ? string.Join(", ", loose) : "none"));
     }
 
     /// <summary>
@@ -227,6 +227,7 @@ public sealed class PropertyP22GateTests(ForumFixture forum) : IClassFixture<For
                 "/v1/boards",
                 "/v1/boards/{board}/posts",
                 "/v1/inbox",
+                "/v1/mine",
                 "/v1/posts",
                 "/v1/posts/batch",
                 "/v1/posts/{postId}",

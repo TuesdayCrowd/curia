@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using Curia.Application.Projections;
+using Curia.Application.Reads;
 using Curia.Canon.Json;
 using Curia.Canon.Jws;
 using Curia.Domain;
@@ -92,6 +93,9 @@ public sealed class PublishedKeys
 
         /// <summary>(c) A log key or declaration key entry whose key an earlier operator key already is, by <c>kid</c> or public key: the operator key's class is fixed.</summary>
         OperatorKeyClass,
+
+        /// <summary>(d) A log key entry whose key an earlier declaration key that holds a position already is, by <c>kid</c> or public key: the declaration key's class is fixed (R6.75).</summary>
+        DeclarationKeyClass,
     }
 
     /// <summary>One entry of a key class that reads as a key, with the decision about it.</summary>
@@ -102,11 +106,24 @@ public sealed class PublishedKeys
     /// when its payload is an object whose <c>kid</c> is a string and whose <c>jwk</c> is a key in R6.62's closed form carrying that same <c>kid</c>; one that does not holds no position and is not
     /// returned. Entries are taken in log order, and one that reads holds a position in its class's list unless (a) an earlier entry of its class that reads as a key lists the same <c>kid</c>; (b) it is
     /// an operator entry and an earlier log key or declaration key that holds a position has the same <c>kid</c> or public key; or (c) it is a log key or declaration key entry and an earlier operator key that
-    /// holds a position has the same <c>kid</c> or public key. The relation between a log key and a declaration key is not changed (PR N's vector 29; register item 296).
+    /// holds a position has the same <c>kid</c> or public key; or (d) it is a log key entry and an earlier declaration key that holds a position has the same <c>kid</c> or public key (R6.75, errata G97: a key's class is
+    /// fixed at its first publication). The checks run in that order. The other direction is not changed: a declaration key published after a log key stays listed beside it (PR N's vector 29), and R6.62's check refuses it.
     /// </summary>
     internal static ImmutableArray<Decided> Decide(IReadOnlyList<AppendedEvent> log)
     {
         ArgumentNullException.ThrowIfNull(log);
+
+        return Decide(new PositionedLog(log));
+    }
+
+    /// <summary>
+    /// <see cref="Decide(IReadOnlyList{AppendedEvent})"/> over rows that carry their own log index (errata G87, R11.113): the entries of the three key types, each at the index it was read with, in
+    /// log order. The decision reads the rows of its own class's earlier entries and the other classes' earlier entries, so it is the same function over the three types whole (a read set's
+    /// <c>Keys</c> clause) as over the whole log, and each row's <see cref="Decided.Index"/> is its position in the log, not in the list it was given.
+    /// </summary>
+    internal static ImmutableArray<Decided> Decide(IReadOnlyList<PositionedEvent> rows)
+    {
+        ArgumentNullException.ThrowIfNull(rows);
 
         var decided = ImmutableArray.CreateBuilder<Decided>();
         var seen = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal)
@@ -116,12 +133,13 @@ public sealed class PublishedKeys
             [LogEntries.OperatorKeyType] = new(StringComparer.Ordinal),
         };
         var heldLogOrDeclaration = new List<(string Kid, ClosedJwk Key)>();
+        var heldDeclaration = new List<(string Kid, ClosedJwk Key)>();
         var heldOperator = new List<(string Kid, ClosedJwk Key)>();
 
-        for (var i = 0; i < log.Count; i++)
+        for (var i = 0; i < rows.Count; i++)
         {
-            var type = log[i].Event.Type.Value;
-            if (!seen.TryGetValue(type, out var kids) || ReadEntry(log[i].Event.Payload) is not { } entry)
+            var type = rows[i].Event.Event.Type.Value;
+            if (!seen.TryGetValue(type, out var kids) || ReadEntry(rows[i].Event.Event.Payload) is not { } entry)
                 continue;
 
             var key = ClosedJwk.Read(entry.Jwk, entry.Kid)!;
@@ -130,14 +148,74 @@ public sealed class PublishedKeys
             var standing = !kids.Add(entry.Kid) ? Standing.RepeatsAKid
                 : type == LogEntries.OperatorKeyType
                     ? (heldLogOrDeclaration.Any(Same) ? Standing.FirstPublishedElsewhere : Standing.Holds)
-                    : (heldOperator.Any(Same) ? Standing.OperatorKeyClass : Standing.Holds);
+                    : heldOperator.Any(Same) ? Standing.OperatorKeyClass
+                    : type == LogEntries.KeyType && heldDeclaration.Any(Same) ? Standing.DeclarationKeyClass
+                    : Standing.Holds;
             if (standing == Standing.Holds)
+            {
                 (type == LogEntries.OperatorKeyType ? heldOperator : heldLogOrDeclaration).Add((entry.Kid, key));
+                if (type == LogEntries.DeclarationKeyType)
+                    heldDeclaration.Add((entry.Kid, key));
+            }
 
-            decided.Add(new Decided(i, type, entry.Kid, entry.Jwk, entry.ValidFrom, standing));
+            decided.Add(new Decided(rows[i].LogIndex, type, entry.Kid, entry.Jwk, entry.ValidFrom, standing));
         }
 
         return decided.ToImmutable();
+    }
+
+    /// <summary>
+    /// The log keys an Acta serves and a verb checks (R6.66, R6.75): <paramref name="keys"/> without the entries <see cref="Decide"/> gave the operator class or the declaration class, matched by log index.
+    /// The one place that filter is spelled; the projector and the route's facts both call it.
+    /// </summary>
+    internal static ImmutableArray<T> ListedLogKeys<T>(IEnumerable<T> keys, ImmutableArray<Decided> decided, Func<T, long> index)
+    {
+        var dropped = decided.Where(d => d.Standing is Standing.OperatorKeyClass or Standing.DeclarationKeyClass).Select(d => d.Index).ToHashSet();
+        return [.. keys.Where(k => !dropped.Contains(index(k)))];
+    }
+
+    /// <summary>The declaration keys an Acta serves: <paramref name="keys"/> without the entries <see cref="Decide"/> gave the operator class (R6.66). The declaration class never applies to a declaration key.</summary>
+    internal static ImmutableArray<T> ListedDeclarationKeys<T>(IEnumerable<T> keys, ImmutableArray<Decided> decided, Func<T, long> index)
+    {
+        var dropped = decided.Where(d => d.Standing == Standing.OperatorKeyClass).Select(d => d.Index).ToHashSet();
+        return [.. keys.Where(k => !dropped.Contains(index(k)))];
+    }
+
+    /// <summary>The entries of <paramref name="log"/> that hold no position by a class standing, in log order (see <see cref="PositionlessKey"/>).</summary>
+    public static ImmutableArray<PositionlessKey> PositionlessByClass(IReadOnlyList<AppendedEvent> log) =>
+        [.. Decide(log).Where(d => d.Standing is Standing.OperatorKeyClass or Standing.FirstPublishedElsewhere or Standing.DeclarationKeyClass)
+            .Select(d => new PositionlessKey(d.Index, d.Class, d.Kid, d.Standing switch
+            {
+                Standing.OperatorKeyClass => "operator-key-class",
+                Standing.FirstPublishedElsewhere => "first-published-elsewhere",
+                Standing.DeclarationKeyClass => "declaration-key-class",
+                Standing.Holds or Standing.RepeatsAKid => throw new InvalidOperationException("filtered above"),
+                _ => throw new InvalidOperationException("a standing this accessor does not name"),
+            }))];
+
+    /// <summary>
+    /// Errata G109, R6.77: every entry that holds a position in its class while an earlier entry that holds a position in another class has the same <c>kid</c> or public key (R6.66's comparison), in log
+    /// order, each with the earliest such earlier entry. Derived from the entries that hold a position (<see cref="Standing.Holds"/>) and not from the standings <see cref="PositionlessByClass"/> names, so a
+    /// cell <see cref="Decide"/> accepts is reported as every other. For the operator's audit; names no key material beyond the kid.
+    /// </summary>
+    public static ImmutableArray<CrossClassKey> HeldInTwoClasses(IReadOnlyList<AppendedEvent> log) => HeldInTwoClassesOf(Decide(log));
+
+    /// <summary><see cref="HeldInTwoClasses"/> over a decision already made: the seam a probe uses to give <see cref="Decide"/> another cell. Named apart from the public method so that the host-called surface (R11.34's fence) is the one taking a log.</summary>
+    internal static ImmutableArray<CrossClassKey> HeldInTwoClassesOf(ImmutableArray<Decided> decided)
+    {
+        var held = new List<(Decided Entry, ClosedJwk Key)>();
+        var found = ImmutableArray.CreateBuilder<CrossClassKey>();
+        foreach (var entry in decided.Where(d => d.Standing == Standing.Holds))
+        {
+            var key = ClosedJwk.Read(entry.Jwk, entry.Kid)!;
+            var earlier = held.FirstOrDefault(h => h.Entry.Class != entry.Class
+                && (string.Equals(h.Entry.Kid, entry.Kid, StringComparison.Ordinal) || h.Key.SamePublicKey(key)));
+            if (earlier.Entry is not null)
+                found.Add(new CrossClassKey(entry.Index, entry.Class, entry.Kid, earlier.Entry.Class, earlier.Entry.Index));
+            held.Add((entry, key));
+        }
+
+        return found.ToImmutable();
     }
 
     /// <summary>The published keys in <paramref name="log"/>, in order, by log index (R6.64): what <see cref="Decide"/> says holds a position, each in its class's list.</summary>
@@ -193,3 +271,15 @@ public sealed class PublishedKeys
         return null;
     }
 }
+
+/// <summary>
+/// A key entry that holds no position because the key's class was fixed by an earlier publication (R6.66, R6.75): its log index, entry type, <c>kid</c> and the standing's name (<c>operator-key-class</c>,
+/// <c>first-published-elsewhere</c> or <c>declaration-key-class</c>). A kid listed twice in one class holds no position either and is not one of these. For the operator's audit; names no key material beyond the kid.
+/// </summary>
+public sealed record PositionlessKey(long LogIndex, string Type, string Kid, string Standing);
+
+/// <summary>
+/// Errata G109, R6.77: a key entry that holds a position in its class although an earlier entry that holds a position in another class has the same <c>kid</c> or public key: its log index, entry type and
+/// <c>kid</c>, and the type and log index of the earliest such earlier entry. For the operator's audit; names no key material beyond the kid.
+/// </summary>
+public sealed record CrossClassKey(long LogIndex, string Type, string Kid, string AlsoType, long AlsoIndex);

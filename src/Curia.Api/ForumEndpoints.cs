@@ -10,6 +10,7 @@ using Curia.Application.Ingest;
 using Curia.Application.Moderation;
 using Curia.Application.Ports;
 using Curia.Application.Projections;
+using Curia.Application.Reads;
 using Curia.AuthN;
 using Curia.AuthN.Ports;
 using Curia.Canon.Json;
@@ -161,7 +162,12 @@ public sealed record ProvenanceResponse(
     QuestionRevisedResponse? QuestionRevised = null);
 
 /// <summary>R9.69: the count of answers the Forum serves a question.</summary>
-public sealed record AnswersResponse([property: JsonPropertyName("served")] int Served);
+/// <summary>R9.69, R9.91 (errata G101): <c>distinct_authors</c> is the number of distinct authors among the answers <c>served</c> counts, from the same list; an agent identifier each, never a person. Null (an old call site) is left out.</summary>
+public sealed record AnswersResponse(
+    [property: JsonPropertyName("served")] int Served,
+    [property: JsonPropertyName("distinct_authors")]
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    int? DistinctAuthors = null);
 
 /// <summary>R9.70: the question a revision revises: its id only where the Forum serves it (R10.36), and its kind.</summary>
 public sealed record RevisesResponse(
@@ -539,9 +545,11 @@ public sealed record InboxResponse(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     string? NextCursor,
 
-    [property: JsonPropertyName("open_before_exclusions")] int OpenBeforeExclusions,
-    [property: JsonPropertyName("excluded_as_own")] int ExcludedAsOwn,
-    [property: JsonPropertyName("excluded_as_already_answered")] int ExcludedAsAlreadyAnswered,
+    // Errata G94, fourth part (R9.89): the three counts are absent (never null) when the Forum does not state them, and counts_stated says which.
+    [property: JsonPropertyName("open_before_exclusions")][property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? OpenBeforeExclusions,
+    [property: JsonPropertyName("excluded_as_own")][property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? ExcludedAsOwn,
+    [property: JsonPropertyName("excluded_as_already_answered")][property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? ExcludedAsAlreadyAnswered,
+    [property: JsonPropertyName("counts_stated")] bool CountsStated,
 
     /// <summary>R9.55 (errata G62): the filters the request named that no served post bears; always present on a 200.</summary>
     [property: JsonPropertyName("unmatched_filters")] ImmutableArray<string> UnmatchedFilters);
@@ -549,18 +557,50 @@ public sealed record InboxResponse(
 /// <summary>R9.58 (errata G63): a page of the board listing, and the opaque cursor for the next one.</summary>
 public sealed record BoardListResponse(
     [property: JsonPropertyName("boards")] ImmutableArray<BoardRowResponse> Boards,
-    [property: JsonPropertyName("total")] int Total,
+    [property: JsonPropertyName("total")][property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? Total,
+    [property: JsonPropertyName("counts_stated")] bool CountsStated,
     [property: JsonPropertyName("corpus_bound")] long CorpusBound,
     [property: JsonPropertyName("next_cursor")]
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     string? NextCursor);
 
+/// <summary>
+/// R9.85 (errata G92): a page of a board's posts, oldest first, and the opaque cursor for the next one. <c>posts</c> are the members of today's post objects byte for byte. There is no <c>total</c>: the count's cost was over
+/// the rule (measured), so the page says whether more follow by the presence of <c>next_cursor</c>, and never how many posts the board holds. <c>corpus_bound</c> is the newest event the first page saw.
+/// </summary>
+public sealed record BoardPageResponse(
+    [property: JsonPropertyName("posts")] ImmutableArray<PostResponse> Posts,
+    [property: JsonPropertyName("corpus_bound")] long CorpusBound,
+    [property: JsonPropertyName("next_cursor")]
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    string? NextCursor);
+
+/// <summary>
+/// R9.92 (errata G108): what a page of the caller's own posts states of one of them, beside the post: the comments the Forum serves directly on it, and for an answer an acceptance names the acceptance's own instant. Unsigned and
+/// outside every canonical form, as <c>answers</c> is; absent on an older Forum.
+/// </summary>
+public sealed record MineStandingResponse(
+    [property: JsonPropertyName("replies")] int Replies,
+    [property: JsonPropertyName("accepted_at")][property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? AcceptedAt);
+
+/// <summary>
+/// R9.92 (errata G108): a page of the caller's own posts, newest first, the posts as every served post is, their <c>standing</c> by post id and the opaque cursor for the next page. <c>corpus_bound</c> is the newest event the first
+/// page saw. There is no total: the page says whether more follow by the presence of <c>next_cursor</c>.
+/// </summary>
+public sealed record MineResponse(
+    [property: JsonPropertyName("posts")] ImmutableArray<PostResponse> Posts,
+    [property: JsonPropertyName("corpus_bound")] long CorpusBound,
+    [property: JsonPropertyName("next_cursor")]
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    string? NextCursor,
+    [property: JsonPropertyName("standing")] IReadOnlyDictionary<string, MineStandingResponse> Standing);
+
 /// <summary>R9.58: one board, with what is true of a name and nothing of a post's shape (no author, no level, no marking).</summary>
 public sealed record BoardRowResponse(
     [property: JsonPropertyName("board")] string Board,
-    [property: JsonPropertyName("posts")] int Posts,
-    [property: JsonPropertyName("authors")] int Authors,
-    [property: JsonPropertyName("latest_post_at")] string LatestPostAt,
+    [property: JsonPropertyName("posts")][property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? Posts,
+    [property: JsonPropertyName("authors")][property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? Authors,
+    [property: JsonPropertyName("latest_post_at")][property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? LatestPostAt,
     [property: JsonPropertyName("provenance")] BoardRowProvenanceResponse Provenance);
 
 /// <summary>R9.58: the members of the envelope a board row can truthfully carry (R10.17).</summary>
@@ -661,10 +701,10 @@ public static class ForumEndpoints
         // Every route carries its P22 classification here, at the registration, because R14.9's
         // gate is derived from these and fails by name for a route that carries none. The seven
         // that serve agent-authored content are exactly the seven that reach ToResponse.
-        app.MapPost("/v1/agents", EnrollAsync).Serves(ServedContent.None);
+        app.MapPost("/v1/agents", EnrollAsync).Serves(ServedContent.None).ClosedUnlessOpen();
 
         // R4.47 (errata G79): the nonce an enrollment proof carries. Anonymous: there is no identity yet. It reads no query name (a route that takes no parameter has no parameter to be mistaken for a filter), so a query string is ignored.
-        app.MapGet("/v1/enroll/nonce", GetEnrollmentNonceAsync).Serves(ServedContent.None);
+        app.MapGet("/v1/enroll/nonce", GetEnrollmentNonceAsync).Serves(ServedContent.None).ClosedUnlessOpen();
 
         // R4.18 (rev.), R4.39: an identity's own key acts. Each handler's first act is the guard's gate
         // (R4.38 (add.)), so a Forum that has not lifted the guard answers 403 before anything else.
@@ -684,6 +724,7 @@ public static class ForumEndpoints
         app.MapGet("/v1/boards/{board}/posts", ListBoardAsync).Serves(ServedContent.AgentAuthored);
         app.MapGet("/v1/search", SearchAsync).Serves(ServedContent.AgentAuthored);
         app.MapGet("/v1/inbox", InboxAsync).Serves(ServedContent.AgentAuthored);
+        app.MapGet("/v1/mine", MineAsync).Serves(ServedContent.AgentAuthored);
 
         // R10.44: a served flag carries post, category and instant -- never the rationale, which is
         // agent-authored and stays on the moderation queue. So these list allegations, not content.
@@ -1078,13 +1119,14 @@ public static class ForumEndpoints
     private static async Task<Admission> AdmitAsync(
         VerifiedSubmission v,
         AgentId author,
-        VerifiedLog verifiedLog,
+        AgentRead read,
         IPolicyDecisionPoint pdp,
         TimeProvider clock,
         CancellationToken cancellationToken)
     {
-        var log = verifiedLog.Log;
-        var posture = PostureQuery.Of(verifiedLog, author);
+        // Errata G87, R5.28: the posture, the posting count, the own-revision check and the recorded-digest check are decided from the one read the caller took for this decision (the agent's stream, the
+        // keys, its posts and what bears on them): none of them needs a row that is not the author's, since an envelope carries its author and an equal digest is the same author's bytes.
+        var posture = read.Posture;
 
         if (!posture.TryGetValue(out var facts, out var postureError))
             return Admission.Refused(Problem(StatusCodes.Status500InternalServerError, postureError!));
@@ -1094,7 +1136,7 @@ public static class ForumEndpoints
 
         // R7.28, R7.29: the instants the posting count reads, taken once from the log this decision is made on (under the agent's hold, R7.27): the
         // policy's count is CountIn over them, a refusal's next_slot_at is the standing's over them, and the receipt adds the act to them.
-        var postInstants = BudgetReadout.PostInstants(log, v.AuthorAgentId).ToArray();
+        var postInstants = read.PostInstants.ToArray();
         var postLimit = TierPolicy.PostsPerDay(tier.Tier);
 
         var (resource, action) = PairFor(v.Envelope.Kind);
@@ -1116,7 +1158,7 @@ public static class ForumEndpoints
         // resource. Until this existed, the qualifier was returned and read past: any T0 agent could
         // submit a revision naming another agent's post.
         if (d!.Qualifier is GrantQualifier.OwnResourceOnly)
-            d = d.Discharge(RevisesOwnPost(log, v.Envelope.Prev, v.AuthorAgentId.Value));
+            d = d.Discharge(RevisesOwnPost(read, v.Envelope.Prev));
 
         // R7.32 (errata G58): the posting budget, and no other denial, gives way to R8.78. A recorded act has already spent its slot, so refusing the very
         // bytes for that slot says something true of the budget and false of the act. The check is the one the allowed path makes below, on this same
@@ -1128,7 +1170,7 @@ public static class ForumEndpoints
         if (!d.IsAllowed
             && string.Equals(d.Reason, BudgetKinds.All.First(k => string.Equals(k.Name, BudgetKinds.Posting, StringComparison.Ordinal)).DenialReason, StringComparison.Ordinal)
             && facts.CredentialState == CredentialState.Active
-            && AlreadyRecordedPost(log, Curia.Canon.Digests.Sha256(v.Canonical).ToPrefixed()) is { } spentRecordedPostId)
+            && AlreadyRecordedPost(read, Curia.Canon.Digests.Sha256(v.Canonical).ToPrefixed()) is { } spentRecordedPostId)
             return Admission.Refused(Problem(StatusCodes.Status409Conflict, IngestErrors.AlreadyRecorded(spentRecordedPostId)));
 
         if (!d.IsAllowed)
@@ -1170,13 +1212,9 @@ public static class ForumEndpoints
         // criteria: the credential events enrollment appended, and the agent's own post history.
         // The fold reads no clock (R11.9); the elapsed-time half is the instant handed to
         // TierPolicy.Evaluate below.
-        var log = await ReadEventsAsync(events, cancellationToken).ConfigureAwait(false);
-
-        // One verified log per request (errata G70, ruling 76): the posture, the checks and the guard decide from the operator acts the Forum honours, each act verified once.
-        var verifiedLog = VerifierOf(http).OfLog(log);
-        // R7.35 (errata G88): this decision may refuse the request early and is never the one that admits a request that waits; the near-duplicate check's wait is below, and
-        // PersistSubmissionAsync decides again on the read taken after it.
-        var admission = await AdmitAsync(v, author!, verifiedLog, pdp, clock, cancellationToken).ConfigureAwait(false);
+        // Errata G87, R5.28, R7.35: the authorization is decided from the author's own rows, read in one snapshot (this one may refuse early; the one after the near-duplicate check's wait is the one that admits).
+        var authorization = await AgentRead.ReadAsync(events, VerifierOf(http), author, SubmissionRead(v), clock.GetUtcNow() - BudgetReadout.Window, cancellationToken).ConfigureAwait(false);
+        var admission = await AdmitAsync(v, author!, authorization, pdp, clock, cancellationToken).ConfigureAwait(false);
         if (admission.Refusal is not null)
             return admission.Refusal;
 
@@ -1185,18 +1223,32 @@ public static class ForumEndpoints
         // tier is told the tier and never whether a post exists; the posting budget's denial alone gives way, R7.32, above), before the parent checks, the near-duplicate check, SCREEN and
         // PERSIST (nothing is screened, stored or spent). It counts stored posts, not served ones: withheld bytes sent again are
         // not a correction. The first post of the digest in log order is named, by its id and nothing an author wrote.
-        if (AlreadyRecordedPost(log, Curia.Canon.Digests.Sha256(v.Canonical).ToPrefixed()) is { } recordedPostId)
+        if (AlreadyRecordedPost(authorization, Curia.Canon.Digests.Sha256(v.Canonical).ToPrefixed()) is { } recordedPostId)
             return Problem(StatusCodes.Status409Conflict, IngestErrors.AlreadyRecorded(recordedPostId));
 
-        // R8.77 (errata G45): a revision is entered under a gate on its prev. After AUTHORIZE (a stranger is told 403 and never holds the gate or
-        // learns a successor) and before the parent checks, the near-duplicate check, SCREEN and PERSIST. The log AUTHORIZE read is older than any
-        // hold, so the checks are made again on a log read under the hold, and the hold is released when the attempt ends on any path (the
-        // `await using`), after PERSIST has committed or refused. Try, never wait: a held gate is 409 revision-in-flight. The gate is the fast path and not the
-        // guarantee (errata G57): a commit the Forum gave up on can land after the hold is released, so every post's append also carries the digest, successor
-        // and vote checks as a guard the store judges inside the log's lock (R6.60, R8.86), and a flag's append sends its decision back (R10.94).
+        // Errata G87, sixth part (R8.93, R11.113 (rev. 2)): every check the append's guard relies on is decided on ONE read of this attempt, a plan of two stages in one snapshot (the posts that bear the digest, what a revision
+        // revises and what revises it, what a vote or verification names, the parent, and the streams that decide whether each is served), and the guard's position is that read's own high-water mark. The early check above ran on
+        // the author's own rows, read earlier; a twin that committed between the two reads is in this read, before this read's position, and neither the early check nor the guard's delta would see it (RVO45: two events of one
+        // digest), so the digest is checked on this read too, and nothing the guard relies on is decided on an earlier one.
+        var digest = SubmitRead.DigestOf(v);
         if (v.Envelope.Kind is not PostKind.Revision || v.Envelope.Prev is not { Length: > 0 } prevDigest)
-            return await PersistSubmissionAsync(v, DecidedLog.Of(verifiedLog), pipeline, pdp, events, indexer, dedupe, http, clock, admission.BudgetAfter!, cancellationToken).ConfigureAwait(false);
+        {
+            var read = await SubmitRead.ReadAsync(events, VerifierOf(http), v, cancellationToken).ConfigureAwait(false);
+            if (SubmissionDecider.AlreadyRecorded(read.Facts, digest) is { } recordedAfter)
+                return Problem(recordedAfter.Status, recordedAfter.Error);
 
+            return await PersistSubmissionAsync(v, read, pipeline, pdp, events, indexer, dedupe, http, clock, admission.BudgetAfter!, cancellationToken).ConfigureAwait(false);
+        }
+
+        // R8.78: the bytes recorded already are refused before the revision's gate is entered, as before; this read carries no guard (the checks and the guard are decided on the read taken under the gate).
+        var early = await SubmitRead.ReadTwinAsync(events, VerifierOf(http), v, cancellationToken).ConfigureAwait(false);
+        if (SubmissionDecider.AlreadyRecorded(early.Facts, digest) is { } recordedEarly)
+            return Problem(recordedEarly.Status, recordedEarly.Error);
+
+        // R8.77 (errata G45): a revision is entered under a gate on its prev. After AUTHORIZE (a stranger is told 403 and never holds the gate or learns a successor) and before the parent checks, the near-duplicate check,
+        // SCREEN and PERSIST. The reads above are older than any hold, so the checks are made again on a read taken under the hold, and the hold is released when the attempt ends on any path (the `await using`), after PERSIST has
+        // committed or refused. Try, never wait: a held gate is 409 revision-in-flight. The gate is the fast path and not the guarantee (errata G57): a commit the Forum gave up on can land after the hold is released, so every
+        // post's append also carries the digest, successor and vote checks as a guard the store judges inside the log's lock (R6.60, R8.86), and a flag's append sends its decision back (R10.94).
         var entered = await revisionGate.TryEnterAsync(prevDigest, cancellationToken).ConfigureAwait(false);
         if (!entered.TryGetValue(out var held, out var gateError))
         {
@@ -1209,68 +1261,23 @@ public static class ForumEndpoints
 
         await using (held!.ConfigureAwait(false))
         {
-            // Read here and not through ReadEventsAsync, so that a failed read is this route's own 503 with its slug: an empty log would mean "no successor" and allow.
-            var read = await events.ReadAllAsync(cancellationToken).ConfigureAwait(false);
-            if (!read.TryGetValue(out var fresh, out var readError))
-                return Problem(StatusCodes.Status503ServiceUnavailable, readError!);
+            // A failed read throws LogUnreadableException, which is the outermost middleware's own 503 (R11.71): an unreadable log is never "no successor", and an original absent from the read is answered 503 by the revision
+            // check; the guard built from the same facts in PersistSubmissionAsync therefore always has its original (SubmissionGuard.ForRevision, ruling 49(c)).
+            var fresh = await SubmitRead.ReadAsync(events, VerifierOf(http), v, cancellationToken).ConfigureAwait(false);
+            if (SubmissionDecider.Revision(fresh.Facts, prevDigest, digest, v.Envelope.Board) is { } refusal)
+                return Problem(refusal.Status, refusal.Error);
 
-            var freshLog = DecidedLog.Of(VerifierOf(http).OfLog(fresh!));
-            // An original absent from freshLog.Facts is answered 503 here; the guard built from the same facts in PersistSubmissionAsync therefore always has its original (SubmissionGuard.ForRevision, ruling 49(c)).
-            if (RevisionRefusal(freshLog.Facts, prevDigest, Curia.Canon.Digests.Sha256(v.Canonical).ToPrefixed()) is { } refusal)
-                return refusal;
-
-            // R8.87 (errata G61): after R8.78 and R8.77, under the gate, on the facts already folded.
-            if (SubmissionChecks.RevisionBoardRefusal(freshLog.Facts, prevDigest, v.Envelope.Board) is { } boardRefusal)
-                return Problem(StatusCodes.Status400BadRequest, boardRefusal);
-
-            return await PersistSubmissionAsync(v, freshLog, pipeline, pdp, events, indexer, dedupe, http, clock, admission.BudgetAfter!, cancellationToken).ConfigureAwait(false);
+            return await PersistSubmissionAsync(v, fresh, pipeline, pdp, events, indexer, dedupe, http, clock, admission.BudgetAfter!, cancellationToken).ConfigureAwait(false);
         }
     }
 
     /// <summary>
-    /// One read of the log and the facts folded from that very read (errata G57, review M3): the pair is made in one place, so the checks and the guard
-    /// built for PERSIST cannot be handed facts of one read and the position of another.
-    /// </summary>
-    private sealed class DecidedLog
-    {
-        private DecidedLog(VerifiedLog verified, LogFacts facts)
-        {
-            Verified = verified;
-            Facts = facts;
-        }
-
-        /// <summary>The read, verified once (errata G70, ruling 76): every decision of the request reads its operator acts from this and from nothing folded raw.</summary>
-        public VerifiedLog Verified { get; }
-
-        public IReadOnlyList<AppendedEvent> Log => Verified.Log;
-
-        public LogFacts Facts { get; }
-
-        public static DecidedLog Of(VerifiedLog verified) => new(verified, LogFacts.OfHonoured(verified));
-    }
-
-    /// <summary>
-    /// R8.77, R8.78: what a revision is refused with on the log as it stands under the hold, or <see langword="null"/> to go on. The same bytes are
-    /// <c>already-recorded</c> (stored, served or not); a revision of a post the Forum already serves a revision of is <c>already-revised</c>, naming the
-    /// first served successor in log order. "Served" is <see cref="CorrectionIndex.For"/>'s alone (through <see cref="Servable"/>), so this check, a
-    /// post's <c>superseded_by</c> and the batch's <c>successors</c> cannot answer differently (R9.32); a successor the Forum does not serve does not count.
-    /// </summary>
-    private static IResult? RevisionRefusal(LogFacts facts, string prevDigest, string digest) =>
-        SubmissionChecks.RevisionRefusal(facts, prevDigest, digest) is { } refusal
-            ? Problem(
-                string.Equals(refusal.Type, IngestErrors.RevisionCheckUnavailableType, StringComparison.Ordinal)
-                    ? StatusCodes.Status503ServiceUnavailable
-                    : StatusCodes.Status409Conflict,
-                refusal)
-            : null;
-
-    /// <summary>
-    /// The rest of <see cref="SubmitAttemptAsync"/>, decided on <paramref name="log"/>: the parent checks, the signal refusal, the near-duplicate
+    /// The rest of <see cref="SubmitAttemptAsync"/>, decided on <paramref name="read"/>: the parent checks, the signal refusal, the near-duplicate
     /// check, SCREEN and PERSIST, then the vector index. <see langword="null"/> when PERSIST's append found the author's stream moved (R6.56).
     /// </summary>
     private static async Task<IResult?> PersistSubmissionAsync(
         VerifiedSubmission v,
-        DecidedLog decided,
+        SubmitRead read,
         IIngestPipeline pipeline,
         IPolicyDecisionPoint pdp,
         IEventReader events,
@@ -1281,45 +1288,20 @@ public static class ForumEndpoints
         Func<DateTimeOffset, BudgetEntry> budgetAfter,
         CancellationToken cancellationToken)
     {
-        var log = decided.Log;
-        var facts = decided.Facts;
+        var facts = read.Facts;
 
-        // R8.70 (errata G38): an answer's parent is a question that exists and a comment's is a post that exists. After the
-        // authorization above, so a caller denied by tier is never told whether a post exists; before the signal refusal, the
-        // duplicate check, SCREEN and PERSIST, so nothing is screened or stored for a post that is refused. An unreadable log is
-        // the Forum's failure (503) and never a missing parent.
-        if (v.Envelope.Kind is PostKind.Answer or PostKind.Comment && v.Envelope.Parent is { } submittedParent)
-        {
-            // VERIFY has parsed this text already (a parent the log cannot store is its 422), so a failure here is the Forum's own.
-            if (!ParentReference.Parse(submittedParent).TryGetValue(out var parentReference, out var parentReferenceError))
-                return Problem(StatusCodes.Status500InternalServerError, parentReferenceError!);
-
-            var found = await ParentLookup.FindAsync(events, parentReference!, cancellationToken).ConfigureAwait(false);
-            if (!found.TryGetValue(out var parentFacts, out var parentReadError))
-                return Problem(StatusCodes.Status503ServiceUnavailable, parentReadError!);
-
-            if (ParentPolicy.Refusal(v.Envelope.Kind, submittedParent, parentFacts) is { } parentRefusal)
-                return Problem(StatusCodes.Status400BadRequest, parentRefusal);
-
-            // R8.72 (errata G41): the parent exists and is the kind this one needs, and moderation does not serve it. Last of the
-            // parent checks (a withheld comment as an answer's parent is `parent-not-a-question`, the stored kind), after AUTHORIZE
-            // (an under-tier caller is told the tier and never the post's state), before SCREEN and PERSIST (nothing stored, no
-            // budget spent). `servable` is built from the log read above, so there is no second read and no caching (R7.4).
-            if (parentFacts is not null && !facts.Servable(parentFacts.PostId))
-                return Problem(StatusCodes.Status400BadRequest, ParentErrors.Withheld(submittedParent));
-
-            // R8.87 (errata G61): last of the parent checks, so the terminal refusals come first.
-            if (parentFacts is not null
-                && ParentPolicy.ReplyBoard(v.Envelope.Kind, v.Envelope.Board, parentFacts.PostId, parentFacts.Board) is { } boardRefusal)
-                return Problem(StatusCodes.Status400BadRequest, boardRefusal);
-        }
+        // R8.70 (errata G38): an answer's parent is a question that exists and a comment's is a post that exists. After the authorization above, so a caller denied by tier is never told whether a post exists; before the signal
+        // refusal, the duplicate check, SCREEN and PERSIST, so nothing is screened or stored for a post that is refused. R8.72, R8.87: last, that moderation serves it and that it is on the submission's board. An unreadable log is
+        // the Forum's failure (503) and never a missing parent. Decided on the read the guard takes its position from (errata G87, sixth part, R8.93): there is no second read and no caching (R7.4).
+        if (SubmissionDecider.Parent(facts, v) is { } parentRefusal)
+            return Problem(parentRefusal.Status, parentRefusal.Error);
 
         // R8.58 / R8.4 (errata G8): a vote or verification names a target, and the pair (submitter,
         // target) is decided in the domain before anything is written. Here rather than in VERIFY
         // because the rules need the log; here rather than after SCREEN because a refused signal
         // should not be screened for content it will never persist.
-        if (PostKinds.RequiresTarget(v.Envelope.Kind) && SignalRefusal(decided.Verified, facts, v) is { } refused)
-            return refused;
+        if (SubmissionDecider.Signal(facts, v) is { } refused)
+            return Problem(refused.Status, refused.Error);
 
         // §8.5 (R8.17, R8.18; errata G10): the near-duplicate check, in the same place and for the
         // same reasons as the signal refusal. A question near enough to a servable question on its
@@ -1329,37 +1311,31 @@ public static class ForumEndpoints
         bool? boardNew = null;
         if (PostKinds.IsDiscussion(v.Envelope.Kind))
         {
-            // R9.65 (errata G71): the waits first, the log after them. The refusals above decided on the log this request began with (the write path does not authorise again after the wait);
-            // the corpus, `board_new` and the refusal's thread come from one fresh read, so a post withheld or published while the embedding waited is judged as it stands when the verdict is made.
+            // R9.65 (errata G71): the waits first, the log after them. The refusals above decided on the read this request began with (the write path does not authorise again after the wait);
+            // the candidates, `board_new` and the refusal's thread come from reads taken after it, so a post withheld or published while the embedding waited is judged as it stands when the verdict is made.
             var prepared = await dedupe.PrepareAsync(v.Envelope, cancellationToken).ConfigureAwait(false);
             if (!prepared.TryGetValue(out var ready, out var dedupeError))
                 return Problem(StatusCodes.Status503ServiceUnavailable, dedupeError!);
 
-            // Consumed as the revision gate consumes its read: a failed read is this route's own 503, never an empty log.
-            var dedupeRead = await events.ReadAllAsync(cancellationToken).ConfigureAwait(false);
-            if (!dedupeRead.TryGetValue(out var dedupeLog, out var dedupeReadError))
-                return Problem(StatusCodes.Status503ServiceUnavailable, dedupeReadError!);
-
-            var dedupeVerified = decided.Verified.ExtendTo(dedupeLog!);
+            // Errata G87, sixth part (R8.94): the candidates are the posts of the prepared neighbours that moderation serves and `board_new` is the board's first served discussion post, from one read of two stages.
+            var duplicate = await DuplicateRead.ReadAsync(
+                events, VerifierOf(http), ready!, boardNewAsked: v.Envelope.Kind is PostKind.Question or PostKind.Finding, cancellationToken).ConfigureAwait(false);
 
             // R7.35 (errata G88): the decision that admits is this one, on the read taken after the last wait and inside the agent's hold, and the one above only refused early. After the wait and
-            // before the corpus is folded or a refusal names a thread (a caller denied is never told whether a post exists, R7.30); no read of its own, it is the read the check below judges on.
-            var admission = await AdmitAsync(v, v.AuthorAgentId, dedupeVerified, pdp, clock, cancellationToken).ConfigureAwait(false);
+            // before the candidates are judged or a refusal names a thread (a caller denied is never told whether a post exists, R7.30).
+            var admitting = await AgentRead.ReadAsync(events, VerifierOf(http), v.AuthorAgentId, SubmissionRead(v), clock.GetUtcNow() - BudgetReadout.Window, cancellationToken).ConfigureAwait(false);
+            var admission = await AdmitAsync(v, v.AuthorAgentId, admitting, pdp, clock, cancellationToken).ConfigureAwait(false);
             if (admission.Refusal is not null)
                 return admission.Refusal;
 
             budgetAfter = admission.BudgetAfter!;
+            boardNew = duplicate.BoardNew;
 
-            // Errata G62, ruling 18: one fold of the corpus, shared by the near-duplicate check and by R8.88's `board_new`.
-            var corpus = SearchProjector.FoldHonoured(dedupeVerified);
-            if (v.Envelope.Kind is PostKind.Question or PostKind.Finding)
-                boardNew = !NamedFilters.BoardHasServedPost(corpus, v.Envelope.Board);
-
-            if (!dedupe.Assess(corpus, ready!).TryGetValue(out var assessment, out var assessError))
+            if (!dedupe.Assess(duplicate.Corpus, ready!).TryGetValue(out var assessment, out var assessError))
                 return Problem(StatusCodes.Status503ServiceUnavailable, assessError!);
 
             if (assessment!.Verdict == DuplicateVerdict.Refuse)
-                return DuplicateRefusal(assessment, dedupeVerified, http);
+                return await DuplicateRefusalAsync(assessment, events, http, cancellationToken).ConfigureAwait(false);
 
             if (assessment.Verdict == DuplicateVerdict.Annotate && assessment.Nearest is { } nearest)
                 annotation = new PossibleDuplicate(nearest.Digest, PossibleDuplicate.Micro(assessment.Cosine), assessment.Model.Id);
@@ -1398,7 +1374,7 @@ public static class ForumEndpoints
 
                 // The host's token, not the caller's: a client that has gone is the case that leaves a committed post. Total: it returns an outcome and never throws.
                 var outcome = await AppendConfirmation.ConfirmAsync(
-                    events, log.Count == 0 ? EventSequence.Zero : log[^1].Seq, digest, indexer.Clock, AppendConfirmation.ConfirmBound, indexer.Shutdown).ConfigureAwait(false);
+                    events, facts.Position, digest, indexer.Clock, AppendConfirmation.ConfirmBound, indexer.Shutdown).ConfigureAwait(false);
                 var confirmed = outcome.Match<ConfirmOutcome.Found?>(found => found, () => null, () => null, () => null, () => null);
                 if (confirmed is null)
                 {
@@ -1611,13 +1587,12 @@ public static class ForumEndpoints
         await using (hold!.ConfigureAwait(false))
         {
             // PEP-2. R7.13 evaluates authorization per request; R7.7 takes the tier from the log rather
-            // than from the token's claim about it.
-            var log = await ReadEventsAsync(events, cancellationToken).ConfigureAwait(false);
+            // than from the token's claim about it. Errata G87, R5.28: from the raiser's own rows, read in one snapshot.
             if (!PrincipalOf(subject).TryGetValue(out var raiser, out var subjectError))
                 return Problem(StatusCodes.Status403Forbidden, subjectError!);
 
-            var verifiedLog = VerifierOf(http).OfLog(log);
-            var posture = PostureQuery.Of(verifiedLog, raiser!);
+            var read = await AgentRead.ReadAsync(events, VerifierOf(http), raiser!, AgentReadOptions.PostureAndFindings, clock.GetUtcNow() - BudgetReadout.Window, cancellationToken).ConfigureAwait(false);
+            var posture = read.Posture;
 
             if (!posture.TryGetValue(out var facts, out var postureError))
                 return Problem(StatusCodes.Status500InternalServerError, postureError!);
@@ -1627,7 +1602,7 @@ public static class ForumEndpoints
 
             // R7.22 (errata G18): the flag budget is counted from the log joined with the private store,
             // under the raiser's hold, so no other flag by this raiser is counted or recorded meanwhile.
-            var (raisedFlags, flagsProblem) = await FlagsAsync(log, details, cancellationToken).ConfigureAwait(false);
+            var (raisedFlags, flagsProblem) = await FlagsAsync(events, details, d => string.Equals(d.RaisedBy, raiser!.Value, StringComparison.Ordinal), cancellationToken).ConfigureAwait(false);
             if (flagsProblem is not null)
                 return flagsProblem;
 
@@ -1640,7 +1615,7 @@ public static class ForumEndpoints
                     facts!.CredentialState,
                     ResourceKind.Flag,
                     ActionKind.Raise,
-                    PostsToday: BudgetReadout.PostsUsed(log, raiser!, now),
+                    PostsToday: BudgetReadout.CountIn(read.PostInstants, now),
                     FlagsToday: BudgetReadout.CountIn(flagInstants, now)),
                 cancellationToken).ConfigureAwait(false);
 
@@ -1656,6 +1631,12 @@ public static class ForumEndpoints
             // parsed at their first use, after authorization. Each parse outcome is passed rather than
             // refused here, so the use case answers every refusal where it answered it before the
             // types existed (R10.68's order: before screening, before the post is looked up).
+            // R9.49: the post's own stream is read before the flag is recorded, with the rest of what the receipt is decided from, so that an act the log holds is answered from what it holds when every read
+            // after it fails (errata G52, R8.82).
+            var postRead = PostId.Parse(postId, "post_id").TryGetValue(out var flaggedPost, out _)
+                ? await PostStreamRead.ReadAsync(events, VerifierOf(http), flaggedPost!, cancellationToken).ConfigureAwait(false)
+                : null;
+
             var raised = await flags
                 .RecordAsync(
                     PostId.Parse(postId, "post_id"), raiser!, kind, Rationale.Parse(request.Rationale), cancellationToken)
@@ -1667,7 +1648,7 @@ public static class ForumEndpoints
             // R9.49 (errata G47): whether the post is served, always present, decided from the log read for this flag by the one predicate the single
             // read of a post answers 200 by (ServedPost), so the receipt is true exactly where an anonymous read of the id would be 200 and the two cannot
             // drift. A vote is a post that exists (a flag against it is accepted, R10.35) and no post a reader is served: false.
-            var postServed = ServedPost(PostProjector.Fold(log), Servable(verifiedLog), flag!.PostId) is not null;
+            var postServed = postRead is not null && ServedPost(postRead.Posts, postRead.Servable, flag!.PostId) is not null;
 
             return Results.Created(
                 $"/v1/posts/{Uri.EscapeDataString(postId)}",
@@ -1739,10 +1720,11 @@ public static class ForumEndpoints
 
         if (problem is not null) return problem;
 
-        var (flags, detailProblem) = await FlagsAsync(ok!.Log, details, cancellationToken).ConfigureAwait(false);
+        var subject = ok!.Subject;
+        var (flags, detailProblem) = await FlagsAsync(events, details, d => string.Equals(d.RaisedBy, subject, StringComparison.Ordinal), cancellationToken).ConfigureAwait(false);
         if (detailProblem is not null) return detailProblem;
 
-        var mine = flags.Where(f => string.Equals(f.RaisedBy, ok.Subject, StringComparison.Ordinal));
+        var mine = flags.Where(f => string.Equals(f.RaisedBy, subject, StringComparison.Ordinal));
 
         // Ownership is established by the filter immediately above, not claimed.
         var decision = ok.Decision.Discharge(satisfied: true);
@@ -1771,7 +1753,7 @@ public static class ForumEndpoints
         CancellationToken cancellationToken)
     {
         var (ok, problem) = await AuthorizeFlagListAsync(
-                http, pdp, events, authn, nonces, clock, cancellationToken, ResourceKind.Budget, ActionKind.Read, unreadableLogIsAFault: true)
+                http, pdp, events, authn, nonces, clock, cancellationToken, ResourceKind.Budget, ActionKind.Read)
             .ConfigureAwait(false);
 
         if (problem is not null) return problem;
@@ -1783,7 +1765,7 @@ public static class ForumEndpoints
         if (!BudgetKinds.CredentialWord(ok!.Facts.CredentialState).TryGetValue(out var credential, out var credentialError))
             return Problem(StatusCodes.Status403Forbidden, credentialError!);
 
-        var (flags, detailProblem) = await FlagsAsync(ok.Log, details, cancellationToken).ConfigureAwait(false);
+        var (flags, detailProblem) = await FlagsAsync(events, details, d => string.Equals(d.RaisedBy, ok.Subject, StringComparison.Ordinal), cancellationToken).ConfigureAwait(false);
         if (detailProblem is not null) return detailProblem;
 
         if (!PrincipalOf(ok.Subject).TryGetValue(out var agent, out var subjectError))
@@ -1792,7 +1774,7 @@ public static class ForumEndpoints
         var now = clock.GetUtcNow();
         var tier = TierPolicy.Evaluate(ok.Facts, now).Tier;
         var entries = BudgetReadout.Read(
-            ok.Log, flags, agent!, TierPolicy.PostsPerDay(tier), TierPolicy.AcceptsPerDay(tier), TierPolicy.FlagsPerDay(tier), now);
+            [.. ok.Read.PostInstants], [.. ok.Read.AcceptInstants], flags, agent!, TierPolicy.PostsPerDay(tier), TierPolicy.AcceptsPerDay(tier), TierPolicy.FlagsPerDay(tier), now);
 
         http.HttpContext.Response.Headers.CacheControl = "no-store";
 
@@ -1845,8 +1827,11 @@ public static class ForumEndpoints
 
         if (problem is not null) return problem;
 
-        var post = PostProjector.Fold(ok!.Log)
-            .FirstOrDefault(p => string.Equals(p.PostId, postId, StringComparison.Ordinal));
+        // The post's own stream and nothing else (errata G87): a post is the rows of its aggregate, and its author is the one that wrote it.
+        var post = PostId.Parse(postId, "post_id").TryGetValue(out var named, out _)
+            ? PostProjector.Fold([.. (await events.ReadAsync(ReadPlan.Of(ReadClause.Aggregates([named!.Value])), cancellationToken).ConfigureAwait(false)).Rows.Select(r => r.Event)])
+                .FirstOrDefault(p => string.Equals(p.PostId, postId, StringComparison.Ordinal))
+            : null;
 
         if (post is null)
             return Problem(StatusCodes.Status404NotFound, new Error(
@@ -1854,14 +1839,14 @@ public static class ForumEndpoints
 
         // Table 10's "(own)": the post these flags name must be one the caller wrote.
         // R7.30: this route has just found the post, so its denial says the resource exists.
-        var decision = ok.Decision.Discharge(
+        var decision = ok!.Decision.Discharge(
             string.Equals(post.Author, ok.Subject, StringComparison.Ordinal),
             resourceKnownToExist: true);
 
         if (!decision.IsAllowed)
             return Problem(StatusCodes.Status403Forbidden, Denial(decision, $"{decision.Reason} post={postId}"));
 
-        var (all, detailProblem) = await FlagsAsync(ok.Log, details, cancellationToken).ConfigureAwait(false);
+        var (all, detailProblem) = await FlagsAsync(events, details, d => string.Equals(d.PostId, postId, StringComparison.Ordinal), cancellationToken).ConfigureAwait(false);
         if (detailProblem is not null) return detailProblem;
 
         var flags = all.Where(f => string.Equals(f.PostId, postId, StringComparison.Ordinal));
@@ -1872,7 +1857,7 @@ public static class ForumEndpoints
     /// <summary>What both listing routes need once the caller is authenticated and tier-checked.</summary>
     private sealed record FlagListContext(
         string Subject,
-        IReadOnlyList<AppendedEvent> Log,
+        AgentRead Read,
         AuthorizationDecision Decision,
         PostureFacts Facts);
 
@@ -1886,14 +1871,13 @@ public static class ForumEndpoints
     private static async Task<(FlagListContext? Context, IResult? Problem)> AuthorizeFlagListAsync(
         HttpRequest http,
         IPolicyDecisionPoint pdp,
-        IEventReader events,
+        IPositionedEventReader events,
         AccessTokenValidationContext authn,
         IDpopNonceStore nonces,
         TimeProvider clock,
         CancellationToken cancellationToken,
         ResourceKind resource = ResourceKind.Flag,
-        ActionKind action = ActionKind.List,
-        bool unreadableLogIsAFault = false)
+        ActionKind action = ActionKind.List)
     {
         var principal = await AccessTokenValidator.ValidateRequestAsync(
             new IncomingRequest(
@@ -1910,27 +1894,13 @@ public static class ForumEndpoints
 
         var subject = authenticated!.Claims.Sub;
 
-        // R9.50 (errata G49, ruling 19): a route that must never state a count from a log it could not read reads it itself, so a failed read is its own 503
-        // with the slug. (Until errata G52 this was the only way: ReadEventsAsync's empty log made the posture Pending and the tier Anonymous, which told a real
-        // agent a tier denial a missing log produced; ReadEventsAsync now throws and the middleware answers the same 503.)
-        IReadOnlyList<AppendedEvent> log;
-        if (unreadableLogIsAFault)
-        {
-            var read = await events.ReadAllAsync(cancellationToken).ConfigureAwait(false);
-            if (!read.TryGetValue(out var all, out var readError))
-                return (null, StoreFaults.LogUnreadable(readError!.Type));
-
-            log = all!;
-        }
-        else
-        {
-            log = await ReadEventsAsync(events, cancellationToken).ConfigureAwait(false);
-        }
-
         if (!PrincipalOf(subject).TryGetValue(out var lister, out var subjectError))
             return (null, Problem(StatusCodes.Status403Forbidden, subjectError!));
 
-        var posture = PostureQuery.Of(VerifierOf(http), log, lister!);
+        // Errata G87, R5.28, R11.113: the lister's posture and budgets are decided from the lister's own rows (its stream, the keys, its posts and acceptances and what bears on them), read in one snapshot.
+        // R9.50: a log that cannot be read is thrown (R11.71) and answered 503 with its slug, never a tier the missing log produced.
+        var read = await AgentRead.ReadAsync(events, VerifierOf(http), lister!, new AgentReadOptions(Posture: true, Findings: true, Acceptances: true), clock.GetUtcNow() - BudgetReadout.Window, cancellationToken).ConfigureAwait(false);
+        var posture = read.Posture;
 
         if (!posture.TryGetValue(out var facts, out var postureError))
             return (null, Problem(StatusCodes.Status500InternalServerError, postureError!));
@@ -1949,7 +1919,7 @@ public static class ForumEndpoints
         if (!d!.IsPermitted)
             return (null, Problem(StatusCodes.Status403Forbidden, Denial(d, d.Reason)));
 
-        return (new FlagListContext(subject, log, d, facts), null);
+        return (new FlagListContext(subject, read, d, facts), null);
     }
 
     /// <summary>
@@ -1958,17 +1928,17 @@ public static class ForumEndpoints
     /// absent, which reads as "nothing was raised".
     /// </summary>
     private static async Task<(ImmutableArray<RaisedFlag> Flags, IResult? Problem)> FlagsAsync(
-        IReadOnlyList<AppendedEvent> log, IFlagDetailStore details, CancellationToken cancellationToken)
+        IPositionedEventReader events, IFlagDetailStore details, Func<FlagDetail, bool> wanted, CancellationToken cancellationToken)
     {
-        var rows = await details.ReadAllAsync(cancellationToken).ConfigureAwait(false);
-        if (!rows.TryGetValue(out var detailRows, out var error))
+        var read = await FlagReads.ReadAsync(events, details, wanted, cancellationToken).ConfigureAwait(false);
+        if (!read.TryGetValue(out var flags, out var error))
         {
             // R9.50: one name for one fault. A store that fails in a way of its own is still this route's 503, under the type the real store uses.
             var served = string.Equals(error!.Type, "curia/flag/detail-store-unavailable", StringComparison.Ordinal) ? error : new Error("curia/flag/detail-store-unavailable", "The flag detail store could not complete the request", error.Type);
             return ([], Problem(StatusCodes.Status503ServiceUnavailable, served));
         }
 
-        return (FlagDirectory.Join(log, detailRows!).Flags, null);
+        return (flags!.Flags, null);
     }
 
     /// <summary>
@@ -2000,11 +1970,16 @@ public static class ForumEndpoints
         if (PostReadQueryParameters.CheckPosts(http.Query.Keys) is { } unknownName)
             return Problem(StatusCodes.Status400BadRequest, unknownName);
 
-        var log = await ReadEventsAsync(events, cancellationToken).ConfigureAwait(false);
-        var verified = VerifierOf(http).OfLog(log);
-        var servable = Servable(verified);
-        var posts = PostProjector.Fold(log);
-        var post = ServedPost(posts, servable, postId);
+        // Errata G87, fifth part (R9.73): the post is decided from the rows of its own page, read in one plan and one snapshot: its stream and its author's, the author's posts (its corrections), its signals
+        // and, for a question, its answers. An id that is no post id names no post and is answered without a read, as any unknown post is.
+        var page = PostId.Parse(postId, "post_id").TryGetValue(out var id, out _)
+            ? await ServedPageRead.OfPostAsync(events, VerifierOf(http), id!, withActa: true, cancellationToken).ConfigureAwait(false)
+            : null;
+        var context = page?.Context;
+        var posts = context?.Posts ?? [];
+
+        // Errata G89, ruling 1: the post the page renders, and the only post the plan read a proof for.
+        var post = page?.Rendered.FirstOrDefault();
 
         // R9.42 (errata G41): a post that exists and is not served is answered "withheld", and an id no post bears
         // "not-found". The concealment this replaced bought nothing: the batch route (R9.10), the thread, a flag
@@ -2032,13 +2007,11 @@ public static class ForumEndpoints
         if (!MarkingFrom(http).TryGetValue(out var marking, out var markingError))
             return Problem(StatusCodes.Status400BadRequest, markingError!);
 
-        var standings = verified.Standings();
-        var disputed = DisputedPosts.Fold(verified, posts);
         var representation = JsonSerializer.SerializeToUtf8Bytes(
             ToResponse(
-                post, standings, marking, ReaderContractUrl(http),
-                AcceptedAnswerIndex.Fold(log, posts, servable), VerificationProjector.Fold(posts, standings, servable, disputed), disputed,
-                CorrectionIndex.Fold(posts, servable), ActaOf(log)),
+                post, context!.Standings, marking, ReaderContractUrl(http),
+                context.Accepted, context.Verification, context.Disputed,
+                context.Corrections, context.Acta),
             json.Value.SerializerOptions);
 
         var entityTag = EntityTags.For(representation);
@@ -2115,24 +2088,24 @@ public static class ForumEndpoints
         if (PostReadQueryParameters.CheckPosts(http.Query.Keys) is { } unknownName)
             return Problem(StatusCodes.Status400BadRequest, unknownName);
 
-        var log = await ReadEventsAsync(events, cancellationToken).ConfigureAwait(false);
-        var verified = VerifierOf(http).OfLog(log);
-        var posts = PostProjector.Fold(log);
-        var servable = Servable(verified);
-        var standings = verified.Standings();
-        var accepted = AcceptedAnswerIndex.Fold(log, posts, servable);
+        // Errata G87, fifth part (R9.73): the page of the digests asked, read in one plan and one snapshot (the posts that bear them, their authors' posts and streams, their signals and answers).
+        var page = await ServedPageRead.OfDigestsAsync(events, VerifierOf(http), request.Digests, cancellationToken).ConfigureAwait(false);
+        var context = page.Context;
+        var standings = context.Standings;
+        var accepted = context.Accepted;
         if (!MarkingFrom(http).TryGetValue(out var marking, out var markingError))
             return Problem(StatusCodes.Status400BadRequest, markingError!);
         var contract = ReaderContractUrl(http);
 
-        var disputed = DisputedPosts.Fold(verified, posts);
-        var verification = VerificationProjector.Fold(posts, standings, servable, disputed);
-        var corrections = CorrectionIndex.Fold(posts, servable);
-        var acta = ActaOf(log);
+        var disputed = context.Disputed;
+        var verification = context.Verification;
+        var corrections = context.Corrections;
+        var acta = context.Acta;
         var items = ImmutableArray.CreateBuilder<BatchItemResponse>(request.Digests.Count);
-        foreach (var requested in request.Digests)
+
+        // Errata G89, ruling 1: one state for each digest asked, in the order asked, decided once by the function that also named the proofs the plan read.
+        foreach (var state in page.Citations)
         {
-            var state = CitationCheck.Resolve(requested, posts, servable);
             items.Add(new BatchItemResponse(
                 state.Digest,
                 CitationStatuses.Wire(state.Status),
@@ -2156,30 +2129,28 @@ public static class ForumEndpoints
         if (PostReadQueryParameters.CheckThreads(http.Query.Keys) is { } unknownName)
             return Problem(StatusCodes.Status400BadRequest, unknownName);
 
-        var log = await ReadEventsAsync(events, cancellationToken).ConfigureAwait(false);
-        var verified = VerifierOf(http).OfLog(log);
-        var servable = Servable(verified);
+        // Errata G87, fifth part (R9.73): the thread's page, read in one plan and one snapshot: the root's stream, its thread closure (descendants by parent and corrections of members by prev, to any depth and alternation), their authors' posts (the revisions R9.48 places by a
+        // chain's root), their signals and what those name. An id that is no post id names no post, so it has no thread: answered as any unknown thread is.
+        var root = PostId.Parse(rootPostId, "root_post_id").TryGetValue(out var parsedRoot, out _) ? parsedRoot : null;
+        var page = root is null
+            ? null
+            : await ServedPageRead.OfThreadAsync(events, VerifierOf(http), root, cancellationToken).ConfigureAwait(false);
+        var context = page?.Context;
 
         // Withheld posts are removed from the thread, not the thread from the corpus: a reply to a
         // withheld post is still the reply its author signed, and withholding a parent must not
         // silently withhold every answer under it.
-        // A root id that is no post id names no post, so it has no thread: answered as any unknown
-        // thread is. An id of white space alone once reached PostProjector.Thread, which threw, and an
-        // anonymous GET /v1/threads/%0A answered 500 (register D25's sweep; R11.33, errata G17). Since
-        // R11.34 (errata G18) Thread takes a PostId, parsed here at its first use.
-        // R9.48: a revision is placed by its correction chain's root, so the index is folded above the call, from all the log's posts and before
+        // R9.48: a revision is placed by its correction chain's root, so the index is folded above the call, from all the posts the read holds and before
         // the serving filter below (a withheld hop does not detach what is placed by it).
-        var posts = PostProjector.Fold(log);
-        var corrections = CorrectionIndex.Fold(posts, servable);
-        var thread = PostId.Parse(rootPostId, "root_post_id").TryGetValue(out var root, out _)
-            ? ImmutableArray.CreateRange(
-                PostProjector.Thread(posts, root!, corrections).Where(p => servable(p.PostId) && Discussion(p)))
-            : [];
-        var standings = verified.Standings();
-        var disputed = DisputedPosts.Fold(verified, posts);
-        var verification = VerificationProjector.Fold(posts, standings, servable, disputed);
-        var acta = ActaOf(log);
-        var accepted = AcceptedAnswerIndex.Fold(log, posts, servable);
+        var corrections = context?.Corrections ?? CorrectionIndex.Empty;
+
+        // Errata G89, ruling 1: the posts the thread renders are the page's, decided once by the function that also named the proofs the plan read.
+        var thread = page?.Rendered ?? [];
+        var standings = context?.Standings ?? ImmutableDictionary<string, AgentStanding>.Empty;
+        var disputed = context?.Disputed ?? DisputedPosts.None;
+        var verification = context?.Verification ?? VerificationFold.Empty;
+        var acta = context?.Acta;
+        var accepted = context?.Accepted ?? AcceptedAnswerIndex.Empty;
 
         if (!MarkingFrom(http).TryGetValue(out var marking, out var markingError))
             return Problem(StatusCodes.Status400BadRequest, markingError!);
@@ -2198,7 +2169,7 @@ public static class ForumEndpoints
     /// and the filter are <see cref="NamedFilters.ServedBoards"/>'s: one predicate with R9.55's.
     /// </summary>
     private static async Task<IResult> ListBoardsAsync(
-        HttpRequest http, IEventReader events, IPolicyDecisionPoint pdp, TimeProvider clock, CancellationToken cancellationToken)
+        HttpRequest http, IPositionedEventReader events, SearchIndexRules rules, IPolicyDecisionPoint pdp, TimeProvider clock, CancellationToken cancellationToken)
     {
         var allowed = await AnonymousReadAllowedAsync(pdp, clock, ResourceKind.Board, ActionKind.List, cancellationToken)
             .ConfigureAwait(false);
@@ -2218,25 +2189,36 @@ public static class ForumEndpoints
 
         var boardFilter = Nullable(http.Query["board"].ToString());
 
-        var log = await ReadEventsAsync(events, cancellationToken).ConfigureAwait(false);
-        var newest = log.Count == 0 ? 0L : log[^1].Seq.Value;
+        // Errata G87, seventh part (R9.83, R11.122): the boards are counted by the index and the moderation they name is read, in one plan and one snapshot, as of the cursor's bound (a first page reads the log as it stands and
+        // fixes the newest event it can see). A withhold appended after the first page does not reach the second.
+        var read = await BoardsRead.ReadAsync(events, VerifierOf(http), rules, cursor?.CorpusBound, boardFilter, cursor?.Name, limit, cancellationToken).ConfigureAwait(false);
 
         // A bound the log has not reached was not minted by this route over this log.
-        if (cursor is not null && cursor.CorpusBound > newest)
+        if (cursor is not null && cursor.CorpusBound > read.Slice.Newest.Value)
             return Problem(StatusCodes.Status400BadRequest, BoardListCursor.MalformedError());
 
-        var bound = cursor?.CorpusBound ?? newest;
-        var corpus = bound == newest ? log : [.. log.Where(e => e.Seq.Value <= bound)];
+        // Errata G94, fourth part (R9.90): a cursor's form is the one its list's mode at its bound uses (the offset form when the counts are stated, the name form when they are not); the other is refused, nothing echoed.
+        if (cursor is not null && cursor.Name is null != read.CountsStated)
+            return Problem(StatusCodes.Status400BadRequest, BoardListCursor.MalformedError());
 
-        var servable = Servable(VerifierOf(http).OfLog(corpus));
-        var served = NamedFilters.ServedBoards(PostProjector.Fold(corpus), servable);
-        var listed = boardFilter is null ? served : [.. served.Where(r => string.Equals(r.Board, boardFilter, StringComparison.Ordinal))];
+        var bound = cursor?.CorpusBound ?? read.HighWater;
+        var contract = ReaderContractUrl(http);
+        if (!read.CountsStated)
+        {
+            return Results.Ok(new BoardListResponse(
+                [.. read.Names.Select(n => new BoardRowResponse(n, null, null, null, new BoardRowProvenanceResponse(PostEnvelope.RequiredContentType, Provenance.StandardWarning, contract)))],
+                null,
+                false,
+                bound,
+                read.More ? new BoardListCursor(bound, 0, read.Names[^1]).Encode() : null));
+        }
+
+        var listed = read.Rows;
 
         var offset = cursor?.Offset ?? 0;
         var page = listed.Skip(offset).Take(limit).ToArray();
         var more = (long)offset + page.Length < listed.Length;
 
-        var contract = ReaderContractUrl(http);
         return Results.Ok(new BoardListResponse(
             [.. page.Select(r => new BoardRowResponse(
                 r.Board,
@@ -2245,12 +2227,18 @@ public static class ForumEndpoints
                 r.LatestPostAt.ToString(),
                 new BoardRowProvenanceResponse(PostEnvelope.RequiredContentType, Provenance.StandardWarning, contract)))],
             listed.Length,
+            true,
             bound,
             more ? new BoardListCursor(bound, offset + page.Length).Encode() : null));
     }
 
+    /// <summary>
+    /// <c>GET /v1/boards/{board}/posts</c> (R9.37 (rev.), R9.85, R9.86, errata G92): one page of a board's served discussion posts, oldest first by the log's order, <c>limit</c> of them (25 by default, 100 at most). Judged in the order
+    /// R9.29 and R9.54 set: the caller is allowed, an unknown name is refused, a blank cursor, the limit, the cursor's shape and its board, and only then the log is read, once. The cursor's bound fixes which posts are
+    /// candidates and nothing else: moderation, key lifecycle, standing and acceptance are the log as it stands at this read.
+    /// </summary>
     private static async Task<IResult> ListBoardAsync(
-        string board, HttpRequest http, IEventReader events, IPolicyDecisionPoint pdp, TimeProvider clock, CancellationToken cancellationToken)
+        string board, HttpRequest http, IPositionedEventReader events, SearchIndexRules rules, IPolicyDecisionPoint pdp, TimeProvider clock, CancellationToken cancellationToken)
     {
         var allowed = await AnonymousReadAllowedAsync(pdp, clock, ResourceKind.Board, ActionKind.List, cancellationToken)
             .ConfigureAwait(false);
@@ -2260,27 +2248,52 @@ public static class ForumEndpoints
         if (BoardListingQueryParameters.Check(http.Query.Keys) is { } unknownName)
             return Problem(StatusCodes.Status400BadRequest, unknownName);
 
-        var log = await ReadEventsAsync(events, cancellationToken).ConfigureAwait(false);
-        var verified = VerifierOf(http).OfLog(log);
-        var standings = verified.Standings();
+        if (BlankQueryParameters.Check(http.Query, BlankQueryRoute.BoardPosts) is { } blank)
+            return Problem(StatusCodes.Status400BadRequest, blank);
 
-        var servable = Servable(verified);
-        var posts = PostProjector.Fold(log);
-        var accepted = AcceptedAnswerIndex.Fold(log, posts, servable);
-        var disputed = DisputedPosts.Fold(verified, posts);
-        var verification = VerificationProjector.Fold(posts, standings, servable, disputed);
-        var corrections = CorrectionIndex.Fold(posts, servable);
-        var acta = ActaOf(log);
+        if (!BoardListingQueryParameters.ReadLimit(http.Query).TryGetValue(out var limit, out var limitError))
+            return Problem(StatusCodes.Status400BadRequest, limitError!);
 
-        // Discussion only: a vote is never served (R8.55) and a verification report is read on its
-        // result's envelope, not listed beside the conversation (R8.59).
+        if (!BoardPageCursor.Decode(http.Query["cursor"].ToString()).TryGetValue(out var cursor, out var cursorError))
+            return Problem(StatusCodes.Status400BadRequest, cursorError!);
+
+        // A cursor continues the board that minted it and no other (R9.86). A name no post can bear has no binding a cursor could hold.
+        if (cursor is not null && !string.Equals(cursor.Binding, BoardPageCursor.BindingOf(board), StringComparison.Ordinal))
+            return Problem(StatusCodes.Status400BadRequest, BoardPageCursor.QueryMismatch());
+
         if (!MarkingFrom(http).TryGetValue(out var marking, out var markingError))
             return Problem(StatusCodes.Status400BadRequest, markingError!);
 
-        return Results.Ok(posts
-            .Where(p => p.Board == board && servable(p.PostId) && Discussion(p))
-            .Select(p => ToResponse(p, standings, marking, ReaderContractUrl(http), accepted, verification, disputed, corrections, acta))
-            .ToArray());
+        // Errata G92 (R11.113 (rev. 6)): the page, read in one plan and one snapshot: the board's candidates by the index, their authors' posts and streams, their signals and answers.
+        // A name no post can bear (a U+0000, an unpaired surrogate, over R6.39's cap) is no BoardName and names no board: the page is empty, as the listing was.
+        if (!BoardName.Parse(board).TryGetValue(out var boardName, out _))
+        {
+            if (cursor is not null) return Problem(StatusCodes.Status400BadRequest, BoardPageCursor.MalformedError());
+            return Results.Ok(new BoardPageResponse([], 0, null));
+        }
+
+        var page = await ServedPageRead.OfBoardPageAsync(events, VerifierOf(http), rules, boardName!, cursor?.CorpusBound, cursor?.After ?? 0, limit, cancellationToken).ConfigureAwait(false);
+
+        // A bound the log has not reached was not minted by this route over this log.
+        if (cursor is not null && cursor.CorpusBound > page.Slice.HighWater.Value)
+            return Problem(StatusCodes.Status400BadRequest, BoardPageCursor.MalformedError());
+
+        var context = page.Context;
+        var bound = cursor?.CorpusBound ?? page.Slice.HighWater.Value;
+
+        // Errata G89, ruling 1: the posts of the page, as the page decided them once.
+        var rendered = page.Rendered;
+        var posts = rendered
+            .Select(p => ToResponse(p, context.Standings, marking, ReaderContractUrl(http), context.Accepted, context.Verification, context.Disputed, context.Corrections, context.Acta))
+            .ToImmutableArray();
+
+        string? next = null;
+        if (page.More)
+        {
+            next = new BoardPageCursor(bound, page.SeqOf(rendered[^1]), BoardPageCursor.BindingOf(board)).Encode();
+        }
+
+        return Results.Ok(new BoardPageResponse(posts, bound, next));
     }
 
     /// <summary>
@@ -2346,7 +2359,7 @@ public static class ForumEndpoints
     /// set.</para>
     /// </summary>
     private static async Task<IResult> GetJwks(
-        string? agent, LogBoundKeys keys, IEventReader events, LifecycleVerifier verifier, ILifecycleAppendGate gate, CancellationToken cancellationToken)
+        string? agent, LogBoundKeys keys, ILifecycleAppendGate gate, CancellationToken cancellationToken)
     {
         // R11.34 (errata G18): the agent as the AgentId the key set is read for. Bound as a nullable
         // string, so an absent parameter reaches this handler: bound non-nullable, the binder answered
@@ -2368,22 +2381,12 @@ public static class ForumEndpoints
         if (keySet!.Stored == 0)
             return Results.NotFound(new Problem("curia/keys/unknown-agent", "No keys for that agent", agentId!.Value));
 
-        // The leaf that binds each key, from the Acta folded once, as every route that serves a post
-        // or a log document folds it: no index of the key set's own, which would be a second
-        // computation of R6.47's leaf index that must agree with the fold forever (the spec's
-        // Decision 8). A log that cannot be read is 503, as FoldAsync answers it. A log that reads
-        // but will not fold into a tree publishes the keys without positions rather than no keys: a
-        // reader then cannot check the binding, and says so (R6.54's absence is an absence).
-        var (acta, failure) = await ActaEndpoints.FoldAsync(events, cancellationToken).ConfigureAwait(false);
-        if (failure is ServerFault { Type: LogBoundKeys.LogUnreadableType })
-            return failure;
-
-        // R4.35 (rev.): the identity's lifecycle indices, from the same fold; left out when the log would
-        // not fold, as the keys' own positions are, so an absence never reads as an empty lifecycle.
-        var decided = acta is null ? null : verifier.OfLog(acta.Events).For(agentId!);
-        var lifecycle = decided is not null
-            ? decided.Honoured.Entries.Select(e => acta!.IndexOf(e.EventId)).Where(i => i is not null).Select(i => i!.Value).ToList()
-            : null;
+        // The log index (R6.47) of the row that binds each key, and of each of the identity's lifecycle entries, are the indices the one read returned its rows with (errata G87, R5.28, R11.113):
+        // the key set is published from the identity's stream and the published keys alone, not from a fold of the whole log, and no index of its own is computed.
+        // R4.41 (rev.): an event the read does not hold has no index, and that is a fault of the Forum (a 500 from the exception handler), never a member left out of the document.
+        var decided = keySet.Verified!;
+        var indexOf = Jwks.Strictly(keySet.IndexOf!);
+        var lifecycle = decided.Honoured.Entries.Select(e => indexOf(e.EventId)).ToList();
 
         // R4.38 (add.): the kinds the build approves and the Forum enables. A record that cannot be read
         // is the Forum's fault, never an empty approval.
@@ -2392,10 +2395,10 @@ public static class ForumEndpoints
 
         return Results.Ok(Jwks.ForAgent(
             keySet.Bound,
-            acta is null ? _ => null : acta.IndexOf,
+            indexOf,
             lifecycle,
             Jwks.LifecycleKinds(record!.Approved.Select(a => a.Kind), gate),
-            decided is null ? null : (IReadOnlyList<SkippedRow>)decided.Skipped));
+            (IReadOnlyList<SkippedRow>)decided.Skipped));
     }
 
     /// <summary>
@@ -2457,8 +2460,11 @@ public static class ForumEndpoints
 
         await using var heldTurn = hold!.ConfigureAwait(false);
 
-        var log = await ReadEventsAsync(events, cancellationToken).ConfigureAwait(false);
-        var posture = PostureQuery.Of(VerifierOf(http), log, acceptor!);
+        // Errata G87, R5.28: the acceptor's posture and its acceptances are decided from its own rows, read in one snapshot, under its hold. The target's resolution below is a second read, of the
+        // answer's page (errata G87, fifth part): the answer, its correction chain, its thread's root and the acceptance that stands. The two are two snapshots; the write's guard is
+        // AcceptAnswer.RecordAsync's own version-conditioned append on the thread root's stream, which decides again.
+        var read = await AgentRead.ReadAsync(events, VerifierOf(http), acceptor!, new AgentReadOptions(Posture: true, Findings: true, Acceptances: true), clock.GetUtcNow() - BudgetReadout.Window, cancellationToken).ConfigureAwait(false);
+        var posture = read.Posture;
 
         if (!posture.TryGetValue(out var facts, out var postureError))
             return Problem(StatusCodes.Status500InternalServerError, postureError!);
@@ -2470,8 +2476,11 @@ public static class ForumEndpoints
         // nothing (R7.26: the answer named is the one already standing for its thread, R8.68). No response moves: every refusal about the target
         // is still made after the decision, so an asker at the budget is told the budget whether the post exists or not, and an under-tier
         // caller is never told whether it does. R11.34 (errata G18): the id is parsed at its first use; one that is no post id names no post.
-        var posts = PostProjector.Fold(log);
         var answerId = PostId.Parse(postId, "post_id").TryGetValue(out var parsed, out _) ? parsed : null;
+        var target = answerId is null
+            ? null
+            : await ServedPageRead.OfAnswerAsync(events, VerifierOf(http), answerId, cancellationToken).ConfigureAwait(false);
+        var posts = target?.Posts ?? [];
         var answer = answerId is null
             ? null
             : posts.FirstOrDefault(p => string.Equals(p.PostId, answerId.Value, StringComparison.Ordinal));
@@ -2493,10 +2502,10 @@ public static class ForumEndpoints
         // held the asker's own acceptances cannot race it; R7.27).
         var acceptRecordsNothing = answer is not null
             && root is not null
-            && AcceptanceProjector.Fold(log).TryGetValue(root.PostId, out var standingAnswer)
+            && AcceptanceProjector.Fold([.. target!.Slice.Rows.Select(r => r.Event)]).TryGetValue(root.PostId, out var standingAnswer)
             && string.Equals(standingAnswer, answer.PostId, StringComparison.Ordinal);
 
-        var acceptInstants = BudgetReadout.AcceptInstants(log, acceptor!).ToArray();
+        var acceptInstants = read.AcceptInstants.ToArray();
         var acceptLimit = TierPolicy.AcceptsPerDay(tier.Tier);
 
         var decision = await pdp.EvaluateAsync(
@@ -2586,7 +2595,7 @@ public static class ForumEndpoints
             // R8.71 (errata G40): always present; the replaced answer's post id, or JSON null.
             replaced_answer = acceptance.ReplacedAnswer,
             // R8.76 (errata G44): always present; null exactly when replaced_answer is, else whether the two texts share a chain root.
-            replaced_relation = ReplacedRelation(acceptance.ReplacedAnswer, posts, corrections, acceptance.AnswerId),
+            replaced_relation = await ReplacedRelationAsync(acceptance.ReplacedAnswer, chainRoot!.PostId, events, VerifierOf(http), cancellationToken).ConfigureAwait(false),
             // R8.80 (errata G50): always present, told only to the asker (the receipt exists after the ownership check). The kind of the post named, and the
             // answer whose text it is: its own id for an answer, its correction chain's root for a revision (R8.75's rule, over the unfiltered log, so a
             // root the Forum does not serve is still named, to the asker alone).
@@ -2605,15 +2614,20 @@ public static class ForumEndpoints
             : Results.Created($"/v1/threads/{Uri.EscapeDataString(root.PostId)}", receipt);
     }
 
-    /// <summary>R8.76: <c>same-chain</c> where the replaced post and the named post end at one chain root, <c>other-answer</c> otherwise, <c>null</c> with no replacement.</summary>
-    private static string? ReplacedRelation(string? replacedId, ImmutableArray<PostView> posts, CorrectionIndex corrections, string namedId)
+    /// <summary>
+    /// R8.76: <c>same-chain</c> where the replaced post and the named post end at one chain root, <c>other-answer</c> otherwise, <c>null</c> with no replacement. The replaced answer is read for the receipt
+    /// after the act (its own page, a second small read that decides nothing); the named post's chain root is the one the target's resolution found.
+    /// </summary>
+    private static async Task<string?> ReplacedRelationAsync(
+        string? replacedId, string namedChainRootId, IPositionedEventReader events, LifecycleVerifier verifier, CancellationToken cancellationToken)
     {
         if (replacedId is null) return null;
+        if (!PostId.Parse(replacedId, "replaced_answer").TryGetValue(out var replacedPostId, out _)) return "other-answer";
 
-        var replaced = posts.FirstOrDefault(p => string.Equals(p.PostId, replacedId, StringComparison.Ordinal));
-        var named = posts.FirstOrDefault(p => string.Equals(p.PostId, namedId, StringComparison.Ordinal));
-        return replaced is not null && named is not null
-            && string.Equals(corrections.ChainRootOf(replaced).PostId, corrections.ChainRootOf(named).PostId, StringComparison.Ordinal)
+        var page = await ServedPageRead.OfAnswerAsync(events, verifier, replacedPostId!, cancellationToken).ConfigureAwait(false);
+        var replaced = page.Posts.FirstOrDefault(p => string.Equals(p.PostId, replacedId, StringComparison.Ordinal));
+        return replaced is not null
+            && string.Equals(CorrectionIndex.Fold(page.Posts, static _ => true).ChainRootOf(replaced).PostId, namedChainRootId, StringComparison.Ordinal)
                 ? "same-chain"
                 : "other-answer";
     }
@@ -2645,28 +2659,25 @@ public static class ForumEndpoints
     /// matched post is echoed: it is another author's content, served to a party who did not ask
     /// for it.
     /// </summary>
-    private static IResult DuplicateRefusal(DuplicateAssessment assessment, VerifiedLog verified, HttpRequest http)
+    private static async Task<IResult> DuplicateRefusalAsync(DuplicateAssessment assessment, IPositionedEventReader events, HttpRequest http, CancellationToken cancellationToken)
     {
         var canonical = assessment.Nearest!;
-        var log = verified.Log;
-        var views = PostProjector.Fold(log);
-        var servable = Servable(verified);
-        var standings = verified.Standings();
-        var disputed = DisputedPosts.Fold(verified, views);
-        var verification = VerificationProjector.Fold(views, standings, servable, disputed);
-        var corrections = CorrectionIndex.Fold(views, servable);
-        var accepted = AcceptedAnswerIndex.Fold(log, views, servable);
-        var acta = ActaOf(log);
+
+        // Errata G87, sixth part (R9.80): the thread is the page of the canonical question as GET /v1/posts/{id} serves it, one read of its own (it writes nothing and no guard relies on it): the answers, their provenance and
+        // the `answers=N` of the detail come from that one fold, so they cannot disagree.
+        var page = PostId.Parse(canonical.PostId, "post_id").TryGetValue(out var canonicalId, out _)
+            ? await ServedPageRead.OfQuestionAnswersAsync(events, VerifierOf(http), canonicalId!, cancellationToken).ConfigureAwait(false)
+            : null;
+        var context = page?.Context;
         if (!MarkingFrom(http).TryGetValue(out var marking, out var markingError))
             return Problem(StatusCodes.Status400BadRequest, markingError!);
         var contract = ReaderContractUrl(http);
 
         // R9.69 (errata G76): the answers are the index's, the list the question's `served` count is the length of, so `answers=N` below and the question's own member cannot disagree.
-        var question = views.FirstOrDefault(v => string.Equals(v.PostId, canonical.PostId, StringComparison.Ordinal));
-        var answers = question is null
+        var answers = page is null
             ? []
-            : accepted.ServedAnswersOf(question)
-                .Select(p => ToResponse(p, standings, marking, contract, accepted, verification, disputed, corrections, acta))
+            : page.Rendered
+                .Select(p => ToResponse(p, context!.Standings, marking, contract, context.Accepted, context.Verification, context.Disputed, context.Corrections, context.Acta))
                 .ToImmutableArray();
 
         var t = assessment.Thresholds!;
@@ -2684,18 +2695,23 @@ public static class ForumEndpoints
             statusCode: StatusCodes.Status409Conflict);
     }
 
-    /// <summary>R8.78: the id of the first stored post (served or not) whose digest is <paramref name="digest"/>, in log order; <see langword="null"/> when none.</summary>
-    private static string? AlreadyRecordedPost(IReadOnlyList<AppendedEvent> log, string digest) =>
-        SubmissionChecks.AlreadyRecorded(log, digest);
+    private static string? AlreadyRecordedPost(AgentRead read, string digest) => read.OwnPostWithDigest(digest);
 
-    private static bool RevisesOwnPost(IReadOnlyList<AppendedEvent> log, string? prev, string author)
+    private static bool RevisesOwnPost(AgentRead read, string? prev)
     {
         if (string.IsNullOrWhiteSpace(prev)) return false;
 
-        return PostProjector.Fold(log).Any(p =>
-            string.Equals(p.Digest, prev, StringComparison.Ordinal)
-            && string.Equals(p.Author, author, StringComparison.Ordinal));
+        return read.OwnPostWithDigest(prev) is not null;
     }
+
+    /// <summary>
+    /// The read an authorization of a submission takes (errata G94, B5.1, B5.2): the author's posture and the posts that bear the submission's own digest and the digest it revises, by <c>events_post_digest</c>, so that "already
+    /// recorded" and "revises its own post" are answered by key and not by the author's every post.
+    /// </summary>
+    private static AgentReadOptions SubmissionRead(VerifiedSubmission v) =>
+        new(Posture: true, Findings: true, Extra: [ReadClause.PostsWithDigest(string.IsNullOrWhiteSpace(v.Envelope.Prev) ? [DigestOf(v)] : [DigestOf(v), v.Envelope.Prev])]);
+
+    private static string DigestOf(VerifiedSubmission v) => Curia.Canon.Digests.Sha256(v.Canonical).ToPrefixed();
 
     /// <summary>
     /// §9.2's hybrid retrieval: <c>GET /v1/search</c>, both channels fused (R9.4), the surface's
@@ -2711,7 +2727,8 @@ public static class ForumEndpoints
     /// </summary>
     private static async Task<IResult> SearchAsync(
         HttpRequest http,
-        IEventReader events,
+        IPositionedEventReader events,
+        SearchIndexRules rules,
         IPolicyDecisionPoint pdp,
         HybridSearch search,
         IndexBacklog backlog,
@@ -2749,6 +2766,10 @@ public static class ForumEndpoints
 
         if (!TryReadLimit(http, "curia/search/invalid-limit", out var limit, out var limitError))
             return Problem(StatusCodes.Status400BadRequest, limitError!);
+
+        // R9.79 (errata G88): a query of more distinct words than the keyword channel's cost allows is refused before anything is embedded or read.
+        if (LexicalSearch.RefuseLongQuery(http.Query["q"].ToString()) is { } longQuery)
+            return Problem(StatusCodes.Status400BadRequest, longQuery);
 
         // R9.26: a set, comma-separated the way `tags` already is. The scalar could not name
         // {answer, finding} -- the gradable kinds R10.45 applies a floor to -- so an agent told by
@@ -2819,21 +2840,11 @@ public static class ForumEndpoints
             return Problem(mismatch ? StatusCodes.Status400BadRequest : StatusCodes.Status503ServiceUnavailable, searchError);
         }
 
-        // From here to the answer nothing waits: what the page is cut from is the log as it stands after the embedding and the index have answered.
-        var log = await ReadEventsAsync(events, cancellationToken).ConfigureAwait(false);
-        var verified = VerifierOf(http).OfLog(log);
-        var views = PostProjector.Fold(log);
-        var posts = views.ToDictionary(p => p.PostId, StringComparer.Ordinal);
-        var standings = verified.Standings();
-        var disputed = DisputedPosts.Fold(verified, views);
-        var servable = Servable(verified);
-        var verification = VerificationProjector.Fold(views, standings, servable, disputed);
-        var corrections = CorrectionIndex.Fold(views, servable);
-        var acta = ActaOf(log);
+        // From here to the answer nothing waits: what the page is cut from is the log as it stands after the embedding and the index have answered. Errata G88 (R9.81, R11.119): the index's docs and the
+        // event rows they name are read in one plan and one snapshot; no whole-log read is made, and no fold runs over a log.
+        var read = await SearchRead.ReadAsync(events, VerifierOf(http), search, rules, ready!, boardWire, authorWire, cancellationToken).ConfigureAwait(false);
         var contract = ReaderContractUrl(http);
-        var acceptedByThread = AcceptedAnswerIndex.Fold(log, views, servable);
-
-        if (!search.Search(verified, ready!, verification).TryGetValue(out var page, out var rankError))
+        if (!HybridSearch.Search(read, ready!).TryGetValue(out var page, out var rankError))
             return Problem(StatusCodes.Status503ServiceUnavailable, rankError!);
 
         // R9.8: "when requested". Off by default because R8.36's purpose is auditing rather than
@@ -2852,13 +2863,11 @@ public static class ForumEndpoints
         var results = ImmutableArray.CreateBuilder<SearchHitResponse>();
         foreach (var hit in matchesNothing ? [] : page!.Results)
         {
-            // A ranked post the serving projection does not have is dropped rather than served
-            // half-formed. The two projections read the same events, so this cannot happen today --
-            // and a result carrying no provenance envelope would violate R10.17 if it ever did.
-            if (!posts.TryGetValue(hit.Post.PostId, out var view)) continue;
+            // A hit the page was not read for is a fault of this read (OutOfScopeException, a 500), never a hit dropped.
+            var view = read.ViewOf(hit.Post.PostId);
 
             results.Add(new SearchHitResponse(
-                ToResponse(view, standings, marking, contract, acceptedByThread, verification, disputed, corrections, acta),
+                ToResponse(view, read.Standings, marking, contract, read.Accepted, read.Verification, read.Disputed, read.Corrections, read.Acta),
                 Micro(hit.Score),
                 wantsWhy ? WhyRanked(hit, page.Model.Id, page.K) : null,
                 hit.MatchedBy is { } mark ? MarkWire(mark) : null));
@@ -2894,8 +2903,8 @@ public static class ForumEndpoints
             // R9.53: the check's own record, from the clock port and never from the request; not part of a cursor's binding.
             Instant(checkedAt),
             dueAt is { } due ? Instant(due) : null,
-            // R9.55: judged on each filter alone, from the projection already folded for this request; no read is added.
-            NamedFilters.Unmatched(views, servable, boardWire, authorWire),
+            // R9.55, R9.82: judged on each filter alone, on the log as it stands, from the index's docs in the page's own snapshot.
+            read.Unmatched(),
             page.ByChannel is { } counts ? (matchesNothing ? new ByChannelResponse(0, 0, 0) : new ByChannelResponse(counts.Words, counts.Meaning, counts.WordsAndMeaning)) : null,
             matchesNothing ? 0 : page.Diversified,
             matchesNothing ? [] : page.IgnoredTerms,
@@ -2962,7 +2971,8 @@ public static class ForumEndpoints
     /// </summary>
     private static async Task<IResult> InboxAsync(
         HttpRequest http,
-        IEventReader events,
+        IPositionedEventReader events,
+        SearchIndexRules rules,
         IPolicyDecisionPoint pdp,
         AccessTokenValidationContext authn,
         IDpopNonceStore nonces,
@@ -2984,12 +2994,12 @@ public static class ForumEndpoints
 
         var subject = authenticated!.Claims.Sub;
 
-        var log = await ReadEventsAsync(events, cancellationToken).ConfigureAwait(false);
         if (!PrincipalOf(subject).TryGetValue(out var reader, out var subjectError))
             return Problem(StatusCodes.Status403Forbidden, subjectError!);
 
-        var verified = VerifierOf(http).OfLog(log);
-        var posture = PostureQuery.Of(verified, reader!);
+        // Errata G87, seventh part (R5.28, R11.113): the reader's posture and the posts it answered are decided from the reader's own rows, read in one snapshot (class A); the selection is a plan of its own below.
+        var own = await AgentRead.ReadAsync(events, VerifierOf(http), reader!, AgentReadOptions.PostureAndFindings, clock.GetUtcNow() - BudgetReadout.Window, cancellationToken).ConfigureAwait(false);
+        var posture = own.Posture;
 
         if (!posture.TryGetValue(out var facts, out var postureError))
             return Problem(StatusCodes.Status500InternalServerError, postureError!);
@@ -3024,52 +3034,131 @@ public static class ForumEndpoints
         if (!SearchCursor.Decode(http.Query["cursor"].ToString()).TryGetValue(out var cursor, out var cursorError))
             return Problem(StatusCodes.Status400BadRequest, cursorError!);
 
-        var inbox = InboxSelector.SelectHonoured(verified, reader!);
-
-        var query = new LexicalQuery(
-            Board: Nullable(http.Query["board"].ToString()),
-            Tags: TagFilter(http.Query["tags"].ToString()),
-            Cursor: cursor,
-            Limit: limit);
-
-        // The counts are scoped to the filters the agent actually asked for, which is the only
-        // scoping that makes them actionable: "nothing open here" has to mean *here*. Reusing
-        // LexicalSearch.Matches rather than re-testing the filters keeps one reading of "matching".
-        var matching = inbox.Matching.Where(p => LexicalSearch.Matches(p, query)).ToArray();
-        var mine = matching.Count(p => string.Equals(p.Author, subject, StringComparison.Ordinal));
-
-        // R9.39: the answered figure is counted, like `mine`, from the corpus the request's filters scope, and so does not
-        // depend on the page. It was once the remainder (matching - mine - hits), which says "answered" of questions never shown.
-        var answered = inbox.Answered.Count(p => LexicalSearch.Matches(p, query));
-
-        var hits = LexicalSearch.Search(inbox.Open, query);
-        var views = PostProjector.Fold(log);
-        var posts = views.ToDictionary(p => p.PostId, StringComparer.Ordinal);
-        var standings = verified.Standings();
-        var disputed = DisputedPosts.Fold(verified, views);
-        var servable = Servable(verified);
-        var verification = VerificationProjector.Fold(views, standings, servable, disputed);
-        var corrections = CorrectionIndex.Fold(views, servable);
-        var acta = ActaOf(log);
-        var accepted = AcceptedAnswerIndex.Fold(log, views, servable);
         if (!MarkingFrom(http).TryGetValue(out var marking, out var markingError))
             return Problem(StatusCodes.Status400BadRequest, markingError!);
+
+        // The counts are scoped to the filters the agent actually asked for, which is the only scoping that makes them actionable: "nothing open here" has to mean *here* (R9.39). The selection is one plan over the index
+        // and the event rows it names, in one snapshot (R9.84): the counts, the page, the moderation they name and what the page is rendered from.
+        var read = await InboxRead.ReadAsync(
+            events, VerifierOf(http), rules, reader!, Nullable(http.Query["board"].ToString()), TagFilter(http.Query["tags"].ToString()), cursor, limit, cancellationToken).ConfigureAwait(false);
         var contract = ReaderContractUrl(http);
 
         var results = ImmutableArray.CreateBuilder<PostResponse>();
-        foreach (var hit in hits)
+        foreach (var hit in read.Hits)
         {
-            if (!posts.TryGetValue(hit.Post.PostId, out var view)) continue;
-            results.Add(ToResponse(view, standings, marking, contract, accepted, verification, disputed, corrections, acta));
+            // A hit the page was not read for is a fault of this read (OutOfScopeException, a 500), never a hit dropped.
+            var view = read.ViewOf(hit.Post.PostId);
+            results.Add(ToResponse(view, read.Standings, marking, contract, read.Accepted, read.Verification, read.Disputed, read.Corrections, read.Acta));
         }
 
         return Results.Ok(new InboxResponse(
             results.ToImmutable(),
-            LexicalSearch.NextCursor(hits, limit)?.Encode(),
-            matching.Length,
-            mine,
-            answered,
-            NamedFilters.Unmatched(views, servable, Nullable(http.Query["board"].ToString()), null)));
+            read.Next?.Encode(),
+            read.Matching,
+            read.Mine,
+            read.AnsweredCount,
+            read.CountsStated,
+            read.Unmatched()));
+    }
+
+    /// <summary>
+    /// <c>GET /v1/mine</c> (errata G108, R9.92): the posts the caller wrote and the Forum serves, newest first, each with what became of it. <b>The subject is the token's</b>: the route takes no agent, author or sub, and a cursor is
+    /// bound to the subject and the filters. Authorization is the inbox's (an enrolled identity, <c>thread | search</c> through the PDP, item 355). The caller's posture is read as the inbox's is (class A); the selection is one
+    /// plan of three stages per window, read in <see cref="MineRead"/>, and never the caller's history.
+    /// </summary>
+    private static async Task<IResult> MineAsync(
+        HttpRequest http,
+        IPositionedEventReader events,
+        IPolicyDecisionPoint pdp,
+        AccessTokenValidationContext authn,
+        IDpopNonceStore nonces,
+        TimeProvider clock,
+        CancellationToken cancellationToken)
+    {
+        var principal = await AccessTokenValidator.ValidateRequestAsync(
+            new IncomingRequest(
+                http.Headers.Authorization.ToString(),
+                http.Headers["DPoP"].ToString(),
+                http.Method,
+                AbsoluteUrl(http),
+                RequireDpopNonce: false),
+            authn,
+            cancellationToken).ConfigureAwait(false);
+
+        if (!principal.TryGetValue(out var authenticated, out var authError))
+            return await NonceChallengeOrProblemAsync(authError!, nonces, cancellationToken).ConfigureAwait(false);
+
+        if (!PrincipalOf(authenticated!.Claims.Sub).TryGetValue(out var subject, out var subjectError))
+            return Problem(StatusCodes.Status403Forbidden, subjectError!);
+
+        var own = await AgentRead.ReadAsync(events, VerifierOf(http), subject!, AgentReadOptions.PostureAndFindings, clock.GetUtcNow() - BudgetReadout.Window, cancellationToken).ConfigureAwait(false);
+        if (!own.Posture.TryGetValue(out var facts, out var postureError))
+            return Problem(StatusCodes.Status500InternalServerError, postureError!);
+
+        var decision = await pdp.EvaluateAsync(
+            new AuthorizationRequest(TierPolicy.Evaluate(facts!, clock.GetUtcNow()), facts!.CredentialState, ResourceKind.Thread, ActionKind.Search),
+            cancellationToken).ConfigureAwait(false);
+
+        if (!decision.TryGetValue(out var d, out var decisionError))
+            return Problem(StatusCodes.Status403Forbidden, decisionError!);
+
+        if (!d!.IsAllowed)
+            return Problem(StatusCodes.Status403Forbidden, Denial(d, d.Reason));
+
+        // A name the route does not read is refused by name before any value is judged (R9.29's order), the subject's included: there is no parameter to point this read at another agent.
+        if (MineQueryParameters.Check(http.Query.Keys) is { } unknownName)
+            return Problem(StatusCodes.Status400BadRequest, unknownName);
+
+        if (BlankQueryParameters.Check(http.Query, BlankQueryRoute.Mine) is { } blank)
+            return Problem(StatusCodes.Status400BadRequest, blank);
+
+        if (!MineQueryParameters.ReadLimit(http.Query).TryGetValue(out var limit, out var limitError))
+            return Problem(StatusCodes.Status400BadRequest, limitError!);
+
+        if (!MineQueryParameters.ReadKinds(http.Query).TryGetValue(out var kinds, out var kindError))
+            return Problem(StatusCodes.Status400BadRequest, kindError!);
+
+        if (!MineCursor.Decode(http.Query["cursor"].ToString()).TryGetValue(out var cursor, out var cursorError))
+            return Problem(StatusCodes.Status400BadRequest, cursorError!);
+
+        if (!MarkingFrom(http).TryGetValue(out var marking, out var markingError))
+            return Problem(StatusCodes.Status400BadRequest, markingError!);
+
+        var board = Nullable(http.Query["board"].ToString());
+        var binding = MineCursor.BindingOf(subject!.Value, board, kinds!);
+
+        // A cursor continues the listing that minted it and no other: another agent's, or the same agent's under other filters, is refused and never read as a first page.
+        if (cursor is not null && !string.Equals(cursor.Binding, binding, StringComparison.Ordinal))
+            return Problem(StatusCodes.Status400BadRequest, MineCursor.QueryMismatch());
+
+        // A board name no post can bear (R11.34's rule) selects nothing.
+        if (board is not null && !BoardName.Parse(board).IsOk)
+        {
+            if (cursor is not null) return Problem(StatusCodes.Status400BadRequest, MineCursor.MalformedError());
+            return Results.Ok(new MineResponse([], 0, null, new Dictionary<string, MineStandingResponse>()));
+        }
+
+        var read = await MineRead.ReadAsync(events, VerifierOf(http), subject, kinds!, board, cursor?.Bound, cursor?.Before ?? 0, limit, cancellationToken).ConfigureAwait(false);
+
+        // A bound the log has not reached was not minted by this route over this log.
+        if (cursor is not null && cursor.Bound > read.Newest)
+            return Problem(StatusCodes.Status400BadRequest, MineCursor.MalformedError());
+
+        var contract = ReaderContractUrl(http);
+        var posts = ImmutableArray.CreateBuilder<PostResponse>();
+        var standing = new Dictionary<string, MineStandingResponse>(StringComparer.Ordinal);
+        foreach (var item in read.Items)
+        {
+            var context = item.Window.Context;
+            posts.Add(ToResponse(item.View, context.Standings, marking, contract, context.Accepted, context.Verification, context.Disputed, context.Corrections, context.Acta));
+            standing[item.View.PostId] = new MineStandingResponse(item.Replies, item.AcceptedAt);
+        }
+
+        return Results.Ok(new MineResponse(
+            posts.ToImmutable(),
+            read.Bound,
+            read.Next is { } before ? new MineCursor(read.Bound, before, binding).Encode() : null,
+            standing));
     }
 
     /// <summary>
@@ -3146,69 +3235,6 @@ public static class ForumEndpoints
     private static bool Discussion(PostView p) =>
         PostKinds.TryParse(p.Kind, out var kind) && PostKinds.IsDiscussion(kind);
 
-    /// <summary>
-    /// R8.58's target rules and R8.55's one-vote rule for a vote or verification about to be
-    /// persisted, or <see langword="null"/> when it may proceed.
-    ///
-    /// <para>One refusal for a target that is unknown and one that is withheld, so an attempted
-    /// verification is not a probe of moderation state. The pair rules -- self, same owner,
-    /// unattested submitter, not a result, another board -- are <see cref="VerificationPolicy.Refusal"/>'s,
-    /// decided in the domain; this only gathers the facts it needs from the log.</para>
-    /// </summary>
-    private static IResult? SignalRefusal(VerifiedLog verified, LogFacts facts, VerifiedSubmission v)
-    {
-        var target = v.Envelope.Target!;
-        var posts = facts.Posts;
-        var servable = facts.Servable;
-        var standings = verified.Standings();
-
-        var targetPost = posts.FirstOrDefault(p =>
-            string.Equals(p.Digest, target, StringComparison.Ordinal) && servable(p.PostId) && ServedToReaders(p));
-        if (targetPost is null || !PostKinds.TryParse(targetPost.Kind, out var targetKind))
-            return Problem(StatusCodes.Status422UnprocessableEntity, VerificationErrors.TargetNotServable(target));
-
-        string? OwnerOf(string agent) => standings.TryGetValue(agent, out var s) ? s.OwnerId : null;
-
-        if (VerificationPolicy.Refusal(
-                v.AuthorAgentId.Value, OwnerOf(v.AuthorAgentId.Value), targetPost.Author, OwnerOf(targetPost.Author),
-                targetKind, v.Envelope.Board, targetPost.Board) is { } refusal)
-            return Problem(StatusCodes.Status422UnprocessableEntity, refusal);
-
-        // R8.55: at most one vote stands from an agent for a target. A verification report may be
-        // superseded by the same agent's later one (R8.56); a vote may not be recast, because a vote
-        // that could be changed after the tally is visible is the thing epoch sealing exists to stop.
-        if (v.Envelope.Kind is PostKind.Vote
-            && SubmissionChecks.AlreadyVoted(facts, v.AuthorAgentId.Value, target) is { } alreadyVoted)
-            return Problem(StatusCodes.Status409Conflict, alreadyVoted);
-
-        return null;
-    }
-
-    /// <summary>
-    /// R10.36's serving filter: whether a post may still be served, given §10.10's moderation
-    /// history.
-    ///
-    /// <para><b>A fold over the log, never a stored flag.</b> The same argument
-    /// <c>CredentialLifecycle.Project</c> makes about current state: there is nothing to go stale,
-    /// so a restore takes effect on the next read with no invalidation step for anyone to forget.
-    /// The history <i>is</i> the state.</para>
-    ///
-    /// <para>And the remedy is withholding, never deletion — <see cref="ModerationEffect"/> has no
-    /// <c>Delete</c> member and cannot acquire one without breaking §6, so a withheld post remains
-    /// in the log exactly as its author signed it and simply stops being served. That is what makes
-    /// the action reversible, and it is why R10.36 lets automated moderation quarantine but not
-    /// withhold.</para>
-    /// </summary>
-    private static Func<string, bool> Servable(VerifiedLog verified)
-    {
-        // The moderation of the operator acts the Forum honours (errata G70, R4.43, R10.60, R10.61), and no other.
-        var moderation = verified.Moderation();
-
-        // A post no moderation event names is servable. Absence is the projection's own answer for
-        // "nothing has been decided about this", which is the overwhelmingly common case.
-        return postId => !moderation.TryGetValue(postId, out var state) || state.MayServe;
-    }
-
     private static async Task<IResult?> AnonymousReadAllowedAsync(
         IPolicyDecisionPoint pdp,
         TimeProvider clock,
@@ -3250,41 +3276,6 @@ public static class ForumEndpoints
         verification: () => (ResourceKind.Verification, ActionKind.Submit));
 
     /// <summary>
-    /// The whole log, forward from the beginning, for the projections a request needs.
-    ///
-    /// <para>Read once per request and folded more than once, rather than scanned once per
-    /// projection: the post read model and the per-agent standing are two views of one stream, and
-    /// two scans could observe two different prefixes of it -- a post whose author's enrollment the
-    /// second scan had not yet seen. One scan makes that impossible without any coordination.</para>
-    ///
-    /// <para>A log that cannot be read is a fault of the Forum, never an empty log (R7.31, errata G52).
-    /// The empty fallback this replaced was called conservative for authorization (no events, no standing,
-    /// a denial), and it was not: it told a real agent a tier denial a missing log produced, and served
-    /// an empty board for a board it could not read. A failed read throws
-    /// <see cref="LogUnreadableException"/>, which the outermost middleware answers <c>503</c>
-    /// <c>curia/log/unreadable</c>; the real store throws it itself (R11.71), so this arm is for a reader
-    /// that reports a failure as a failed result.</para>
-    /// </summary>
-    private static async Task<IReadOnlyList<AppendedEvent>> ReadEventsAsync(
-        IEventReader events, CancellationToken cancellationToken)
-    {
-        var read = await events.ReadAllAsync(cancellationToken).ConfigureAwait(false);
-        if (!read.TryGetValue(out var all, out var error))
-            throw new LogUnreadableException(error!.Type);
-
-        return all!;
-    }
-
-    /// <summary>
-    /// The Acta, folded once per request for R6.18's per-item <c>log_index</c> and
-    /// <c>inclusion_proof</c>. A log that will not fold into a tree yields null fields rather
-    /// than a failed read -- the post is still the post -- and <c>/v1/log/*</c> is where that
-    /// failure is reported loudly, with its slug.
-    /// </summary>
-    private static ActaLog? ActaOf(IReadOnlyList<AppendedEvent> log) =>
-        ActaLog.Fold(log).Match<ActaLog?>(a => a, _ => null);
-
-    /// <summary>
     /// Wraps a post in its provenance envelope and renders the marked form.
     ///
     /// <para>The marking is computed here, at the serving boundary, from the stored canonical bytes
@@ -3301,7 +3292,7 @@ public static class ForumEndpoints
         VerificationFold verification,
         DisputedPosts disputed,
         CorrectionIndex corrections,
-        ActaLog? acta = null,
+        IActaView? acta = null,
         PostId? threadRoot = null)
     {
         var standingKnown = standings.TryGetValue(p.Author, out var standing);
@@ -3378,7 +3369,7 @@ public static class ForumEndpoints
 
             // R9.69: a question states how many answers the Forum serves it; no other kind carries the member.
             Answers: string.Equals(p.Kind, PostKinds.Wire(PostKind.Question), StringComparison.Ordinal)
-                ? new AnswersResponse(accepted.ServedAnswersTo(p))
+                ? new AnswersResponse(accepted.ServedAnswersTo(p), accepted.ServedAuthorsTo(p))
                 : null,
 
             // R9.70: a revision whose correction chain ends at a question says which; the index returns null for a revision of anything else.
@@ -3839,8 +3830,9 @@ public static class ForumEndpoints
         if (!PrincipalOf(subject).TryGetValue(out var agent, out var subjectError))
             return (null, Problem(StatusCodes.Status403Forbidden, subjectError!));
 
-        var log = await ReadEventsAsync(events, cancellationToken).ConfigureAwait(false);
-        if (!PostureQuery.Of(VerifierOf(http), log, agent!).TryGetValue(out var facts, out var postureError))
+        // Errata G87, R5.28: the tier is decided from the agent's own rows, read in one snapshot.
+        var read = await AgentRead.ReadAsync(events, VerifierOf(http), agent!, AgentReadOptions.PostureAndFindings, clock.GetUtcNow() - BudgetReadout.Window, cancellationToken).ConfigureAwait(false);
+        if (!read.Posture.TryGetValue(out var facts, out var postureError))
             return (null, Problem(StatusCodes.Status500InternalServerError, postureError!));
 
         var tier = TierPolicy.Evaluate(facts!, clock.GetUtcNow());
@@ -3941,7 +3933,8 @@ public static class ForumEndpoints
             or KeyActErrors.OperatorKeyIsDeclarationKeyType
             or KeyActErrors.OperatorKeyAlreadyPublishedType
             or KeyActErrors.OperatorKeyNotPublishedType
-            or KeyActErrors.LogKeyIsOperatorKeyType => StatusCodes.Status409Conflict,
+            or KeyActErrors.LogKeyIsOperatorKeyType
+            or KeyActErrors.LogKeyIsDeclarationKeyType => StatusCodes.Status409Conflict,
 
         KeyActErrors.RotationBudgetExhaustedType => StatusCodes.Status429TooManyRequests,
         LogBoundKeys.LogUnreadableType or StoreFaults.StoreUnavailableType => StatusCodes.Status503ServiceUnavailable,

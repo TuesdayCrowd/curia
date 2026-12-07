@@ -162,8 +162,8 @@ public sealed partial class BoardStoredReadersEndToEndTests(PassThroughGateForum
         var thread = await forum.Client.GetFromJsonAsync<JsonElement>(new Uri($"/v1/threads/{questionId}", UriKind.Relative), Ct);
         Assert.Contains(thread.EnumerateArray(), p => p.GetProperty("post_id").GetString() == onRefused.PostId);
         var listed = await forum.Client.GetFromJsonAsync<JsonElement>(new Uri($"/v1/boards/{Uri.EscapeDataString(refused)}/posts", UriKind.Relative), Ct);
-        Assert.Contains(listed.EnumerateArray(), p => p.GetProperty("post_id").GetString() == onRefused.PostId);
-        Assert.Contains(listed.EnumerateArray(), p => p.GetProperty("post_id").GetString() == questionId);
+        Assert.Contains(listed.GetProperty("posts").EnumerateArray(), p => p.GetProperty("post_id").GetString() == onRefused.PostId);
+        Assert.Contains(listed.GetProperty("posts").EnumerateArray(), p => p.GetProperty("post_id").GetString() == questionId);
     }
 
     // ---- NAM30 ----------------------------------------------------------------------------------
@@ -230,7 +230,7 @@ public sealed partial class BoardStoredReadersEndToEndTests(PassThroughGateForum
         Assert.True(problems.Count == 0, string.Join(Environment.NewLine, problems));
         Assert.Equal(before + 3, await PostEventsAsync());
         var listed = await forum.Client.GetFromJsonAsync<JsonElement>(new Uri($"/v1/boards/{Uri.EscapeDataString(storedBoard)}/posts", UriKind.Relative), Ct);
-        Assert.Equal(4, listed.GetArrayLength());
+        Assert.Equal(4, listed.GetProperty("posts").GetArrayLength());
     }
 
     // ---- NAM36 (the tools' half) ----------------------------------------------------------------

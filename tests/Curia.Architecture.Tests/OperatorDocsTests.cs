@@ -57,6 +57,31 @@ public sealed partial class OperatorDocsTests
     /// HSU32. The runbook names the declaration key's variable and the verb that publishes it; its command block holds no log key; it no longer says the declaration
     /// is signed with the log key or that the runbook must not be used; and every variable and verb it uses is one the tool's help names. Red on the seam: the runbook is unchanged.
     /// </summary>
+    /// <summary>
+    /// G92 (R10.103): the key-compromise runbook's step that walks an agent's posts reads one page at a time. A board's listing is a page and not the board (an older step said to walk the board in one command, which
+    /// would stop at the first page and read the rest as clean): it names the page flags, the three closing sentences the command prints (typed here from the errata's span, and equal to the client's own), the
+    /// `more` line, and says to follow it until a page says it is the last.
+    /// </summary>
+    [Fact]
+    public async Task G92_TheCompromiseRunbookWalksABoardOnePageAtATime()
+    {
+        var runbook = await File.ReadAllTextAsync(Path.Combine(RepoRoot(), "docs", "runbooks", "key-compromise.md"), TestContext.Current.CancellationToken).ConfigureAwait(true);
+        var flat = Regex.Replace(runbook, @"\s+", " ", RegexOptions.None, TimeSpan.FromSeconds(5));
+        var problems = new List<string>();
+        foreach (var needle in new[]
+        {
+            "curia board <board> --titles --limit 100 --forum FORUM",
+            "That is all of them.", "That is the last page.", "More follow; this page is not the whole board.",
+            "`more` line", "--cursor <cursor>", "Follow it until a page says it is the last", "a page is not the board",
+        })
+            if (!flat.Contains(needle, StringComparison.Ordinal)) problems.Add($"the runbook lacks '{needle}'");
+        foreach (var said in new[] { Curia.Client.BoardPageWording.AllOfThem, Curia.Client.BoardPageWording.LastPage, Curia.Client.BoardPageWording.MoreFollow })
+            if (!flat.Contains(said, StringComparison.Ordinal)) problems.Add($"the runbook does not quote the client's sentence '{said}'");
+        if (flat.Contains("`curia board <board> --titles --forum FORUM`", StringComparison.Ordinal)) problems.Add("the runbook still walks a board in one command");
+
+        Assert.True(problems.Count == 0, string.Join("; ", problems));
+    }
+
     [Fact]
     public async Task R12_18_HSU32_TheRunbookNamesTheDeclarationKeyAndOnlyWhatTheToolNames()
     {

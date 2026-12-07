@@ -594,7 +594,17 @@ fn check_merkle_vector(v: &MerkleVector) -> Result<(), String> {
         return Err(format!("root: expected {}, got {}", v.root, hex(&root)));
     }
 
-    if v.inclusion.len() != n {
+    // Errata G89, R14.17 (an edited probe, H7): a size up to 130 carries one audit path per leaf and one consistency proof per earlier size; a larger one carries a stated sample that
+    // holds the first and last leaf, every power of two and its neighbours, and sixty-four more by a fixed generator (conformance/README.md).
+    let sampled = n > 130;
+    if sampled
+        && (v.inclusion.len() < 64
+            || !v.inclusion.iter().any(|c| c.index == 0)
+            || !v.inclusion.iter().any(|c| c.index == n - 1))
+    {
+        return Err(format!("a sampled size-{n} vector carries {} audit paths and not the first and last leaf and sixty-four more", v.inclusion.len()));
+    }
+    if !sampled && v.inclusion.len() != n {
         return Err(format!(
             "a size-{n} vector must carry {n} audit paths, one per leaf; it carries {}",
             v.inclusion.len()
@@ -623,7 +633,14 @@ fn check_merkle_vector(v: &MerkleVector) -> Result<(), String> {
         }
     }
 
-    if v.consistency.len() != n {
+    if sampled
+        && (v.consistency.len() < 40
+            || !v.consistency.iter().any(|c| c.from == n)
+            || !v.consistency.iter().any(|c| c.from == 1))
+    {
+        return Err(format!("a sampled size-{n} vector carries {} consistency proofs and not the first, the last and forty more", v.consistency.len()));
+    }
+    if !sampled && v.consistency.len() != n {
         return Err(format!(
             "a size-{n} vector must carry {n} consistency proofs, one per earlier size 1..={n}; \
              it carries {}",
@@ -652,14 +669,103 @@ fn merkle() {
     let vectors = &corpus().merkle;
     assert_eq!(
         vectors.len(),
-        9,
-        "conformance/merkle/ holds one vector per tree size 0..=8"
+        27,
+        "conformance/merkle/ holds the CT reference sizes 0..=8 and the 18 adversarial sizes of errata G89"
     );
     let mut report = FamilyReport::new("merkle");
     for v in vectors {
         report.record(&v.case, check_merkle_vector(v));
     }
     report.finish();
+}
+
+// ---------------------------------------------------------------------
+// acta-nodes/ -- the complete perfect subtrees of the Acta's tree (errata G89, R14.17), derived here by this crate's own layer-by-layer
+// reduction (`merkle::perfect_nodes`), never by the writer's incremental append, and held to the vector node for node (or, above 1,025 leaves,
+// by count, peaks and the digest of the whole set).
+// ---------------------------------------------------------------------
+
+#[test]
+fn acta_nodes() {
+    let vectors = &corpus().acta_nodes;
+    assert_eq!(
+        vectors.len(),
+        49,
+        "conformance/acta-nodes/ holds one vector per adversarial tree size"
+    );
+    let mut report = FamilyReport::new("acta-nodes");
+    for v in vectors {
+        report.record(&v.case, check_acta_nodes_vector(v));
+    }
+    report.finish();
+}
+
+fn check_acta_nodes_vector(v: &curia_testis::conformance::ActaNodesVector) -> Result<(), String> {
+    let leaves: Vec<merkle::Hash> = v.leaves.iter().map(|l| merkle::leaf_hash(l)).collect();
+    if leaves.len() != v.size {
+        return Err(format!(
+            "{} leaves for a stated size of {}",
+            leaves.len(),
+            v.size
+        ));
+    }
+    if hex(&merkle::root(&leaves)) != v.root {
+        return Err("the root differs".to_string());
+    }
+    let nodes = merkle::perfect_nodes(&leaves);
+    let formula: u64 = (0..64u32).map(|l| (v.size as u64) >> l).sum();
+    if nodes.len() as u64 != v.count || v.count != formula {
+        return Err(format!(
+            "{} nodes derived, {} stated, {} by the formula",
+            nodes.len(),
+            v.count,
+            formula
+        ));
+    }
+    match &v.nodes {
+        Some(listed) => {
+            let derived: Vec<(u32, u64, String)> =
+                nodes.iter().map(|(l, i, h)| (*l, *i, hex(h))).collect();
+            let stated: Vec<(u32, u64, String)> = listed
+                .iter()
+                .map(|n| (n.level, n.idx, n.hash.clone()))
+                .collect();
+            if derived != stated {
+                let at = derived
+                    .iter()
+                    .zip(stated.iter())
+                    .position(|(a, b)| a != b)
+                    .unwrap_or(0);
+                return Err(format!("the node set differs at position {at}"));
+            }
+        }
+        None => {
+            let digest = v
+                .set_digest
+                .as_deref()
+                .ok_or("no `nodes` and no `set_digest`")?;
+            if hex(&merkle::node_set_digest(&nodes)) != digest {
+                return Err("the digest of the node set differs".to_string());
+            }
+            for peak in &v.peaks {
+                let found = nodes
+                    .iter()
+                    .find(|(l, i, _)| *l == peak.level && *i == peak.idx)
+                    .ok_or("a peak is no node of the set")?;
+                if hex(&found.2) != peak.hash {
+                    return Err(format!("the peak ({}, {}) differs", peak.level, peak.idx));
+                }
+            }
+            let derived_levels: Vec<u64> = (0..64u32)
+                .map(|l| (v.size as u64) >> l)
+                .take_while(|c| *c > 0)
+                .collect();
+            if derived_levels != v.per_level {
+                return Err("the per-level counts differ".to_string());
+            }
+        }
+    }
+    Ok(())
 }
 
 // ---------------------------------------------------------------------
@@ -677,8 +783,8 @@ fn merkle() {
 ///
 /// The literals below are counted from the corpus directory, family by
 /// family: admit-accept 5, admit-reject 14, c4 10, numbers 9, ordering 3,
-/// unicode 6, envelope 8, merkle 9, acta 12, display 16, lifecycle 90, honoured 66, operator-acts 76, enroll-proof 56 — 380
-/// vector directories — plus the 6 vendored `rfc8785/` file pairs, 386 in all. (`enroll-proof/`, 56 cases, arrived with errata G79's proof of possession, R4.46; the 317 and the 323 are what the corpus held before it. It is loaded and counted here, and judged by nothing in this crate yet.) (`operator-acts/`, 76 small whole logs, arrived with errata G70's operator-act fold, R6.67 (74 with it, 75 and 76 with Task 6b); the 230 and the 236 are what the corpus held before it.) (`honoured/`, 44 small whole logs, arrived with errata G68's
+/// unicode 6, envelope 8, merkle 9, acta 12, display 16, lifecycle 90, honoured 73, operator-acts 77, enroll-proof 56 — 388
+/// vector directories — plus the 6 vendored `rfc8785/` file pairs, 394 in all (errata G97: honoured grew from 66 to 73 with three R6.75 vectors and four on R6.66's operator class, operator-acts from 76 to 77; the 380 and the 386 are what the corpus held before it; with `acta-nodes/`, the two literals asserted below). (`enroll-proof/`, 56 cases, arrived with errata G79's proof of possession, R4.46; the 317 and the 323 are what the corpus held before it. It is loaded and counted here, and judged by nothing in this crate yet.) (`operator-acts/`, 76 small whole logs, arrived with errata G70's operator-act fold, R6.67 (74 with it, 75 and 76 with Task 6b); the 230 and the 236 are what the corpus held before it.) (`honoured/`, 44 small whole logs, arrived with errata G68's
 /// verifier: which lifecycle rows the Forum acts on, R6.64, and grew to 49 with Amendment 3's vectors 45 to 49, to 51 with Amendment 4's vectors 50 and 51 to 53 with Amendment 7's two enrolment vectors to 54 with Amendment 9's rotation whose authorization the new key made and to 61 with errata G78's seven vectors on a key's bytes bound once, and to 66 with errata G80's five second-enrolment vectors (lifecycle grew from 88 to 90 with its two); the 173 and the 179 are what the corpus held before it.) (Envelope grew from 6 to
 /// 8 with errata G8's `vote-minimal` and `verification-contradicted`; merkle
 /// and acta arrived with Phase 3 Stage 4 -- one merkle vector per tree size
@@ -709,17 +815,18 @@ fn corpus_size_matches_charter() {
             + c.admit_accept.len()
             + c.envelope.len()
             + c.merkle.len()
+            + c.acta_nodes.len()
             + c.acta.len()
             + c.display.len()
             + c.lifecycle.len()
             + c.honoured.len()
             + c.operator_acts.len()
             + c.enroll_proof.len(),
-        380,
+        455,
         "conformance/ vector directories (c4 + ordering + unicode + numbers \
-         + admit-reject + admit-accept + envelope + merkle + acta + display + lifecycle + honoured + operator-acts + enroll-proof)"
+         + admit-reject + admit-accept + envelope + merkle + acta-nodes + acta + display + lifecycle + honoured + operator-acts + enroll-proof)"
     );
-    assert_eq!(c.total_len(), 386, "every vector in conformance/");
+    assert_eq!(c.total_len(), 461, "every vector in conformance/");
 
     // `Index::load` already refuses a family entry with no `count`, so
     // `filter_map` here drops only the non-family entries (`red-team/`).
@@ -731,17 +838,17 @@ fn corpus_size_matches_charter() {
         .filter_map(|e| e.count)
         .sum();
     assert_eq!(
-        declared, 386,
+        declared, 461,
         "conformance/index.json's declared family counts"
     );
 }
 
-/// Errata G68: the loader enumerates `honoured/`, 66 cases, each naming the agent whose stream it is decided for. The verdicts are not read here:
+/// Errata G68: the loader enumerates `honoured/`, 73 cases, each naming the agent whose stream it is decided for. The verdicts are not read here:
 /// the documents stay on disk for whatever folds them.
 #[test]
 fn honoured_family_is_loaded_and_each_case_names_its_agent() {
     let c = corpus();
-    assert_eq!(c.honoured.len(), 66, "conformance/honoured/ holds 66 cases");
+    assert_eq!(c.honoured.len(), 73, "conformance/honoured/ holds 73 cases");
     for v in &c.honoured {
         assert_eq!(v.requirement, "R6.64", "{}: requirement", v.case);
         assert!(!v.agent.is_empty(), "{}: agent", v.case);

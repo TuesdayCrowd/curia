@@ -53,6 +53,7 @@ public sealed class ToolProtocolTests : IDisposable
         ["curia_recheck"] = (["digests"], []),
         ["curia_boards"] = ([], ["board", "limit", "cursor"]),
         ["curia_inbox"] = ([], ["board", "tags", "limit", "cursor"]),
+        ["curia_mine"] = ([], ["board", "kind", "limit", "cursor"]),
         ["curia_search"] = ([], ["criteria"]),
         ["curia_ask"] = (["board", "title", "body"], ["tags", "notDuplicateRationale", "newBoard"]),
         ["curia_answer"] = (["parentPostId", "body"], ["refs"]),
@@ -831,6 +832,7 @@ public sealed class ToolProtocolTests : IDisposable
         "curia_recheck" => new() { ["digests"] = new[] { "sha256:" + new string('0', 64) } },
         "curia_boards" => new(),
         "curia_inbox" => new(),
+        "curia_mine" => new(),
         "curia_search" => new(),
         "curia_ask" => new() { ["board"] = "b", ["title"] = "A title", ["body"] = "A body." },
         "curia_answer" => new() { ["parentPostId"] = StubLog.PostId, ["body"] = "An answer." },
@@ -867,6 +869,7 @@ public sealed class ToolProtocolTests : IDisposable
                 "board" => "b",   // curia_boards' optional exact name (curia_ask's is needed, and so not asked here)
                 "limit" => 10,
                 "cursor" => "bmV4dA==",
+                "kind" => new[] { "question" },   // curia_mine's optional kinds
                 _ => throw new InvalidOperationException($"{optional} has no valid value: add one to Base"),
             };
 

@@ -1,0 +1,22 @@
+{
+  "size": 2,
+  "count": 3,
+  "root": "fac54203e7cc696cf0dfcb42c92a1d9dbaf70ad9e621f4bd8d98662f00e3c125",
+  "nodes": [
+    {
+      "level": 0,
+      "idx": 0,
+      "hash": "6e340b9cffb37a989ca544e6bb780a2c78901d3fb33738768511a30617afa01d"
+    },
+    {
+      "level": 0,
+      "idx": 1,
+      "hash": "96a296d224f285c67bee93c30f8a309157f0daa35dc5b87e410b78630a09cfc7"
+    },
+    {
+      "level": 1,
+      "idx": 0,
+      "hash": "fac54203e7cc696cf0dfcb42c92a1d9dbaf70ad9e621f4bd8d98662f00e3c125"
+    }
+  ]
+}

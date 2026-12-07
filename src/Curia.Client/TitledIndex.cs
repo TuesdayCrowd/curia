@@ -41,13 +41,14 @@ public static class TitledIndex
 
     /// <summary>
     /// The post's frame lines, then its title as a span of its own, or a line saying why there is none.
+    /// <paramref name="standing"/> is the caller's own post's standing line (<see cref="MineWording.StandingLine"/>), written beneath the row's statements.
     /// A search hit's <paramref name="score"/> sits on a frame line of its own beneath the id line, with
     /// the level read from the passage's post, then its why rows (<see cref="SearchScore.WriteWhy"/>).
     /// A <c>content   FAILED:</c> line after the parent line says the Forum's span did not render the
     /// canonical form, whenever the span check fails the passage (delimited or not), whatever the
     /// signature verdict (EXIT CODES 6).
     /// </summary>
-    public static void Write(FrameBuilder frame, int number, Passage passage, MarkingMode marking, SearchScore? score)
+    public static void Write(FrameBuilder frame, int number, Passage passage, MarkingMode marking, SearchScore? score, OwnText? standing = null)
     {
         ArgumentNullException.ThrowIfNull(frame);
         ArgumentNullException.ThrowIfNull(passage);
@@ -65,6 +66,8 @@ public static class TitledIndex
         if (Supersession.Row(post.Provenance.SupersededBy) is { } superseded) frame.Line($"   {superseded}");
         // R10.81: and which answer settles a question, from AnswerStanding's words.
         if (AnswerStanding.Row(post.Kind, post.Provenance.AcceptedAnswer, post.Provenance.Answers) is { } answers) frame.Line($"   {answers}");
+        // Errata G108 (R10.110 words): the caller's own post's standing, a line of the Forum's counts (MineWording's); a value in it is the Forum's and is written as a display literal.
+        if (standing is { } own) frame.Line($"{own}");
 
         if (score is not null)
         {

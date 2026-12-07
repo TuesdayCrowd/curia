@@ -12,7 +12,7 @@ internal enum ViewKind
 }
 
 /// <summary>Where a view's posts come from, so a reload can fetch them again.</summary>
-internal readonly record struct ViewSource(ViewKind Kind, string Id);
+internal readonly record struct ViewSource(ViewKind Kind, string Id, string? Cursor = null);
 
 /// <summary>
 /// The screen's views as a closed hierarchy with an explicit <see cref="Match{T}"/> (CS-11): a view added later breaks every
@@ -53,7 +53,8 @@ internal abstract record BrowseView
     /// <summary>The passages the view displays; none for the help.</summary>
     internal ImmutableArray<Passage> Passages => Match(b => b.Posts, t => t.Posts, r => r.Posts, _ => []);
 
-    internal sealed record Board(string Name, ImmutableArray<Passage> Posts, int Top = 0) : BrowseView
+    /// <summary>A board's passages, one page or more (R10.103): <paramref name="NextCursor"/> is the Forum's cursor for the page after the last one loaded, or null when none follows.</summary>
+    internal sealed record Board(string Name, ImmutableArray<Passage> Posts, int Top = 0, string? NextCursor = null) : BrowseView
     {
         internal override int Offset => Top;
 

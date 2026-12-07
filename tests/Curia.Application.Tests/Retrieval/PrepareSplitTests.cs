@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using System.Diagnostics.CodeAnalysis;
 using Curia.Application.Credentials;
+using Curia.Application.Tests.Reads;
 using Curia.Application.Ports;
 using Curia.Application.Projections;
 using Curia.Application.Retrieval;
@@ -135,7 +136,7 @@ public sealed class PrepareSplitTests
         Assert.Equal(1, h.Index.Nearest);
 
         var verified = await h.VerifiedAsync();
-        var page = Require(h.Search.Search(verified, prepared, NoVerification(verified)));
+        var page = Require(WholeLogSearch.Search(h.Search, verified, prepared, NoVerification(verified)));
 
         Assert.Equal([EmbeddingRole.Query], h.Embedder.Roles);
         Assert.Equal(1, h.Index.Nearest);
@@ -153,7 +154,7 @@ public sealed class PrepareSplitTests
 
         var prepared = Require(await h.Search.PrepareAsync(RetrievalSurface.RestSearch, Query(text), Ct));
         var verified = await h.VerifiedAsync();
-        var page = Require(h.Search.Search(verified, prepared, NoVerification(verified)));
+        var page = Require(WholeLogSearch.Search(h.Search, verified, prepared, NoVerification(verified)));
 
         Assert.Equal((0, 0), (h.Embedder.Roles.Count, h.Index.Nearest));
         Assert.NotEmpty(page.Results);   // control: a filter is a search of the board's posts
@@ -204,7 +205,7 @@ public sealed class PrepareSplitTests
         var h = await SeededAsync();
         var first = Require(await h.Search.PrepareAsync(RetrievalSurface.RestSearch, Query(), Ct));
         var verified = await h.VerifiedAsync();
-        var minted = Require(h.Search.Search(verified, first, NoVerification(verified)));
+        var minted = Require(WholeLogSearch.Search(h.Search, verified, first, NoVerification(verified)));
         Assert.NotNull(minted.Next);   // control: the cursor exists, and the identical query below continues
 
         var presented = Query(cursor: minted.Next);
@@ -242,7 +243,7 @@ public sealed class PrepareSplitTests
 
         Assert.Equal(0, h.Index.Nearest);   // nothing to ask the index with
         var verified = await h.VerifiedAsync();
-        var page = Require(h.Search.Search(verified, prepared, NoVerification(verified)));
+        var page = Require(WholeLogSearch.Search(h.Search, verified, prepared, NoVerification(verified)));
         Assert.NotEmpty(page.Results);      // control: the lexical channel still answers
     }
 

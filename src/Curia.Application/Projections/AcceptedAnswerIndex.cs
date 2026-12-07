@@ -18,6 +18,7 @@ public sealed class AcceptedAnswerIndex
     private readonly ImmutableDictionary<string, PostView> _postsById;
     private readonly Func<string, bool> _servable;
     private readonly CorrectionIndex _corrections;
+    private readonly ICorrectionCoverage? _coverage;
 
     // Errata G76: three folds over what the request already holds, each made at the first question that needs it and once per index, so a response of N posts is not N scans.
     private readonly Lazy<IReadOnlyDictionary<string, EventSequence>> _postPositions;
@@ -29,8 +30,10 @@ public sealed class AcceptedAnswerIndex
         Func<string, bool> servable,
         CorrectionIndex corrections,
         IReadOnlyList<AppendedEvent> log,
-        ImmutableArray<PostView> posts)
+        ImmutableArray<PostView> posts,
+        ICorrectionCoverage? coverage = null)
     {
+        _coverage = coverage;
         _acceptedByThread = acceptedByThread;
         _postsById = postsById;
         _servable = servable;
@@ -52,7 +55,7 @@ public sealed class AcceptedAnswerIndex
     /// <param name="log">The event log, in seq order.</param>
     /// <param name="posts">The post read model, in seq order.</param>
     /// <param name="servable">R10.36's serving filter, by post id.</param>
-    public static AcceptedAnswerIndex Fold(IReadOnlyList<AppendedEvent> log, ImmutableArray<PostView> posts, Func<string, bool> servable)
+    public static AcceptedAnswerIndex Fold(IReadOnlyList<AppendedEvent> log, ImmutableArray<PostView> posts, Func<string, bool> servable, ICorrectionCoverage? coverage = null)
     {
         ArgumentNullException.ThrowIfNull(log);
         ArgumentNullException.ThrowIfNull(servable);
@@ -66,9 +69,10 @@ public sealed class AcceptedAnswerIndex
             AcceptanceProjector.FoldWithInstants(log),
             byId.ToImmutableDictionary(StringComparer.Ordinal),
             servable,
-            CorrectionIndex.Fold(posts, servable),
+            CorrectionIndex.Fold(posts, servable, coverage),
             log,
-            posts);
+            posts,
+            coverage);
     }
 
     /// <summary>
@@ -118,6 +122,17 @@ public sealed class AcceptedAnswerIndex
     }
 
     /// <summary>
+    /// Errata G101 (R9.91): how many distinct authors the answers the Forum serves to <paramref name="question"/> have, compared ordinally. It is derived from <see cref="ServedAnswersOf"/>, the list
+    /// <see cref="ServedAnswersTo"/> is the length of, and from no second filter, so the two numbers cannot be taken over different sets. An author is an agent identifier and not a person.
+    /// </summary>
+    public int ServedAuthorsTo(PostView question)
+    {
+        ArgumentNullException.ThrowIfNull(question);
+
+        return _servedAnswers.Value[question.PostId].Select(a => a.Author).Distinct(StringComparer.Ordinal).Count();
+    }
+
+    /// <summary>
     /// Errata G76 (R9.70): for a post of kind <c>revision</c> whose correction chain ends at a question, <c>revises</c>: the chain's root (R8.75), named by id only where the
     /// Forum serves it (R10.36). It is never read from the revision's author-written <c>parent</c> nor from its <c>prev</c> where that is another revision. Null for every other post,
     /// a revision of an answer or a comment included.
@@ -163,7 +178,14 @@ public sealed class AcceptedAnswerIndex
     {
         ArgumentNullException.ThrowIfNull(answer);
 
-        if (QuestionIdOfAnswer(answer) is not { } questionId || !_postsById.TryGetValue(questionId, out var question)) return QuestionRevisedFact.NotRevised;
+        if (QuestionIdOfAnswer(answer) is not { } questionId) return QuestionRevisedFact.NotRevised;
+        if (!_postsById.TryGetValue(questionId, out var question))
+        {
+            // "Not revised" is said of a question the read holds and found no correction of, or of a question that is no post; never of a question whose stream the read did not take.
+            if (_coverage is { } coverage && !coverage.CoversStreamOf(questionId)) throw new Reads.OutOfScopeException("the question an answer is attached to");
+            return QuestionRevisedFact.NotRevised;
+        }
+
         if (_corrections.FirstCorrectionOf(question) is not { } first) return QuestionRevisedFact.NotRevised;
 
         var positions = _postPositions.Value;
@@ -214,6 +236,19 @@ public sealed class AcceptedAnswerIndex
     /// The rule <see cref="StandingOf"/> shares.
     /// </summary>
     public bool IsAccepted(PostView post) => ThreadOf(post) is { } thread && NamesPost(thread, post);
+
+    /// <summary>
+    /// Errata G108 (R9.92): the instant of the acceptance that stands for <paramref name="post"/>'s thread, as the receipt wrote it, when <paramref name="post"/> is the answer (or the revision of one) that acceptance names; null otherwise.
+    /// It is <see cref="IsAccepted"/>'s rule and the instant <see cref="AcceptanceOf"/> reads for the question, so the two cannot name different acceptances.
+    /// </summary>
+    public string? AcceptedAtOf(PostView post)
+    {
+        ArgumentNullException.ThrowIfNull(post);
+
+        return ThreadOf(post) is { } thread && NamesPost(thread, post) && _acceptedByThread.TryGetValue(thread, out var standing)
+            ? AcceptanceFact.InstantText(standing.AcceptedAt)
+            : null;
+    }
 
     /// <summary>
     /// R9.46: <see cref="IsAccepted"/>, and only where <paramref name="threadRoot"/> is the post's own thread, so a revision a thread route lists

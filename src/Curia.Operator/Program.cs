@@ -4,6 +4,7 @@ using Curia.Application.Credentials;
 using Curia.Application.Moderation;
 using Curia.Application.Ports;
 using Curia.Application.Projections;
+using Curia.Application.Retrieval;
 using Curia.Canon.Envelope;
 using Curia.Canon.Json;
 using Curia.Canon.Jws;
@@ -58,6 +59,30 @@ public static class ExitCode
     /// the Forum then skips (R11.97). Nothing was written by the audit; it only reads. Errata G68 (ruling 13), G70.
     /// </summary>
     public const int LifecycleRowsSkipped = 7;
+
+    /// <summary>
+    /// R6.69: a stored leaf hash is not the leaf of its row. <c>sign-head</c> signed nothing and appended nothing; <c>lifecycle-audit</c> names the rows. The same number as
+    /// <see cref="LifecycleRowsSkipped"/>: both are a finding in the log that a person reads before anything signs over it.
+    /// </summary>
+    public const int StoredLeafMismatch = 7;
+
+    /// <summary>
+    /// Errata G89, R6.72: a stored node of the Acta (<c>acta_nodes</c>) differs from its recomputation, or is one the log's tree does not have. <c>sign-head</c> signed nothing and appended nothing; <c>lifecycle-audit</c> names the
+    /// nodes; <c>backfill-nodes</c> stopped at the first. A node the table merely lacks is not this: it is reported and the page falls back. The same number as the other audits.
+    /// </summary>
+    public const int StoredNodeMismatch = 7;
+
+    /// <summary>
+    /// Errata G88: <c>search-audit</c> found a post with no rows in the keyword channel's index, a row that is not the one the post's content makes, or a row for no post. The audit only reads. The same number
+    /// as the other audits: a finding in the database that a person reads before anything relies on it.
+    /// </summary>
+    public const int SearchIndexFindings = 7;
+
+    /// <summary>
+    /// Errata G94, R11.126: <c>lifecycle-audit</c> found the counted standing's ledger disagreeing with the log (a total, a row no log row accounts for, a cursor beyond the log) or a moderation row's key that is not the database's md5 of its
+    /// stream root's author. The audit only reads and never heals. The same number as the other audits.
+    /// </summary>
+    public const int StoredPostureFindings = 7;
 }
 
 /// <summary>
@@ -83,6 +108,11 @@ public static class Program
 {
     public static async Task<int> Main(string[] args)
     {
+        // Errata G112, R11.139: a request for help is answered before the environment is read, because help that needs the thing it describes cannot be read when it is needed. Nothing that guards the log moves:
+        // every verb that works still reaches the two refusals below.
+        if (OperatorCommands.IsHelpRequest(args))
+            return await OperatorCommands.HelpAsync(args, Console.Out).ConfigureAwait(false);
+
         var connectionString = System.Environment.GetEnvironmentVariable("CURIA_EVENTS_POSTGRES");
         if (string.IsNullOrWhiteSpace(connectionString))
         {
@@ -130,9 +160,18 @@ public static class Program
 /// </summary>
 public static class OperatorCommands
 {
+    /// <summary>
+    /// Errata G113, R6.75 words (rev. 3): what "holds a position" and the three classes mean, said at the head of each audit note and once in the <c>lifecycle-audit</c> help, from this one constant. A probe reads the span from the errata
+    /// and compares it with this.
+    /// </summary>
+    private const string ClassGlossary =
+        "A key entry holds a position when the log lists its key in its class, and there are three classes: the log key (it signs heads), the declaration key (it signs the operator's declarations about keys) and the operator-acts key (it signs owner attestations and moderation records).";
+
     private const string Usage =
-        """
+        $"""
         curia-operator -- the Forum operator's out-of-band verbs
+
+          Where to begin: curia-operator lifecycle-audit reads the whole log and writes nothing, so it is the verb to run first; it needs only CURIA_EVENTS_POSTGRES.
 
           curia-operator sign-head --by <operator-name> [--if-grown]
 
@@ -141,7 +180,9 @@ public static class OperatorCommands
               if the log has not seen it. R6.24: run this on a schedule of at most 60 minutes.
               Refused, exit 3, in an environment that also holds the declaration key or the
               operator-acts key (R12.18, R11.97), and, exit 2, a log key that is a published
-              operator key (curia/keys/log-key-is-operator-key).
+              operator key (curia/keys/log-key-is-operator-key) or that the log first published as
+              a declaration key (curia/keys/log-key-is-declaration-key, R6.75), before it appends
+              or signs anything.
               --if-grown (R6.63) signs only when an entry other than log.head and log.key
               follows the latest head this tool signed (the latest head that verifies under the
               key it holds; a head it cannot verify as its own moves nothing); otherwise it
@@ -150,7 +191,8 @@ public static class OperatorCommands
               and nothing written, when a lifecycle row or an operator-act row the Forum does not
               honour (R6.64, R6.67: one that verifies under no published key) follows that head,
               because a head over such a row cannot be taken back; a row the Forum honours does
-              not stop it. Each withheld row is
+              not stop it. It withholds the head, exit 6, too, while a lifecycle-audit line of the counted standing (errata G94: "stored-posture" or
+              "moderated-author", below) is a finding; the "moderated-posts" warning stops nothing. Each withheld row is
               named on stderr with its log index, its type and the predicate that failed. A first
               run after a log-key rotation has no such head and measures from the start of the log.
               A person reads the rows, and signs by hand without --if-grown (which prints "covers"
@@ -164,10 +206,73 @@ public static class OperatorCommands
               the Forum decides by. It reads no key and writes nothing. Prints
               "honoured <h>  skipped <n>", over both kinds of row; with n above 0 it prints one line per skipped row,
               "skipped  log_index=<i>  type=<t>  aggregate=<id>  predicate=<slug>", the first 100
-              and then "and <n> more", never a payload member, and exits 7. Run it before a
+              and then "and <n> more", never a payload member, and exits 7. {ClassGlossary} It also prints one line,
+              "positionless  log_index=<i>  type=<t>  kid=<kid>  standing=<name>", for each key entry
+              that holds no position because its key's class was fixed by an earlier publication
+              (R6.66, R6.75), and that changes no verdict, the exit or the head signer, and is still to be
+              looked into: no tool writes such an entry when run on its own, so it was written to the log directly
+              with the database credential or, on a log an earlier build wrote (before errata G104's guard), by two verbs run at the same time with the same key, the rows do not say which, and a line "positionless-note" after the last one says so and names how to read the rows.
+              It also prints one line, "cross-class  log_index=<i>  type=<t>  kid=<kid>  also=<type> at <j>",
+              for each key entry that holds a position in its class although an earlier entry of another
+              class has the same kid or public key (R6.77), and a line "cross-class-note" after the last one:
+              it changes no verdict, the exit or the head signer, and is still to be looked into.
+              tools/deploy/readiness.py counts the "positionless" and "cross-class" lines of this report and reports them as a warning (its exit 9); this verb's own exit stays as stated.
+              Run it before a
               plain sign-head covers a row, and after a restore. It cannot see a row planted at a
               position the application role's grant refuses (R11.6 (add.)): that is the start-up
-              check's.
+              check's. It also holds events.signal_target (R11.6 (add.)) to each vote's and
+              verification's own signed envelope: a column that is NULL or is not that target is
+              named ("signal-targets", then "mismatched" and "missing" rows) and exits 7; run
+              backfill-leaves for a NULL. It holds the counted standing (errata G94, db/0011) to the log: "stored-posture" says
+              whether the ledger covers the log (its cursor is the log's last seq), and, when it does, names every agent whose
+              latest ledger totals are not the log's ("posture-mismatch  agent=  field=  ledger=  log=") and every ledger row
+              no row of the log causes ("posture-unaccounted"), and a cursor beyond the log; "moderated-author" holds every
+              moderation record's key column to the database's md5 of its stream root's author ("moderation-key-mismatch",
+              "moderation-key-rootless") and counts the records still unkeyed ("unbackfilled": not a finding, run
+              backfill-leaves as the database owner); "moderated-posts" names the agent with the most moderated posts and warns
+              above 25 (each of that agent's decisions checks one signature per moderated post). A mismatch, an
+              unaccounted row, a cursor beyond the log and a key finding exit 7; a ledger that merely lags the log, an
+              unkeyed record and the warning do not. Nothing is repaired.
+
+          curia-operator backfill-leaves
+
+              Fills events.leaf_hash and events.signal_target (db/0007, R6.69, R11.6 (add.)) for rows appended before those columns existed,
+              each from its own row by the leaf computation of R6.46. Run it with the DATABASE
+              OWNER's connection string in CURIA_EVENTS_POSTGRES: the Forum's role holds no UPDATE
+              (R11.6) and is refused, exit 2, before a row is read. It fills a row only where the
+              column is empty and never replaces a leaf that is there (a wrong one is the audit's
+              finding, not this verb's to repair). Idempotent; safe beside a running Forum. Prints
+              "filled <n>  already_held <m>  signal_targets_filled <k>". sign-head refuses, exit 7, a log in which a stored
+              leaf is not the leaf of its row; lifecycle-audit reports it (and the rows with none).
+
+          curia-operator backfill-posture
+              Errata G94 (db/0011): fills the counted-standing ledger by replaying the log through the append's own rule. The Forum's own connection (INSERT and SELECT); no key material.
+              Resumable from the ledger's cursor, each batch its own transaction under the log's lock, safe beside a running Forum. Prints "replayed <n>  ledger_rows <m>  cursor <seq>";
+              the log is covered when the cursor is its last seq. Stops, exit 7, at a ledger row the log does not account for.
+          curia-operator backfill-nodes
+
+              Inserts the nodes of the Acta that the table of nodes (db/0010, errata G89, R6.70) lacks, each from leaves hashed from the log's own rows
+              (never the stored column), in the order the leaves came, under the log's lock in batches. Run it with the Forum's own connection string in
+              CURIA_EVENTS_POSTGRES: it needs INSERT and SELECT only, no owner role; it overwrites nothing (a node that is held is compared and never
+              replaced), stops at the first held node that differs from the recomputation and reports it (exit 7), and is safe beside a running Forum,
+              which writes the nodes of its own appends once the table covers the log. A log from before db/0010 is served from its leaves, and its
+              appends write no node, until this has run. Prints "inserted <n>  already_held <m>  absent <k>"; run it again until absent is 0.
+              lifecycle-audit prints "stored-nodes" with the counts of missing, differing and extra nodes when there is anything to say (differing
+              or extra: exit 7; missing alone: reported, exit 0); sign-head computes the root it signs from the rows' own leaves and refuses, exit 7,
+              a log in which a stored node differs.
+
+          curia-operator reindex-search
+
+              Writes the keyword channel's index (db/0008, errata G88) for every discussion post the log holds and the index does not, each from its own post by the rule of the current index version.
+              INSERT only, so run it with the Forum's own connection string in CURIA_EVENTS_POSTGRES: it needs no owner role, replaces no row (a row that exists is left as it is: a wrong one is
+              search-audit's finding, and the database's owner removes it), and is safe beside a running Forum, whose append writes its own. The Forum does this at every start; this verb is the same
+              work on demand, after a restore or with the Forum down. Prints "posts <n>  already_indexed <m>  inserted <k>  still_missing <j>"; exit 7 when still_missing is above 0.
+
+          curia-operator search-audit
+
+              Recomputes every discussion post's search-index rows from the LOG (never from the index) and compares them with the stored ones. Read-only. Prints "posts <n>  findings <m>", and with
+              m above 0 one line per finding, "missing|different|extra  seq=<n>", the first 100 and then "and <n> more", and exits 7. A missing row is a post search cannot find; a different or extra
+              row is one that makes a post match what it does not contain: the application role cannot remove it, the database's owner does. Run it after a restore and before relying on the index.
 
           curia-operator compromise --agent <agent-id> --kid <kid> --from-index <n>
                                     --reason owner-reported|operator-observed --operator <role>
@@ -238,7 +343,9 @@ public static class OperatorCommands
               judging content needs no identity, so the listing leaves it out by default.
 
         ENVIRONMENT
-          CURIA_EVENTS_POSTGRES      the Forum's events database (required)
+          Help needs no environment: --help, -h, help, no arguments and <verb> --help are answered before CURIA_EVENTS_POSTGRES or Curia__Lifecycle__Enabled is read; every other use of a verb needs the variable.
+
+          CURIA_EVENTS_POSTGRES      the Forum's events database (required): a connection string of the form Host=<host>;Port=5432;Username=<role>;Password=<password>;Database=<database>
           CURIA_LOG_SIGNING_KEY_PEM  the Acta's ES256 signing key (sign-head only; never in the same
                                      environment as the declaration key or the operator-acts key)
           CURIA_DECLARATION_SIGNING_KEY_PEM
@@ -253,7 +360,7 @@ public static class OperatorCommands
                                      that this build's approval record approves; it is read before
                                      any verb runs, so a kind the record does not approve refuses
                                      every verb (exit 3), sign-head and publish-declaration-key
-                                     among them
+                                     among them. Unset means none: the lifecycle guard is on, so compromise is refused (exit 4) and no other verb is affected.
 
         EXIT CODES
           0  recorded
@@ -269,9 +376,11 @@ public static class OperatorCommands
              appended, if anything, is not known: read the log before running it again; sign-head
              re-reads and re-signs, so it is safe to run again
           6  sign-head --if-grown withheld the head: a lifecycle or operator-act row the Forum does not honour follows the
-             latest head this tool signed -- nothing was written; stderr names the log indices, types
-             and predicates
-          7  lifecycle-audit found a lifecycle or operator-act row the Forum does not honour --
+             latest head this tool signed, or the counted standing disagrees with the log (errata G94) -- nothing was written; stderr names the log indices, types
+             and predicates, or counts the findings
+          7  sign-head found a stored leaf hash that is not the leaf of its row (R6.69), or a stored node of the Acta that differs from its recomputation (R6.72) -- nothing was
+             written; stderr names the log indices or the nodes. Or backfill-nodes stopped at a node that differs. Or lifecycle-audit found a lifecycle or operator-act
+             row the Forum does not honour, or such a stored leaf, or a ledger or moderation key that disagrees with the log (errata G94) --
              nothing was written; stdout names the rows; compromise appended a declaration, and
              attest-owner or moderate appended an act, that the Forum then skips -- the row is in
              the log, stderr names its index and the predicate, nothing is marked or changed
@@ -370,11 +479,8 @@ public static class OperatorCommands
         ArgumentNullException.ThrowIfNull(stdout);
         ArgumentNullException.ThrowIfNull(stderr);
 
-        if (args.Count == 0 || args[0] is "--help" or "-h" or "help")
-        {
-            await stdout.WriteLineAsync(Usage).ConfigureAwait(false);
-            return args.Count == 0 ? ExitCode.Usage : ExitCode.Ok;
-        }
+        if (IsHelpRequest(args))
+            return await HelpAsync(args, stdout).ConfigureAwait(false);
 
         if (args[0] == "sign-head")
             return await SignHeadAsync(args.Skip(1).ToArray(), connectionString, clock, lifecycleGate, stdout, stderr, readLogSigningKeyPem, readDeclarationSigningKeyPem, readOperatorActsSigningKeyPem, cancellationToken)
@@ -398,6 +504,26 @@ public static class OperatorCommands
 
         if (args[0] == "lifecycle-audit")
             return await LifecycleAuditAsync(args.Skip(1).ToArray(), connectionString, clock, lifecycleGate, stdout, stderr, cancellationToken)
+                .ConfigureAwait(false);
+
+        if (args[0] == "backfill-leaves")
+            return await BackfillLeavesAsync(args.Skip(1).ToArray(), connectionString, stdout, stderr, cancellationToken)
+                .ConfigureAwait(false);
+
+        if (args[0] == "backfill-posture")
+            return await BackfillPostureAsync(args.Skip(1).ToArray(), connectionString, stdout, stderr, cancellationToken)
+                .ConfigureAwait(false);
+
+        if (args[0] == "backfill-nodes")
+            return await BackfillNodesAsync(args.Skip(1).ToArray(), connectionString, stdout, stderr, cancellationToken)
+                .ConfigureAwait(false);
+
+        if (args[0] == "reindex-search")
+            return await ReindexSearchAsync(args.Skip(1).ToArray(), connectionString, clock, lifecycleGate, stdout, stderr, cancellationToken)
+                .ConfigureAwait(false);
+
+        if (args[0] == "search-audit")
+            return await SearchAuditAsync(args.Skip(1).ToArray(), connectionString, clock, lifecycleGate, stdout, stderr, cancellationToken)
                 .ConfigureAwait(false);
 
         if (args[0] == "flags")
@@ -540,9 +666,24 @@ public static class OperatorCommands
                 if (!folded.TryGetValue(out var acta, out var foldError))
                     return await RefuseAsync(stderr, foldError!).ConfigureAwait(false);
 
+                // R6.69: before anything is published or signed. A stored leaf that is not its row's means the Forum is serving proofs a client cannot verify; a head signed now would be over the
+                // rows' own leaves and would be right, and that is the reason to stop and read, not to sign past it.
+                if (await StoredLeavesMismatchAsync(acta!, stderr).ConfigureAwait(false))
+                    return ExitCode.StoredLeafMismatch;
+
+                // Errata G89, R6.72: the root signed below is built from the rows' own leaves (the fold above recomputes every one) and from nothing stored; a stored node that differs is the same finding as a stored
+                // leaf that does, and a head is not signed past it. A node the table merely lacks is reported by lifecycle-audit and does not stop a head.
+                if (await StoredNodesMismatchAsync(acta!, adapters.ActaNodeStore, stderr, cancellationToken).ConfigureAwait(false) is { } nodeExit)
+                    return nodeExit;
+
+                // The class rule is one function (KeyClassRule, R6.76); the first-use append below judges it again against whatever was appended since this fold.
+                var firstPublishedAs = PublishedKeys.OfLog(acta!.Events).FirstPublishedClass(key.Kid, key.PublicJwk());
+
                 // R11.97: a log key is never an operator key, by kid or by public key. Before the log.key append and the head: a key that signs heads and acts is one key to whatever holds it.
-                if (string.Equals(PublishedKeys.OfLog(acta!.Events).FirstPublishedClass(key.Kid, key.PublicJwk()), LogEntries.OperatorKeyType, StringComparison.Ordinal))
-                    return await RefuseAsync(stderr, KeyActErrors.LogKeyIsOperatorKey()).ConfigureAwait(false);
+                // R6.75 (errata G97): nor a declaration key. A log key the log first published as a declaration key holds no position, so it is never in acta.Keys and the first-use append below would add another
+                // log.key row on every run; refuse before it, with nothing appended or signed.
+                if (KeyClassRule.Refusal(LogEntries.KeyType, firstPublishedAs) is { } classRefusal)
+                    return await RefuseAsync(stderr, classRefusal).ConfigureAwait(false);
 
                 // The anchor is the latest head this tool can verify as its own, under the key it holds and no key the log lists; the growth test, the stop and the covers lines read it and
                 // nothing else (Amendment 3 ruling 34). `log.key` is unsigned, so a head by shape is not one.
@@ -562,6 +703,13 @@ public static class OperatorCommands
                     // The stop: this tool does not check a lifecycle row's signature, and a head signed over a forged row cannot be taken back. Nothing is written.
                     if (!measured.Tail.IsEmpty)
                         return await WithheldAsync(stderr, measured.Tail).ConfigureAwait(false);
+
+                    // Errata G94, R11.126: the counted standing's ledger or a moderation row's key disagrees with the log. A forged ledger row is in no leaf and no proof, so the unattended signer stops and the owner hears, as for a forged row.
+                    var counted = await PostureAuditAsync(adapters, cancellationToken).ConfigureAwait(false);
+                    if (!counted.TryGetValue(out var countedFindings, out var countedError))
+                        return await RefuseAsync(stderr, countedError!).ConfigureAwait(false);
+                    if (countedFindings!.WithholdsAHead)
+                        return await PostureWithheldAsync(stderr, countedFindings).ConfigureAwait(false);
                 }
 
                 // First use of this key: publish it before anything is signed with it, so the key
@@ -576,7 +724,8 @@ public static class OperatorCommands
                             new(LogEntries.JwkMember, key.PublicJwk()),
                             new(LogEntries.ValidFromMember, new JsonValue.String(LogLeaf.RenderServerTimestamp(ServerTimestamp.At(clock.GetUtcNow())))),
                         ]),
-                        cancellationToken).ConfigureAwait(false);
+                        cancellationToken,
+                        KeyClassGuard.For(acta.Events, key.Kid, key.PublicJwk(), LogEntries.KeyType)).ConfigureAwait(false);
                     if (!published.TryGetValue(out _, out var publishError))
                         return await RefuseAsync(stderr, publishError!).ConfigureAwait(false);
 
@@ -585,6 +734,10 @@ public static class OperatorCommands
                     folded = await FoldAsync(store, cancellationToken).ConfigureAwait(false);
                     if (!folded.TryGetValue(out acta, out foldError))
                         return await RefuseAsync(stderr, foldError!).ConfigureAwait(false);
+                    if (await StoredLeavesMismatchAsync(acta!, stderr).ConfigureAwait(false))
+                        return ExitCode.StoredLeafMismatch;
+                    if (await StoredNodesMismatchAsync(acta!, adapters.ActaNodeStore, stderr, cancellationToken).ConfigureAwait(false) is { } nodeExitAgain)
+                        return nodeExitAgain;
 
                     // The race (Amendment 3 ruling 40): a row may have been appended between the two folds, and the head is built from this one, so the stop is applied to what this one
                     // holds. No head was signed; the one log.key just published stays (it is not a head and not growth, and the next run finds it published).
@@ -694,6 +847,33 @@ public static class OperatorCommands
         return ExitCode.HeadWithheld;
     }
 
+    /// <summary>
+    /// Errata G94, R11.126: <c>sign-head --if-grown</c> found the counted standing's ledger or a moderation row's key disagreeing with the log and signed nothing. Stdout is empty; stderr says why and counts what disagrees (never a
+    /// payload member). Exit 6.
+    /// </summary>
+    private static async Task<int> PostureWithheldAsync(TextWriter stderr, PostureAuditFindings found)
+    {
+        var n = CultureInfo.InvariantCulture;
+        await stderr.WriteLineAsync(
+            $"error: curia/head/withheld: the counted standing disagrees with the log (stored-posture: {(found.Mismatched.Count + found.Unaccounted.Count + (found.CursorAhead ? 1 : 0)).ToString(n)} finding(s); moderated-author: {(found.Moderation.Mismatched.Count + found.Moderation.KeyedRootless.Count).ToString(n)} finding(s)), so no head was signed. " +
+            "The ledger and the moderation key are in no leaf and no proof, so a forged row is visible only to this audit. Read them (lifecycle-audit lists them); the Forum never repairs them. " +
+            "If they are known and may stay, sign by hand with 'sign-head --by <name>' (without --if-grown).").ConfigureAwait(false);
+        return ExitCode.HeadWithheld;
+    }
+
+    /// <summary>Errata G97, R6.75 words, as errata G102's R6.75 words (rev.), errata G112's R6.75 words (rev. 2) and errata G113's R6.75 words (rev. 3) amend it: the one line after the last <c>positionless</c> line, which says the entry was written outside the tools. A probe reads the span from the errata and compares it with this.</summary>
+    private const string PositionlessNote =
+        "positionless-note  " + ClassGlossary + " These rows hold none, because the log first published their key in another class: no key was published by them and they change no verdict. " +
+        "A key entry that no curia-operator verb run on its own publishes was written to the log directly, which needs the Forum's database credential, or, on a log an earlier build wrote (before errata G104's guard), by two verbs run at the same time with the same key. " +
+        "The rows carry the same fields either way, so the log does not say which (a row written with a bare INSERT has no stored leaf until backfill-leaves is run, which the stored-leaves line above counts as missing, but a writer who computes the leaf leaves nothing to tell it by): ask who holds the database credential and read the database's own connection log. " +
+        "Read the row at each log_index above with GET <forum>/v1/log/entries/<index> (a public read that needs no credential; it serves the entry's kid and public key), check that the operator's own keys are the ones the log lists (curia keys, GET /v1/log/jwks), and do not publish or announce another key until you know who wrote these rows";
+
+    /// <summary>Errata G109, R6.77 words, as errata G112's R6.77 words (rev.) amends it: the one line after the last <c>cross-class</c> line. A probe reads the span from the errata and compares it with this.</summary>
+    private const string CrossClassNote =
+        "cross-class-note  " + ClassGlossary + " Here the log lists one key in two classes: a later entry holds a position in its class although an earlier entry of another class has the same kid or public key, so the Forum lists the key in both. A declaration signed with that key is refused by a reader and skipped by the Forum. Nothing was changed, and the exit and the head signer are unchanged. No curia-operator verb run on its own writes such a pair, so the rows were written to the log directly with the database credential or by an earlier build. " +
+        "The rows carry the same fields either way, so the log does not say which (a row written with a bare INSERT has no stored leaf until backfill-leaves is run, which the stored-leaves line above counts as missing, but a writer who computes the leaf leaves nothing to tell it by): ask who holds the database credential and read the database's own connection log. " +
+        "Read the rows at the two indices with GET <forum>/v1/log/entries/<index> (a public read that needs no credential; it serves each entry's kid and public key), and do not publish or announce another key until you know who wrote these rows";
+
     /// <summary>How many skipped rows <c>lifecycle-audit</c> lists before it says how many more there are.</summary>
     private const int AuditListed = 100;
 
@@ -738,7 +918,302 @@ public static class OperatorCommands
             if (skipped.Length > AuditListed)
                 await stdout.WriteLineAsync($"and {(skipped.Length - AuditListed).ToString(CultureInfo.InvariantCulture)} more").ConfigureAwait(false);
 
-            return skipped.IsEmpty ? ExitCode.Ok : ExitCode.LifecycleRowsSkipped;
+            // R6.69: the stored leaves, held to the rows. Said only when there is something to say, so a log that has them all and right reads as it always did.
+            if (!StoredLeafAudit.Check(log!).TryGetValue(out var leaves, out var leafError))
+                return await RefuseAsync(stderr, leafError!).ConfigureAwait(false);
+
+            if (leaves!.Mismatched.Count > 0 || leaves.Missing.Count > 0)
+            {
+                await stdout.WriteLineAsync(
+                    $"stored-leaves  mismatched {leaves.Mismatched.Count.ToString(CultureInfo.InvariantCulture)}  missing {leaves.Missing.Count.ToString(CultureInfo.InvariantCulture)}").ConfigureAwait(false);
+                foreach (var index in leaves.Mismatched.Take(AuditListed))
+                    await stdout.WriteLineAsync($"mismatched  log_index={index.ToString(CultureInfo.InvariantCulture)}  stored leaf is not the leaf of its row").ConfigureAwait(false);
+                if (leaves.Mismatched.Count > AuditListed)
+                    await stdout.WriteLineAsync($"and {(leaves.Mismatched.Count - AuditListed).ToString(CultureInfo.InvariantCulture)} more mismatched").ConfigureAwait(false);
+                if (leaves.Missing.Count > 0)
+                    await stdout.WriteLineAsync("missing  rows with no stored leaf are served by recomputation; run curia-operator backfill-leaves with the database owner's connection").ConfigureAwait(false);
+            }
+
+            // R11.6 (add.): the signal target column, held to each vote's and verification's own canonical. A NULL is a vote the indexed read does not find, so it is a finding.
+            var targets = SignalTargetAudit.Check(log!);
+            if (targets.Mismatched.Count > 0 || targets.Missing.Count > 0)
+            {
+                await stdout.WriteLineAsync(
+                    $"signal-targets  mismatched {targets.Mismatched.Count.ToString(CultureInfo.InvariantCulture)}  missing {targets.Missing.Count.ToString(CultureInfo.InvariantCulture)}").ConfigureAwait(false);
+                foreach (var index in targets.Mismatched.Take(AuditListed))
+                    await stdout.WriteLineAsync($"mismatched  log_index={index.ToString(CultureInfo.InvariantCulture)}  signal_target is not the target of its row's envelope").ConfigureAwait(false);
+                if (targets.Mismatched.Count > AuditListed)
+                    await stdout.WriteLineAsync($"and {(targets.Mismatched.Count - AuditListed).ToString(CultureInfo.InvariantCulture)} more mismatched").ConfigureAwait(false);
+                foreach (var index in targets.Missing.Take(AuditListed))
+                    await stdout.WriteLineAsync($"missing  log_index={index.ToString(CultureInfo.InvariantCulture)}  a vote or verification with no signal_target does not count toward a finding; run curia-operator backfill-leaves with the database owner's connection").ConfigureAwait(false);
+                if (targets.Missing.Count > AuditListed)
+                    await stdout.WriteLineAsync($"and {(targets.Missing.Count - AuditListed).ToString(CultureInfo.InvariantCulture)} more missing").ConfigureAwait(false);
+            }
+
+            // Errata G89, R6.72: the stored nodes, held to the recomputation of the whole tree from the rows. A node the table lacks is said and is no finding; one that differs, or that the tree does not have, is.
+            var nodeRead = await adapters.ActaNodeStore.ReadAllAsync(cancellationToken).ConfigureAwait(false);
+            if (!nodeRead.TryGetValue(out var storedNodes, out var nodeReadError))
+                return await RefuseAsync(stderr, nodeReadError!).ConfigureAwait(false);
+            if (!StoredNodeAudit.Check(log!, storedNodes!).TryGetValue(out var nodes, out var nodeError))
+                return await RefuseAsync(stderr, nodeError!).ConfigureAwait(false);
+
+            if (nodes!.MissingCount > 0 || nodes.HasFindings)
+            {
+                await stdout.WriteLineAsync(
+                    $"stored-nodes  expected {nodes.Expected.ToString(CultureInfo.InvariantCulture)}  held {nodes.Stored.ToString(CultureInfo.InvariantCulture)}  missing {nodes.MissingCount.ToString(CultureInfo.InvariantCulture)}  differing {nodes.DifferingCount.ToString(CultureInfo.InvariantCulture)}  extra {nodes.ExtraCount.ToString(CultureInfo.InvariantCulture)}").ConfigureAwait(false);
+                foreach (var (level, index) in nodes.Differing.Take(AuditListed))
+                    await stdout.WriteLineAsync($"differing  level={level.ToString(CultureInfo.InvariantCulture)}  index={index.ToString(CultureInfo.InvariantCulture)}  stored node is not the recomputed node").ConfigureAwait(false);
+                foreach (var (level, index) in nodes.Extra.Take(AuditListed))
+                    await stdout.WriteLineAsync($"extra  level={level.ToString(CultureInfo.InvariantCulture)}  index={index.ToString(CultureInfo.InvariantCulture)}  the log's tree has no such node").ConfigureAwait(false);
+                if (nodes.MissingCount > 0)
+                    await stdout.WriteLineAsync("missing  pages are served from the leaves for what the table lacks; run curia-operator backfill-nodes with the Forum's connection").ConfigureAwait(false);
+            }
+
+            // Errata G97, R6.75, Amendment 1 ruling 4: a key entry that holds no position because its key's class was fixed by an earlier publication is said, and is no finding: it changes neither the exit nor
+            // whether a head is signed (a finding would let the one INSERT that made the row stop the unattended signer).
+            foreach (var entry in PublishedKeys.PositionlessByClass(log!).Take(AuditListed))
+                await stdout.WriteLineAsync(
+                    $"positionless  log_index={entry.LogIndex.ToString(CultureInfo.InvariantCulture)}  type={TerminalText.Line(entry.Type)}  kid={DisplayLiteral.Of(entry.Kid)}  standing={entry.Standing}").ConfigureAwait(false);
+
+            if (!PublishedKeys.PositionlessByClass(log!).IsEmpty)
+                await stdout.WriteLineAsync(PositionlessNote).ConfigureAwait(false);
+
+            // Errata G109, R6.77: a key entry that holds a position in its class although an earlier entry of another class names the same key. Said, and no finding, for the reason the positionless line is not one.
+            var crossClass = PublishedKeys.HeldInTwoClasses(log!);
+            foreach (var entry in crossClass.Take(AuditListed))
+                await stdout.WriteLineAsync(
+                    $"cross-class  log_index={entry.LogIndex.ToString(CultureInfo.InvariantCulture)}  type={TerminalText.Line(entry.Type)}  kid={DisplayLiteral.Of(entry.Kid)}  also={TerminalText.Line(entry.AlsoType)} at {entry.AlsoIndex.ToString(CultureInfo.InvariantCulture)}").ConfigureAwait(false);
+            if (crossClass.Length > AuditListed)
+                await stdout.WriteLineAsync($"and {(crossClass.Length - AuditListed).ToString(CultureInfo.InvariantCulture)} more cross-class").ConfigureAwait(false);
+
+            if (!crossClass.IsEmpty)
+                await stdout.WriteLineAsync(CrossClassNote).ConfigureAwait(false);
+
+            // Errata G94, R11.126: the counted standing's ledger held to the log, and the moderation rows' key held to its recomputation. Said when there is something to say; never healed.
+            var posture = await PostureAuditAsync(adapters, cancellationToken).ConfigureAwait(false);
+            if (!posture.TryGetValue(out var counted, out var postureError))
+                return await RefuseAsync(stderr, postureError!).ConfigureAwait(false);
+            await WritePostureAuditAsync(stdout, counted!).ConfigureAwait(false);
+
+            return skipped.IsEmpty && leaves.Mismatched.Count == 0 && targets.Mismatched.Count == 0 && targets.Missing.Count == 0 && !nodes.HasFindings && !counted!.WithholdsAHead ? ExitCode.Ok : ExitCode.LifecycleRowsSkipped;
+        }
+    }
+
+    /// <summary>
+    /// Errata G94, R11.126: the counted standing's audit, over what the database holds (read first, in one snapshot) and the log (read after it, so an append between the two reads makes the ledger lag the log and never run ahead of it).
+    /// </summary>
+    private static async Task<Result<PostureAuditFindings>> PostureAuditAsync(PostgresAdapters adapters, CancellationToken cancellationToken)
+    {
+        var stored = await adapters.PostureAuditStore.ReadAsync(cancellationToken).ConfigureAwait(false);
+        if (!stored.TryGetValue(out var held, out var storedError))
+            return Result<PostureAuditFindings>.Fail(storedError!);
+
+        var read = await adapters.EventStore.ReadAllAsync(cancellationToken).ConfigureAwait(false);
+        if (!read.TryGetValue(out var log, out var readError))
+            return Result<PostureAuditFindings>.Fail(readError!);
+
+        return Result<PostureAuditFindings>.Ok(PostureAudit.Check(log!, held!));
+    }
+
+    private static async Task WritePostureAuditAsync(TextWriter stdout, PostureAuditFindings found)
+    {
+        var n = CultureInfo.InvariantCulture;
+        if (found.StoredPostureHasFindings || !found.Covered)
+        {
+            await stdout.WriteLineAsync(
+                $"stored-posture  covered {(found.Covered ? "yes" : "no")}  cursor {found.CursorMax.ToString(n)}  log_max {found.LogMax.ToString(n)}  mismatched {found.Mismatched.Count.ToString(n)}  unaccounted {found.Unaccounted.Count.ToString(n)}  cursor_ahead {(found.CursorAhead ? "yes" : "no")}").ConfigureAwait(false);
+            foreach (var m in found.Mismatched.Take(AuditListed))
+                await stdout.WriteLineAsync($"posture-mismatch  agent={DisplayLiteral.Of(m.AgentId)}  field={m.Field}  ledger={m.Ledger.ToString(n)}  log={m.Log.ToString(n)}").ConfigureAwait(false);
+            if (found.Mismatched.Count > AuditListed)
+                await stdout.WriteLineAsync($"and {(found.Mismatched.Count - AuditListed).ToString(n)} more mismatched").ConfigureAwait(false);
+            foreach (var seq in found.Unaccounted.Take(AuditListed))
+                await stdout.WriteLineAsync($"posture-unaccounted  seq={seq.ToString(n)}  no row of the log is the cause this ledger row names").ConfigureAwait(false);
+            if (found.Unaccounted.Count > AuditListed)
+                await stdout.WriteLineAsync($"and {(found.Unaccounted.Count - AuditListed).ToString(n)} more unaccounted").ConfigureAwait(false);
+            if (!found.Covered && !found.CursorAhead)
+                await stdout.WriteLineAsync("uncovered  the ledger's cursor is behind the log: the Forum serves a decision by the fold meanwhile; run curia-operator backfill-posture").ConfigureAwait(false);
+        }
+
+        var moderation = found.Moderation;
+        if (found.ModeratedAuthorHasFindings || moderation.Unbackfilled > 0)
+        {
+            await stdout.WriteLineAsync(
+                $"moderated-author  mismatched {moderation.Mismatched.Count.ToString(n)}  keyed_rootless {moderation.KeyedRootless.Count.ToString(n)}  unbackfilled {moderation.Unbackfilled.ToString(n)}").ConfigureAwait(false);
+            foreach (var seq in moderation.Mismatched.Take(AuditListed))
+                await stdout.WriteLineAsync($"moderation-key-mismatch  seq={seq.ToString(n)}  the key is not the md5 of the author of the post's own stream root").ConfigureAwait(false);
+            foreach (var seq in moderation.KeyedRootless.Take(AuditListed))
+                await stdout.WriteLineAsync($"moderation-key-rootless  seq={seq.ToString(n)}  a key on a record whose stream has no root post").ConfigureAwait(false);
+            if (moderation.Mismatched.Count + moderation.KeyedRootless.Count > 2 * AuditListed)
+                await stdout.WriteLineAsync("and more rows than are listed").ConfigureAwait(false);
+            if (moderation.Unbackfilled > 0)
+                await stdout.WriteLineAsync("unbackfilled  records written before db/0011 have no key; they are decided by their streams until curia-operator backfill-leaves is run with the database owner's connection").ConfigureAwait(false);
+        }
+
+        if (moderation.MaxModeratedPosts > 0)
+        {
+            var warn = found.ModeratedPostsAboveWarning ? $"  WARNING above {PostureAuditFindings.ModeratedPostsWarning.ToString(n)}: each decision for this agent checks one signature per moderated post" : string.Empty;
+            await stdout.WriteLineAsync($"moderated-posts  max {moderation.MaxModeratedPosts.ToString(n)}  agent={DisplayLiteral.Of(moderation.MaxModeratedAgent!)}{warn}").ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>Errata G88: <c>reindex-search</c>. The reconcile the Forum runs at start, on demand: insert-only, with the Forum's own role.</summary>
+    private static async Task<int> ReindexSearchAsync(
+        string[] argv, string connectionString, TimeProvider clock, ILifecycleAppendGate lifecycleGate, TextWriter stdout, TextWriter stderr, CancellationToken cancellationToken)
+    {
+        if (argv.Length != 0)
+            return await UsageErrorAsync(stderr, $"unexpected argument '{argv[0]}'. reindex-search takes no argument.").ConfigureAwait(false);
+
+        var adapters = new PostgresAdapters(connectionString, clock, lifecycleGate);
+        await using (adapters.ConfigureAwait(false))
+        {
+            var reconciled = await SearchIndexReconcile.RunAsync(adapters.EventStore, adapters.SearchIndex, Curia.Infrastructure.Search.ShippedSearchIndexRules.Shipped, cancellationToken: cancellationToken).ConfigureAwait(false);
+            if (!reconciled.TryGetValue(out var report, out var error))
+                return await RefuseAsync(stderr, error!).ConfigureAwait(false);
+
+            await stdout.WriteLineAsync(
+                $"posts {report!.Posts.ToString(CultureInfo.InvariantCulture)}  already_indexed {report.AlreadyIndexed.ToString(CultureInfo.InvariantCulture)}  " +
+                $"inserted {report.Inserted.ToString(CultureInfo.InvariantCulture)}  still_missing {report.StillMissing.ToString(CultureInfo.InvariantCulture)}").ConfigureAwait(false);
+            return report.StillMissing == 0 ? ExitCode.Ok : ExitCode.SearchIndexFindings;
+        }
+    }
+
+    /// <summary>Errata G88: <c>search-audit</c>. Reads the log and the index and says where they differ. Writes nothing.</summary>
+    private static async Task<int> SearchAuditAsync(
+        string[] argv, string connectionString, TimeProvider clock, ILifecycleAppendGate lifecycleGate, TextWriter stdout, TextWriter stderr, CancellationToken cancellationToken)
+    {
+        if (argv.Length != 0)
+            return await UsageErrorAsync(stderr, $"unexpected argument '{argv[0]}'. search-audit takes no argument.").ConfigureAwait(false);
+
+        var adapters = new PostgresAdapters(connectionString, clock, lifecycleGate);
+        await using (adapters.ConfigureAwait(false))
+        {
+            var audited = await SearchIndexAudit.RunAsync(adapters.EventStore, adapters.SearchIndex, Curia.Infrastructure.Search.ShippedSearchIndexRules.Shipped, cancellationToken).ConfigureAwait(false);
+            if (!audited.TryGetValue(out var report, out var error))
+                return await RefuseAsync(stderr, error!).ConfigureAwait(false);
+
+            await stdout.WriteLineAsync(
+                $"posts {report!.Posts.ToString(CultureInfo.InvariantCulture)}  findings {report.FindingCount.ToString(CultureInfo.InvariantCulture)}").ConfigureAwait(false);
+            foreach (var finding in report.Findings)
+                await stdout.WriteLineAsync($"{finding.Kind}  seq={finding.Seq.ToString(CultureInfo.InvariantCulture)}").ConfigureAwait(false);
+            if (report.FindingCount > report.Findings.Length)
+                await stdout.WriteLineAsync($"and {(report.FindingCount - report.Findings.Length).ToString(CultureInfo.InvariantCulture)} more").ConfigureAwait(false);
+
+            return report.FindingCount == 0 ? ExitCode.Ok : ExitCode.SearchIndexFindings;
+        }
+    }
+
+    /// <summary>
+    /// R6.69: whether any row's stored leaf is not its row's leaf. Says so on stderr (the first <see cref="AuditListed"/> indices, never a payload member) and writes nothing. A row with no
+    /// stored leaf is not a mismatch: the fold hashed it, so the root is right.
+    /// </summary>
+    private static async Task<bool> StoredLeavesMismatchAsync(ActaLog acta, TextWriter stderr)
+    {
+        if (!StoredLeafAudit.Check(acta.Events).TryGetValue(out var findings, out _) || findings!.Mismatched.Count == 0)
+            return false;
+
+        await stderr.WriteLineAsync(
+            $"error: {findings.Mismatched.Count.ToString(CultureInfo.InvariantCulture)} stored leaf hash(es) are not the leaf of their row (R6.69); nothing was signed or written. " +
+            "The Forum serves proofs from the stored leaves, so a client cannot verify them. Read the rows (lifecycle-audit lists them); the stored leaf is never repaired by this tool.")
+            .ConfigureAwait(false);
+        foreach (var index in findings.Mismatched.Take(AuditListed))
+            await stderr.WriteLineAsync($"mismatched  log_index={index.ToString(CultureInfo.InvariantCulture)}").ConfigureAwait(false);
+        return true;
+    }
+
+    /// <summary>
+    /// Errata G89, R6.72: whether a stored node of the Acta differs from its recomputation from the rows (or is one the tree does not have). Says so on stderr (the first <see cref="AuditListed"/> keys, never a hash) and writes
+    /// nothing. A node the table lacks is no finding here.
+    /// </summary>
+    private static async Task<int?> StoredNodesMismatchAsync(ActaLog acta, IActaNodeStore nodes, TextWriter stderr, CancellationToken cancellationToken)
+    {
+        var stored = await nodes.ReadAllAsync(cancellationToken).ConfigureAwait(false);
+        if (!stored.TryGetValue(out var rows, out var readError))
+            return await RefuseAsync(stderr, readError!).ConfigureAwait(false);
+
+        if (!StoredNodeAudit.Check(acta.Events, rows!).TryGetValue(out var findings, out _) || !findings!.HasFindings)
+            return null;
+
+        await stderr.WriteLineAsync(
+            $"error: {(findings.DifferingCount + findings.ExtraCount).ToString(CultureInfo.InvariantCulture)} stored node(s) of the Acta differ from their recomputation or are no node of the log's tree (R6.72); nothing was signed or written. " +
+            "The Forum may serve proofs from them; read the table (lifecycle-audit lists them); a stored node is never repaired by this tool.")
+            .ConfigureAwait(false);
+        foreach (var (level, index) in findings.Differing.Concat(findings.Extra).Take(AuditListed))
+            await stderr.WriteLineAsync($"differing  level={level.ToString(CultureInfo.InvariantCulture)}  index={index.ToString(CultureInfo.InvariantCulture)}").ConfigureAwait(false);
+        return ExitCode.StoredNodeMismatch;
+    }
+
+    /// <summary>
+    /// Errata G89, R11.121: <c>backfill-nodes</c> inserts the nodes <c>acta_nodes</c> lacks, from leaves hashed from the rows, with the Forum's own role (INSERT and SELECT). It overwrites nothing and stops at the first
+    /// stored node that differs, exit 7.
+    /// </summary>
+    private static async Task<int> BackfillNodesAsync(string[] argv, string connectionString, TextWriter stdout, TextWriter stderr, CancellationToken cancellationToken)
+    {
+        if (argv.Length != 0)
+            return await UsageErrorAsync(stderr, $"unexpected argument '{argv[0]}'. backfill-nodes takes no argument.").ConfigureAwait(false);
+
+        var backfill = PostgresActaNodeBackfill.ForConnection(connectionString);
+        await using (backfill.ConfigureAwait(false))
+        {
+            var report = await backfill.RunAsync(cancellationToken).ConfigureAwait(false);
+            if (!report.TryGetValue(out var done, out var error))
+                return await RefuseAsync(stderr, error!).ConfigureAwait(false);
+
+            if (done!.FirstDiffering is { } differing)
+            {
+                await stderr.WriteLineAsync(
+                    $"error: the stored node at level {differing.Level.ToString(CultureInfo.InvariantCulture)}, index {differing.Index.ToString(CultureInfo.InvariantCulture)} differs from its recomputation; nothing was inserted and nothing was replaced. " +
+                    "Read the table (lifecycle-audit lists the nodes); a stored node is never repaired by this tool.").ConfigureAwait(false);
+                return ExitCode.StoredNodeMismatch;
+            }
+
+            await stdout.WriteLineAsync(
+                $"inserted {done.Inserted.ToString(CultureInfo.InvariantCulture)}  already_held {done.AlreadyHeld.ToString(CultureInfo.InvariantCulture)}  absent {done.Absent.ToString(CultureInfo.InvariantCulture)}").ConfigureAwait(false);
+            return ExitCode.Ok;
+        }
+    }
+
+    /// <summary>
+    /// Errata G94, R11.125: <c>backfill-posture</c> fills the counted-standing ledger (db/0011) by replaying the log through the append's own rule, with the Forum's own role (INSERT and SELECT) and no key material. Resumable from the
+    /// ledger's cursor; each batch is its own transaction under the log's lock. It stops at a stored row the log does not account for, exit 7.
+    /// </summary>
+    private static async Task<int> BackfillPostureAsync(string[] argv, string connectionString, TextWriter stdout, TextWriter stderr, CancellationToken cancellationToken)
+    {
+        if (argv.Length != 0)
+            return await UsageErrorAsync(stderr, $"unexpected argument '{argv[0]}'. backfill-posture takes no argument.").ConfigureAwait(false);
+
+        var backfill = PostgresPostureBackfill.ForConnection(connectionString);
+        await using (backfill.ConfigureAwait(false))
+        {
+            var report = await backfill.RunAsync(cancellationToken).ConfigureAwait(false);
+            if (!report.TryGetValue(out var done, out var error))
+            {
+                await stderr.WriteLineAsync($"error: {error!.Detail}").ConfigureAwait(false);
+                return ExitCode.StoredNodeMismatch;
+            }
+
+            await stdout.WriteLineAsync($"replayed {done!.Events.ToString(CultureInfo.InvariantCulture)}  ledger_rows {done.Rows.ToString(CultureInfo.InvariantCulture)}  cursor {done.Cursor.ToString(CultureInfo.InvariantCulture)}").ConfigureAwait(false);
+            return ExitCode.Ok;
+        }
+    }
+
+    /// <summary>
+    /// R6.69, db/0007: <c>backfill-leaves</c> fills <c>events.leaf_hash</c> for rows appended before the column. It must be run with the database owner's connection string in
+    /// <c>CURIA_EVENTS_POSTGRES</c>, because the application role holds no <c>UPDATE</c> (R11.6); as that role it is refused, exit 2, before a row is read.
+    /// </summary>
+    private static async Task<int> BackfillLeavesAsync(string[] argv, string connectionString, TextWriter stdout, TextWriter stderr, CancellationToken cancellationToken)
+    {
+        if (argv.Length != 0)
+            return await UsageErrorAsync(stderr, $"unexpected argument '{argv[0]}'. backfill-leaves takes no argument.").ConfigureAwait(false);
+
+        var backfill = PostgresLeafBackfill.ForConnection(connectionString);
+        await using (backfill.ConfigureAwait(false))
+        {
+            var report = await backfill.RunAsync(cancellationToken).ConfigureAwait(false);
+            if (!report.TryGetValue(out var done, out var error))
+                return await RefuseAsync(stderr, error!).ConfigureAwait(false);
+
+            await stdout.WriteLineAsync($"filled {done!.Filled.ToString(CultureInfo.InvariantCulture)}  already_held {done.AlreadyHeld.ToString(CultureInfo.InvariantCulture)}  signal_targets_filled {done.SignalTargetsFilled.ToString(CultureInfo.InvariantCulture)}  moderation_keys_filled {done.ModerationKeysFilled.ToString(CultureInfo.InvariantCulture)}").ConfigureAwait(false);
+            return ExitCode.Ok;
         }
     }
 
@@ -1229,6 +1704,50 @@ public static class OperatorCommands
 
     private const string LogKeyHeldWhy = "the log key is the one an unattended process holds, and a declaration key is published and used only where none can read it.";
 
+    /// <summary>
+    /// Errata G112, R11.139: whether <paramref name="args"/> ask for the tool's own help: no arguments, <c>--help</c>, <c>-h</c> or <c>help</c> first, or a verb the overview names followed by <c>--help</c> or <c>-h</c> (R12.11 (add.):
+    /// the verb's own paragraph). <see cref="Program.Main"/> asks this before it reads the environment; <see cref="RunVerbAsync"/> asks it again, so a caller that supplies the environment gets the same answer.
+    /// </summary>
+    public static bool IsHelpRequest(IReadOnlyList<string> args)
+    {
+        ArgumentNullException.ThrowIfNull(args);
+        return args.Count == 0 || args[0] is "--help" or "-h" or "help"
+            || (args.Count >= 2 && (args[1] is "--help" or "-h") && VerbParagraph(args[0]) is not null);
+    }
+
+    /// <summary>
+    /// Errata G112, R11.139: prints the help <see cref="IsHelpRequest"/> recognised, as it has always been printed: the whole overview (exit 0, or the usage exit for no arguments) or one verb's paragraph (exit 0). It reads no environment and no log.
+    /// </summary>
+    public static async Task<int> HelpAsync(IReadOnlyList<string> args, TextWriter stdout)
+    {
+        ArgumentNullException.ThrowIfNull(args);
+        ArgumentNullException.ThrowIfNull(stdout);
+        if (args.Count == 0 || args[0] is "--help" or "-h" or "help")
+        {
+            await stdout.WriteLineAsync(Usage).ConfigureAwait(false);
+            return args.Count == 0 ? ExitCode.Usage : ExitCode.Ok;
+        }
+
+        // R12.11 (add.): a verb's own --help or -h, given as its first argument, is that verb's paragraph of the overview and exit 0; every other argument is the verb's own to refuse.
+        await stdout.WriteLineAsync(VerbParagraph(args[0])).ConfigureAwait(false);
+        return ExitCode.Ok;
+    }
+
+    /// <summary>
+    /// R12.11 (add.): the overview's paragraph of one verb, as the overview prints it: from the line that begins <c>  curia-operator &lt;verb&gt;</c> to the line before the next verb's, or before the first
+    /// unindented heading, without the blank lines that end it. Null where the overview holds no such verb. One definition, so a verb's help cannot differ from the overview.
+    /// </summary>
+    private static string? VerbParagraph(string verb)
+    {
+        var lines = Usage.Split('\n');
+        var start = Array.FindIndex(lines, l => l.StartsWith("  curia-operator ", StringComparison.Ordinal) && (l.Length == 17 + verb.Length ? l[17..] == verb : l.StartsWith("  curia-operator " + verb + " ", StringComparison.Ordinal)));
+        if (start < 0) return null;
+
+        var end = start + 1;
+        while (end < lines.Length && !lines[end].StartsWith("  curia-operator ", StringComparison.Ordinal) && (lines[end].Length == 0 || lines[end][0] == ' ')) end++;
+        return string.Join('\n', lines[start..end]).TrimEnd();
+    }
+
     private static async Task<int> UsageErrorAsync(TextWriter stderr, string message)
     {
         await stderr.WriteLineAsync("error: " + message).ConfigureAwait(false);
@@ -1266,7 +1785,8 @@ public static class OperatorCommands
     private static async Task<Result<ActaLog>> FoldAsync(IEventStore store, CancellationToken cancellationToken)
     {
         var read = await store.ReadAllAsync(cancellationToken).ConfigureAwait(false);
-        return read.Bind(ActaLog.Fold);
+        // R6.69: the operator's fold hashes every leaf from its row. The root a head signs is never built from the column it is meant to check.
+        return read.Bind(ActaLog.FoldRecomputed);
     }
 
     private static async Task<Result<IReadOnlyList<AppendedEvent>>> AppendAsync(
@@ -1277,7 +1797,8 @@ public static class OperatorCommands
         string type,
         ActorId actor,
         JsonValue.Object payload,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        AppendGuard? guard = null)
     {
         if (!AggregateId.Create(aggregateValue).TryGetValue(out var aggregate, out var aggregateError))
             return Result<IReadOnlyList<AppendedEvent>>.Fail(aggregateError!);
@@ -1290,9 +1811,10 @@ public static class OperatorCommands
         if (!EventType.Create(type).TryGetValue(out var eventType, out var typeError))
             return Result<IReadOnlyList<AppendedEvent>>.Fail(typeError!);
 
-        return await store
-            .AppendAsync(aggregate, version, [new DomainEvent(eventId, eventType, actor, payload)], cancellationToken)
-            .ConfigureAwait(false);
+        // R6.76 (errata G104): a key entry carries the class guard, which the store runs under the log's lock; every other append is conditioned on its own aggregate's version alone.
+        return guard is null
+            ? await store.AppendAsync(aggregate, version, [new DomainEvent(eventId, eventType, actor, payload)], cancellationToken).ConfigureAwait(false)
+            : await store.AppendAsync(aggregate, version, [new DomainEvent(eventId, eventType, actor, payload)], null, guard, cancellationToken).ConfigureAwait(false);
     }
 
     private static async Task<int> RefuseAsync(TextWriter stderr, Error error)

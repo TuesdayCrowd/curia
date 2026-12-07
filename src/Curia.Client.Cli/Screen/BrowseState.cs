@@ -15,7 +15,10 @@ internal sealed record LoadResult
 
     internal Refusal? Refusal { get; private init; }
 
-    internal static LoadResult Loaded(ImmutableArray<Passage> passages) => new() { Passages = passages };
+    /// <summary>The cursor of a board's next page (R9.86), when the Forum named one; null for every other load.</summary>
+    internal string? NextCursor { get; private init; }
+
+    internal static LoadResult Loaded(ImmutableArray<Passage> passages, string? nextCursor = null) => new() { Passages = passages, NextCursor = nextCursor };
 
     internal static LoadResult Refused(Refusal refusal) => new() { Refusal = refusal };
 }
@@ -72,7 +75,8 @@ internal sealed class BrowseState(IBrowseSource source)
             scroll => Task.FromResult(ScrollBy(scroll, size)),
             _ => Task.FromResult(NextPassage(size)),
             _ => Task.FromResult(ShowHelp()),
-            _ => Task.FromResult(ShowCommand(size))).ConfigureAwait(false);
+            _ => Task.FromResult(ShowCommand(size)),
+            _ => MoreAsync(ct)).ConfigureAwait(false);
 
         if (loaded is null) return null;
 
@@ -129,7 +133,7 @@ internal sealed class BrowseState(IBrowseSource source)
         _laid = null;
         var view = where.Kind switch
         {
-            ViewKind.Board => (BrowseView)new BrowseView.Board(where.Id, result.Passages),
+            ViewKind.Board => (BrowseView)new BrowseView.Board(where.Id, result.Passages, NextCursor: result.NextCursor),
             ViewKind.Thread => new BrowseView.Thread(where.Id, result.Passages),
             ViewKind.Read => new BrowseView.Read(where.Id, result.Passages),
             _ => throw new InvalidOperationException("a view source is a board, a thread or a post"),
@@ -138,6 +142,41 @@ internal sealed class BrowseState(IBrowseSource source)
         if (replace && _views.Count > 0) _views[^1] = view.WithOffset(Current.Offset);
         else _views.Add(view);
 
+        if (view is BrowseView.Board loadedBoard) SayPage(loadedBoard.Posts.Length, continued: false, loadedBoard.NextCursor is not null);
+        return result;
+    }
+
+    /// <summary>The page statement on the status row (R10.103): how many posts the page brought and whether more follow, in the one definition's words.</summary>
+    private void SayPage(int shown, bool continued, bool more)
+    {
+        if (shown == 0) return;
+        Note = new OwnText("q quits  " + BoardPageWording.Status(shown, continued, more));
+    }
+
+    /// <summary>
+    /// The next page of the board on show, loaded and verified as every load is and appended to its passages. A board with no next page says so on the status row; a refused load leaves the screen as it was. The
+    /// passages it brings are counted in the ledger by <see cref="ApplyAsync"/>.
+    /// </summary>
+    private async Task<LoadResult?> MoreAsync(CancellationToken ct)
+    {
+        if (Current is not BrowseView.Board board)
+        {
+            Note = new OwnText("n loads the next page of a board; this view is not one");
+            return null;
+        }
+
+        if (board.NextCursor is not { } cursor)
+        {
+            Note = new OwnText("the Forum names no further page of this board: " + BoardPageWording.LastPage);
+            return null;
+        }
+
+        var result = await source.LoadAsync(new ViewSource(ViewKind.Board, board.Name, cursor), ct).ConfigureAwait(false);
+        if (result.Refusal is not null) return result;
+
+        _laid = null;
+        _views[^1] = board with { Posts = board.Posts.AddRange(result.Passages), NextCursor = result.NextCursor };
+        SayPage(board.Posts.Length + result.Passages.Length, continued: true, result.NextCursor is not null);
         return result;
     }
 
@@ -217,6 +256,7 @@ internal sealed class BrowseState(IBrowseSource source)
         "  up, down, j, k   scroll a row          page up, page down, space   scroll a page          home, end   top and bottom",
         "  tab              next post             enter   open the post an index row names          backspace   back",
         "  r                fetch the posts again           !   the equivalent curia command          ?   this help          q   quit",
+        "  n                on a board: load, verify and append the next page of its posts (a board is read one page at a time, oldest first; the page's own status line says whether more follow)",
         "  ctrl-c, ctrl-\\   quit                  ctrl-z   not supported here: suspending would leave the terminal as the screen left it",
         "The exit code is the worst outcome of every post shown, as curia read, thread and board --titles give it: 6 a check did not hold, 8 it could not be run, 9 disputed, then 4 or 5 a load was refused, 0 otherwise.",
         "A window too short for the full header gets a compact one, which leaves out the digest and kid row and the owner and server_ts of the post (curia read shows them); it still states everything R10.74 lists. Residual: a combining mark on a layout space draws as it would on any base.",

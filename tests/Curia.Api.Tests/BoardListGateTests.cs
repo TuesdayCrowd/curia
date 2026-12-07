@@ -42,8 +42,8 @@ public sealed class BoardListGateTests(PassThroughGateForumFixture forum) : ICla
 
         // The content of the row, against another route's artifact: a blank or a different reader contract, a different content type or a name that was changed on the way out is a row the gate must not pass.
         var perBoard = await NameProbe.GetAsync(forum.Client, $"/v1/boards/{board}/posts", ct: Ct);
-        var postContract = perBoard.Json.ValueKind == JsonValueKind.Array && perBoard.Json.GetArrayLength() > 0
-            ? perBoard.Json[0].GetProperty("provenance").GetProperty("reader_contract").GetString()
+        var postContract = perBoard.Json.ValueKind == JsonValueKind.Object && perBoard.Json.GetProperty("posts").GetArrayLength() > 0
+            ? perBoard.Json.GetProperty("posts")[0].GetProperty("provenance").GetProperty("reader_contract").GetString()
             : null;
         var rowContract = row is not null && row.Provenance.TryGetProperty("reader_contract", out var rc) ? rc.GetString() : null;
         var rowType = row is not null && row.Provenance.TryGetProperty("content_type", out var ctype) ? ctype.GetString() : null;

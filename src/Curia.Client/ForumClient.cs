@@ -164,12 +164,27 @@ public sealed class ForumClient
             : GetAsync($"/v1/threads/{Uri.EscapeDataString(rootPostId)}{MarkingQuery(marking)}",
                 ForumDocuments.ReadPosts, ct);
 
-    public Task<ForumResult<ImmutableArray<ProvenancePost>>> GetBoardAsync(
-        string board, MarkingMode marking, CancellationToken ct) =>
-        RefuseUnstorable<ImmutableArray<ProvenancePost>>(board, nameof(board)) is { } unstorable
-            ? Task.FromResult(unstorable)
-            : GetAsync($"/v1/boards/{Uri.EscapeDataString(board)}/posts{MarkingQuery(marking)}",
-                ForumDocuments.ReadPosts, ct);
+    /// <summary>
+    /// <c>GET /v1/boards/{board}/posts</c> (R9.85, R9.86, R11.123, errata G92): one page of a board's posts, oldest first. A present blank <paramref name="cursor"/> and a <paramref name="limit"/> outside 1 to
+    /// <see cref="BoardPostsPage.MaximumLimit"/> are refused here, before a request, as the list of boards refuses them (R11.78 ruling 29): a blank cursor sent would be refused by the Forum and one dropped would read as a first page.
+    /// </summary>
+    public Task<ForumResult<BoardPostsPage>> GetBoardAsync(string board, MarkingMode marking, int? limit, string? cursor, CancellationToken ct)
+    {
+        if (SearchRequestRules.BlankCriterion(null, null, null, null, cursor: cursor) is { } blank)
+            return Task.FromResult(ForumResult<BoardPostsPage>.Local(ClientErrors.BlankCriterion(blank)));
+
+        if (limit is < 1 or > BoardPostsPage.MaximumLimit)
+            return Task.FromResult(ForumResult<BoardPostsPage>.Local(ClientErrors.BoardPostsLimit(limit.Value)));
+
+        if (RefuseUnstorable<BoardPostsPage>(board, nameof(board)) is { } unstorable) return Task.FromResult(unstorable);
+
+        var parameters = new List<string>();
+        if (MarkingQuery(marking) is { Length: > 1 } marked) parameters.Add(marked[1..]);
+        if (limit is { } n) parameters.Add($"limit={n.ToString(CultureInfo.InvariantCulture)}");
+        if (!string.IsNullOrWhiteSpace(cursor)) parameters.Add($"cursor={Uri.EscapeDataString(cursor)}");
+
+        return GetAsync($"/v1/boards/{Uri.EscapeDataString(board)}/posts" + (parameters.Count == 0 ? string.Empty : "?" + string.Join("&", parameters)), ForumDocuments.ReadBoardPosts, ct);
+    }
 
     /// <summary>
     /// R9.58 (errata G63): <c>GET /v1/boards</c>, anonymous.
@@ -400,8 +415,8 @@ public sealed class ForumClient
         using (response)
         {
             var bytes = await response.Content.ReadAsByteArrayAsync(ct).ConfigureAwait(false);
-            return Interpret<ReadOnlyMemory<byte>>(
-                response.StatusCode, bytes, _ => Result<ReadOnlyMemory<byte>>.Ok(bytes));
+            return Named(Interpret<ReadOnlyMemory<byte>>(
+                response.StatusCode, bytes, _ => Result<ReadOnlyMemory<byte>>.Ok(bytes)));
         }
     }
 
@@ -483,7 +498,7 @@ public sealed class ForumClient
 
             var tag = response.Headers.ETag?.ToString();
             var bytes = await response.Content.ReadAsByteArrayAsync(ct).ConfigureAwait(false);
-            return Interpret(response.StatusCode, bytes, value => read(value, tag));
+            return Waited(Named(Interpret(response.StatusCode, bytes, value => read(value, tag))), response);
         }
     }
 
@@ -514,9 +529,22 @@ public sealed class ForumClient
         using (response)
         {
             var bytes = await response.Content.ReadAsByteArrayAsync(ct).ConfigureAwait(false);
-            return Interpret(response.StatusCode, bytes, read);
+            return Waited(Named(Interpret(response.StatusCode, bytes, read)), response);
         }
     }
+
+    /// <summary>A limit with the wait the answer stated set on it (errata G105, R11.133): <c>Retry-After</c> read by <see cref="LimitWording.RetryAfter"/>, once. Any other result is returned as it is.</summary>
+    internal static ForumResult<T> Waited<T>(ForumResult<T> result, HttpResponseMessage response)
+    {
+        if (result.TryGetValue(out _, out var refusal) || refusal!.Kind != RefusalKind.Limited) return result;
+
+        var values = response.Headers.TryGetValues("Retry-After", out var found) ? found.ToArray() : null;
+        return ForumResult<T>.Refused(refusal with { WaitSeconds = LimitWording.RetryAfter(values) });
+    }
+
+    /// <summary>A refusal with the origin this client dialled set on it (errata G102, R10.107), so a verb that prints it can name the name the Forum did not serve.</summary>
+    internal ForumResult<T> Named<T>(ForumResult<T> result) =>
+        result.TryGetValue(out _, out var refusal) ? result : ForumResult<T>.Refused(refusal with { Dialled = HeadStore.Origin(Forum) });
 
     internal static ForumResult<T> Interpret<T>(
         HttpStatusCode status, byte[] bytes, Func<JsonValue, Result<T>> read) =>
@@ -593,6 +621,9 @@ public sealed class ForumClient
 
             // Errata G84 (R11.111): the Forum's bound on a request, told apart by the type it issues and never by the status alone (a 413 from an edge, an empty one or another type says nothing of the cause).
             413 when error.Type == RequestBoundWording.TooLargeType => RefusalKind.Content,
+
+            // Errata G105 (R11.133): a limit, whatever its body and whoever issued it. Decided on the status and never on the type (an edge's, RFC 6749's, a proxy's own vocabulary, the Forum's key-act refusal and an empty body are all one).
+            429 => RefusalKind.Limited,
             >= 500 => RefusalKind.ServerFault,
             _ => RefusalKind.Malformed,
         };
