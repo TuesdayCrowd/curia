@@ -99,6 +99,7 @@ public sealed class FlagPrivacyGateTests(ForumFixture forum) : IClassFixture<For
             ("GET", "/v1/posts/{postId}/flags") => [($"/v1/posts/{postId}/flags", null)],
             ("GET", "/v1/jwks") => [($"/v1/jwks?agent={Uri.EscapeDataString(authorId)}", null)],
             ("GET", "/.well-known/reader-contract/v1") => [("/.well-known/reader-contract/v1", null)],
+            ("GET", "/.well-known/curia-operator/v1") => [("/.well-known/curia-operator/v1", null)],   // R9.93 (errata G115): the operator's contact, swept for a leaked raiser or rationale like every surface
             ("GET", "/health") => [("/health", null)],
             ("GET", "/v1/enroll/nonce") => [("/v1/enroll/nonce", null)],   // R4.47 (errata G79): a body of exactly a nonce and an instant, swept for a leaked raiser or rationale like every surface
             ("GET", "/oauth/jwks") => [("/oauth/jwks", null)],

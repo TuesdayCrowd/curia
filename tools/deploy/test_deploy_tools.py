@@ -138,7 +138,7 @@ FULL_DRIVER = (
     "s = importlib.util.spec_from_file_location('readiness', sys.argv[1])\n"
     "m = importlib.util.module_from_spec(s)\n"
     "s.loader.exec_module(m)\n"
-    "for n in range(1, 17):\n"
+    "for n in range(1, 18):\n"
     "    if n != 12:\n"
     "        setattr(m, 'check_r%d' % n, lambda *a, **k: (m.PASS, 'replaced by the probe'))\n"
     "sys.exit(m.main(sys.argv[2:]))\n"
@@ -200,7 +200,7 @@ class ReadinessFullReport(unittest.TestCase):
         above = self.full_run(9773)
         at = self.full_run(9772)
         self.assertEqual(9, above.returncode, above.stdout)
-        self.assertIn("16 PASS, 0 FAIL, 0 NOT CHECKED; exit 9", above.stdout)
+        self.assertIn("17 PASS, 0 FAIL, 0 NOT CHECKED; exit 9", above.stdout)
         self.assertTrue(above.stdout.rstrip().endswith("stop inviting; nothing failed and every check ran"), above.stdout)
         self.assertEqual(0, at.returncode, at.stdout)
         self.assertNotIn("stop inviting", at.stdout)

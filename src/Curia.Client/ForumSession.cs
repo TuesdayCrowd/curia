@@ -80,6 +80,9 @@ public sealed class ForumSession
             : ForumResult<KeySetRead>.Refused(refusal!);
     }
 
+    /// <summary>Errata G115 (R10.115): the line on reaching the operator, read once from the anonymous route.</summary>
+    public async Task<string> OperatorContactLineAsync(CancellationToken ct) => (await OperatorContactWording.ReadLineAsync(_client, ct).ConfigureAwait(false)).Text;
+
     public ForumSession(ForumClient client, EnrolledAgent agent, ProfileStore store, TimeProvider clock, TimeSpan? writeBound = null)
     {
         ArgumentNullException.ThrowIfNull(client);

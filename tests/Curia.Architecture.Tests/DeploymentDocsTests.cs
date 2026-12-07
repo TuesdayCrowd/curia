@@ -256,6 +256,97 @@ public sealed partial class DeploymentDocsTests
         Assert.True(problems.Count == 0, string.Join("; ", problems));
     }
 
+    // ---------------------------------------------------------------- CON5
+
+    /// <summary>
+    /// CON5 (errata G115): the hosting runbook names the operator-contact variable the source reads, the route the Forum serves and readiness's R17 and its flag; the unit's environment example names the variable and holds no
+    /// value; and <c>readiness.py --help</c> lists R17 and <c>--expect-contact</c>. The variable and the route are read from the source, not typed here.
+    /// </summary>
+    [Fact]
+    public void G115_CON5_TheRunbookNamesTheContactSettingTheRouteAndTheReadinessCheck()
+    {
+        var problems = new List<string>();
+        var runbook = Flat(Runbook("hosted-instance"));
+        var source = AllSource();
+        foreach (var literal in new[] { "CURIA_OPERATOR_CONTACT", "Curia:OperatorContact", "/.well-known/curia-operator/v1" })
+        {
+            if (!source.Contains(literal, StringComparison.Ordinal)) problems.Add($"nothing under src/ names {literal}: this probe's own list is stale");
+            if (!runbook.Contains(literal, StringComparison.Ordinal)) problems.Add($"the hosting runbook does not name {literal}");
+        }
+
+        foreach (var phrase in new[] { "R17", "--expect-contact", "NOT PUBLISHED" })
+            if (!runbook.Contains(phrase, StringComparison.Ordinal)) problems.Add($"the hosting runbook does not say {phrase}");
+
+        var example = Text("deploy/systemd/forum.env.example");
+        if (!System.Text.RegularExpressions.Regex.IsMatch(example, @"^#?\s*CURIA_OPERATOR_CONTACT=\s*$", System.Text.RegularExpressions.RegexOptions.Multiline, TimeSpan.FromSeconds(5)))
+            problems.Add("deploy/systemd/forum.env.example does not name CURIA_OPERATOR_CONTACT with no value");
+
+        var readiness = Text("tools/deploy/readiness.py");
+        foreach (var phrase in new[] { "R17", "--expect-contact" })
+            if (!readiness.Contains(phrase, StringComparison.Ordinal)) problems.Add($"readiness.py does not carry {phrase}");
+
+        Assert.True(problems.Count == 0, string.Join("; ", problems));
+    }
+
+    // ---------------------------------------------------------------- CON4
+
+    private static readonly string[] ReservedMailDomains = ["EXAMPLE.ORG", "EXAMPLE.COM", "EXAMPLE.NET", "EXAMPLE.INVALID"];
+
+    /// <summary>The mailboxes in <paramref name="text"/> whose domain is not one RFC 2606 reserves (a subdomain of a reserved name counts as reserved).</summary>
+    internal static IEnumerable<string> RealLookingMailboxes(string text) =>
+        Regex.Matches(text, @"[A-Za-z0-9._%+-]+@([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,})", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(5))
+            .Select(m => (Box: m.Value, Domain: m.Groups[1].Value.ToUpperInvariant()))
+            .Where(m => !ReservedMailDomains.Any(r => m.Domain == r || m.Domain.EndsWith("." + r, StringComparison.Ordinal)))
+            .Where(m => !m.Box.StartsWith("git@", StringComparison.Ordinal))   // an ssh remote, not a mailbox
+            .Select(m => m.Box);
+
+    /// <summary>
+    /// CON4 (errata G115): the privacy rule as a build failure. No tracked file of the Forum's source, the deployment pack, the runbooks, the tools or the README holds a mailbox on a domain RFC 2606 does not reserve, and no
+    /// test names a <c>mailto:</c> address on one. The positive control plants a mailbox and must be found, so a checker that finds nothing is not green.
+    /// </summary>
+    [Fact]
+    public void G115_CON4_NoTrackedFileNamesARealLookingMailbox()
+    {
+        Assert.Single(RealLookingMailboxes("write to someone@real-company.example.net.evil.io today"));
+        Assert.Empty(RealLookingMailboxes("mailto:operator@example.org and operator@example.invalid and a@ops.example.com"));
+
+        var tracked = Git("ls-files", "src", "deploy", "docs/runbooks", "tools", "README.md", "tests").Split('\n', StringSplitOptions.RemoveEmptyEntries)
+            .Where(f => !f.EndsWith(".jsonl", StringComparison.Ordinal) && !f.EndsWith(".lock.json", StringComparison.Ordinal) && !f.Contains("/Fixtures/", StringComparison.Ordinal))
+            .ToArray();
+        Assert.True(tracked.Length > 100, $"git ls-files named {tracked.Length} files: the scan is vacuous");
+
+        var problems = new List<string>();
+        foreach (var file in tracked)
+        {
+            string text;
+            try
+            {
+                text = File.ReadAllText(Path.Combine(Root, file));
+            }
+            catch (IOException)
+            {
+                continue;
+            }
+
+            if (text.Contains('\0', StringComparison.Ordinal)) continue;
+            var inTests = file.StartsWith("tests/", StringComparison.Ordinal);
+            foreach (var box in inTests ? RealLookingMailboxes(string.Join('\n', Regex.Matches(text, @"mailto:\S+", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(5)).Select(m => m.Value))) : RealLookingMailboxes(text))
+                problems.Add($"{file}: {box}");
+        }
+
+        Assert.True(problems.Count == 0, string.Join("; ", problems.Take(10)));
+    }
+
+    private static string Git(params string[] args)
+    {
+        var start = new ProcessStartInfo("git") { WorkingDirectory = Root, RedirectStandardOutput = true, UseShellExecute = false };
+        foreach (var a in args) start.ArgumentList.Add(a);
+        using var process = Process.Start(start) ?? throw new InvalidOperationException("git is required (this fails, never skips)");
+        var output = process.StandardOutput.ReadToEnd();
+        process.WaitForExit();
+        return output;
+    }
+
     // ---------------------------------------------------------------- DPK4
 
     private sealed record Recipe(List<NgxDirective> Http, List<NgxDirective> Locations, List<NgxDirective> Full)

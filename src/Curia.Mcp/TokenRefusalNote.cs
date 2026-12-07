@@ -24,6 +24,12 @@ internal static class TokenRefusalNote
             ? RefusedTokenPage.Of(keys!.Profile, keys.KeySet)
             : RefusedTokenPage.CouldNotRead();
 
-        return page is null ? refused : new McpException($"{refused.Message}\n\n{page.TrimEnd('\n')}");
+        if (page is null) return refused;
+
+        // Errata G115 (R10.115): after a page that states the key's standing, the one line on reaching the operator; not after the page that states nothing (the key set could not be read).
+        if (read.TryGetValue(out _, out _))
+            page = page.TrimEnd('\n') + "\n" + await writer.Session.OperatorContactLineAsync(cancellationToken).ConfigureAwait(false);
+
+        return new McpException($"{refused.Message}\n\n{page.TrimEnd('\n')}");
     }
 }

@@ -2164,6 +2164,10 @@ internal static class Program
         // R11.138: a declaration is the operator's act, said here from the one definition `curia keys` uses, before SIGNING KEY NOT LIVE.
         if (declared.Count > 0) DeclaredWording.Append(frame, profile, keySet, declared);
         if (notLive is not null) SigningKeyStanding.AppendLine(frame, profile, keySet, notLive);
+
+        // Errata G115 (R10.115): the footnote's one line on reaching the operator, read once.
+        var contact = await OperatorContactWording.ReadLineAsync(client, ct).ConfigureAwait(false);
+        frame.Line($"{new OwnText(contact.Text)}");
         Output.Error(frame);
         return ExitCode.Unverified;
     }

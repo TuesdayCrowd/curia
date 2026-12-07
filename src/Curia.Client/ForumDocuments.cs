@@ -1775,6 +1775,22 @@ internal static class ForumDocuments
                 ClientJson.WholeNumber(k, "curia_compromised_log_index"), ClientJson.WholeNumber(k, "curia_disputed_from"))
             : null;
 
+    /// <summary>
+    /// Errata G115 (R9.93, R11.142): the operator's published contact. A value outside <see cref="OperatorContactForm"/>, a <c>form</c> that is not the form the value is, or a document that is not an object with both
+    /// members is malformed and is read as not stated: a client never prints a value it cannot check against the one closed form.
+    /// </summary>
+    internal static Result<OperatorContactDocument> ReadOperatorContact(JsonValue value)
+    {
+        if (value is not JsonValue.Object o
+            || ClientJson.String(o, "operator_contact") is not { } contact
+            || ClientJson.String(o, "form") is not { } form
+            || OperatorContactForm.Of(contact) is not { } kind
+            || !string.Equals(form, kind == OperatorContactKind.Mailto ? "mailto" : "https", StringComparison.Ordinal))
+            return Result<OperatorContactDocument>.Fail(ClientErrors.ResponseMalformed("operator contact"));
+
+        return Result<OperatorContactDocument>.Ok(new OperatorContactDocument(contact, kind));
+    }
+
     internal static Result<ReaderContractDocument> ReadContract(JsonValue value)
     {
         if (value is not JsonValue.Object o || ClientJson.String(o, "version") is not { } version)

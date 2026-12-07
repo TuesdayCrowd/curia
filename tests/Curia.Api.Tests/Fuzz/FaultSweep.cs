@@ -27,6 +27,7 @@ internal static class FaultSweep
     [
         ("GET /health", "a liveness answer; it reads no store (non-property e)"),
         ("GET " + Curia.Domain.Serving.ReaderContract.WellKnownPath, "the Reader Contract is a constant document"),
+        ("GET /.well-known/curia-operator/v1", "the operator's contact is a configured value read once at start (R9.93)"),
         ("GET /oauth/jwks", "the issuer's public key, from configuration"),
         ("GET /.well-known/oauth-authorization-server", "OAuth metadata, from configuration"),
         (NonceRoute, "it issues the Forum's nonce (R4.47): it reads no log and asks the nonce store alone, which the ULG3 sweep of that store faults"),

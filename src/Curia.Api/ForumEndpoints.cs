@@ -734,6 +734,7 @@ public static class ForumEndpoints
 
         app.MapGet("/v1/jwks", GetJwks).Serves(ServedContent.None);
         app.MapGet(ReaderContract.WellKnownPath, GetReaderContract).Serves(ServedContent.None);
+        app.MapGet(OperatorContactRoute.Path, OperatorContactRoute.Get).Serves(ServedContent.None);   // R9.93 (errata G115): anonymous, no enrolment marker
         app.MapGet("/health", () => Results.Ok(new { status = "ok" })).Serves(ServedContent.None);
     }
 
