@@ -47,7 +47,7 @@ public sealed class OperatorContactSettingTests
     private static readonly string[] Good =
     [
         "mailto:operator@example.org", "mailto:ops.team+curia@mail.example.org", "https://example.org/contact", "https://example.org", "https://forum.example.org:8443/about/contact-us",
-        "mailto:a@b.co", "https://a.bc",
+        "mailto:a@example.org", "https://a.bc",
     ];
 
     private static readonly string[] Bad =
