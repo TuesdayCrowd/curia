@@ -59,7 +59,7 @@ public sealed class KeyClassOperatorTests
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
         while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "curia-whitepaper-ERRATA-AND-ADDENDUM.md"))) dir = dir.Parent;
-        var paragraph = File.ReadAllLines(Path.Combine(dir!.FullName, "curia-whitepaper-ERRATA-AND-ADDENDUM.md")).Single(l => l.StartsWith("**R6.75 words (rev. 2).**", StringComparison.Ordinal));
+        var paragraph = File.ReadAllLines(Path.Combine(dir!.FullName, "curia-whitepaper-ERRATA-AND-ADDENDUM.md")).Single(l => l.StartsWith("**R6.75 words (rev. 3).**", StringComparison.Ordinal));
         var at = paragraph.IndexOf("*" + label, StringComparison.Ordinal);
         Assert.True(at >= 0, "label " + label);
         var open = paragraph.IndexOf('`', paragraph.IndexOf(":*", at, StringComparison.Ordinal));
@@ -136,6 +136,51 @@ public sealed class KeyClassOperatorTests
         foreach (var forbidden in new[] { "attack", "compromise" })
             if (note.Contains(forbidden, StringComparison.OrdinalIgnoreCase)) problems.Add("the note says '" + forbidden + "'");
         if (!help.Contains("and names how to read the rows", StringComparison.Ordinal)) problems.Add("the help's sentence does not say the note names the read");
+        Assert.True(problems.Count == 0, string.Join("; ", problems));
+    }
+
+    /// <summary>
+    /// RDN4 (errata G113, R6.75 words (rev. 3), R10.113): the printed <c>positionless-note</c> is the errata's span byte for byte and opens with the class glossary; the <c>lifecycle-audit</c> help holds the glossary and the help's sentence; and the cause
+    /// sentence states only what is measured on this log. <b>Derived from the log's own rows:</b> a verb-written key row and the credential holder's bare <c>INSERT</c> carry the same actor and the same payload members (so the note says the rows carry the same
+    /// fields and the log does not say which), and the one difference, the stored leaf, is read from the rows and from the audit's own <c>stored-leaves</c> line, so the note's parenthetical is true of this log and no sentence of the note claims a difference of the timestamp,
+    /// the actor or the id.
+    /// </summary>
+    [Fact]
+    public async Task R6_75_RDN4_ThePositionlessNoteDefinesItsTermsAndStatesOnlyTheMeasuredDifference()
+    {
+        var (forum, api, _) = await WithDeclarationKeyAsync();
+        await using var _f = forum;
+        await RepublishAsync(forum, api);
+
+        var audit = await api.OperatorAsync(Ct, "lifecycle-audit");
+        var help = Squash((await api.OperatorAsync(Ct, "lifecycle-audit", "--help")).Out);
+        var note = Curia.Tests.Shared.PublishedRound2Words.PositionlessNote();
+        var glossary = Curia.Tests.Shared.PublishedRound2Words.ClassGlossary();
+        var printed = audit.Out.Split('\n').Select(l => l.TrimEnd('\r')).Where(l => l.StartsWith("positionless-note", StringComparison.Ordinal)).ToArray();
+
+        var problems = new List<string>();
+        if (printed.Length != 1 || printed[0] != note) problems.Add("the printed note is not the errata's span: " + string.Join("|", printed));
+        if (!note.StartsWith("positionless-note  " + glossary, StringComparison.Ordinal)) problems.Add("the note does not open with the class glossary");
+        if (!help.Contains(Squash(glossary), StringComparison.Ordinal)) problems.Add("the lifecycle-audit help lacks the class glossary");
+        if (!help.Contains(Squash(Curia.Tests.Shared.PublishedRound2Words.PositionlessHelp()), StringComparison.Ordinal)) problems.Add("the lifecycle-audit help lacks the help's sentence");
+        foreach (var needed in new[] { "the log does not say which", "a public read that needs no credential", "database's own connection log" })
+            if (!note.Contains(needed, StringComparison.Ordinal)) problems.Add("the note lacks '" + needed + "'");
+        foreach (var claimed in new[] { "server_ts", "timestamp", "actor_id", "event_id", "ULID" })
+            if (note.Contains(claimed, StringComparison.OrdinalIgnoreCase)) problems.Add("the note claims a difference by '" + claimed + "'");
+
+        await using var connection = new NpgsqlConnection(forum.ConnectionString);
+        await connection.OpenAsync(Ct);
+        await using var rows = new NpgsqlCommand(
+            "SELECT event_type, actor_id, (SELECT string_agg(k, ',' ORDER BY k) FROM jsonb_object_keys(payload) k), leaf_hash IS NOT NULL FROM events WHERE event_type IN ('log.declaration-key', 'log.key') ORDER BY seq;", connection);
+        var seen = new List<(string Type, string Actor, string Members, bool Leaf)>();
+        await using (var reader = await rows.ExecuteReaderAsync(Ct))
+            while (await reader.ReadAsync(Ct)) seen.Add((reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetBoolean(3)));
+        var verb = seen.Single(r => r.Type == "log.declaration-key");
+        var direct = seen.Single(r => r.Type == "log.key");
+        if (verb.Actor != direct.Actor || verb.Members != direct.Members) problems.Add($"the rows differ in actor or payload members: {verb.Actor}/{verb.Members} against {direct.Actor}/{direct.Members}");
+        if (!verb.Leaf || direct.Leaf) problems.Add($"the stored leaf: verb row {verb.Leaf}, bare INSERT {direct.Leaf} (the note's parenthetical says the verb's row has one and the bare INSERT none)");
+        if (!audit.Out.Contains("stored-leaves  mismatched 0  missing 1", StringComparison.Ordinal)) problems.Add("the audit does not count the bare INSERT's leaf as missing");
+
         Assert.True(problems.Count == 0, string.Join("; ", problems));
     }
 

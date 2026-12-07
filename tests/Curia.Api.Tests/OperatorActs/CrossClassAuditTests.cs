@@ -56,7 +56,7 @@ public sealed class CrossClassAuditTests
         var lines = File.ReadAllLines(Path.Combine(dir!.FullName, "curia-whitepaper-ERRATA-AND-ADDENDUM.md"));
         // Errata G112's R6.77 words (rev.) replaces the note; the help's sentence stays in R6.77 words.
         var paragraph = label == "The audit's note"
-            ? lines.Single(l => l.StartsWith("**R6.77 words (rev.).**", StringComparison.Ordinal))
+            ? lines.Single(l => l.StartsWith("**R6.77 words (rev. 2).**", StringComparison.Ordinal))
             : lines.Single(l => l.StartsWith("**R6.77 words.**", StringComparison.Ordinal));
         var at = paragraph.IndexOf("*" + label, StringComparison.Ordinal);
         Assert.True(at >= 0, "label " + label);
@@ -222,6 +222,35 @@ public sealed class CrossClassAuditTests
         var printed = Lines(audit.Out, "cross-class-note");
         var note = Span("The audit's note");
         Assert.True(printed.Length == 1 && printed[0] == note && note.Contains("GET <forum>/v1/log/entries/<index>", StringComparison.Ordinal), "printed: " + string.Join("|", printed));
+    }
+
+    /// <summary>
+    /// RDN4 (errata G113, R6.77 words (rev. 2), R10.113): the printed <c>cross-class-note</c> is the errata's span byte for byte, opens with the class glossary the <c>lifecycle-audit</c> help also holds, says "two classes" and that the log does not say which,
+    /// names the read as public, and claims no difference by timestamp, actor or id. Red on the base: the note defines none of its terms.
+    /// </summary>
+    [Fact]
+    public async Task R6_77_RDN4_TheCrossClassNoteDefinesItsTermsAndSaysTheLogDoesNotSayWhich()
+    {
+        var forum = await VerifiedStopSupport.NewAsync();
+        await using var _f = forum;
+        var api = new OperatorActsApi(forum);
+        await PlantAsync(forum, api, Log, Declaration, "kid");
+
+        var audit = await api.OperatorAsync(Ct, "lifecycle-audit");
+        var help = Squash((await api.OperatorAsync(Ct, "lifecycle-audit", "--help")).Out);
+        var note = Curia.Tests.Shared.PublishedRound2Words.CrossClassNote();
+        var glossary = Curia.Tests.Shared.PublishedRound2Words.ClassGlossary();
+        var printed = Lines(audit.Out, "cross-class-note");
+
+        var problems = new List<string>();
+        if (printed.Length != 1 || printed[0] != note) problems.Add("the printed note is not the errata's span: " + string.Join("|", printed));
+        if (!note.StartsWith("cross-class-note  " + glossary, StringComparison.Ordinal)) problems.Add("the note does not open with the class glossary");
+        if (!help.Contains(Squash(glossary), StringComparison.Ordinal)) problems.Add("the lifecycle-audit help lacks the class glossary");
+        foreach (var needed in new[] { "one key in two classes", "the log does not say which", "a public read that needs no credential" })
+            if (!note.Contains(needed, StringComparison.Ordinal)) problems.Add("the note lacks '" + needed + "'");
+        foreach (var claimed in new[] { "server_ts", "timestamp", "actor_id", "event_id", "ULID" })
+            if (note.Contains(claimed, StringComparison.OrdinalIgnoreCase)) problems.Add("the note claims a difference by '" + claimed + "'");
+        Assert.True(problems.Count == 0, string.Join("; ", problems));
     }
 
     /// <summary>CCA6 (zero false positives): the runbook's honest setup (the three publish verbs and a head), and a declaration republished as a log key (a positionless row), print no cross-class line and exit 0.</summary>

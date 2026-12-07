@@ -49,6 +49,7 @@
     <Compile Include="../Curia.Canon.Tests/Json/PublishedAdmitLimits.cs" Link="Shared/PublishedAdmitLimits.cs" />
     <Compile Include="../Shared/PublishedAdmitWords.cs" Link="Shared/PublishedAdmitWords.cs" />
     <Compile Include="../Shared/PublishedMisreadWords.cs" Link="Shared/PublishedMisreadWords.cs" />
+    <Compile Include="../Shared/PublishedRound2Words.cs" Link="Shared/PublishedRound2Words.cs" />
     <!-- The deployment pack (errata G83): the recipe's parser and the edge's published figures. -->
     <Compile Include="../Shared/NginxConf.cs" Link="Shared/NginxConf.cs" />
     <Compile Include="../Shared/PublishedEdge.cs" Link="Shared/PublishedEdge.cs" />

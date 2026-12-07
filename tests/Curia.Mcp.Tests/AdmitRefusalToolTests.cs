@@ -108,4 +108,24 @@ public sealed class AdmitRefusalToolTests : IDisposable
         var spare = wire - probe!.Wire.Length + 4;
         return [StringCap, StringCap, StringCap, spare - (3 * StringCap)];
     }
+
+    /// <summary>
+    /// RDN3 (errata G113, R10.113, R11.140): the adapter's page of an over-cap body carries the remedy (how to split, what it costs) and the adapter's next step, read from the errata, and says neither redact nor retry.
+    /// Red on the base: the page ends at "post it as more than one post".
+    /// </summary>
+    [Fact]
+    public async Task R10_113_RDN3_TheToolPageSaysHowToSplitWhatItCostsAndWhatToDoNext()
+    {
+        using var log = new StubLog();
+        var tools = AliceTools(log);
+
+        var (result, text) = await AskAsync(tools, Words(StringCap + 1), null);
+
+        var problems = new List<string>();
+        if (result?.IsError != true) problems.Add("not an error result");
+        if (!text.Contains(PublishedAdmitWords.StringCap("body", StringCap + 1, StringCap), StringComparison.Ordinal)) problems.Add("the string cap's page (with the remedy) is not on the page");
+        if (!text.Contains(PublishedAdmitWords.McpNext(), StringComparison.Ordinal)) problems.Add("the adapter's next step is not on the page");
+        if (text.Contains("redact", StringComparison.OrdinalIgnoreCase) || text.Contains("retry", StringComparison.OrdinalIgnoreCase)) problems.Add("the page says redact or retry");
+        Assert.True(problems.Count == 0, string.Join(Environment.NewLine, problems) + Environment.NewLine + text);
+    }
 }

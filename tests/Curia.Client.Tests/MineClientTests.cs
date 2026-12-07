@@ -79,6 +79,38 @@ public sealed class MineClientTests
         Assert.Equal(["mine", "...", "--cursor", "bW9yZQ=="], PosixShell.Argv(more[PublishedMineWords.CursorLabel().Length..]));
     }
 
+    /// <summary>
+    /// RDN2 (errata G113, R10.113, R11.140): where a row carries an authors clause the page prints R10.106's listing line once (<see cref="AnswerStanding.ListingStatement"/>, called and not copied), and where none does it prints none;
+    /// the position is labelled as a log position. Red on the base: the mine page prints no listing line.
+    /// </summary>
+    [Fact]
+    public async Task R10_113_RDN2_TheMinePageGlossesAnAuthorsClauseOnceAndOnlyWhereARowCarriesOne()
+    {
+        using var withAnswers = new StubLog { AnswersServed = 2 };
+        var (exit, served, _, _) = await RunAsync(withAnswers, Page(withAnswers));
+        Assert.Equal(0, exit);
+        var gloss = Regex.Count(Fold(served), Regex.Escape(Fold(AnswerStanding.ListingStatement)), RegexOptions.CultureInvariant, TimeSpan.FromSeconds(5));
+        Assert.True(Fold(served).Contains("authors 2", StringComparison.Ordinal), "the row carries no authors clause, so this probe proves nothing: " + served);
+
+        using var none = new StubLog();
+        var (_, bare, _, _) = await RunAsync(none, Page(none));
+        var bareGloss = Regex.Count(Fold(bare), Regex.Escape(Fold(AnswerStanding.ListingStatement)), RegexOptions.CultureInvariant, TimeSpan.FromSeconds(5));
+
+        Assert.Equal("1 with an authors clause; 0 without", $"{gloss} with an authors clause; {bareGloss} without");
+    }
+
+    /// <summary>RDN2: the client's statement is the errata's, and states the clauses of ruling 3 (the four default kinds, revisions only by kind, a revision is by the post's author, an acceptance names the answer, replies are not answers).</summary>
+    [Fact]
+    public void R10_113_RDN2_TheStatementStatesWhatTheMinePageListsAndLeavesOut()
+    {
+        var statement = PublishedMineWords.Statement();
+        string[] needed = ["revision is listed only when the kind asked for is revision", "by the same author as the post it replaces", "An acceptance names the answer it was made on and not any later revision", "is not a count of answers", "questions, answers, comments and findings"];
+        var missing = needed.Where(n => !statement.Contains(n, StringComparison.Ordinal)).ToArray();
+
+        Assert.Equal(string.Empty, string.Join("; ", missing));
+        Assert.Equal(MineWording.Statement, statement);
+    }
+
     /// <summary>RM9: no test and no file of the clients but <c>MineWording</c> holds a copy of the statement (RM9's fence reads the source for a typed copy).</summary>
     [Fact]
     public void R10_110_RM9_NoSourceHoldsATypedCopyOfTheStatement()

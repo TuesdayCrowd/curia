@@ -132,7 +132,7 @@ public sealed partial class ReadinessScriptTests
     }
 
     private const string Note1 = "positionless-note  no key was published by these rows: the log lists no key for them.";
-    private const string Note2 = "cross-class-note  the log lists one key in two roles.";
+    private const string Note2 = "cross-class-note  the log lists one key in two classes.";
 
     /// <summary>
     /// OFC7 (parsing): only a line that begins <c>positionless  </c> or <c>cross-class  </c> is a finding. The two notes are never counted; a kid that is the word <c>positionless</c> or <c>cross-class</c>, written as the

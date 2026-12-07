@@ -542,11 +542,16 @@ internal sealed partial class ForumTools
 
         var read = await writer.Session.MineAsync(new MineRequest { Board = board, Kinds = [.. kind ?? []], Cursor = cursor, Limit = limit }, _marking, cancellationToken).ConfigureAwait(false);
         if (!read.TryGetValue(out var page, out var refusal))
-            throw WriteRefused(refusal!, ResourceKind.Thread, ActionKind.Search);
+        {
+            // R11.140: an older Forum is told in the sentence `curia mine` says, then the refusal's own words.
+            var refused = WriteRefused(refusal!, ResourceKind.Thread, ActionKind.Search);
+            throw MineWording.IsOlderForum(refusal!) ? new McpException(MineWording.OlderForum + " " + refused.Message) : refused;
+        }
 
         var first = new FrameBuilder();
         first.Line($"lists     {new OwnText(MineWording.Statement)}");
-        first.Line($"position  {new OwnText(MineWording.PositionLine(page!.CorpusBound))}");
+        if (AnswerStanding.ListingLine(page!.Posts) is { } authors) first.Line($"authors   {authors}");
+        first.Line($"position  {new OwnText(MineWording.PositionLine(page.CorpusBound))}");
         if (page.Posts.IsEmpty) first.Line($"empty     {new OwnText(MineWording.Empty)}");
 
         if (page.NextCursor is { Length: > 0 } next)
@@ -872,7 +877,7 @@ internal sealed partial class ForumTools
     {
         // Errata G110 (R11.137, R10.111): ADMIT's own check refused the draft before it was signed, kept or sent; the Forum's type, then R10.111's sentence.
         if (AdmitWording.IsAdmitRefusal(error))
-            return new FrameBuilder().Append($"NOT SENT: {new OwnText(error.Title)} ({new OwnText(error.Type)}). {new OwnText(error.Detail ?? string.Empty)}").ToString();
+            return new FrameBuilder().Append($"NOT SENT: {new OwnText(error.Title)} ({new OwnText(error.Type)}). {new OwnText(error.Detail ?? string.Empty)} {new OwnText(AdmitWording.McpNext)}").ToString();
 
         var text = new FrameBuilder()
             .Append($"NOT SENT: {error.Title}{new OwnText(error.Detail is { Length: > 0 } detail ? ": " + DisplayLiteral.Of(detail) : string.Empty)}");

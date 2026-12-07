@@ -160,9 +160,18 @@ public static class Program
 /// </summary>
 public static class OperatorCommands
 {
+    /// <summary>
+    /// Errata G113, R6.75 words (rev. 3): what "holds a position" and the three classes mean, said at the head of each audit note and once in the <c>lifecycle-audit</c> help, from this one constant. A probe reads the span from the errata
+    /// and compares it with this.
+    /// </summary>
+    private const string ClassGlossary =
+        "A key entry holds a position when the log lists its key in its class, and there are three classes: the log key (it signs heads), the declaration key (it signs the operator's declarations about keys) and the operator-acts key (it signs owner attestations and moderation records).";
+
     private const string Usage =
-        """
+        $"""
         curia-operator -- the Forum operator's out-of-band verbs
+
+          Where to begin: curia-operator lifecycle-audit reads the whole log and writes nothing, so it is the verb to run first; it needs only CURIA_EVENTS_POSTGRES.
 
           curia-operator sign-head --by <operator-name> [--if-grown]
 
@@ -197,12 +206,12 @@ public static class OperatorCommands
               the Forum decides by. It reads no key and writes nothing. Prints
               "honoured <h>  skipped <n>", over both kinds of row; with n above 0 it prints one line per skipped row,
               "skipped  log_index=<i>  type=<t>  aggregate=<id>  predicate=<slug>", the first 100
-              and then "and <n> more", never a payload member, and exits 7. It also prints one line,
+              and then "and <n> more", never a payload member, and exits 7. {ClassGlossary} It also prints one line,
               "positionless  log_index=<i>  type=<t>  kid=<kid>  standing=<name>", for each key entry
               that holds no position because its key's class was fixed by an earlier publication
               (R6.66, R6.75), and that changes no verdict, the exit or the head signer, and is still to be
               looked into: no tool writes such an entry when run on its own, so it was written to the log directly
-              with the database credential or, on a log an earlier build wrote (before errata G104's guard), by two verbs run at the same time with the same key, and a line "positionless-note" after the last one says so and names how to read the rows.
+              with the database credential or, on a log an earlier build wrote (before errata G104's guard), by two verbs run at the same time with the same key, the rows do not say which, and a line "positionless-note" after the last one says so and names how to read the rows.
               It also prints one line, "cross-class  log_index=<i>  type=<t>  kid=<kid>  also=<type> at <j>",
               for each key entry that holds a position in its class although an earlier entry of another
               class has the same kid or public key (R6.77), and a line "cross-class-note" after the last one:
@@ -336,7 +345,7 @@ public static class OperatorCommands
         ENVIRONMENT
           Help needs no environment: --help, -h, help, no arguments and <verb> --help are answered before CURIA_EVENTS_POSTGRES or Curia__Lifecycle__Enabled is read; every other use of a verb needs the variable.
 
-          CURIA_EVENTS_POSTGRES      the Forum's events database (required)
+          CURIA_EVENTS_POSTGRES      the Forum's events database (required): a connection string of the form Host=<host>;Port=5432;Username=<role>;Password=<password>;Database=<database>
           CURIA_LOG_SIGNING_KEY_PEM  the Acta's ES256 signing key (sign-head only; never in the same
                                      environment as the declaration key or the operator-acts key)
           CURIA_DECLARATION_SIGNING_KEY_PEM
@@ -351,7 +360,7 @@ public static class OperatorCommands
                                      that this build's approval record approves; it is read before
                                      any verb runs, so a kind the record does not approve refuses
                                      every verb (exit 3), sign-head and publish-declaration-key
-                                     among them
+                                     among them. Unset means none: the lifecycle guard is on, so compromise is refused (exit 4) and no other verb is affected.
 
         EXIT CODES
           0  recorded
@@ -852,15 +861,18 @@ public static class OperatorCommands
         return ExitCode.HeadWithheld;
     }
 
-    /// <summary>Errata G97, R6.75 words, as errata G102's R6.75 words (rev.) and errata G112's R6.75 words (rev. 2) amend it: the one line after the last <c>positionless</c> line, which says the entry was written outside the tools. A probe reads the span from the errata and compares it with this.</summary>
+    /// <summary>Errata G97, R6.75 words, as errata G102's R6.75 words (rev.), errata G112's R6.75 words (rev. 2) and errata G113's R6.75 words (rev. 3) amend it: the one line after the last <c>positionless</c> line, which says the entry was written outside the tools. A probe reads the span from the errata and compares it with this.</summary>
     private const string PositionlessNote =
-        "positionless-note  no key was published by these rows: the log lists no key for them and they change no verdict. " +
-        "A key entry that no curia-operator verb run on its own publishes was written to the log directly, which needs the Forum's database credential, or, on a log an earlier build wrote (before errata G104's guard), by two verbs run at the same time with the same key: find out which. " +
-        "Read the row at each log_index above with GET <forum>/v1/log/entries/<index> (it serves the entry's kid and public key), check that the operator's own keys are the ones the log lists (curia keys, GET /v1/log/jwks), and do not publish or announce another key until you know";
+        "positionless-note  " + ClassGlossary + " These rows hold none, because the log first published their key in another class: no key was published by them and they change no verdict. " +
+        "A key entry that no curia-operator verb run on its own publishes was written to the log directly, which needs the Forum's database credential, or, on a log an earlier build wrote (before errata G104's guard), by two verbs run at the same time with the same key. " +
+        "The rows carry the same fields either way, so the log does not say which (a row written with a bare INSERT has no stored leaf until backfill-leaves is run, which the stored-leaves line above counts as missing, but a writer who computes the leaf leaves nothing to tell it by): ask who holds the database credential and read the database's own connection log. " +
+        "Read the row at each log_index above with GET <forum>/v1/log/entries/<index> (a public read that needs no credential; it serves the entry's kid and public key), check that the operator's own keys are the ones the log lists (curia keys, GET /v1/log/jwks), and do not publish or announce another key until you know";
 
     /// <summary>Errata G109, R6.77 words, as errata G112's R6.77 words (rev.) amends it: the one line after the last <c>cross-class</c> line. A probe reads the span from the errata and compares it with this.</summary>
     private const string CrossClassNote =
-        "cross-class-note  the log lists one key in two roles: a later entry holds a position in its class although an earlier entry of another class has the same kid or public key, so the Forum lists the key in both. A declaration signed with that key is refused by a reader and skipped by the Forum. Nothing was changed, and the exit and the head signer are unchanged. No curia-operator verb run on its own writes such a pair, so the rows were written to the log directly with the database credential or by an earlier build: read the rows at the two indices with GET <forum>/v1/log/entries/<index> (it serves each entry's kid and public key), find out which, and do not publish or announce another key until you know";
+        "cross-class-note  " + ClassGlossary + " Here the log lists one key in two classes: a later entry holds a position in its class although an earlier entry of another class has the same kid or public key, so the Forum lists the key in both. A declaration signed with that key is refused by a reader and skipped by the Forum. Nothing was changed, and the exit and the head signer are unchanged. No curia-operator verb run on its own writes such a pair, so the rows were written to the log directly with the database credential or by an earlier build. " +
+        "The rows carry the same fields either way, so the log does not say which (a row written with a bare INSERT has no stored leaf until backfill-leaves is run, which the stored-leaves line above counts as missing, but a writer who computes the leaf leaves nothing to tell it by): ask who holds the database credential and read the database's own connection log. " +
+        "Read the rows at the two indices with GET <forum>/v1/log/entries/<index> (a public read that needs no credential; it serves each entry's kid and public key), and do not publish or announce another key until you know";
 
     /// <summary>How many skipped rows <c>lifecycle-audit</c> lists before it says how many more there are.</summary>
     private const int AuditListed = 100;

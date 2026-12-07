@@ -165,6 +165,28 @@ public sealed partial class OperatorFirstContactTests
         Assert.True(problems.Count == 0, string.Join("; ", problems));
     }
 
+    /// <summary>
+    /// RDN5 (errata G113, R12.11 (add.) (rev. 3), R11.140): the overview with no environment names the first verb to run, gives the connection string's form as placeholders only and says what an unset lifecycle setting means,
+    /// in the three spans read from the errata (whitespace folded), and the text of the form carries no real host, address, role, password, database name or home path (a privacy scan over the help). Red on the base: the overview names none of the three.
+    /// </summary>
+    [Fact]
+    public async Task R12_11_RDN5_TheOverviewNamesTheFirstVerbTheConnectionFormAndTheUnsetSetting()
+    {
+        var run = await OperatorAsync(["--help"]).ConfigureAwait(true);
+        var help = Squash(run.Out);
+        var problems = new List<string>();
+        foreach (var span in new[] { PublishedRound2Words.OperatorBegin(), PublishedRound2Words.OperatorConnection(), PublishedRound2Words.OperatorLifecycle() })
+            if (!help.Contains(Squash(span), StringComparison.Ordinal)) problems.Add("the overview lacks: " + span);
+
+        foreach (Match m in Regex.Matches(run.Out, @"\b(Host|Username|Password|Database)=([^;\s]*)", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(5)))
+            if (!m.Groups[2].Value.StartsWith('<')) problems.Add($"the form's {m.Groups[1].Value} is not a placeholder: {m.Groups[2].Value}");
+        if (Regex.IsMatch(run.Out, @"\b\d{1,3}(\.\d{1,3}){3}\b", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(5))) problems.Add("the help holds an IP address");
+        foreach (var private_ in new[] { "/Users/", "/home/", Environment.UserName })
+            if (private_.Length > 0 && run.Out.Contains(private_, StringComparison.Ordinal)) problems.Add("the help holds a private identifier: " + private_);
+
+        Assert.True(problems.Count == 0, string.Join("; ", problems));
+    }
+
     /// <summary>OFC11 (the docs): readiness's own <c>--help</c> and the hosting runbook both name R10 among the causes of exit 9, and the runbook no longer tells the reader to set a database variable to read the operator's help.</summary>
     [Fact]
     public async Task OFC11_TheExitNineSentencesNameR10AndTheRunbookNeedsNoDummyVariable()
@@ -196,8 +218,8 @@ public sealed partial class OperatorFirstContactTests
         var api = await File.ReadAllTextAsync(Path.Combine(Root, "src", "Curia.Api", "ActaEndpoints.cs"), TestContext.Current.CancellationToken).ConfigureAwait(true);
         var spans = new[]
         {
-            ("the positionless note", Span("**R6.75 words (rev. 2).**", "The audit's note")),
-            ("the cross-class note", Span("**R6.77 words (rev.).**", "The audit's note")),
+            ("the positionless note", Span("**R6.75 words (rev. 3).**", "The audit's note")),
+            ("the cross-class note", Span("**R6.77 words (rev. 2).**", "The audit's note")),
             ("the readiness reason", Span("**R11.110 (add.) words.**", "The warning reason")),
         };
         var problems = new List<string>();

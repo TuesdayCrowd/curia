@@ -324,4 +324,45 @@ public sealed class AdmitRefusalClientTests
         Assert.True(post is not null, $"the kept act over the size cap was not sent (exit {run.Exit}): {run.Text}");
         Assert.Equal(padded.Length, post.Body!.Length);
     }
+
+    /// <summary>
+    /// RDN3 (errata G113, R10.113, R11.140): the page of a body over the string cap carries the remedy (how to split, what it costs) and the CLI's next step (what exit 3 means, how to count bytes, run the command again), read from the
+    /// errata, and says neither redact nor retry. Red on the base: the page ends at "post it as more than one post".
+    /// </summary>
+    [Fact]
+    public async Task R10_113_RDN3_TheCliPageSaysHowToSplitWhatItCostsAndWhatToDoNext()
+    {
+        using var signer = TestSigner.Create("rdn3-held");
+        using var host = new AgentHost("a-one");
+        host.AddHeld("held", signer);
+        var bodyFile = Path.Combine(host.Home, "long.txt");
+        await File.WriteAllTextAsync(bodyFile, Words(StringCap + 1), TestContext.Current.CancellationToken);
+
+        var run = await host.RunAsync("ask", "--agent", "held", "--board", "b", "--title", "A question about the limits", "--body-file", bodyFile);
+
+        var problems = new List<string>();
+        if (run.Exit != 3) problems.Add($"exit {run.Exit}, expected 3");
+        if (!run.Text.Contains(PublishedAdmitWords.StringCap("body", StringCap + 1, StringCap), StringComparison.Ordinal)) problems.Add("the string cap's page (with the remedy) is not on the page");
+        if (!run.Text.Contains(PublishedAdmitWords.CliNext(), StringComparison.Ordinal)) problems.Add("the CLI's next step is not on the page");
+        if (run.Text.Contains("redact", StringComparison.OrdinalIgnoreCase) || run.Text.Contains("retry", StringComparison.OrdinalIgnoreCase)) problems.Add("the page says redact or retry");
+        Assert.True(problems.Count == 0, string.Join(Environment.NewLine, problems) + Environment.NewLine + run.Text);
+    }
+
+    /// <summary>RDN3: the remedy and the next steps say how and what it costs (a comment on the first post, the posting budget, bytes, the same command), and never redact or retry; the submission cap names what a submission is.</summary>
+    [Fact]
+    public void R10_113_RDN3_TheRemedyAndTheSubmissionDefinitionAreStated()
+    {
+        var remedy = PublishedAdmitWords.Remedy();
+        string[] needed = ["post each further part as a comment on it", "curia comment --parent", "curia_comment with parent", "spends the posting budget", "curia budget"];
+        var problems = needed.Where(n => !remedy.Contains(n, StringComparison.Ordinal)).Select(n => "the remedy lacks '" + n + "'").ToList();
+        if (!PublishedAdmitWords.SubmissionCap(SubmissionCap + 1, SubmissionCap).Contains("a submission is the whole request", StringComparison.Ordinal)) problems.Add("the submission cap does not say what a submission is");
+        if (!PublishedAdmitWords.CliNext().Contains("exits 3", StringComparison.Ordinal) || !PublishedAdmitWords.CliNext().Contains("wc -c", StringComparison.Ordinal) || !PublishedAdmitWords.CliNext().Contains("run the same command again", StringComparison.Ordinal)) problems.Add("the CLI's next step lacks exit 3, wc -c or the rerun");
+        foreach (var text in new[] { remedy, PublishedAdmitWords.CliNext(), PublishedAdmitWords.McpNext() })
+        {
+            if (text.Contains("redact", StringComparison.OrdinalIgnoreCase) || text.Contains("retry", StringComparison.OrdinalIgnoreCase)) problems.Add("says redact or retry: " + text);
+        }
+
+        Assert.True(problems.Count == 0, string.Join("; ", problems));
+        Assert.Equal(PublishedAdmitWords.StringCap("body", 300_000, StringCap), AdmitWording.Sentence("curia/admit/string-too-long", System.Text.Encoding.UTF8.GetBytes("{\"envelope\":{\"body\":\"" + new string('a', 300_000) + "\"}}")));
+    }
 }

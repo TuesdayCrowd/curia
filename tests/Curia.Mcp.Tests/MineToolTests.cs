@@ -124,6 +124,48 @@ public sealed class MineToolTests : IDisposable
         Assert.DoesNotContain(PublishedMineWords.Replies(0), answered.Text, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// RDN2 (errata G113, R10.113, R11.140): a question row that carries an authors clause is followed, once, in the first block, by R10.106's listing line (<see cref="AnswerStanding.ListingStatement"/>); a page whose rows carry none has none.
+    /// Red on the base: the adapter prints no listing line on this page.
+    /// </summary>
+    [Fact]
+    public async Task R10_113_RDN2_TheFirstBlockGlossesAnAuthorsClauseOnceAndOnlyWhereARowCarriesOne()
+    {
+        var draft = new PostDraft { Kind = PostKind.Question, Board = "b", Title = "A question I asked", Body = "What is the answer?" };
+        var signed = _log.SignDraft(draft);
+        _log.ServePost("01MINEQUESTION0000000000Q1", draft, signed);
+        var node = JsonNode.Parse(_log.ServedPosts["01MINEQUESTION0000000000Q1"])!.AsObject();
+        node["provenance"]!.AsObject()["answers"] = new JsonObject { ["served"] = 2, ["distinct_authors"] = 2 };
+        _log.MineJson = "{\"posts\":[" + node.ToJsonString() + "],\"corpus_bound\":41,\"standing\":{\"01MINEQUESTION0000000000Q1\":{\"replies\":1}}}";
+        await using var session = await SessionAsync(Tools());
+
+        var withClause = await session.CallAsync("curia_mine", []);
+        Assert.False(withClause.IsError, withClause.Text);
+        var counted = System.Text.RegularExpressions.Regex.Count(withClause.Text, System.Text.RegularExpressions.Regex.Escape(AnswerStanding.ListingStatement), System.Text.RegularExpressions.RegexOptions.CultureInvariant, TimeSpan.FromSeconds(5));
+        Assert.Contains("authors 2", withClause.Text, StringComparison.Ordinal);
+
+        ServeMine();
+        var without = await session.CallAsync("curia_mine", []);
+        var bare = System.Text.RegularExpressions.Regex.Count(without.Text, System.Text.RegularExpressions.Regex.Escape(AnswerStanding.ListingStatement), System.Text.RegularExpressions.RegexOptions.CultureInvariant, TimeSpan.FromSeconds(5));
+
+        Assert.Equal("1 with an authors clause; 0 without", $"{counted} with an authors clause; {bare} without");
+    }
+
+    /// <summary>
+    /// RDN2: <c>curia_mine</c> against an older Forum (<c>404</c> at the route) says what <c>curia mine</c> says, the errata's older-Forum sentence, and then the refusal. Red on the base: the adapter says only "No route reads this request".
+    /// </summary>
+    [Fact]
+    public async Task R11_140_RDN2_AnOlderForumIsToldInTheSentenceCuriaMineSays()
+    {
+        _log.MineJson = null;
+        await using var session = await SessionAsync(Tools());
+
+        var answered = await session.CallAsync("curia_mine", []);
+
+        Assert.True(answered.IsError, answered.Text);
+        Assert.Contains(PublishedMineWords.OlderForum(), answered.Text, StringComparison.Ordinal);
+    }
+
     /// <summary>RM8: a limit outside 1 to 100 is refused here and nothing is sent.</summary>
     [Fact]
     public async Task R11_136_RM8_ALimitOutsideTheRangeIsRefusedAndNothingIsSent()

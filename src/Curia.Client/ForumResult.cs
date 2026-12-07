@@ -227,8 +227,8 @@ public sealed record Refusal(RefusalKind Kind, int Status, Error Error, Canon.Js
             .Append($"Your posting budget is untouched, and accepting the answer that already stands is a replay and free. {ReadWhere}")
             .ToString(),
         RefusalKind.RateBudget => new FrameBuilder()
-            .Append($"{Error.Title} ({Error.Detail}). Today's posting budget is spent -- 3 a day at T0, ")
-            .Append($"25 at T1, 100 at T2. {NextSlotWords} It is not a tier denial. {ReadWhere}")
+            .Append($"{Error.Title} ({Error.Detail}). Today's posting budget is spent -- {new OwnText(BudgetWording.PostingFigures)}. ")
+            .Append($"{NextSlotWords} It is not a tier denial. {ReadWhere}")
             .ToString(),
         RefusalKind.Conflict when Error.Type == "curia/flag/raise-in-flight" => new FrameBuilder()
             .Append($"{Error.Title} ({Error.Detail}). Another flag by this agent is still being recorded; ")

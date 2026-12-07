@@ -8,6 +8,12 @@ namespace Curia.Client;
 /// </summary>
 public static class BudgetWording
 {
+    /// <summary>
+    /// The Forum's published posting budget by tier (Table 11), written once so that the refusal that says today's budget is spent and the remedy of an over-cap draft (errata G113, R10.111 words (rev.)) state the same figures;
+    /// a probe reads Table 11 from the white paper and compares (RDN6).
+    /// </summary>
+    internal const string PostingFigures = "3 a day at T0, 25 at T1, 100 at T2";
+
     /// <summary>The problem type of a write that did not get its agent's turn: the wait ran out or the queue was full.</summary>
     public const string AgentInFlightType = "curia/budget/agent-in-flight";
 

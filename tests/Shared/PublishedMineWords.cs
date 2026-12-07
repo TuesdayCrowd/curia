@@ -12,7 +12,7 @@ internal static class PublishedMineWords
 
     private static string Span(string label) => PublishedKeyPagesWords.Span(Words(), label);
 
-    internal static string Statement() => Span("The statement, once per page:");
+    internal static string Statement() => PublishedKeyPagesWords.Span(PublishedKeyPagesWords.Paragraph("**R10.110 words (rev.).**"), "The statement, once per page:");
 
     internal static string Replies(int n) => Span("The replies clause:").Replace("<n>", n.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal);
 

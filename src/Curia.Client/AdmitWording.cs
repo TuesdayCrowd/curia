@@ -37,17 +37,28 @@ public static class AdmitWording
         return type switch
         {
             StringTooLong when Longest(tree) is { } text =>
-                $"Nothing was signed, kept or sent. The text in this draft's {text.Member} is {Figure(text.Bytes)} bytes, and the Forum refuses any one text of more than {Figure(limits.MaxStringBytes)} bytes (UTF-8 bytes, so one character may count as up to four). Shorten that text, or post it as more than one post.",
+                $"Nothing was signed, kept or sent. The text in this draft's {text.Member} is {Figure(text.Bytes)} bytes, and the Forum refuses any one text of more than {Figure(limits.MaxStringBytes)} bytes (UTF-8 bytes, so one character may count as up to four). Shorten that text, or post it as more than one post. {Remedy}",
             SizeExceeded =>
-                $"Nothing was signed, kept or sent. This draft would make a submission of {Figure(wire.Length)} bytes, and the Forum reads no more than {Figure(limits.MaxBytes)} bytes of one submission. Shorten the draft, or post it as more than one post.",
+                $"Nothing was signed, kept or sent. This draft would make a submission of {Figure(wire.Length)} bytes (a submission is the whole request, the post and its signature, counted in UTF-8 bytes), and the Forum reads no more than {Figure(limits.MaxBytes)} bytes of one submission. Shorten the draft, or post it as more than one post. {Remedy}",
             DepthExceeded when tree is not null =>
-                $"Nothing was signed, kept or sent. This draft nests {Figure(Depth(tree))} containers deep, and the Forum refuses a submission that nests more than {Figure(limits.MaxDepth)}. Simplify the draft.",
+                $"Nothing was signed, kept or sent. This draft nests {Figure(Depth(tree))} containers deep, and the Forum refuses a submission (the whole request) that nests more than {Figure(limits.MaxDepth)}. Simplify the draft.",
             MembersExceeded when tree is not null =>
                 $"Nothing was signed, kept or sent. This draft has an object of {Figure(Widest(tree))} members, and the Forum refuses an object of more than {Figure(limits.MaxMembersPerObject)}. Simplify the draft.",
             _ =>
                 "Nothing was signed, kept or sent. The Forum's admission check refuses this draft for a reason that is not a size limit; the type given with it names the reason.",
         };
     }
+
+    /// <summary>R10.111 words (rev.), the remedy the string cap and the submission cap end with: how to split a draft and what each part costs. The figures are <see cref="BudgetWording.PostingFigures"/>.</summary>
+    public const string Remedy =
+        $"To split it, post the first part, then post each further part as a comment on it (curia comment --parent <the id the first post printed>, or curia_comment with parent). Each part is a post and spends the posting budget ({BudgetWording.PostingFigures}; curia budget or curia_budget shows what is left).";
+
+    /// <summary>R10.111 words (rev.), the CLI's next step, printed after the page: what exit 3 means here, how to count bytes and to run the command again.</summary>
+    public const string CliNext =
+        "This command exits 3: the Forum's rules would refuse this draft as it is, and nothing was changed. Shorten the draft or post its first part, and run the same command again; a file's length in bytes is what wc -c <file> prints.";
+
+    /// <summary>R10.111 words (rev.), the adapter's next step, printed after the page.</summary>
+    public const string McpNext = "Nothing was changed: call the same tool again with the shorter text.";
 
     private static string Figure(long n) => n.ToString("N0", CultureInfo.InvariantCulture);
 

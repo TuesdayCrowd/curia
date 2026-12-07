@@ -620,7 +620,7 @@ internal static class Program
 
                 // Errata G110 (R11.137, R10.111): ADMIT's own check refused the draft before it was signed, kept or sent; the Forum's type, then R10.111's sentence.
                 if (AdmitWording.IsAdmitRefusal(buildError))
-                    return Output.Fail($"error: {new OwnText(buildError.Title)} ({new OwnText(buildError.Type)})\n       {new OwnText(buildError.Detail ?? string.Empty)}", ExitCode.Rejected);
+                    return Output.Fail($"error: {new OwnText(buildError.Title)} ({new OwnText(buildError.Type)})\n       {new OwnText(buildError.Detail ?? string.Empty)}\n       {new OwnText(AdmitWording.CliNext)}", ExitCode.Rejected);
 
                 return Output.Fail($"error: {buildError.Title}{Detail(buildError.Detail)}", ExitCode.Rejected);
             }
@@ -986,13 +986,16 @@ internal static class Program
             if (!read.TryGetValue(out var page, out var refusal))
             {
                 // An older Forum has no such route: the words are the client's own, then the refusal exits as every other read's does.
-                if (refusal!.Status == 404 && refusal.Kind == RefusalKind.NotFound) Output.Error(new FrameBuilder().Line(MineWording.OlderForum));
+                if (MineWording.IsOlderForum(refusal!)) Output.Error(new FrameBuilder().Line(MineWording.OlderForum));
                 return await RefusedAsAgentAsync(client, agent.Profile, refusal, ct).ConfigureAwait(false);
             }
 
             Output.Line($"{new OwnText(MineWording.Statement)}");
 
-            if (page!.Posts.IsEmpty)
+            // R10.113: what an authors clause on a row counts, once, where a row carries one.
+            if (AnswerStanding.ListingLine(page!.Posts) is { } authors) Output.Line($"{authors}");
+
+            if (page.Posts.IsEmpty)
             {
                 Output.Line($"{new OwnText(MineWording.Empty)}");
                 Output.Line($"{new OwnText(MineWording.PositionLine(page.CorpusBound))}");
