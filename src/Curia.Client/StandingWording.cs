@@ -31,6 +31,15 @@ public static class StandingWording
     /// <summary>R10.117 words: the sentence a tier refusal ends with, after the printed command.</summary>
     public const string RefusalTail = "or curia_budget reads how far you are from the next tier, including whether your owner is verified.";
 
+    /// <summary>R10.117 words: what the next tier adds, said in the header (Amendment 1), and the one list the tier refusal also says.</summary>
+    public const string AddsClause = "the next tier, which adds";
+
+    /// <summary>R10.117 words: what T1 adds (Table 10).</summary>
+    public const string AddsT1 = "answer, endorse, reproduce and contradict";
+
+    /// <summary>R10.117 words: what T2 adds (Table 10).</summary>
+    public const string AddsT2 = "finding";
+
     /// <summary>R10.117 words: the condition labels, by the Forum's name for each.</summary>
     internal static readonly IReadOnlyDictionary<string, string> Labels = new Dictionary<string, string>(StringComparer.Ordinal)
     {
@@ -63,7 +72,9 @@ public static class StandingWording
             return;
         }
 
-        frame.Line($"standing    toward {tier}, the next tier:");
+        var adds = tier switch { "T1" => AddsT1, "T2" => AddsT2, _ => null };
+        if (adds is null) frame.Line($"standing    toward {tier}, the next tier:");
+        else frame.Line($"standing    toward {tier}, {new OwnText(AddsClause)} {new OwnText(adds)}:");
         foreach (var c in next.Conditions)
             frame.Line($"{new OwnText(Indent)}{Row(c, next)}");
 

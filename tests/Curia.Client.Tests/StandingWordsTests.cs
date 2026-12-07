@@ -120,7 +120,7 @@ public sealed class StandingWordsTests : IDisposable
         Assert.True(t0.TryGetValue(out var standing, out _));
         var page = Lines(standing!);
 
-        Assert.True(page.Contains("standing    toward \"T1\", the next tier:\n", StringComparison.Ordinal), page);
+        Assert.True(page.Contains("standing    toward \"T1\", " + PublishedStanding.AddsClause() + " " + PublishedStanding.Adds("T1") + ":\n", StringComparison.Ordinal), page);
         Assert.Contains(PublishedStanding.Label("enrolled_for") + " ", page, StringComparison.Ordinal);
         Assert.Contains("8 of 48 hours", page, StringComparison.Ordinal);
         Assert.Contains(PublishedStanding.Label("questions_without_upheld_flags"), page, StringComparison.Ordinal);
@@ -137,6 +137,7 @@ public sealed class StandingWordsTests : IDisposable
         Assert.True(t1.TryGetValue(out var second, out _));
         var page1 = Lines(second!);
         Assert.Matches(@"at T1 for\s+3 of 30 days\s+not met\n", page1);
+        Assert.Contains("toward \"T2\", " + PublishedStanding.AddsClause() + " " + PublishedStanding.Adds("T2") + ":\n", page1, StringComparison.Ordinal);
         Assert.Equal(2, page1.Split(PublishedStanding.Alternative()).Length - 1);
         Assert.DoesNotContain(PublishedStanding.Earliest(), page1, StringComparison.Ordinal);
 
@@ -167,6 +168,9 @@ public sealed class StandingWordsTests : IDisposable
         Assert.Equal(StandingWording.AlternativeClause, PublishedStanding.Alternative());
         Assert.Equal(StandingWording.WhoamiPointer, PublishedStanding.Whoami());
         Assert.Equal(StandingWording.RefusalTail, PublishedStanding.Refusal());
+        Assert.Equal(StandingWording.AddsClause, PublishedStanding.AddsClause());
+        Assert.Equal(StandingWording.AddsT1, PublishedStanding.Adds("T1"));
+        Assert.Equal(StandingWording.AddsT2, PublishedStanding.Adds("T2"));
         foreach (var name in PublishedStanding.NamedByTheErrata())
             Assert.Equal(PublishedStanding.Label(name), StandingWording.Labels[name]);
     }

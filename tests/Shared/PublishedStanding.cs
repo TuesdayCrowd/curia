@@ -21,6 +21,10 @@ internal static class PublishedStanding
 
     internal static string Refusal() => PublishedKeyPagesWords.Span(Words(), "Refusal:");
 
+    internal static string AddsClause() => PublishedKeyPagesWords.Span(Words(), "Adds clause:");
+
+    internal static string Adds(string tier) => PublishedKeyPagesWords.Span(Words(), "Adds " + tier + ":");
+
     /// <summary>The label the errata gives the condition the Forum names <paramref name="name"/>.</summary>
     internal static string Label(string name) => PublishedKeyPagesWords.Span(Words(), "Label " + name + ":");
 
