@@ -135,17 +135,17 @@ public sealed class RefusedTokenPageToolTests : IDisposable
             .Replace("<index>", I(declaration), StringComparison.Ordinal);
         var consequence = PublishedKeyPagesWords.DeclaredConsequence().Replace("<from>", I(from), StringComparison.Ordinal);
         var notLive = Once(Once(PublishedRefusedTokenPage.NoneHeldLine(), "<kid>", DisplayLiteral.Of(StubLog.AgentKid)), "<standing>", "lists as " + DisplayLiteral.Of("compromised"));
-        return string.Join('\n', line, consequence, PublishedKeyPagesWords.DeclaredNoLiveKey(), notLive, PublishedRefusedTokenPage.Meaning(), PublishedRefusedTokenPage.RemedyNone() + " " + PublishedRefusedTokenPage.Closing());
+        return string.Join('\n', line, consequence, PublishedKeyPagesWords.DeclaredNoLiveKey(), notLive, PublishedRefusedTokenPage.Meaning(), PublishedRefusedTokenPage.RemedyNone() + " " + PublishedRefusedTokenPage.NoToken() + " " + PublishedRefusedTokenPage.Closing());
     }
 
     private string HeldPage()
     {
         var line = Once(Once(Once(Once(PublishedRefusedTokenPage.HeldLine(), "<kid>", DisplayLiteral.Of(GoneKid)), "<standing>", "does not list"), "<n>", "1"), "<list>", $"{DisplayLiteral.Of(StubLog.AgentKid)} (bound at log index {I(_log.KeyIndex)})");
-        return string.Join('\n', line, PublishedRefusedTokenPage.Meaning(), PublishedRefusedTokenPage.RemedyHeld() + " " + PublishedRefusedTokenPage.Closing());
+        return string.Join('\n', line, PublishedRefusedTokenPage.Meaning(), PublishedRefusedTokenPage.RemedyHeld() + " " + PublishedRefusedTokenPage.NoToken() + " " + PublishedRefusedTokenPage.Closing());
     }
 
     private static string NoneHeldPage() =>
-        string.Join('\n', Once(Once(PublishedRefusedTokenPage.NoneHeldLine(), "<kid>", DisplayLiteral.Of(GoneKid)), "<standing>", "does not list"), PublishedRefusedTokenPage.Meaning(), PublishedRefusedTokenPage.RemedyNone() + " " + PublishedRefusedTokenPage.Closing());
+        string.Join('\n', Once(Once(PublishedRefusedTokenPage.NoneHeldLine(), "<kid>", DisplayLiteral.Of(GoneKid)), "<standing>", "does not list"), PublishedRefusedTokenPage.Meaning(), PublishedRefusedTokenPage.RemedyNone() + " " + PublishedRefusedTokenPage.NoToken() + " " + PublishedRefusedTokenPage.Closing());
 
     private static string AfterTheRefusal(string text, string refusal)
     {
@@ -223,6 +223,7 @@ public sealed class RefusedTokenPageToolTests : IDisposable
         foreach (var command in Commands.Where(c => text.Contains(c, StringComparison.Ordinal))) problems.Add($"names the command \"{command}\"");
         if (Regex.IsMatch(text, @"\bretry\b|enrol again|enrol a new", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(5))) problems.Add("tells the agent to retry or to enrol again");
         if (!text.Contains("curia_keys", StringComparison.Ordinal)) problems.Add("does not name curia_keys");
+        if (!text.Contains(PublishedRefusedTokenPage.NoToken(), StringComparison.Ordinal)) problems.Add("does not say which tools still work without a token");
         if (!text.Contains("No tool here ends, replaces or selects a key", StringComparison.Ordinal)) problems.Add("does not say that no tool here replaces a key");
 
         WholeText.Same("no problem", problems.Count == 0 ? "no problem" : string.Join("; ", problems) + $" in: {text}");
@@ -382,7 +383,7 @@ public sealed class RefusedTokenPageToolTests : IDisposable
         while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "Curia.sln"))) dir = dir.Parent;
         string[] sentences =
         [
-            PublishedRefusedTokenPage.Meaning(), PublishedRefusedTokenPage.RemedyHeld(), PublishedRefusedTokenPage.RemedyNone(), PublishedRefusedTokenPage.Closing(), PublishedRefusedTokenPage.Unreadable(),
+            PublishedRefusedTokenPage.Meaning(), PublishedRefusedTokenPage.RemedyHeld(), PublishedRefusedTokenPage.RemedyNone(), PublishedRefusedTokenPage.NoToken(), PublishedRefusedTokenPage.Closing(), PublishedRefusedTokenPage.Unreadable(),
         ];
         var holders = Directory.EnumerateFiles(Path.Combine(dir!.FullName, "tests"), "*.cs", SearchOption.AllDirectories)
             .Where(f => !f.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal) && !f.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}", StringComparison.Ordinal))

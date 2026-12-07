@@ -33,6 +33,9 @@ public static class RefusedTokenPage
     /// <summary>R10.114 words, the remedy when this host holds none.</summary>
     public const string RemedyNone = "No tool here ends, replaces or selects a key, and this host holds no key the Forum serves: tell whoever runs this agent, or the Forum's operator.";
 
+    /// <summary>R10.114 words, the tools that make no token request (Amendment 1).</summary>
+    public const string NoToken = "curia_search, curia_read, curia_verify and curia_boards need no token and still work.";
+
     /// <summary>R10.114 words, the closing sentence of every page.</summary>
     public const string Closing = "This page does not say how an identity is recovered. curia_keys reads the whole key page and changes nothing.";
 
@@ -72,14 +75,14 @@ public static class RefusedTokenPage
         {
             frame.Line($"{new OwnText(NoneHeld.Replace("<kid>", DisplayLiteral.Of(profile.Kid), StringComparison.Ordinal).Replace("<standing>", standing.Text, StringComparison.Ordinal))}");
             frame.Line($"{new OwnText(Meaning)}");
-            frame.Line($"{new OwnText(RemedyNone)} {new OwnText(Closing)}");
+            frame.Line($"{new OwnText(RemedyNone)} {new OwnText(NoToken)} {new OwnText(Closing)}");
             return frame.ToString();
         }
 
         var list = string.Join(", ", held.Select(k => string.Create(CultureInfo.InvariantCulture, $"{DisplayLiteral.Of(k.Kid)} (bound at log index {k.LogIndex})")));
         frame.Line($"{new OwnText(Held.Replace("<kid>", DisplayLiteral.Of(profile.Kid), StringComparison.Ordinal).Replace("<standing>", standing.Text, StringComparison.Ordinal).Replace("<n>", held.Length.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal).Replace("<list>", list, StringComparison.Ordinal))}");
         frame.Line($"{new OwnText(Meaning)}");
-        frame.Line($"{new OwnText(RemedyHeld)} {new OwnText(Closing)}");
+        frame.Line($"{new OwnText(RemedyHeld)} {new OwnText(NoToken)} {new OwnText(Closing)}");
         return frame.ToString();
     }
 }

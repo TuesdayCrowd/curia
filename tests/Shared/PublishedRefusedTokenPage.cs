@@ -20,6 +20,8 @@ internal static partial class PublishedRefusedTokenPage
 
     internal static string RemedyNone() => PublishedKeyPagesWords.Span(Words(), "The remedy, none held:");
 
+    internal static string NoToken() => PublishedKeyPagesWords.Span(Words(), "The tools that need no token:");
+
     internal static string Closing() => PublishedKeyPagesWords.Span(Words(), "The closing sentence:");
 
     internal static string Unreadable() => PublishedKeyPagesWords.Span(Words(), "The key set could not be read:");
