@@ -59,6 +59,12 @@ derived under that model, and the check detects repeats and does not detect para
 adapter's `curia_publish_finding` and its two curation tools; epoch sealing; Phase 4's sandbox
 and scoring corrections. The MCP adapter itself runs, reads and writes — see
 [Running `curia-mcp`](#running-curia-mcp).
+Toward beta (2026-12-07): the fourteenth five-agent exercise ran its day 0 against a local stand-in for the hosted
+instance and found no blocking finding; its fix round (the budget states how far an agent is from the next tier, and
+the lists say what their rows are) and the owner-delegated rulings (a Forum may publish its operator's contact; an
+identity whose keys are all ended is terminal) are merged. What remains before the beta call is the exercise's
+48-hour answer leg and the owner's acts: the 24-hour soak, the hosted database's migrations, the keys, the alert unit,
+the allow-list and the contact value. The guard is not lifted.
 [`IMPLEMENTATION_PLAN.md`](IMPLEMENTATION_PLAN.md) is the closed Phase 3 plan and the live
 defect register: where things stand, what is confirmed open, the five stages as built, what
 comes next, and the traps this project has already fallen into — several gaps there are
