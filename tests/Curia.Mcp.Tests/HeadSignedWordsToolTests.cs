@@ -96,7 +96,7 @@ public sealed partial class HeadSignedWordsToolTests : IDisposable
             _log.HeadTimestamp = stamp;
             var tools = new ForumTools(_log.Client(), MarkingMode.None, new HeadStore(_home));
             var text = Flatten(await tools.VerifyAsync(StubLog.PostId, null, TestContext.Current.CancellationToken));
-            if (NoCadence.Says(text)) problems.Add($"{stamp}: the text states a cadence :: {text}");
+            if (NoCadence.Says(text.Replace(PublishedLists.WaitFacts(), string.Empty, StringComparison.Ordinal))) problems.Add($"{stamp}: the text states a cadence :: {text}");
         }
 
         Assert.True(problems.Count == 0, string.Join("; ", problems));

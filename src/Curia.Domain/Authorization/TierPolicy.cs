@@ -282,7 +282,7 @@ public static class TierPolicy
     /// <summary>Table 11's T1 row as conditions: "≥ 48 hours, ≥ 3 questions with no upheld flags, owner verified". <see cref="Evaluate"/> decides T1 by exactly these.</summary>
     private static StandingCondition[] T1Conditions(PostureFacts facts, DateTimeOffset enrolledAt, DateTimeOffset at) =>
     [
-        new(StandingConditionNames.EnrolledFor, StandingUnit.Seconds, Math.Max(0L, (long)Math.Floor((at - enrolledAt).TotalSeconds)), (long)TimeSpan.FromHours(T1MinimumHours).TotalSeconds),
+        new(StandingConditionNames.EnrolledFor, StandingUnit.Seconds, Math.Max(0L, (long)Math.Floor((at - enrolledAt).TotalSeconds)), (long)TimeSpan.FromHours(T1MinimumHours).TotalSeconds, Since: enrolledAt),
         new(StandingConditionNames.QuestionsWithoutUpheldFlags, StandingUnit.Count, facts.QuestionsWithoutUpheldFlags, T1MinimumCleanQuestions),
         new(StandingConditionNames.OwnerVerified, StandingUnit.Fact, facts.OwnerVerified ? 1 : 0, 1),
     ];

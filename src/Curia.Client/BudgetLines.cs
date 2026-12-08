@@ -36,7 +36,7 @@ public static class BudgetLines
 
         foreach (var entry in standing.Budgets)
         {
-            var next = NextWords(entry);
+            var next = NextWords(entry, standing.WindowSeconds);
 
             text.Line($"budget  {entry.Name}  {Counts(entry.Limit, entry.Used, entry.Remaining)}  {next}");
         }
@@ -60,13 +60,24 @@ public static class BudgetLines
             ? new FrameBuilder().Line($"budget  {new OwnText("NOT STATED")}   (the Forum's receipt did not say where this budget stands; {new OwnText(PrintedCommand.Span("curia budget", agent))} reads it)")
             : new FrameBuilder().Line($"budget  {budget.Name}  {new OwnText("after this act:")} {Counts(budget.Limit, budget.Used, budget.Remaining)}")).ToString().TrimEnd('\n'));
 
-    private static OwnText NextWords(BudgetEntryStanding entry)
-    {
-        if (entry.NextSlot.Kind == NextSlotKind.Instant) return new OwnText("next slot " + Curia.Canon.Json.DisplayLiteral.Of(entry.NextSlot.At));
-        if (entry.NextSlot.Kind == NextSlotKind.None) return new OwnText(entry.Limit is null ? string.Empty : "next slot none (nothing is counted)");
+    /// <summary>
+    /// Errata G118, R10.118 words: a budget's slot is labelled by the budget it is of (<c>next posting slot</c>), so it is not read as the standing's tier instant; and where nothing is counted it says what is not
+    /// counted and over what window, the readout's own (<paramref name="windowSeconds"/>), and not "nothing".
+    /// </summary>
+    private static readonly string[] KnownBudgets = ["posting", "acceptance", "flag"];
 
-        return new OwnText("next slot NOT STATED");
+    private static OwnText NextWords(BudgetEntryStanding entry, int windowSeconds)
+    {
+        var slot = Curia.Canon.Json.DisplayLiteral.Of(entry.Name) is var named && KnownBudgets.Contains(entry.Name) ? "next " + entry.Name + " slot" : "next slot of " + named;
+        if (entry.NextSlot.Kind == NextSlotKind.Instant) return new OwnText(slot + " " + Curia.Canon.Json.DisplayLiteral.Of(entry.NextSlot.At));
+        if (entry.NextSlot.Kind == NextSlotKind.None)
+            return new OwnText(entry.Limit is null ? string.Empty : $"{slot}: none (no {(KnownBudgets.Contains(entry.Name) ? entry.Name : "act")} of yours is counted in the last {Window(windowSeconds)})");
+
+        return new OwnText(slot + " NOT STATED");
     }
+
+    private static string Window(int seconds) =>
+        seconds > 0 && seconds % 3600 == 0 ? $"{seconds / 3600} hours" : $"{seconds} seconds";
 
     private static OwnText Counts(int? limit, int used, int? remaining) =>
         limit is { } l && remaining is { } r

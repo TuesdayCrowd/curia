@@ -110,6 +110,37 @@ public sealed class StandingWordsTests : IDisposable
     }
 
     /// <summary>
+    /// LST5c (errata G118, R9.94 (add.), R11.145). <c>since</c> is read as an instant of the tenure condition and nothing else: on <c>enrolled_for</c> it is kept, on any other condition, as a non-instant or as JSON null it is a malformed
+    /// response (a page that contradicted itself would be printed as the Forum's word).
+    /// </summary>
+    [Fact]
+    public async Task R9_94_LST5c_SinceIsAnInstantOfTheTenureConditionOnly()
+    {
+        const string Instant = "2026-12-07T16:00:12.0000000+00:00";
+        static string With(string since, string other = "") =>
+            ""","standing":{"next_tier":"T1","conditions":[{"name":"enrolled_for","unit":"seconds","have":28800,"need":172800,"met":false""" + since + """},{"name":"questions_without_upheld_flags","unit":"count","have":1,"need":3,"met":false""" + other + """},{"name":"owner_verified","unit":"fact","have":1,"need":1,"met":true}]}""";
+
+        var kept = await ReadAsync(WithStanding(With(",\"since\":\"" + Instant + "\"")));
+        Assert.True(kept.TryGetValue(out var standing, out var error), error?.Summary);
+        Assert.Equal(Instant, standing!.Next!.Conditions.Single(c => c.Name == "enrolled_for").Since);
+        Assert.All(standing.Next.Conditions.Where(c => c.Name != "enrolled_for"), c => Assert.Null(c.Since));
+
+        var problems = new List<string>();
+        foreach (var (what, body) in new[]
+        {
+            ("since on another condition", With(string.Empty, ",\"since\":\"" + Instant + "\"")),
+            ("since that is not an instant", With(",\"since\":\"yesterday\"")),
+            ("since that is null", With(",\"since\":null")),
+        })
+        {
+            var result = await ReadAsync(WithStanding(body));
+            if (result.Refusal?.Kind != RefusalKind.Malformed) problems.Add($"{what}: Expected: a malformed response Actual: {(result.Refusal is null ? "read" : result.Refusal.Kind.ToString())}");
+        }
+
+        Assert.True(problems.Count == 0, string.Join(Environment.NewLine, problems));
+    }
+
+    /// <summary>
     /// TPG8. The page: the next tier is the Forum's (quoted), each condition has the errata's label, its figures in hours, days, a count or yes and no, and whether it is met; the sentence that it is today's standing and not a promise
     /// is the errata's and appears once; the instant is the Forum's own, quoted, on the tenure's row only; the alternatives say they are alternatives; no tier is promised.
     /// </summary>
@@ -127,7 +158,7 @@ public sealed class StandingWordsTests : IDisposable
         Assert.Contains("1 of 3", page, StringComparison.Ordinal);
         Assert.Contains(PublishedStanding.Label("owner_verified") + " ", page.Replace("  ", " ", StringComparison.Ordinal).Replace("  ", " ", StringComparison.Ordinal), StringComparison.Ordinal);
         Assert.Matches(@"owner verified by the operator\s+yes\s+met\n", page);
-        Assert.Matches(@"enrolled for\s+8 of 48 hours\s+not met   \(" + PublishedStanding.Earliest() + " \"2026-12-09T16:00:12.0000000\\+00:00\"\\)\n", page);
+        Assert.Matches(@"enrolled for\s+8 of 48 hours\s+not met   \(" + PublishedLists.EarliestTierChange() + " " + PublishedStanding.Earliest() + " \"2026-12-09T16:00:12.0000000\\+00:00\"\\)\n", page);
         Assert.Equal(1, page.Split(PublishedStanding.Promise()).Length - 1);
         Assert.DoesNotContain("will reach", page, StringComparison.Ordinal);
         Assert.Equal(1, page.Split(PublishedStanding.Earliest()).Length - 1);

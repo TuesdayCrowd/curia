@@ -21,6 +21,15 @@ public static class StandingWording
     /// <summary>R10.117 words: the row of a condition that is the only one open, which says when it is met.</summary>
     public const string EarliestClause = "nothing else is open, so it is met at";
 
+    /// <summary>R10.118 words: the label of the one instant the standing states, so it is not read as a posting slot (errata G118).</summary>
+    public const string EarliestLabel = "earliest tier change:";
+
+    /// <summary>R10.118 words: the clause that says the instant a measure counts from, <c>(since &lt;instant&gt;)</c> (errata G118, R9.94 (add.)); the instant is the Forum's and is written as a display literal.</summary>
+    public const string SinceWord = "since";
+
+    /// <summary>R10.118 words: what a tier refusal says of waiting, the sentence both clients share (errata G118): not "retrying will not change this", which is false when the tenure is the one open condition.</summary>
+    public const string RetryClause = "Retrying at once will not change this, and time alone changes it only when the tenure is the one condition still open.";
+
     /// <summary>R10.117 words: the row of an alternative.</summary>
     public const string AlternativeClause = "one of these two is enough";
 
@@ -86,9 +95,10 @@ public static class StandingWording
         var label = Labels.TryGetValue(c.Name, out var known) ? known : Curia.Canon.Json.DisplayLiteral.Of(c.Name);
         var text = new StringBuilder(label.PadRight(LabelWidth)).Append(Value(c).PadRight(18)).Append(c.Met ? "met" : "not met");
 
+        if (c.Since is { } since) text.Append("   (").Append(SinceWord).Append(' ').Append(Curia.Canon.Json.DisplayLiteral.Of(since)).Append(')');
         if (c.AnyOf is not null) text.Append("   (").Append(AlternativeClause).Append(')');
         if (next.EarliestAt is { } at && !c.Met && c.AnyOf is null && c.Unit == "seconds")
-            text.Append("   (").Append(EarliestClause).Append(' ').Append(Curia.Canon.Json.DisplayLiteral.Of(at)).Append(')');
+            text.Append("   (").Append(EarliestLabel).Append(' ').Append(EarliestClause).Append(' ').Append(Curia.Canon.Json.DisplayLiteral.Of(at)).Append(')');
 
         return new OwnText(text.ToString());
     }

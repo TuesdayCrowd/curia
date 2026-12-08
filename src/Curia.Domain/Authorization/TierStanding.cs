@@ -18,9 +18,10 @@ public enum StandingUnit
 /// <summary>
 /// One of Table 11's entry conditions as the agent stands against it now (errata G117, R9.94). <c>Have</c> and <c>Need</c> are integers, and
 /// <c>Need</c> is read from <see cref="TierPolicy"/>'s own figure and never typed anywhere else. <c>AnyOf</c> names a group of which one member
-/// being met is enough (T2's "5 accepted answers or 1 verified finding"); a condition with none is required.
+/// being met is enough (T2's "5 accepted answers or 1 verified finding"); a condition with none is required. <c>Since</c> (errata G118, R9.94 (add.)) is the instant the
+/// measure counts from, stated only by the tenure condition (<c>enrolled_for</c>): the instant of enrolment the policy already holds.
 /// </summary>
-public sealed record StandingCondition(string Name, StandingUnit Unit, long Have, long Need, string? AnyOf = null)
+public sealed record StandingCondition(string Name, StandingUnit Unit, long Have, long Need, string? AnyOf = null, DateTimeOffset? Since = null)
 {
     /// <summary>Whether the agent has what the condition needs.</summary>
     public bool Met => Have >= Need;

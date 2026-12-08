@@ -811,7 +811,7 @@ internal sealed partial class ForumTools
         RefusalKind.Authorization when refusal.IsTierDenial => new McpException(refusal.WithNothingRecorded(new FrameBuilder()
             .Append($"REFUSED at this agent's trust tier: {refusal.Error.Title} ({refusal.Error.Detail}). {new OwnText(TierSpan.For(resource, action))} ")
             .Append($"{new OwnText(refusal.StandingWhere)} ")
-            .Append($"Retrying will not change this.")
+            .Append($"{new OwnText(StandingWording.RetryClause)}")
             .ToString())),
 
         // D51: every other authorization cause is worded as the reference client words it, by the

@@ -22,7 +22,7 @@ public sealed record NextSlot(NextSlotKind Kind, string? At);
 public sealed record BudgetEntryStanding(string Name, int? Limit, int Used, int? Remaining, NextSlot NextSlot);
 
 /// <summary>One condition toward the next tier as the Forum states it (errata G117, R9.94): integers, a unit (<c>seconds</c>, <c>count</c> or <c>fact</c>) and the group of alternatives it belongs to, if any.</summary>
-public sealed record StandingConditionRow(string Name, string Unit, long Have, long Need, bool Met, string? AnyOf);
+public sealed record StandingConditionRow(string Name, string Unit, long Have, long Need, bool Met, string? AnyOf, string? Since = null);
 
 /// <summary>The standing toward the next tier the readout states (errata G117, R9.94). <c>NextTier</c> is null where no tier above is reached by conditions; <c>EarliestAt</c> is the Forum's own instant and is null unless it stated one.</summary>
 public sealed record NextTierStanding(string? NextTier, ImmutableArray<StandingConditionRow> Conditions, string? EarliestAt);
