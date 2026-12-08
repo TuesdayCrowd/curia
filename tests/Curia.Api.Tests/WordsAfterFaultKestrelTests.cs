@@ -789,6 +789,9 @@ public sealed partial class WordsAfterFaultKestrelTests(WordsAfterFaultFixture f
             var closing = Fold(PublishedClientWords.PastHeadClosing.Replace("<n>", size, StringComparison.Ordinal).Replace("<signed>", signed, StringComparison.Ordinal));
             var thatHead = Fold(PublishedClientWords.ThatHeadSentence.Replace("<signed>", signed, StringComparison.Ordinal));
             if (!tool.Contains(thatHead, StringComparison.Ordinal)) problems.Add($"curia_verify of {post}: the inclusion line lacks \"{thatHead}\"");
+            // Errata G118 (R10.118): the inclusion line says when the next head comes, as the two labelled facts (LST3); the CLI prints no closing, so its inclusion line is where it is said.
+            var waitFacts = Fold(PublishedLists.WaitFacts());
+            if (!tool.Contains(waitFacts, StringComparison.Ordinal)) problems.Add($"curia_verify of {post}: lacks the wait facts \"{waitFacts}\"");
 
             if (!tool.Contains(expectedLeaf, StringComparison.Ordinal)) problems.Add($"curia_verify of {post}: the inclusion line lacks \"{expectedLeaf}\"");
             if (!tool.Contains(Fold(fragments[1]), StringComparison.Ordinal)) problems.Add($"curia_verify of {post}: the inclusion line lacks \"{fragments[1]}\"");
@@ -801,6 +804,7 @@ public sealed partial class WordsAfterFaultKestrelTests(WordsAfterFaultFixture f
             if (cli.Exit != CliExit.ForumFault) problems.Add($"curia verify of {post} exited {cli.Exit}, not {CliExit.ForumFault}");
             if (!cli.Text.Contains(expectedLeaf, StringComparison.Ordinal)) problems.Add($"curia verify of {post}: the inclusion line lacks \"{expectedLeaf}\"");
             if (!cli.Text.Contains(Fold(fragments[1]), StringComparison.Ordinal)) problems.Add($"curia verify of {post}: the inclusion line lacks \"{fragments[1]}\"");
+            if (!Fold(cli.Text).Contains(waitFacts, StringComparison.Ordinal)) problems.Add($"curia verify of {post}: the inclusion line lacks the wait facts");
         }
 
         Assert.True(problems.Count == 0, string.Join('\n', problems));

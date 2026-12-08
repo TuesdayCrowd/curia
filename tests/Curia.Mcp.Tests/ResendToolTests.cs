@@ -556,7 +556,7 @@ public sealed partial class ResendToolTests : IDisposable
             kit.Handler.Intercept = (r, _) => Task.FromResult(IsSubmission(r) ? Problem(403, "curia/authz/denied", "A refusal", "table-10/denied") : null);
             var first = await CallAsync(() => kit.Tools.AskAsync("b", "A title?", "A body.", null, null, Ct));
             if (first.Text.Contains(firstClause, StringComparison.Ordinal)) problems.Add("control: a first send's refusal says (a)");
-            if (!first.Text.Contains("Retrying will not change this", StringComparison.Ordinal)) problems.Add("control: a first send's tier refusal lost its own words");
+            if (!first.Text.Contains(PublishedLists.RetryClause(), StringComparison.Ordinal)) problems.Add("control: a first send's tier refusal lost its own words");
         }
 
         None(problems, "a resend refused at a tier, a budget, not-an-answer or an unreadable log says (a) once and none of the first send's words, the tier leg names the tier");

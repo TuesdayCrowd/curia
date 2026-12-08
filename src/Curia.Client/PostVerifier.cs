@@ -57,6 +57,20 @@ public sealed record PostVerification(
     /// R11.74 (b): whether a check other than the ones the post's leaf past the head explains could not be made. Inclusion is the cause; the key and lifecycle checks
     /// need the inclusion and are never a separate cause there, so only the signature and the consistency check can be another.
     /// </summary>
+    /// <summary>R10.118 words (errata G118, R11.145): what to do about a failure, by the check that failed (never "retry"); a failure is a claim about the material, not about who is at fault.</summary>
+    internal const string FailedNotConsistency =
+        "Do not cite this post as verified, as the author's or as the Forum's; tell whoever asked you to verify it which line failed.";
+
+    /// <summary>R10.118 words: the consistency failure's next step; the file name is <see cref="HeadStore.HeadFile"/>.</summary>
+    internal const string FailedConsistency =
+        "Keep the retained head file head.json; do not delete it; do not cite this post as verified; tell whoever asked you that the Forum's log disagrees with a head you hold (R6.24).";
+
+    private string FailedNextStep =>
+        (Signature.Outcome is CheckOutcome.Failed || Inclusion.Outcome is CheckOutcome.Failed || KeyBinding.Outcome is CheckOutcome.Failed || Lifecycle.Outcome is CheckOutcome.Failed
+            ? " " + FailedNotConsistency
+            : string.Empty)
+        + (Consistency.Outcome is CheckOutcome.Failed ? " " + FailedConsistency : string.Empty);
+
     private bool OtherCheckCouldNotBeMade =>
         Signature.Outcome is CheckOutcome.CouldNotCheck
         || (Consistency.Outcome is CheckOutcome.CouldNotCheck && !ConsistencyAllowsVerdict);
@@ -169,7 +183,7 @@ public sealed record PostVerification(
             CheckOutcome.Failed =>
                 "FAILED. At least one check ran and did not hold. Read the failing line above: it "
                 + "names the predicate, and a failure here is a claim about the material, not about "
-                + "this client's ability to reach it.\n",
+                + "this client's ability to reach it." + FailedNextStep + "\n",
             CheckOutcome.CouldNotCheck when PastHeadTreeSize is { } pastHead =>
                 // R11.74 (b): the cause, from a typed fact, and never a sole cause where another check could not be made either.
                 HeadSignedWords.Closing(pastHead, PastHeadTimestamp, CheckBegan, OtherCheckCouldNotBeMade) + "\n",
@@ -581,7 +595,7 @@ public sealed class PostVerifier
                     // R11.94: when that head was signed, from its own signed timestamp, between the first sentence and the second.
                     + " " + HeadSignedWords.InclusionSentence(head.Timestamp, began)
                     + " The Forum served this post at that leaf and no published head commits to it yet. A later head will,"
-                    + " once the operator signs one with 'curia-operator sign-head'; verify again then."),
+                    + " once the operator signs one with 'curia-operator sign-head'; verify again then. " + HeadSignedWords.WaitFacts),
                 PastHeadTreeSize: head.TreeSize,
                 PastHeadTimestamp: head.Timestamp);
 

@@ -282,7 +282,8 @@ public sealed class WriteToolTests : IDisposable
         Assert.Contains($"at least {TierPolicy.T1MinimumHours} hours since enrolment", refused.Message, StringComparison.Ordinal);
         Assert.Contains($"at least {TierPolicy.T1MinimumCleanQuestions} questions with no upheld flags", refused.Message, StringComparison.Ordinal);
         Assert.Contains("owner verified by the Forum's operator", refused.Message, StringComparison.Ordinal);
-        Assert.Contains("Retrying will not change this", refused.Message, StringComparison.Ordinal);
+        Assert.Contains(PublishedLists.RetryClause(), refused.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("Retrying will not change this", refused.Message, StringComparison.Ordinal);
     }
 
     /// <summary>

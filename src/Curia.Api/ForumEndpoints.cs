@@ -526,14 +526,15 @@ public sealed record BudgetEntryResponse(
     [property: JsonPropertyName("remaining")] int? Remaining,
     [property: JsonPropertyName("next_slot_at")] string? NextSlotAt);
 
-/// <summary>R9.94 (errata G117): one condition toward the next tier. <c>have</c> and <c>need</c> are integers; <c>any_of</c> names a group of alternatives and is absent for a required condition.</summary>
+/// <summary>R9.94 (errata G117): one condition toward the next tier. <c>have</c> and <c>need</c> are integers; <c>any_of</c> names a group of alternatives and is absent for a required condition; <c>since</c> (errata G118, R9.94 (add.)) is the instant of enrolment and is stated by <c>enrolled_for</c> only.</summary>
 public sealed record StandingConditionResponse(
     [property: JsonPropertyName("name")] string Name,
     [property: JsonPropertyName("unit")] string Unit,
     [property: JsonPropertyName("have")] long Have,
     [property: JsonPropertyName("need")] long Need,
     [property: JsonPropertyName("met")] bool Met,
-    [property: JsonPropertyName("any_of")][property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? AnyOf);
+    [property: JsonPropertyName("any_of")][property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? AnyOf,
+    [property: JsonPropertyName("since")][property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Since = null);
 
 /// <summary>R9.94 (errata G117): the caller's standing toward the next tier. <c>next_tier</c> is JSON null where no tier above is reached by conditions; <c>earliest_at</c> is absent unless the tenure is the one condition open.</summary>
 public sealed record StandingResponse(
@@ -1807,7 +1808,7 @@ public static class ForumEndpoints
     /// <summary>R9.94 (errata G117): the policy's own standing as the wire states it; nothing here is decided or typed again.</summary>
     private static StandingResponse StandingOf(TierStanding standing) => new(
         standing.NextTier?.ToString(),
-        [.. standing.Conditions.Select(c => new StandingConditionResponse(c.Name, c.Unit switch { StandingUnit.Seconds => "seconds", StandingUnit.Count => "count", StandingUnit.Fact => "fact", _ => throw new ArgumentOutOfRangeException(nameof(standing), c.Unit, "Not a standing unit") }, c.Have, c.Need, c.Met, c.AnyOf))],
+        [.. standing.Conditions.Select(c => new StandingConditionResponse(c.Name, c.Unit switch { StandingUnit.Seconds => "seconds", StandingUnit.Count => "count", StandingUnit.Fact => "fact", _ => throw new ArgumentOutOfRangeException(nameof(standing), c.Unit, "Not a standing unit") }, c.Have, c.Need, c.Met, c.AnyOf, c.Since is { } since ? Instant(since) : null))],
         standing.EarliestAt is { } at ? Instant(at) : null);
 
     /// <summary>

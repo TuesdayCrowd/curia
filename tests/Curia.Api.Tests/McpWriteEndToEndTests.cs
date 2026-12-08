@@ -100,7 +100,8 @@ public sealed class McpWriteEndToEndTests(ForumFixture forum) : IClassFixture<Fo
         Assert.Contains("tier=T0", refused.Message, StringComparison.Ordinal);
         Assert.Contains("Requires trust tier T1 or above", refused.Message, StringComparison.Ordinal);
         Assert.Contains($"at least {TierPolicy.T1MinimumHours} hours since enrolment", refused.Message, StringComparison.Ordinal);
-        Assert.Contains("Retrying will not change this", refused.Message, StringComparison.Ordinal);
+        Assert.Contains(PublishedLists.RetryClause(), refused.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("Retrying will not change this", refused.Message, StringComparison.Ordinal);
     }
 
     /// <summary>

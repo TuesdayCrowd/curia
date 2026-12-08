@@ -50,6 +50,19 @@ internal static class HeadSignedWords
     internal static string InclusionSentence(string? headTimestamp, DateTimeOffset checkBegan) =>
         "That head was " + Signed(headTimestamp, checkBegan) + ".";
 
+    /// <summary>R10.118 words (errata G118, R11.94 (rev.)): what to do about a post past the head.</summary>
+    internal const string VerifyAgain = "Verify again after the next signed head.";
+
+    /// <summary>
+    /// R10.118 words: when that head comes, as two facts each labelled with its source: the white paper's bound (R6.24) and the shipped runbook's timer (<c>deploy/systemd/curia-sign-head.timer</c>, fifteen minutes,
+    /// signing only when the log has grown). Neither is this Forum's promise and the client computes no instant from them.
+    /// </summary>
+    internal const string WaitFacts =
+        "R6.24 asks the operator for a head at least every 60 minutes, and the runbook's head timer signs one every 15 minutes when the log has grown; both are the operator's practice, and neither is a promise of this Forum.";
+
+    /// <summary>R10.118 words: what the closing says of the state it describes.</summary>
+    internal const string NotAFailure = "This is not a failure.";
+
     /// <summary>
     /// The closing line of a verification whose post lies past the latest head and in which no check failed: R11.94 words, whose ending past the head is
     /// <c>Another check could not be made: read the lines above.</c> where <paramref name="anotherCheckCouldNotBeMade"/> and not otherwise.
@@ -58,7 +71,7 @@ internal static class HeadSignedWords
         "NOT ESTABLISHED. Nothing failed: the post is newer than the latest signed head (tree size "
         + treeSize.ToString(CultureInfo.InvariantCulture)
         + ", " + Signed(headTimestamp, checkBegan)
-        + "), so its inclusion could not be checked, and the key and lifecycle checks, which need it, were not run. Verify again after the operator signs a head."
+        + "), so its inclusion could not be checked, and the key and lifecycle checks, which need it, were not run. " + VerifyAgain + " " + WaitFacts + " " + NotAFailure
         + (anotherCheckCouldNotBeMade ? " Another check could not be made: read the lines above." : string.Empty);
 
     private static bool TryRead(string? timestamp, out DateTimeOffset signed)

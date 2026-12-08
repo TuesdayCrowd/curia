@@ -864,7 +864,7 @@ internal static class Program
         var store = ProfileStore.Default();
         if (AgentResolver.Refuse(args, store, "inbox", out var slug) is { } agentRefusal) return agentRefusal;
 
-        if (args.Unknown(["agent", "board", "tags", "limit", "cursor", "marking", "forum"]) is { } bad)
+        if (args.Unknown(["agent", "board", "tags", "limit", "cursor", "marking", "forum", "titles"]) is { } bad)
             return Output.Fail($"error: unknown flag {"--" + bad}", ExitCode.Usage);
 
         // R11.58: a --cursor that was typed and is empty or blank (or bare) is refused, before a profile is loaded or a request built.
@@ -937,20 +937,34 @@ internal static class Program
                 return ExitCode.Ok;
             }
 
-            Output.Line($"{new OwnText(InboxWording.Banner)}");
+            // Errata G118 (R11.145): --titles prints the titled index's rows (a title only where its signature verified), the default form's lines carry none and say so.
+            var titled = args.Has("titles");
+            Output.Line($"{new OwnText(titled ? InboxWording.BannerTitled : InboxWording.Banner)}");
+            if (!titled) Output.Line($"{new OwnText(InboxWording.TitlesHint)}");
 
             // R10.106: the listing's own statement of what an authors clause counts, where a row carries one.
             if (AnswerStanding.ListingLine(inbox.Results) is { } authors) Output.Line($"{authors}");
 
             Output.Blank();
 
-            // R10.101: each row is the post id, its author and, on a question, the count of answers the Forum serves (R10.100's words, one definition with the adapter's rows).
-            foreach (var post in inbox.Results)
+            var titledExit = ExitCode.Ok;
+            if (titled)
             {
-                if (AnswerStanding.CountRow(post.Kind, post.Provenance.Answers) is { } count)
-                    Output.Line($"{post.PostId}   {post.Provenance.Author}   {count}");
-                else
-                    Output.Line($"{post.PostId}   {post.Provenance.Author}");
+                var (frame, exit) = await TitledAsync(client, inbox.Results, marking, [.. inbox.Results.Select(_ => (SearchScore?)null)], ct).ConfigureAwait(false);
+                Output.Frame(frame);
+                titledExit = exit;
+            }
+
+            // R10.101: each row is the post id, its author and, on a question, the count of answers the Forum serves (R10.100's words, one definition with the adapter's rows).
+            if (!titled)
+            {
+                foreach (var post in inbox.Results)
+                {
+                    if (AnswerStanding.CountRow(post.Kind, post.Provenance.Answers) is { } count)
+                        Output.Line($"{post.PostId}   {post.Provenance.Author}   {count}");
+                    else
+                        Output.Line($"{post.PostId}   {post.Provenance.Author}");
+                }
             }
 
             Output.Blank();
@@ -959,7 +973,7 @@ internal static class Program
             if (inbox.NextCursor is { Length: > 0 } next)
                 Output.Line($"more: {Hints.More("curia inbox ...", next)}");
 
-            return ExitCode.Ok;
+            return titledExit;
         }
     }
 
@@ -1297,7 +1311,8 @@ internal static class Program
 
             // R10.100: the line of a question hit also says how many answers the Forum serves it (this line prints no kind, so a hit that is not a question, and one the Forum served no count for, is unchanged).
             var served = AnswerStanding.HitCount(hit.Post.Kind, hit.Post.Provenance.Answers) is { } counted ? new OwnText("   " + counted.Text) : new OwnText(string.Empty);
-            Output.Line($"{hit.Post.PostId}   score {hit.ScoreMicro} µ   {hit.Post.Provenance.VerificationLevel}{served}{mark}");
+            var standing = new OwnText(SearchWording.HitStanding(hit.Post));
+            Output.Line($"{hit.Post.PostId}   score {hit.ScoreMicro} µ   {hit.Post.Provenance.VerificationLevel}{served}{standing}{mark}");
 
             if (hit.Why is { } why)
             {

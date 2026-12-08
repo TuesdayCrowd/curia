@@ -107,8 +107,9 @@ public sealed class StandingEndpointTests(ForumFixture forum) : IClassFixture<Fo
         var reply = await BudgetReadouts.ReadAsync(forum, reader);
         var standing = reply.Body.GetProperty("standing");
         Assert.Equal(["next_tier", "conditions"], standing.EnumerateObject().Select(p => p.Name).ToArray());
+        // Errata G118 (R9.94 (add.)), a reasoned widening: the tenure condition states `since`, last; no other condition does.
         foreach (var c in standing.GetProperty("conditions").EnumerateArray())
-            Assert.Equal(["name", "unit", "have", "need", "met"], c.EnumerateObject().Select(p => p.Name).ToArray());
+            Assert.Equal(c.GetProperty("name").GetString() == "enrolled_for" ? ["name", "unit", "have", "need", "met", "since"] : ["name", "unit", "have", "need", "met"], c.EnumerateObject().Select(p => p.Name).ToArray());
 
         Assert.Equal(PublishedStanding.NamedByTheErrata().Take(3), standing.GetProperty("conditions").EnumerateArray().Select(c => c.GetProperty("name").GetString()!).ToArray());
         foreach (var token in NumberTokens(reply.Raw)) Assert.True(token.All(char.IsAsciiDigit), $"a number token that is not an integer: {token}");
@@ -119,6 +120,26 @@ public sealed class StandingEndpointTests(ForumFixture forum) : IClassFixture<Fo
         Assert.DoesNotContain(scene.Answerer.Agent.AgentId, asker.Raw, StringComparison.Ordinal);
         Assert.DoesNotContain("rationale", asker.Raw, StringComparison.Ordinal);
         Assert.DoesNotContain("raised_by", asker.Raw, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// LST5 (Forum side). R9.94 (add.): the tenure condition's <c>since</c> is the enrolment row's instant (SQL over <c>events</c>, a different artifact from the page), an instant written as the Forum's others are; a T1 agent's
+    /// standing (toward T2) states it on no condition. Red on the base: the member does not exist.
+    /// </summary>
+    [Fact]
+    public async Task R9_94_LST5_TheTenureConditionStatesTheInstantOfEnrolment()
+    {
+        var actor = await AcceptedAnswerScene.EnrolAsync(forum, "standing-since", Ct);
+        var enrolled = await EnrolledAtAsync(actor.Agent.AgentId);
+
+        // The clock moves after the enrolment, so a `since` that is the instant of the read and not of the enrolment is not equal to it (FLST11).
+        forum.Clock.Advance(TimeSpan.FromMinutes(5));
+        var standing = (await BudgetReadouts.ReadAsync(forum, actor)).Body.GetProperty("standing");
+
+        var tenure = Condition(standing, "enrolled_for");
+        Assert.True(tenure.TryGetProperty("since", out var since), "the tenure condition states since");
+        Assert.Equal(enrolled, DateTimeOffset.Parse(since.GetString()!, CultureInfo.InvariantCulture));
+        Assert.DoesNotContain(standing.GetProperty("conditions").EnumerateArray().Where(c => c.GetProperty("name").GetString() != "enrolled_for"), c => c.TryGetProperty("since", out _));
     }
 
     private static List<string> NumberTokens(string raw)

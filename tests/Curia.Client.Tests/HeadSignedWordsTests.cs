@@ -141,14 +141,15 @@ public sealed class HeadSignedWordsTests
                 HeadSignedWords.Closing(6, stamp, Began, anotherCheckCouldNotBeMade: false),
                 HeadSignedWords.Closing(6, stamp, Began, anotherCheckCouldNotBeMade: true),
             };
-            foreach (var clause in clauses)
+            // Errata G118 (R11.94 (rev.)): the wait facts are the one place a cadence is stated, labelled as the operator's practice (LST3 reads them); every other word still states none.
+            foreach (var clause in clauses.Select(c => c.Replace(PublishedLists.WaitFacts(), string.Empty, StringComparison.Ordinal)))
             {
                 if (NoCadence.DigitsAfterTheClause(clause) is { Length: > 0 } digits) failures.Add($"{stamp}: digits {digits} remain in [{clause}]");
                 if (NoCadence.Says(clause)) failures.Add($"{stamp}: [{clause}] states a cadence");
             }
 
             var rendering = PastTheHead(stamp, "leaf 9 is not covered by the signed head at tree size 6. " + HeadSignedWords.InclusionSentence(stamp, Began) + " The Forum served this post at that leaf and no published head commits to it yet.").Render();
-            if (NoCadence.Says(rendering)) failures.Add($"{stamp}: the whole rendering states a cadence");
+            if (NoCadence.Says(rendering.Replace(PublishedLists.WaitFacts(), string.Empty, StringComparison.Ordinal))) failures.Add($"{stamp}: the whole rendering states a cadence");
         }
 
         Assert.True(failures.Count == 0, string.Join("; ", failures));

@@ -1150,10 +1150,19 @@ internal static class ForumDocuments
                 anyOf = g.Value;
             }
 
+            // Errata G118, R9.94 (add.): `since` is an instant, stated by enrolled_for only; anything else is a page that contradicts itself.
+            string? since = null;
+            if (ClientJson.Member(c, "since") is { } sinceMember)
+            {
+                if (name != "enrolled_for" || sinceMember is not JsonValue.String { Value: var sinceInstant } || !IsInstant(sinceInstant))
+                    return Result<NextTierStanding?>.Fail(ClientErrors.ResponseMalformed($"{What}: since is not an instant of the enrolled_for condition"));
+                since = sinceInstant;
+            }
+
             if (conditionMet != have >= need || (unit == "fact" && (need != 1 || have > 1)) || !seen.Add(name))
                 return Result<NextTierStanding?>.Fail(ClientErrors.ResponseMalformed($"{What}: a condition contradicts itself or is named twice"));
 
-            rows.Add(new StandingConditionRow(name, unit, have, need, conditionMet, anyOf));
+            rows.Add(new StandingConditionRow(name, unit, have, need, conditionMet, anyOf, since));
         }
 
         string? earliest = null;

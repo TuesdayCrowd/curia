@@ -63,7 +63,26 @@ public static class SearchWording
 
     /// <summary>R10.109: what a default hit line carries and does not, and where the words are read. <c>curia search</c> prints it once, under a page's own statement, when the page lists hits without titles.</summary>
     public const string HitStatement =
-        "A hit line shows a post's id, its score, its verification level, what chose it and, for a question, its answer count, and not the post's words: read a post with curia read <post-id>.";
+        "A hit line shows a post's id, its score, its verification level, whether it is accepted or superseded, what chose it and, for a question, its answer count, and not the post's words: read a post with curia read <post-id>.";
+
+    /// <summary>R10.118 words (errata G118): the word a default hit line says of a post an acceptance names (the titled index's longer statement is <see cref="Passage.AcceptedStatement"/>).</summary>
+    public const string HitAccepted = "accepted";
+
+    /// <summary>
+    /// R10.118 words, R11.145: what a default hit line says of a post's standing, from the same facts the titled index states it from (<see cref="Passage.AcceptedStatementFor"/>, <see cref="Supersession.Row"/>): <c>accepted</c> where the Forum
+    /// serves the post as accepted, and <c>superseded by &lt;n&gt; revision(s)</c> where it serves a non-empty list of revisions; nothing otherwise (a list the Forum did not serve, which the titled index states as NOT STATED, adds nothing to a line a
+    /// script reads). Each clause is preceded by three spaces, so a post with neither is byte for byte what the line was.
+    /// </summary>
+    public static string HitStanding(ProvenancePost post)
+    {
+        ArgumentNullException.ThrowIfNull(post);
+
+        var text = post.Accepted ? "   " + HitAccepted : string.Empty;
+        if (Supersession.IsSuperseded(post.Provenance.SupersededBy))
+            text += "   superseded by " + post.Provenance.SupersededBy.Length.ToString(CultureInfo.InvariantCulture) + " revision(s)";
+
+        return text;
+    }
 
     /// <summary>R10.109: the page's label for <c>corpus_bound</c> (the Forum's member keeps its name, R9.58): a position in the log, never a count.</summary>
     public static string PositionLabel(long corpusBound) => string.Create(CultureInfo.InvariantCulture, $"log position {corpusBound} (corpus_bound)");
