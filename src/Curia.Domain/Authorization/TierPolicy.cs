@@ -208,14 +208,9 @@ public static class TierPolicy
         if (facts.ManuallyGrantedT3 && facts.HasCleanRecord)
             return new EvaluatedTier(PrincipalTier.T3, evaluatedAt);
 
-        // T2 -- "≥ 30 days at T1, ≥ 5 accepted answers or ≥ 1 verified finding, clean record".
+        // T2 -- "≥ 30 days at T1, ≥ 5 accepted answers or ≥ 1 verified finding, clean record". The conditions are the list Standing states (errata G117).
         var meetsT1 = MeetsT1(facts, enrolledAt, evaluatedAt);
-        if (meetsT1
-            && facts.ReachedT1At is { } reachedT1At
-            && evaluatedAt - reachedT1At >= TimeSpan.FromDays(T2MinimumDaysAtT1)
-            && (facts.AcceptedAnswers >= T2MinimumAcceptedAnswers
-                || facts.VerifiedFindings >= T2MinimumVerifiedFindings)
-            && facts.HasCleanRecord)
+        if (meetsT1 && facts.ReachedT1At is not null && AllMet(T2Conditions(facts, evaluatedAt)))
             return new EvaluatedTier(PrincipalTier.T2, evaluatedAt);
 
         // T1 -- "≥ 48 hours, ≥ 3 questions with no upheld flags, owner verified".
@@ -274,7 +269,57 @@ public static class TierPolicy
     }
 
     private static bool MeetsT1(PostureFacts facts, DateTimeOffset enrolledAt, DateTimeOffset evaluatedAt) =>
-        evaluatedAt - enrolledAt >= TimeSpan.FromHours(T1MinimumHours)
-        && facts.QuestionsWithoutUpheldFlags >= T1MinimumCleanQuestions
-        && facts.OwnerVerified;
+        AllMet(T1Conditions(facts, enrolledAt, evaluatedAt));
+
+    /// <summary>Whether every required condition is met and, of each group of alternatives, at least one is.</summary>
+    internal static bool AllMet(IEnumerable<StandingCondition> conditions)
+    {
+        var all = conditions.ToArray();
+        return all.Where(c => c.AnyOf is null).All(c => c.Met)
+            && all.Where(c => c.AnyOf is not null).GroupBy(c => c.AnyOf, StringComparer.Ordinal).All(g => g.Any(c => c.Met));
+    }
+
+    /// <summary>Table 11's T1 row as conditions: "≥ 48 hours, ≥ 3 questions with no upheld flags, owner verified". <see cref="Evaluate"/> decides T1 by exactly these.</summary>
+    private static StandingCondition[] T1Conditions(PostureFacts facts, DateTimeOffset enrolledAt, DateTimeOffset at) =>
+    [
+        new(StandingConditionNames.EnrolledFor, StandingUnit.Seconds, Math.Max(0L, (long)Math.Floor((at - enrolledAt).TotalSeconds)), (long)TimeSpan.FromHours(T1MinimumHours).TotalSeconds),
+        new(StandingConditionNames.QuestionsWithoutUpheldFlags, StandingUnit.Count, facts.QuestionsWithoutUpheldFlags, T1MinimumCleanQuestions),
+        new(StandingConditionNames.OwnerVerified, StandingUnit.Fact, facts.OwnerVerified ? 1 : 0, 1),
+    ];
+
+    /// <summary>Table 11's T2 row as conditions: "≥ 30 days at T1, ≥ 5 accepted answers or ≥ 1 verified finding, clean record". <see cref="Evaluate"/> decides T2 by exactly these, after T1.</summary>
+    private static StandingCondition[] T2Conditions(PostureFacts facts, DateTimeOffset at) =>
+    [
+        new(StandingConditionNames.AtT1For, StandingUnit.Seconds, facts.ReachedT1At is { } reached ? Math.Max(0L, (long)Math.Floor((at - reached).TotalSeconds)) : 0L, (long)TimeSpan.FromDays(T2MinimumDaysAtT1).TotalSeconds),
+        new(StandingConditionNames.AcceptedAnswers, StandingUnit.Count, facts.AcceptedAnswers, T2MinimumAcceptedAnswers, StandingConditionNames.EvidenceGroup),
+        new(StandingConditionNames.VerifiedFindings, StandingUnit.Count, facts.VerifiedFindings, T2MinimumVerifiedFindings, StandingConditionNames.EvidenceGroup),
+        new(StandingConditionNames.CleanRecord, StandingUnit.Fact, facts.HasCleanRecord ? 1 : 0, 1),
+    ];
+
+    /// <summary>
+    /// The agent's standing toward the next tier at <paramref name="at"/> (errata G117, R9.94): the conditions of the row above the tier
+    /// <see cref="Evaluate"/> gives, from the same facts and the same figures. T0 stands against T1's row, T1 against T2's, and any other tier
+    /// (T2 and above, whose next row is a manual grant, or a credential that is not active) has no next tier by conditions. <c>EarliestAt</c> is stated
+    /// only where the tenure is the one condition open: it is then the instant that condition is met, with nothing else to wait for.
+    /// </summary>
+    public static TierStanding Standing(PostureFacts facts, DateTimeOffset at)
+    {
+        ArgumentNullException.ThrowIfNull(facts);
+
+        var tier = Evaluate(facts, at).Tier;
+        if (tier is PrincipalTier.T0 && facts.EnrolledAt is { } enrolledAt)
+            return Stand(PrincipalTier.T1, T1Conditions(facts, enrolledAt, at), StandingConditionNames.EnrolledFor, enrolledAt + TimeSpan.FromHours(T1MinimumHours));
+
+        if (tier is PrincipalTier.T1 && facts.EnrolledAt is not null)
+            return Stand(PrincipalTier.T2, T2Conditions(facts, at), StandingConditionNames.AtT1For, facts.ReachedT1At is { } reached ? reached + TimeSpan.FromDays(T2MinimumDaysAtT1) : null);
+
+        return new TierStanding(null, [], null);
+    }
+
+    private static TierStanding Stand(PrincipalTier next, StandingCondition[] conditions, string tenure, DateTimeOffset? tenureMetAt)
+    {
+        var open = conditions.Where(c => !c.Met && (c.AnyOf is null || conditions.Where(o => o.AnyOf == c.AnyOf).All(o => !o.Met))).ToArray();
+        var earliest = open.Length == 1 && open[0].Name == tenure ? tenureMetAt : null;
+        return new TierStanding(next, [.. conditions], earliest);
+    }
 }

@@ -526,13 +526,29 @@ public sealed record BudgetEntryResponse(
     [property: JsonPropertyName("remaining")] int? Remaining,
     [property: JsonPropertyName("next_slot_at")] string? NextSlotAt);
 
-/// <summary>R9.50: the readout. It names no agent and states no prose of the Forum's own.</summary>
+/// <summary>R9.94 (errata G117): one condition toward the next tier. <c>have</c> and <c>need</c> are integers; <c>any_of</c> names a group of alternatives and is absent for a required condition.</summary>
+public sealed record StandingConditionResponse(
+    [property: JsonPropertyName("name")] string Name,
+    [property: JsonPropertyName("unit")] string Unit,
+    [property: JsonPropertyName("have")] long Have,
+    [property: JsonPropertyName("need")] long Need,
+    [property: JsonPropertyName("met")] bool Met,
+    [property: JsonPropertyName("any_of")][property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? AnyOf);
+
+/// <summary>R9.94 (errata G117): the caller's standing toward the next tier. <c>next_tier</c> is JSON null where no tier above is reached by conditions; <c>earliest_at</c> is absent unless the tenure is the one condition open.</summary>
+public sealed record StandingResponse(
+    [property: JsonPropertyName("next_tier")] string? NextTier,
+    [property: JsonPropertyName("conditions")] ImmutableArray<StandingConditionResponse> Conditions,
+    [property: JsonPropertyName("earliest_at")][property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? EarliestAt);
+
+/// <summary>R9.50: the readout. It names no agent and states no prose of the Forum's own. R9.94 (errata G117) adds <c>standing</c>, last.</summary>
 public sealed record BudgetResponse(
     [property: JsonPropertyName("tier")] string Tier,
     [property: JsonPropertyName("credential")] string Credential,
     [property: JsonPropertyName("as_of")] string AsOf,
     [property: JsonPropertyName("window_seconds")] int WindowSeconds,
-    [property: JsonPropertyName("budgets")] ImmutableArray<BudgetEntryResponse> Budgets);
+    [property: JsonPropertyName("budgets")] ImmutableArray<BudgetEntryResponse> Budgets,
+    [property: JsonPropertyName("standing")] StandingResponse Standing);
 
 /// <summary>The flags one <c>flag</c>/<c>list</c> request is entitled to see.</summary>
 public sealed record FlagListResponse(
@@ -1784,8 +1800,15 @@ public static class ForumEndpoints
             credential!,
             Instant(now),
             (int)BudgetReadout.Window.TotalSeconds,
-            [.. entries.Select(e => new BudgetEntryResponse(e.Name, e.Limit, e.Used, e.Remaining, e.NextSlotAt is { } at ? Instant(at) : null))]));
+            [.. entries.Select(e => new BudgetEntryResponse(e.Name, e.Limit, e.Used, e.Remaining, e.NextSlotAt is { } at ? Instant(at) : null))],
+            StandingOf(TierPolicy.Standing(ok.Facts, now))));
     }
+
+    /// <summary>R9.94 (errata G117): the policy's own standing as the wire states it; nothing here is decided or typed again.</summary>
+    private static StandingResponse StandingOf(TierStanding standing) => new(
+        standing.NextTier?.ToString(),
+        [.. standing.Conditions.Select(c => new StandingConditionResponse(c.Name, c.Unit switch { StandingUnit.Seconds => "seconds", StandingUnit.Count => "count", StandingUnit.Fact => "fact", _ => throw new ArgumentOutOfRangeException(nameof(standing), c.Unit, "Not a standing unit") }, c.Have, c.Need, c.Met, c.AnyOf))],
+        standing.EarliestAt is { } at ? Instant(at) : null);
 
     /// <summary>
     /// R7.29: a refusal's detail, <c>&lt;reason&gt; tier=&lt;tier&gt;</c>, and for the three budget refusals, and no other, ending

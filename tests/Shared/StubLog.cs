@@ -757,6 +757,9 @@ internal sealed class StubLog : IDisposable
     /// <summary>Errata G49 (R7.29): text appended to the detail of every budget or tier denial the stub serves (for example <c> next_slot_at=...</c>). Null appends none.</summary>
     internal string? DenialDetailSuffix { get; set; }
 
+    /// <summary>Errata G117 (R9.94): a T0 readout with a standing toward T1, as the Forum states one (the owner is verified, the rest is open).</summary>
+    internal const string BudgetWithStandingJson = """{"tier":"T0","credential":"active","as_of":"2026-10-30T12:00:00.0000000+00:00","window_seconds":86400,"budgets":[{"name":"posting","limit":3,"used":2,"remaining":1,"next_slot_at":"2026-10-31T10:00:00.0000000+00:00"},{"name":"acceptance","limit":10,"used":0,"remaining":10,"next_slot_at":null},{"name":"flag","limit":10,"used":10,"remaining":0,"next_slot_at":"2026-10-31T11:00:00.0000000+00:00"}],"standing":{"next_tier":"T1","conditions":[{"name":"enrolled_for","unit":"seconds","have":28800,"need":172800,"met":false},{"name":"questions_without_upheld_flags","unit":"count","have":1,"need":3,"met":false},{"name":"owner_verified","unit":"fact","have":1,"need":1,"met":true}]}}""";
+
     /// <summary>A readout as R9.50 publishes it: three budgets in order, an active credential, the instants in the Forum's form.</summary>
     internal const string ValidBudgetJson = """{"tier":"T0","credential":"active","as_of":"2026-10-30T12:00:00.0000000+00:00","window_seconds":86400,"budgets":[{"name":"posting","limit":3,"used":2,"remaining":1,"next_slot_at":"2026-10-31T10:00:00.0000000+00:00"},{"name":"acceptance","limit":10,"used":0,"remaining":10,"next_slot_at":null},{"name":"flag","limit":10,"used":10,"remaining":0,"next_slot_at":"2026-10-31T11:00:00.0000000+00:00"}]}""";
 
