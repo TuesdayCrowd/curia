@@ -85,7 +85,7 @@ public sealed class QuestionStandingReceiptTests : IDisposable
         Assert.Contains(SecondRevisionId, two, StringComparison.Ordinal);
         Assert.Contains("FORKED", two, StringComparison.Ordinal);
 
-        Assert.Contains("none was reported", none, StringComparison.Ordinal);
+        Assert.Contains(PublishedReceipt.QuestionNoneReported(), none, StringComparison.Ordinal);   // errata G119 (R10.119 (a)): the empty arm says no revision of the question was reported
         Assert.Contains("NOT STATED", unstated, StringComparison.Ordinal);
 
         Assert.Equal(4, new[] { one, two, none, unstated }.Distinct(StringComparer.Ordinal).Count());

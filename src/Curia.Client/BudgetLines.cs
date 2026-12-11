@@ -16,10 +16,10 @@ public static class BudgetLines
         "Read it before the first act: every receipt already states the standing after the act.";
 
     /// <summary>The lines for a readout: the tier, the credential, the instant, one line per budget in the response's order, the ones it lacks as NOT STATED, and the snapshot sentence.</summary>
-    public static string Of(BudgetStanding standing) => Frame(standing).ToString();
+    public static string Of(BudgetStanding standing, OperatorContactLine? ownerContact = null) => Frame(standing, ownerContact).ToString();
 
     /// <summary>The same lines as a frame, for a client that writes frames.</summary>
-    public static FrameBuilder Frame(BudgetStanding standing)
+    public static FrameBuilder Frame(BudgetStanding standing, OperatorContactLine? ownerContact = null)
     {
         ArgumentNullException.ThrowIfNull(standing);
 
@@ -32,7 +32,7 @@ public static class BudgetLines
 
         text.Line($"as of       {standing.AsOf}   (counted over the trailing {standing.WindowSeconds} seconds)");
 
-        StandingWording.Append(text, standing.Next);
+        StandingWording.Append(text, standing.Next, ownerContact);
 
         foreach (var entry in standing.Budgets)
         {

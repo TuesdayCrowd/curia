@@ -219,7 +219,8 @@ public sealed partial class QuestionChainEndToEndTests(ProxiedKestrelForumFixtur
         var line = Assert.Single(QuestionLines(text));
 
         Assert.Equal(1, proxy.PostReads);
-        Assert.Equal("question    none was reported (the Forum's word on the question at the read before this answer; a revision that landed since is not seen)", line);
+        // Errata G119 (R10.119 (a)): the empty arm names its subject and says "revision"; the words are the errata's span, never typed here.
+        Assert.Equal("question    " + PublishedReceipt.QuestionNoneReported(), line);
     }
 
     /// <summary>

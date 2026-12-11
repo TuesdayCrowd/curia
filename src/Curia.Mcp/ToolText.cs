@@ -319,7 +319,7 @@ internal static class ToolText
 
     /// <summary>R11.55's receipt line (R11.26): the question's standing at the read this tool already makes; a note, never a refusal.</summary>
     private const string QuestionReceiptSentence =
-        "An accepted answer's receipt carries a question line stating whether the Forum served the question as superseded (naming each revision, FORKED where there are two or more), none was reported, or NOT STATED; answering the original can be right.";
+        "An accepted answer's receipt carries a question line stating whether the Forum served the question as superseded (naming each revision, FORKED where there are two or more), no revision of the question was reported, or NOT STATED; answering the original can be right.";
 
     /// <summary>
     /// R11.17's <c>curia_answer</c>. The board is taken from the question rather than asked for:

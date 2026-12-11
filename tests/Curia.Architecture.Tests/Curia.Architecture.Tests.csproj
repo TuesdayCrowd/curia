@@ -46,6 +46,7 @@
     <Compile Include="../Shared/PublishedResendWords.cs" Link="Shared/PublishedResendWords.cs" />
     <Compile Include="../Shared/PublishedAgentWords.cs" Link="Shared/PublishedAgentWords.cs" />
     <Compile Include="../Shared/PublishedLists.cs" Link="Shared/PublishedLists.cs" />
+    <Compile Include="../Shared/PublishedReceipt.cs" Link="Shared/PublishedReceipt.cs" />
     <Compile Include="../Shared/PublishedKeyPagesWords.cs" Link="Shared/PublishedKeyPagesWords.cs" />
     <Compile Include="../Curia.Canon.Tests/Json/PublishedAdmitLimits.cs" Link="Shared/PublishedAdmitLimits.cs" />
     <Compile Include="../Shared/PublishedAdmitWords.cs" Link="Shared/PublishedAdmitWords.cs" />

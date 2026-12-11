@@ -49,6 +49,9 @@ public static class StandingWording
     /// <summary>R10.117 words: what T2 adds (Table 10).</summary>
     public const string AddsT2 = "finding";
 
+    /// <summary>R10.119 words (errata G119, R11.146): said, with R10.115's contact line after it, where the standing states the owner not verified: who records it and that no command or tool of this client asks for it.</summary>
+    public const string OwnerAsk = "Owner verification is recorded by the Forum's operator outside the Forum's routes, and no command or tool of this client asks for it; the line below is the Forum's word on reaching its operator.";
+
     /// <summary>R10.117 words: the condition labels, by the Forum's name for each.</summary>
     internal static readonly IReadOnlyDictionary<string, string> Labels = new Dictionary<string, string>(StringComparer.Ordinal)
     {
@@ -64,8 +67,15 @@ public static class StandingWording
     private const string Indent = "            ";
     private const int LabelWidth = 34;
 
+    /// <summary>
+    /// Errata G119 (R10.119 (b)): true if and only if the standing is stated, names a next tier and holds an <c>owner_verified</c> condition that is not met. Only then does either client read the operator's contact route
+    /// (one anonymous request) and print the ask; an absent standing, a met condition, a T1 or a T2 agent costs no read and prints neither line.
+    /// </summary>
+    public static bool OwnerVerificationOpen(NextTierStanding? next) =>
+        next is { NextTier: not null } && next.Conditions.Any(c => string.Equals(c.Name, "owner_verified", StringComparison.Ordinal) && !c.Met);
+
     /// <summary>The lines for a readout's standing, written into <paramref name="frame"/> (the page's own frame, so every Forum string is quoted by it).</summary>
-    public static void Append(FrameBuilder frame, NextTierStanding? next)
+    public static void Append(FrameBuilder frame, NextTierStanding? next, OperatorContactLine? ownerContact = null)
     {
         ArgumentNullException.ThrowIfNull(frame);
 
@@ -86,6 +96,13 @@ public static class StandingWording
         else frame.Line($"standing    toward {tier}, {new OwnText(AddsClause)} {new OwnText(adds)}:");
         foreach (var c in next.Conditions)
             frame.Line($"{new OwnText(Indent)}{Row(c, next)}");
+
+        // R10.119 (b): after the rows and before the sentence on what the standing is, only where the owner is not verified and the contact line was read.
+        if (ownerContact is not null && OwnerVerificationOpen(next))
+        {
+            frame.Line($"{new OwnText(Indent + OwnerAsk)}");
+            frame.Line($"{new OwnText(Indent + ownerContact.Text)}");
+        }
 
         frame.Line($"{new OwnText(Indent + Promise)}");
     }

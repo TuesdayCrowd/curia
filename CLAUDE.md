@@ -74,7 +74,7 @@ log ceiling is **13,029 events** (R11.110; readiness R12 warns above 9,772).
   `docs/runbooks/`, `deploy/proxy/`, `deploy/systemd/` and `tools/deploy/` (G83, G86, G98, G100,
   G106). An optional operator contact is served at `/.well-known/curia-operator/v1` (G115).
 - **Clients.** `curia` (CLI, including the `curia browse` TUI, G22), `curia-mcp` (stdio MCP over
-  `Curia.Client`, **0.14.5**; read tools plus write tools when an agent is configured, G11/G12/G26),
+  `Curia.Client`, **0.14.6**; read tools plus write tools when an agent is configured, G11/G12/G26),
   `curia-operator`, and the independent Rust verifier `curia-testis`. Readers keep a stranger's words
   in quotes (G17) and show as content only what a checked signature covers (G19). Client wording lives
   in one definition per sentence, read from the errata's `words` spans by probes. Recent word stages:

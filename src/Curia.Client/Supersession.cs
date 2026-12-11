@@ -117,13 +117,13 @@ public static class Supersession
 
     /// <summary>
     /// R11.55's <c>question</c> line of an accepted answer's receipt, from the question's <c>superseded_by</c> at the read this tool already
-    /// made: superseded (each revision named, FORKED for two or more), <c>none was reported</c>, or <c>NOT STATED</c>. A note and never a
+    /// made: superseded (each revision named, FORKED for two or more), <c>no revision of the question was reported</c> (errata G119, R10.119 words: the line names its subject and says "revision"), or <c>NOT STATED</c>. A note and never a
     /// refusal: answering the original can be right.
     /// </summary>
     public static OwnText QuestionStanding(ImmutableArray<Successor> list)
     {
         if (list.IsDefault) return new OwnText("NOT STATED (the Forum served no word on whether a revision supersedes the question, as of the read of it before this answer)");
-        if (list.IsEmpty) return new OwnText("none was reported (the Forum's word on the question at the read before this answer; a revision that landed since is not seen)");
+        if (list.IsEmpty) return new OwnText("no revision of the question was reported (the Forum's word on the question at the read before this answer; a revision that landed since is not seen)");
         return new OwnText(
             $"{QuestionCore(list).Text} (the Forum's word as of the read before this answer; this answer went to the question as named, which can be right){(list.Length > 1 ? ForkedSentence : string.Empty)}");
     }
