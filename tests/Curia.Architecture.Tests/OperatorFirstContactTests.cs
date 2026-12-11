@@ -94,7 +94,8 @@ public sealed partial class OperatorFirstContactTests
     public async Task OFC2_EveryVerbThatWorksStillRefusesAnAbsentVariable()
     {
         var problems = new List<string>();
-        foreach (var verb in await VerbsAsync())
+        // Errata G120, R11.139's rule: restore-check opens other databases by variable name and reads no CURIA_EVENTS_POSTGRES, so it has no such refusal to keep (RST14 holds its own: usage, exit 1).
+        foreach (var verb in (await VerbsAsync()).Where(v => v != "restore-check"))
             foreach (var args in new[] { new[] { verb }, new[] { verb, "--bogus" } })
             {
                 var run = await OperatorAsync(args).ConfigureAwait(true);

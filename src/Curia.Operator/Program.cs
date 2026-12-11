@@ -83,6 +83,12 @@ public static class ExitCode
     /// stream root's author. The audit only reads and never heals. The same number as the other audits.
     /// </summary>
     public const int StoredPostureFindings = 7;
+
+    /// <summary>
+    /// Errata G120, R12.23: <c>restore-check</c> could not prove a source: it holds no head that verifies under the announced key, or a retained head is larger than its rows. The same number as the project's "a check
+    /// could not be run". Where a source is damaged or two heads fork, those outrank it (7, then 2 first of all), so a person with a damaged copy never reads 8 as "run it again".
+    /// </summary>
+    public const int NotChecked = 8;
 }
 
 /// <summary>
@@ -113,8 +119,10 @@ public static class Program
         if (OperatorCommands.IsHelpRequest(args))
             return await OperatorCommands.HelpAsync(args, Console.Out).ConfigureAwait(false);
 
+        // Errata G120, R11.139's rule for a verb that opens other databases: restore-check takes its sources by variable name and does not read CURIA_EVENTS_POSTGRES.
+        var opensItsOwnSources = args.Length > 0 && args[0] == "restore-check";
         var connectionString = System.Environment.GetEnvironmentVariable("CURIA_EVENTS_POSTGRES");
-        if (string.IsNullOrWhiteSpace(connectionString))
+        if (!opensItsOwnSources && string.IsNullOrWhiteSpace(connectionString))
         {
             await Console.Error.WriteLineAsync(
                 "error: CURIA_EVENTS_POSTGRES is not set. This tool appends to the Forum's event log " +
@@ -139,7 +147,7 @@ public static class Program
         return await OperatorCommands
             .RunAsync(
                 args,
-                connectionString,
+                connectionString ?? string.Empty,
                 TimeProvider.System,
                 lifecycleGate!,
                 OperatorCommands.LoadDeclarationSigner,
@@ -233,6 +241,22 @@ public static class OperatorCommands
               above 25 (each of that agent's decisions checks one signature per moderated post). A mismatch, an
               unaccounted row, a cursor beyond the log and a key finding exit 7; a ledger that merely lags the log, an
               unkeyed record and the warning do not. Nothing is repaired.
+
+          curia-operator restore-check --log-keys <file> --source-var <NAME> [--source-var <NAME> ...] [--retained-head <file> ...] [--log-kid <kid> ...]
+
+              Errata G120: holds each restored copy to the signed heads it carries. It opens every source read-only (the server refuses a write), writes nothing,
+              and reads the log's public key from the file, never from a source: the body of GET /v1/log/jwks saved when the key was announced. The kid of each key in the
+              file is its RFC 7638 thumbprint; --log-kid names the kid you were told, and the verb refuses, exit 3, when none of the file's keys has it. A source is named by the
+              environment variable that holds its connection string (a value that is itself a connection string is refused, exit 1: a password on a command line is visible to
+              every process). This verb does not read CURIA_EVENTS_POSTGRES and needs no database of its own. It recomputes every leaf from its row, never from events.leaf_hash,
+              checks every log.head of every source, and prints per source the heads and what the rows say of each, the largest size the rows prove, the interval between the last
+              head that agrees and the first that does not (exact: which positions inside it are missing is not determined), the rows after the latest verified head (a normal
+              tail, not damage), and the derived state that is missing (stored leaves, nodes, the counted standing) with the verb that rebuilds it. --retained-head names a head kept
+              off this host, the body of GET /v1/log/head: it is the only thing that shows a restore to an earlier point whose rows agree with every head they hold; give the latest one
+              you kept (keep every head off the host). Exit 0: every source holds a head that verifies and its rows agree with every verified head it holds. Exit 2: two verified heads
+              of one size have different roots (a fork: neither is picked). Exit 7: a source's rows contradict a verified head. Exit 8: nothing could be proven (a source holds no head
+              that verifies under the announced key, or a retained head is larger than its rows). When several apply the order is 2, then 7, then 8: a damaged copy outranks one that could
+              not be checked, so exit 8 is never read as "run it again" over damage. Exit 1 usage, 3 environment, 5 a store fault. restore-check is the read-only half; nothing here repairs a log.
 
           curia-operator backfill-leaves
 
@@ -504,6 +528,10 @@ public static class OperatorCommands
 
         if (args[0] == "lifecycle-audit")
             return await LifecycleAuditAsync(args.Skip(1).ToArray(), connectionString, clock, lifecycleGate, stdout, stderr, cancellationToken)
+                .ConfigureAwait(false);
+
+        if (args[0] == "restore-check")
+            return await RestoreCheckVerb.RunAsync(args.Skip(1).ToArray(), System.Environment.GetEnvironmentVariable, clock, stdout, stderr, cancellationToken)
                 .ConfigureAwait(false);
 
         if (args[0] == "backfill-leaves")
