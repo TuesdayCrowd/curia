@@ -23,6 +23,41 @@ public static class RestoreCheckWording
 
     public const string TailNote = "not an error; a head is signed at most every 15 minutes with the shipped timer and R6.24 allows 60";
 
+    /// <summary>What reaches past the end (R10.120 words, cold-read round 1): the first level-0 index of the stored nodes, and the last row's index.</summary>
+    public const string EvidenceNodes = "stored nodes reach level-0 index {0}, past the last row (index {1})";
+
+    /// <summary>The posture cursor's seq and the log's last seq.</summary>
+    public const string EvidencePostureCursor = "the posture cursor is at seq {0}, past the log's last seq {1}";
+
+    /// <summary>How many ledger rows name a seq past the log's last, and that last seq.</summary>
+    public const string EvidenceLedgerRows = "{0} ledger row(s) name a seq past the log's last seq {1}";
+
+    public const string CutBack =
+        "this copy appears to have been cut back from a longer log: its rows agree with its own heads, and that does not rule this out";
+
+    public const string CutBackClosing =
+        "find a newer backup, or the retained head of the longer log, and run restore-check again with --retained-head; do not start this Forum on this copy until then";
+
+    public const string DoNotBackfill =
+        "do not run backfill-nodes or backfill-posture on this copy until the cut-back is resolved: neither removes the stored state past the end, and they would only make the copy look complete";
+
+    /// <summary>A template with its numbered holes (<c>{0}</c>, <c>{1}</c>) filled by integers, culture-free.</summary>
+    public static string NodesEvidence(long firstIndex, long lastIndex) => Fill(EvidenceNodes, firstIndex, lastIndex);
+
+    public static string CursorEvidence(long cursor, long lastSeq) => Fill(EvidencePostureCursor, cursor, lastSeq);
+
+    public static string LedgerEvidence(long rows, long lastSeq) => Fill(EvidenceLedgerRows, rows, lastSeq);
+
+    private static string Fill(string template, params long[] values)
+    {
+        ArgumentNullException.ThrowIfNull(template);
+        ArgumentNullException.ThrowIfNull(values);
+        var text = template;
+        for (var i = 0; i < values.Length; i++)
+            text = text.Replace("{" + i.ToString(System.Globalization.CultureInfo.InvariantCulture) + "}", values[i].ToString(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal);
+        return text;
+    }
+
     public static string Reason(HeadVerdictKind kind) => kind switch
     {
         HeadVerdictKind.FewerRowsThanTheHeadStates => FewerRows,

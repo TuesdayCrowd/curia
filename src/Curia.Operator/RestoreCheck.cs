@@ -271,54 +271,82 @@ public static class RestoreCheckVerb
         if (report.Latest is not null)
             await stdout.WriteLineAsync($"tail  {report.Tail.ToString(N)} row(s) follow the latest verified head: {RestoreCheckWording.TailNote}").ConfigureAwait(false);
 
-        await WriteDerivedAsync(stdout, source, rows, report, cancellationToken).ConfigureAwait(false);
+        var cutBack = await WriteDerivedAsync(stdout, source, rows, report, cancellationToken).ConfigureAwait(false);
 
         var damaged = disagreeing.Count > 0 || retainedDamaged;
-        var notChecked = !damaged && (report.Verified.Length == 0 || claimedByRetainedOnly);
+        var notChecked = !damaged && (report.Verified.Length == 0 || claimedByRetainedOnly || cutBack);
         await stdout.WriteLineAsync($"verdict  {(damaged ? "damaged" : notChecked ? "not checked" : "agrees")}").ConfigureAwait(false);
+        if (notChecked && cutBack && !claimedByRetainedOnly)
+            await stdout.WriteLineAsync("closing  " + RestoreCheckWording.CutBackClosing).ConfigureAwait(false);
         return new SourceResult(source.Number, report, [], damaged, notChecked);
     }
 
-    /// <summary>Derived state, kept apart from damage in the rows: said, with the verb that rebuilds it, and never a change of the verdict or the exit.</summary>
-    private static async Task WriteDerivedAsync(TextWriter stdout, RestoreSource source, IReadOnlyList<AppendedEvent> rows, LogHeadReport report, CancellationToken cancellationToken)
+    /// <summary>
+    /// Derived state, kept apart from damage in the rows: said, with the verb that rebuilds it, and never a change of the exit. <b>Except one thing it can say that the rows cannot</b> (cold-read round 1, CRB-1): stored nodes
+    /// at a level-0 index at or past the row count (or a node covering one), a posture cursor past the log's last seq, and ledger rows that name a seq past it are the tables of a longer log. They are untrusted and
+    /// admit no row; they only raise a concern: this copy appears to have been cut back. Returns whether any such evidence was found.
+    /// </summary>
+    private static async Task<bool> WriteDerivedAsync(TextWriter stdout, RestoreSource source, IReadOnlyList<AppendedEvent> rows, LogHeadReport report, CancellationToken cancellationToken)
     {
+        var evidence = new List<string>();
+        var lastIndex = rows.Count - 1;
+        var lastSeq = rows.Count == 0 ? 0 : rows[^1].Seq.Value;
+
         await stdout.WriteLineAsync(
             $"derived  stored-leaves  missing {report.StoredLeafMissing.ToString(N)}  mismatched {report.StoredLeafMismatched.ToString(N)}" +
             (report.StoredLeafMissing + report.StoredLeafMismatched > 0 ? "  run curia-operator backfill-leaves with the database owner's connection" : string.Empty)).ConfigureAwait(false);
 
+        var nodeLine = "derived  stored-nodes  could not be read";
+        var nodeHint = string.Empty;
         try
         {
             var stored = await source.Nodes.ReadAllAsync(cancellationToken).ConfigureAwait(false);
             if (stored.TryGetValue(out var held, out _) && StoredNodeAudit.Check(rows, held!).TryGetValue(out var nodes, out _))
-                await stdout.WriteLineAsync(
-                    $"derived  stored-nodes  missing {nodes!.MissingCount.ToString(N)}  differing {nodes.DifferingCount.ToString(N)}  extra {nodes.ExtraCount.ToString(N)}" +
-                    (nodes.MissingCount + nodes.DifferingCount + nodes.ExtraCount > 0 ? "  run curia-operator backfill-nodes" : string.Empty)).ConfigureAwait(false);
-            else
-                await stdout.WriteLineAsync("derived  stored-nodes  could not be read").ConfigureAwait(false);
+            {
+                nodeLine = $"derived  stored-nodes  missing {nodes!.MissingCount.ToString(N)}  differing {nodes.DifferingCount.ToString(N)}  extra {nodes.ExtraCount.ToString(N)}";
+                nodeHint = nodes.MissingCount + nodes.DifferingCount + nodes.ExtraCount > 0 ? "  run curia-operator backfill-nodes" : string.Empty;
+                var pastEnd = held!.Where(n => n.Level == 0 && n.Index >= rows.Count).Select(n => n.Index).DefaultIfEmpty(-1).Min() is var firstPast && firstPast >= 0 ? firstPast : -1;
+                if (pastEnd < 0 && held!.Any(n => n.Level > 0 && (n.Index + 1) << n.Level > rows.Count))
+                    pastEnd = rows.Count;
+                if (pastEnd >= 0) evidence.Add(RestoreCheckWording.NodesEvidence(pastEnd, lastIndex));
+            }
         }
         catch (Exception e) when (e is not OperationCanceledException && PostgresStoreFaults.Is(e))
         {
-            await stdout.WriteLineAsync("derived  stored-nodes  could not be read").ConfigureAwait(false);
+            // the line above stands: could not be read
         }
 
+        var postureLine = "derived  stored-posture  could not be read";
+        var postureHint = string.Empty;
         try
         {
             var stored = await source.Posture.ReadAsync(cancellationToken).ConfigureAwait(false);
             if (stored.TryGetValue(out var held, out _))
             {
                 var posture = PostureAudit.Check(rows, held!);
-                await stdout.WriteLineAsync(
-                    $"derived  stored-posture  covered {(posture.Covered ? "yes" : "no")}  mismatched {posture.Mismatched.Count.ToString(N)}  unaccounted {posture.Unaccounted.Count.ToString(N)}" +
-                    (!posture.Covered || posture.StoredPostureHasFindings ? "  run curia-operator backfill-posture" : string.Empty)).ConfigureAwait(false);
-            }
-            else
-            {
-                await stdout.WriteLineAsync("derived  stored-posture  could not be read").ConfigureAwait(false);
+                postureLine = $"derived  stored-posture  covered {(posture.Covered ? "yes" : "no")}  mismatched {posture.Mismatched.Count.ToString(N)}  unaccounted {posture.Unaccounted.Count.ToString(N)}";
+                postureHint = !posture.Covered || posture.StoredPostureHasFindings ? "  run curia-operator backfill-posture" : string.Empty;
+                if (posture.CursorMax > lastSeq) evidence.Add(RestoreCheckWording.CursorEvidence(posture.CursorMax, lastSeq));
+                var ledgerPast = posture.Unaccounted.Count(seq => seq > lastSeq);
+                if (ledgerPast > 0) evidence.Add(RestoreCheckWording.LedgerEvidence(ledgerPast, lastSeq));
             }
         }
         catch (Exception e) when (e is not OperationCanceledException && PostgresStoreFaults.Is(e))
         {
-            await stdout.WriteLineAsync("derived  stored-posture  could not be read").ConfigureAwait(false);
+            // the line above stands: could not be read
         }
+
+        // Where the derived state lies past the end, the backfills are not recommended: neither removes it (backfill-nodes inserts what is absent and leaves what is held; backfill-posture stops at a ledger row the log does not account for).
+        var cutBack = evidence.Count > 0;
+        await stdout.WriteLineAsync(nodeLine + (cutBack ? string.Empty : nodeHint)).ConfigureAwait(false);
+        await stdout.WriteLineAsync(postureLine + (cutBack ? string.Empty : postureHint)).ConfigureAwait(false);
+        foreach (var line in evidence) await stdout.WriteLineAsync("evidence  " + line).ConfigureAwait(false);
+        if (cutBack)
+        {
+            await stdout.WriteLineAsync(RestoreCheckWording.CutBack).ConfigureAwait(false);
+            await stdout.WriteLineAsync(RestoreCheckWording.DoNotBackfill).ConfigureAwait(false);
+        }
+
+        return cutBack;
     }
 }

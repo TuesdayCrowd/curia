@@ -39,6 +39,12 @@ public sealed class RestoreCheckWordsTests
         Assert.Equal(RestoreCheckWording.NotDetermined, Span(words, "Not determined"));
         Assert.Equal(RestoreCheckWording.Rollback, Span(words, "Rollback"));
         Assert.Equal(RestoreCheckWording.TailNote, Span(words, "Tail note"));
+        Assert.Equal(RestoreCheckWording.EvidenceNodes, Span(words, "Evidence nodes"));
+        Assert.Equal(RestoreCheckWording.EvidencePostureCursor, Span(words, "Evidence cursor"));
+        Assert.Equal(RestoreCheckWording.EvidenceLedgerRows, Span(words, "Evidence ledger"));
+        Assert.Equal(RestoreCheckWording.CutBack, Span(words, "Cut back"));
+        Assert.Equal(RestoreCheckWording.CutBackClosing, Span(words, "Cut back closing"));
+        Assert.Equal(RestoreCheckWording.DoNotBackfill, Span(words, "Do not backfill"));
         Assert.Equal(RestoreCheckWording.StartRefusal, Span("**R11.147 words.**", "Start refusal"));
     }
 
@@ -47,7 +53,7 @@ public sealed class RestoreCheckWordsTests
     public void RST11_NoSentenceIsTypedOutsideItsOneDefinition()
     {
         var root = Root();
-        string[] sentences = [RestoreCheckWording.StartRefusal, RestoreCheckWording.NotDetermined, RestoreCheckWording.Rollback, RestoreCheckWording.TailNote, RestoreCheckWording.FewerRows, RestoreCheckWording.RootDiffers, RestoreCheckWording.NotVerifiedReason];
+        string[] sentences = [RestoreCheckWording.StartRefusal, RestoreCheckWording.NotDetermined, RestoreCheckWording.Rollback, RestoreCheckWording.TailNote, RestoreCheckWording.CutBack, RestoreCheckWording.CutBackClosing, RestoreCheckWording.DoNotBackfill, RestoreCheckWording.FewerRows, RestoreCheckWording.RootDiffers, RestoreCheckWording.NotVerifiedReason];
         var problems = new List<string>();
         foreach (var directory in new[] { "src", "tests" })
             foreach (var file in Directory.EnumerateFiles(Path.Combine(root, directory), "*.cs", SearchOption.AllDirectories))

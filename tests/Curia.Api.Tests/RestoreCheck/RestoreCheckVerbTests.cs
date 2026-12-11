@@ -170,6 +170,47 @@ public sealed class RestoreCheckVerbTests
         Assert.Contains("verdict  damaged", run.Out, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// RST3c (cold-read round 1, finding CRB-1). A copy cut back to an earlier point, with no retained head: its rows agree with its own heads, but its stored nodes reach past its last row and its posture cursor is past
+    /// the log's last seq. That is evidence of a longer log; the page must not say "agrees", must exit 8, must name what reaches past the end, and must not recommend the backfills.
+    /// </summary>
+    [Fact]
+    public async Task RST3c_ACopyCutBackToAnEarlierPointIsNotAgreedWhenItsDerivedStateReachesPastItsLastRow()
+    {
+        await using var world = await TwoHeadsAsync();
+        await world.DamageAsync("DELETE FROM events WHERE seq > 5");
+
+        var run = await VerbAsync(TempDir(), new() { ["SRC1"] = world.Connection }, RestoreWorld.AnnouncedJson(world.Key));
+
+        Assert.Equal(8, run.Exit);
+        Assert.Contains("source 1  rows 5  heads 1  verified 1", run.Out, StringComparison.Ordinal);
+        Assert.Contains(RestoreCheckWording.NodesEvidence(5, 4), run.Out, StringComparison.Ordinal);
+        Assert.Contains(RestoreCheckWording.CursorEvidence(9, 5), run.Out, StringComparison.Ordinal);
+        Assert.Contains(RestoreCheckWording.CutBack, run.Out, StringComparison.Ordinal);
+        Assert.Contains(RestoreCheckWording.CutBackClosing, run.Out, StringComparison.Ordinal);
+        Assert.Contains(RestoreCheckWording.DoNotBackfill, run.Out, StringComparison.Ordinal);
+        Assert.DoesNotContain("verdict  agrees", run.Out, StringComparison.Ordinal);
+        Assert.DoesNotContain("run curia-operator backfill-nodes", run.Out, StringComparison.Ordinal);
+        Assert.DoesNotContain("run curia-operator backfill-posture", run.Out, StringComparison.Ordinal);
+    }
+
+    /// <summary>RST3c's controls: the clean copy (derived state exactly its own) and a copy with derived state lost (nothing past the end) are not cut back.</summary>
+    [Fact]
+    public async Task RST3c_ControlsACleanCopyAndOneWithLostDerivedStateAreNotCutBack()
+    {
+        await using var world = await CleanAsync();
+        var clean = await VerbAsync(TempDir(), new() { ["SRC1"] = world.Connection }, RestoreWorld.AnnouncedJson(world.Key));
+        Assert.Equal(0, clean.Exit);
+        Assert.DoesNotContain("evidence", clean.Out, StringComparison.Ordinal);
+
+        await world.DamageAsync("UPDATE events SET leaf_hash = NULL");
+        await world.Log.OwnerAsync("DELETE FROM acta_nodes WHERE level >= 1");
+        var lost = await VerbAsync(TempDir(), new() { ["SRC1"] = world.Connection }, RestoreWorld.AnnouncedJson(world.Key));
+        Assert.Equal(0, lost.Exit);
+        Assert.DoesNotContain("evidence", lost.Out, StringComparison.Ordinal);
+        Assert.Contains("run curia-operator backfill-nodes", lost.Out, StringComparison.Ordinal);
+    }
+
     /// <summary>RST3b. A truncation that removes early rows and keeps a later head: today a malformed head and a 500; here a head the rows cannot reach.</summary>
     [Fact]
     public async Task RST3b_ATruncationThatKeepsALaterHeadRowIsFewerRowsThanTheHeadStatesAndNotMalformed()
