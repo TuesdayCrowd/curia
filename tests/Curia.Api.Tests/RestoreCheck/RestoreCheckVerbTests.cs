@@ -153,6 +153,23 @@ public sealed class RestoreCheckVerbTests
         Assert.Contains("verdict  agrees", parts[1], StringComparison.Ordinal);
     }
 
+    /// <summary>RST3_v. The rank when several apply: a damaged copy outranks one that could not be checked, so exit 8 is never read as "run it again" over damage.</summary>
+    [Fact]
+    public async Task RST3_v_ADamagedSourceOutranksOneThatCouldNotBeChecked()
+    {
+        await using var damaged = await TwoHeadsAsync();
+        await damaged.DamageAsync("UPDATE events SET payload = jsonb_set(payload, '{n}', '999999') WHERE seq = 7");
+        await using var alternate = await RestoreWorld.CreateAsync();
+        await alternate.FillAsync(2);
+        await alternate.SignAsync();
+
+        var run = await VerbAsync(TempDir(), new() { ["SRC1"] = alternate.Connection, ["SRC2"] = damaged.Connection }, RestoreWorld.AnnouncedJson(damaged.Key));
+
+        Assert.Equal(7, run.Exit);
+        Assert.Contains("verdict  not checked", run.Out, StringComparison.Ordinal);
+        Assert.Contains("verdict  damaged", run.Out, StringComparison.Ordinal);
+    }
+
     /// <summary>RST3b. A truncation that removes early rows and keeps a later head: today a malformed head and a 500; here a head the rows cannot reach.</summary>
     [Fact]
     public async Task RST3b_ATruncationThatKeepsALaterHeadRowIsFewerRowsThanTheHeadStatesAndNotMalformed()

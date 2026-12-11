@@ -5,6 +5,7 @@ using Curia.Application.Ports;
 using Curia.Application.Projections;
 using Curia.Canon.Jws;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Xunit;
 
@@ -176,6 +177,19 @@ public sealed class RestoreCheckStartTests
 
         Assert.Null(await StartAsync(world, log));
         Assert.DoesNotContain(log.All, e => e.EventId == 7039);
+    }
+
+    /// <summary>RST1p. The check precedes the Acta's node check and the reindex, which closes the port: a refusal must be reached before either (hosted services start in registration order).</summary>
+    [Fact]
+    public async Task RST1p_TheCheckIsRegisteredBeforeTheNodeCheckAndTheReindex()
+    {
+        await using var world = await RestoreWorld.CreateAsync();
+        var order = world.Forum.Services.GetServices<IHostedService>().Select(s => s.GetType().Name).ToList();
+
+        var check = order.IndexOf(nameof(LogHeadStartCheck));
+        Assert.True(check >= 0, "the check is not registered");
+        Assert.True(check < order.IndexOf(nameof(ActaNodesStartCheck)), string.Join(", ", order));
+        Assert.True(check < order.IndexOf(nameof(EmbeddingReconcileService)), string.Join(", ", order));
     }
 
     // RST1: a real process.
