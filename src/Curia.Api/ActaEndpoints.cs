@@ -369,7 +369,7 @@ public static class ActaEndpoints
 
     private static bool SignatureValid(ActaLog acta, SignedHead head, IReadOnlyDictionary<string, IContentVerifier> verifiers) => SignatureValid(acta.Keys, head, verifiers);
 
-    private static bool SignatureValid(ImmutableArray<LogKey> keys, SignedHead head, IReadOnlyDictionary<string, IContentVerifier> verifiers)
+    internal static bool SignatureValid(ImmutableArray<LogKey> keys, SignedHead head, IReadOnlyDictionary<string, IContentVerifier> verifiers)
     {
         var key = keys.LastOrDefault(k => string.Equals(k.Kid, head.Kid, StringComparison.Ordinal));
         if (key is null) return false;

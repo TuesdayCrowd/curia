@@ -30,6 +30,7 @@ public sealed partial class WholeLogReadFenceTests
         ("src/Curia.Api/ActaEndpoints.cs", "FoldAsync", 2, F, "the Acta's own routes' counted fall-back, which is today's handler kept verbatim as the oracle (errata G91): the five routes read a plan and call it only when they cannot answer from it"),
         ("src/Curia.Api/Adapters/LifecycleEntryScan.cs", "StartAsync", 1, W, "the start-up scan (EventId 7007)"),
         ("src/Curia.Api/Adapters/OperatorActEntryScan.cs", "StartAsync", 1, W, "the start-up scan (EventId 7010)"),
+        ("src/Curia.Api/Adapters/LogHeadStartCheck.cs", "StartAsync", 2, W, "the start-up check of the log against its latest verified head (EventId 7039, errata G120, R11.147), once: one read of the log, hashed once, and the published keys decided from the same rows"),
         ("src/Curia.Api/Adapters/ActaNodesStartCheck.cs", "StartAsync", 2, W, "the start-up check of the Acta's stored nodes against the tree the rows make (EventIds 7023 to 7025, errata G89), once: one read of the log and one of the table of nodes"),
         ("src/Curia.Infrastructure/PostgresActaNodeStore.cs", "RunAsync", 1, NotTheLog, "the backfill's read of the table of nodes (errata G89, R11.121); the log it reads in batches of its own"),
         ("src/Curia.Application/Credentials/AttestOwner.cs", "AppendAsync", 2, W, "the operator's out-of-band verb (R4.30)"),

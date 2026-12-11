@@ -338,7 +338,11 @@ public sealed class ActaLog : IActaView
             recomputed));
     }
 
-    internal static Result<SignedHead> ReadHead(long logIndex, JsonValue payload)
+    /// <summary>
+    /// A head's claim as its row states it (errata G120, R11.147): the same members <see cref="ReadHead"/> reads, with no test that the size is within the head's own log index. A truncation that removes early
+    /// rows and keeps a later head row is a head whose size the rows cannot reach, which is evidence for the restore check and not a malformed row.
+    /// </summary>
+    internal static Result<SignedHead> ReadHeadClaim(long logIndex, JsonValue payload)
     {
         if (payload is not JsonValue.Object o
             || Member(o, LogEntries.HeadMember) is not JsonValue.Object head
@@ -348,10 +352,19 @@ public sealed class ActaLog : IActaView
             || Member(head, LogEntries.TimestampMember) is not JsonValue.String timestamp
             || Member(head, LogEntries.TreeSizeMember) is not JsonValue.Number size
             || LogEntries.Unprefixed(rootText.Value) is not { } root
-            || size.Value < 0 || size.Value > logIndex || Math.Floor(size.Value) != size.Value)
+            || size.Value < 0 || Math.Floor(size.Value) != size.Value)
             return Result<SignedHead>.Fail(ActaErrors.MalformedHead(logIndex));
 
         return Result<SignedHead>.Ok(new SignedHead(logIndex, (long)size.Value, root, timestamp.Value, kid.Value, signature.Value, head));
+    }
+
+    internal static Result<SignedHead> ReadHead(long logIndex, JsonValue payload)
+    {
+        var claim = ReadHeadClaim(logIndex, payload);
+        if (!claim.TryGetValue(out var head, out _))
+            return claim;
+
+        return head!.TreeSize > logIndex ? Result<SignedHead>.Fail(ActaErrors.MalformedHead(logIndex)) : claim;
     }
 
     internal static Result<LogKey> ReadKey(long logIndex, JsonValue payload)

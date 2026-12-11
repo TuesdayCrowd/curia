@@ -258,6 +258,8 @@ public sealed class Program
         builder.Services.AddSingleton(sp => sp.GetRequiredService<PostgresAdapters>().EventsPositionGrant);
         builder.Services.AddHostedService<EventsSeqWritableCheck>();
         builder.Services.AddHostedService<ReadIndexStartCheck>();
+        // Errata G120, R11.147: the log must not contradict its own latest verified head. It precedes the Acta's node check and the reindex (which closes the port), so a refusal is reached before either.
+        builder.Services.AddHostedService<LogHeadStartCheck>();
 
         // Errata G89, R11.120: the Acta's stored subtrees (db/0010). The Forum does not start without the table or with a grant a node could be changed by; it says at every start how many nodes differ and that the table lags.
         builder.Services.AddSingleton(sp => sp.GetRequiredService<PostgresAdapters>().ActaNodes);
