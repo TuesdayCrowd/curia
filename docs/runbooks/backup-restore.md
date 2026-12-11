@@ -14,7 +14,7 @@ pg_dump -Fc --no-owner -f "$DUMP_FILE" "$SOURCE_URL"
 ```
 
 Keep the dump encrypted and off the host, and keep **the latest head's JSON** (`GET /v1/log/head`) with it, read before the dump: the
-post-check below needs a head signed before the dump to hold the restored log to.
+post-check below needs a head signed before the dump to hold the restored log to. **Keep every head off the host, not only the latest** (copy each `GET /v1/log/head` body, and the body of `GET /v1/log/jwks` saved when the key was announced): a restore to an earlier point, whose rows agree with every head they hold, is seen only against a retained head larger than its rows, and nothing else detects it.
 
 ## Restore
 
@@ -32,7 +32,7 @@ re-opens the application role's `INSERT` on `events.seq`, and the Forum's log sa
 
 ## The restore post-check
 
-Four steps, in this order. **Any failure is a stop**: keep the output and do not start the Forum against the database.
+Five steps, in this order. **Any failure is a stop**: keep the output and do not start the Forum against the database.
 
 **1. The grants.** One block of rows, each `name, got, want`; **every row must read `got = want`**. The role is written as the literal
 `curia_app`; replace it with the application role's name by one textual substitution (the test that runs this block does exactly that).
@@ -73,6 +73,14 @@ The first verification retains the head the Forum serves; the second, after the 
 that drops a row the latest head covers is a fork, not a restore**, and the consistency check is what says so: do not announce the
 restored Forum, and do not sign a head over it until the owner has read the difference.
 
+**5. The log agrees with its heads.** `curia-operator restore-check` opens the restored copy read-only (it writes nothing), recomputes every leaf from its row, and holds the copy to every signed head it carries under the log key **as you announced it**, never the key the copy itself publishes. The source is named by an environment variable that holds its connection string (a connection string on the command line is refused: a password there is visible to every process), and the verb does not read `CURIA_EVENTS_POSTGRES`:
+
+```bash
+curia-operator restore-check --log-keys jwks-as-announced.json --source-var RESTORED_URL --retained-head head-before-dump.json
+```
+
+Exit 0 means every source holds a head that verifies and its rows agree with every head it holds. Exit 7 is damage in the rows: the report names the two head sizes that bound it and says which positions inside are missing is not determined; do not start the Forum on it, and keep the report. Exit 2 is a fork (two verified heads of one size with different roots: the log key signed two histories). Exit 8 means nothing could be proven (no head verifies under the announced key, or a retained head is larger than the rows: a restore to an earlier point). Derived state that is missing is listed with the verb that rebuilds it and never changes the exit. **The one exception is derived state that reaches past the last row** (stored nodes at an index past it, a posture cursor past the log's last seq, ledger rows that name a seq past it): the report prints it as `evidence`, says the copy appears to have been cut back from a longer log, ends `verdict  not checked` (exit 8) and does not recommend the backfills, which would only make the copy look complete; find a newer backup, or the retained head of the longer log, and run it again with `--retained-head`. **The Forum itself refuses to start (exit 78, one line) on a log its own latest signed head contradicts**; that check cannot see a whole log substituted under another key, nor a truncation that removes the `log.key` row, and the verb with the announced key can. Nothing here repairs a log.
+
 ## The drill, a developer gate and not a CI test
 
 `tools/deploy/backup-drill.py` runs the whole round trip against a database you name. It dumps the source inside one `REPEATABLE READ` snapshot (`pg_dump --snapshot`), so a source that is taking writes is compared exactly, restores into a fresh
@@ -84,7 +92,7 @@ never point the throwaway world builder (`tools/deploy/throwaway.py`) at the hos
 python3 -I tools/deploy/backup-drill.py --admin-url "$ADMIN_URL" --source-db curia --app-role curia_app \
   --operator-cmd curia-operator --npgsql-base "$NPGSQL_BASE" \
   --forum-cmd "$FORUM_BIN" --testis-bin "$TESTIS_BIN" --model-dir "$MODEL_DIR" --head-file head-before-dump.json \
-  --older-dump older.dump --cli-cmd "$CLI_BIN" --log-key-file log-key.pem
+  --older-dump older.dump --cli-cmd "$CLI_BIN" --log-key-file log-key.pem --log-keys-file jwks-as-announced.json
 ```
 
 | Check | What it shows |
@@ -100,9 +108,11 @@ python3 -I tools/deploy/backup-drill.py --admin-url "$ADMIN_URL" --source-db cur
 | D10 | the restored database holds every table, column, index and grant that `db/*.sql` create, read at run time (a db/0012 changes the expectation with no edit to the drill): two databases that agree can both lack a migration |
 | D11 | readiness R14 (the stored nodes cover the log), R15 (the keyword index) and R16 (the counted standing) over the restored copy |
 | D12 | the derived tables cover the log: every leaf stored, every enrolled agent a key row, every committed flag its details, every discussion post an embedding, the posture ledger the questions |
-| F1 | a Forum is started in Production on the copy and must log none of EventIds 7008, 7014, 7020, 7030, 7031, 7032, 7033, 7034 and 7035, and `vector_pending` must be 0. **A Forum that started is not a restore that passed**: a missing `seq` grant (7008) or a missing read index (7020) is logged and the process stays up |
+| F1 | a Forum is started in Production on the copy and must log none of EventIds 7008, 7014, 7020, 7030, 7031, 7032, 7033, 7034, 7035 and 7039, and `vector_pending` must be 0. **A Forum that started is not a restore that passed**: a missing `seq` grant (7008) or a missing read index (7020) is logged and the process stays up |
 | F2, F3 | `curia-testis` verifies, offline and under the log's own published key, a consistency proof from the head you kept before the dump and inclusion proofs of the first and last entries. Keep a head **smaller** than the one the restored Forum serves if you want to see a proof of an extension and not two equal heads |
 | L0 to L2 | the lossy-restore control (below) |
+| D13 | `curia-operator restore-check` over the restored copy with the announced key (`--log-keys-file`): exit 0 is `PASS`; without the key the row is `NOT CHECKED` and never `PASS` |
+| K1 to K4 | the damage rows, each on a copy of the restored copy: an altered row, a deleted row and an extra row inside a signed head's range each make `restore-check` exit 7 and a Forum started on the copy refuse (exit 78); derived state alone (stored leaves and nodes lost) leaves exit 0 and a Forum that starts and logs 7039 |
 
 The SQL of D8, D9 and D12 is these three blocks, read by the drill by their first-line tag, so what you paste is what it ran. The role is the literal `curia_app`, replaced by the application role's name.
 

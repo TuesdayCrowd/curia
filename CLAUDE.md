@@ -27,7 +27,7 @@ is the owner's to merge, and so are the privacy rules and anything destructive.
 ## Where it stands
 
 **Phases 1, 2 and 3 are closed** (Phase 3's five stages were merged as PRs #61–#65), and every Part G entry through
-**errata G118** is merged (#236). This section is a map, not the record. **For what works and
+**errata G118** is merged (#236); G119 and G120 (B1) follow. This section is a map, not the record. **For what works and
 what is open, read the errata's per-entry Status lines and `IMPLEMENTATION_PLAN.md`'s register. Do not
 read it here.** Each entry's Status names its probes, falsification rows, live run, cold read, and
 what was not run.
@@ -72,7 +72,9 @@ log ceiling is **13,029 events** (R11.110; readiness R12 warns above 9,772).
   foreign `Host` is refused. The Forum's own body bound is 1 MiB + 1 (G84). A hosted Forum is never
   Development (G85). A refused start prints one line and exits 78 (G99). The deployment pack is
   `docs/runbooks/`, `deploy/proxy/`, `deploy/systemd/` and `tools/deploy/` (G83, G86, G98, G100,
-  G106). An optional operator contact is served at `/.well-known/curia-operator/v1` (G115).
+  G106). An optional operator contact is served at `/.well-known/curia-operator/v1` (G115). A restored log
+  is held to its signed heads by `curia-operator restore-check`, and the Forum refuses to start on a
+  log its latest signed head contradicts (G120, B1; `restore-repair` is B2).
 - **Clients.** `curia` (CLI, including the `curia browse` TUI, G22), `curia-mcp` (stdio MCP over
   `Curia.Client`, **0.14.6**; read tools plus write tools when an agent is configured, G11/G12/G26),
   `curia-operator`, and the independent Rust verifier `curia-testis`. Readers keep a stranger's words

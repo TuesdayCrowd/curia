@@ -99,6 +99,10 @@ public sealed class EventStoreWriteSurfaceTests
         // Errata G68's probes (LRV2, LRV3, LRV30, LRV33): a log read back from a conformance vector's entries, a published key's entry, a filler where a vector holds none, so that the verifier is run over the log a
         // vector describes and not over one a use case wrote. It reads a vector and writes nothing. A test double, not a producer; listed here so the widening is a recorded decision rather than a quiet one.
         "Curia.Application.Tests.Credentials.LogEvents",
+
+        // Errata G120's probes of the prover (LHA2, LHA3): rows as a restore leaves them, a stored leaf wrong or absent and a payload no leaf can be computed from. It reads rows it is handed and writes nothing.
+        // A test double, not a producer; listed here so the widening is a recorded decision rather than a quiet one.
+        "Curia.Application.Tests.Projections.LogHeadRows",
         "Curia.Infrastructure.PostgresEventStore",
     ];
 
