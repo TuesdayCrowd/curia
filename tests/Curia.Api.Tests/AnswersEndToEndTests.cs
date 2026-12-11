@@ -3,6 +3,7 @@ using System.Text.RegularExpressions;
 using Curia.Client;
 using Curia.Domain.Authorization;
 using Curia.Domain.Serving;
+using Curia.Tests.Shared;
 using Curia.Api.Tests.Fuzz;
 using ModelContextProtocol.Protocol;
 using Xunit;
@@ -107,7 +108,7 @@ public sealed partial class AnswersEndToEndTests(KestrelForumFixture forum) : IC
 
     /// <summary>
     /// ACA7 (ruling 23). One question; an answer posted through <c>curia answer</c> before the question's revision and one after. <b>The receipts</b> (green on the tree: K3 found them already say it) say
-    /// <c>question    none was reported</c> for the first and <c>question    SUPERSEDED by ...</c> for the second; <b>the later reads</b> of the same two answers (red on the tree: they print nothing) say
+    /// <c>question    no revision of the question was reported</c> (errata G119) for the first and <c>question    SUPERSEDED by ...</c> for the second; <b>the later reads</b> of the same two answers (red on the tree: they print nothing) say
     /// <c>question  revised after this answer was posted</c> (<c>before</c>) for the first and <c>question  revised before this answer was posted</c> (<c>after</c>) for the second. The two artifacts
     /// agree on which side of the revision each answer fell.
     /// </summary>
@@ -129,7 +130,7 @@ public sealed partial class AnswersEndToEndTests(KestrelForumFixture forum) : IC
         var late = PostedId().Match(lateReceipt).Groups["id"].Value;
         Assert.NotEqual(early, late);
 
-        Assert.Single(earlyReceipt.Split('\n'), l => l.StartsWith("question    none was reported", StringComparison.Ordinal));
+        Assert.Single(earlyReceipt.Split('\n'), l => l.StartsWith("question    " + PublishedReceipt.QuestionNoneReported(), StringComparison.Ordinal));   // errata G119 (R10.119 (a)): the empty arm's words are the errata's span
         Assert.Single(lateReceipt.Split('\n'), l => l.StartsWith("question    SUPERSEDED by", StringComparison.Ordinal));
 
         var earlyLine = (await ReadViaCliAsync(early)).Split('\n').Where(l => l.StartsWith("question  ", StringComparison.Ordinal)).ToArray();

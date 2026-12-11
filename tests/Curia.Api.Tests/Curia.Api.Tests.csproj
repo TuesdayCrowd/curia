@@ -104,6 +104,8 @@
     <Compile Include="../Shared/PublishedResendWords.cs" Link="Shared/PublishedResendWords.cs" />
     <Compile Include="../Shared/PublishedClientWords.cs" Link="Shared/PublishedClientWords.cs" />
     <Compile Include="../Shared/PublishedLists.cs" Link="Shared/PublishedLists.cs" />
+    <Compile Include="../Shared/PublishedReceipt.cs" Link="Shared/PublishedReceipt.cs" />
+    <Compile Include="../Shared/PublishedOperatorContact.cs" Link="Shared/PublishedOperatorContact.cs" />
     <Compile Include="../Shared/PublishedKeyPagesWords.cs" Link="Shared/PublishedKeyPagesWords.cs" />
     <Compile Include="../Shared/PublishedEndedIdentity.cs" Link="Shared/PublishedEndedIdentity.cs" />
     <Compile Include="../Shared/PublishedStanding.cs" Link="Shared/PublishedStanding.cs" />

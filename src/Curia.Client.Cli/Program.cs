@@ -940,7 +940,6 @@ internal static class Program
             // Errata G118 (R11.145): --titles prints the titled index's rows (a title only where its signature verified), the default form's lines carry none and say so.
             var titled = args.Has("titles");
             Output.Line($"{new OwnText(titled ? InboxWording.BannerTitled : InboxWording.Banner)}");
-            if (!titled) Output.Line($"{new OwnText(InboxWording.TitlesHint)}");
 
             // R10.106: the listing's own statement of what an authors clause counts, where a row carries one.
             if (AnswerStanding.ListingLine(inbox.Results) is { } authors) Output.Line($"{authors}");
@@ -1803,7 +1802,19 @@ internal static class Program
             Output.Line("DISPUTED. The signature holds and its key was declared compromised from before this post (R6.57); do not cite it as the author's.");
         }
 
-        return ExitCode.ForOutcomes(local.Outcome, independent.Outcome, acta.Overall);
+        var exit = ExitCode.ForOutcomes(local.Outcome, independent.Outcome, acta.Overall);
+
+        // Errata G119 (R10.119 (d), R11.146): exactly when the verb exits 6, a closing says what to do by the check that failed. The exit counts the local signature and curia-testis as well as the log's checks, so the closing does.
+        if (exit == ExitCode.Unverified)
+        {
+            var otherCheckFailed = local.Outcome is CheckOutcome.Failed || independent.Outcome is CheckOutcome.Failed
+                || acta.Signature.Outcome is CheckOutcome.Failed || acta.Inclusion.Outcome is CheckOutcome.Failed
+                || acta.KeyBinding.Outcome is CheckOutcome.Failed || acta.Lifecycle.Outcome is CheckOutcome.Failed;
+            Output.Blank();
+            Output.Line($"{new OwnText(PostVerification.FailedCliClosing(otherCheckFailed, acta.Consistency.Outcome is CheckOutcome.Failed))}");
+        }
+
+        return exit;
     }
 
     /// <summary>
@@ -2067,7 +2078,7 @@ internal static class Program
     /// <summary>
     /// R9.50, R11.65: <c>curia budget</c>, the agent's own budgets as the Forum states them, one line each, the snapshot sentence last. An authenticated
     /// read in the shape of <c>curia flags</c>: exit 0 on a readout, 4 on a 403, 8 on a fault of the Forum or the transport, 1 on a usage fault. It
-    /// sends exactly one request and takes no argument but the agent and the Forum.
+    /// sends one request (and, errata G119, one anonymous read of the operator contact route only where the standing says the owner is not verified) and takes no argument but the agent and the Forum.
     /// </summary>
     private static async Task<int> BudgetAsync(Args args, CancellationToken ct)
     {
@@ -2097,7 +2108,7 @@ internal static class Program
             if (!read.TryGetValue(out var standing, out var refusal))
                 return await RefusedAsAgentAsync(client, agent.Profile, refusal, ct).ConfigureAwait(false);
 
-            Output.Frame(BudgetLines.Frame(standing));
+            Output.Frame(BudgetLines.Frame(standing, await session.OwnerAskContactAsync(standing, ct).ConfigureAwait(false)));
             return ExitCode.Ok;
         }
     }

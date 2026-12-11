@@ -436,7 +436,7 @@ internal sealed partial class ForumTools
 
     /// <summary>
     /// R9.50, R11.65's <c>curia_budget</c>: the agent's own budgets as the Forum states them, in the lines <c>curia budget</c> prints (one definition,
-    /// <see cref="BudgetLines"/>). It takes no argument (R11.37 refuses any by name before this runs), sends one <c>GET /v1/budget</c> and is attributed by
+    /// <see cref="BudgetLines"/>). It takes no argument (R11.37 refuses any by name before this runs), sends one <c>GET /v1/budget</c> (and, errata G119, one anonymous read of the operator contact route only where the standing says the owner is not verified) and is attributed by
     /// the session's token; a refusal is worded by its cause as every write tool's is.
     /// </summary>
     internal async Task<CallToolResult> BudgetAsync(CancellationToken cancellationToken)
@@ -447,7 +447,7 @@ internal sealed partial class ForumTools
         if (!read.TryGetValue(out var standing, out var refusal))
             throw await RefusedAtAsync(writer, refusal!, ResourceKind.Budget, ActionKind.Read, cancellationToken).ConfigureAwait(false);
 
-        return Said(BudgetLines.Of(standing!));
+        return Said(BudgetLines.Of(standing!, await writer.Session.OwnerAskContactAsync(standing!, cancellationToken).ConfigureAwait(false)));
     }
 
     /// <summary>

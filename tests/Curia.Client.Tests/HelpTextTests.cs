@@ -279,7 +279,8 @@ public sealed class HelpTextTests
         var inbox = MethodSource(SourceText("src/Curia.Client.Cli/Program.cs"), "private static async Task<int> InboxAsync(");
         Assert.Contains("Output.Line($\"{post.PostId}   {post.Provenance.Author}   {count}\");", inbox, StringComparison.Ordinal);
 
-        Assert.DoesNotContain("title", InboxWording.Banner, StringComparison.OrdinalIgnoreCase);
+        // Errata G119 (R10.119 (c)): the banner holds the word "title" only through the titles hint it now carries in its first line.
+        Assert.DoesNotContain("title", InboxWording.Banner.Replace(InboxWording.TitlesHint, string.Empty, StringComparison.Ordinal), StringComparison.OrdinalIgnoreCase);
         Assert.Contains("post id", InboxWording.Banner, StringComparison.Ordinal);
         Assert.Contains("author", InboxWording.Banner, StringComparison.Ordinal);
         Assert.Contains("count of answers", InboxWording.Banner, StringComparison.Ordinal);

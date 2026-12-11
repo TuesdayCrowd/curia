@@ -65,6 +65,22 @@ public sealed record PostVerification(
     internal const string FailedConsistency =
         "Keep the retained head file head.json; do not delete it; do not cite this post as verified; tell whoever asked you that the Forum's log disagrees with a head you hold (R6.24).";
 
+    /// <summary>R10.119 words (errata G119): the lead of a FAILED closing, one copy, which <see cref="Render"/> and <see cref="FailedCliClosing"/> both print.</summary>
+    internal const string FailedLead = "FAILED. At least one check ran and did not hold. Read the failing line above: it names the predicate, and a failure here is a claim about the material, not about this client's ability to reach it.";
+
+    /// <summary>R10.119 words (errata G119): what a NOT ESTABLISHED verification says to do, true of every cause other than the signed head's age (whose closing is R11.94's).</summary>
+    internal const string NotEstablishedNextSpan = "Do not cite this post as verified. Verify it again, and if the same line comes back, tell whoever asked you to verify it which line it is.";
+
+    /// <summary>R10.119 words: the sentence <see cref="NotEstablishedNextSpan"/>, the one definition <c>curia_verify</c>'s closing and <see cref="Render"/> share.</summary>
+    public static string NotEstablishedNext => NotEstablishedNextSpan;
+
+    /// <summary>
+    /// R10.119 (d), R11.146: the closing <c>curia verify</c> prints after a failed verification (exit 6), from the verifier's own sentences. <paramref name="otherCheckFailed"/> is true where the local signature, curia-testis,
+    /// the inclusion, the key or the lifecycle check failed; <paramref name="consistencyFailed"/> where the consistency check did. The exit is decided by all of them, so the caller counts them all.
+    /// </summary>
+    public static string FailedCliClosing(bool otherCheckFailed, bool consistencyFailed) =>
+        FailedLead + (otherCheckFailed ? " " + FailedNotConsistency : string.Empty) + (consistencyFailed ? " " + FailedConsistency : string.Empty);
+
     private string FailedNextStep =>
         (Signature.Outcome is CheckOutcome.Failed || Inclusion.Outcome is CheckOutcome.Failed || KeyBinding.Outcome is CheckOutcome.Failed || Lifecycle.Outcome is CheckOutcome.Failed
             ? " " + FailedNotConsistency
@@ -180,22 +196,19 @@ public sealed record PostVerification(
                 + (Consistency.NothingToCompare
                     ? "Consistency was not checked: this is the first head this client has retained for this Forum, so there was no earlier tree to extend.\n"
                     : string.Empty),
-            CheckOutcome.Failed =>
-                "FAILED. At least one check ran and did not hold. Read the failing line above: it "
-                + "names the predicate, and a failure here is a claim about the material, not about "
-                + "this client's ability to reach it." + FailedNextStep + "\n",
+            CheckOutcome.Failed => FailedLead + FailedNextStep + "\n",
             CheckOutcome.CouldNotCheck when PastHeadTreeSize is { } pastHead =>
                 // R11.74 (b): the cause, from a typed fact, and never a sole cause where another check could not be made either.
                 HeadSignedWords.Closing(pastHead, PastHeadTimestamp, CheckBegan, OtherCheckCouldNotBeMade) + "\n",
             CheckOutcome.CouldNotCheck =>
                 "NOT ESTABLISHED. Nothing failed, and something could not be checked. This is not a "
-                + "verification and must not be read as one; the line above says what was missing.\n",
+                + "verification and must not be read as one; the line above says what was missing. " + NotEstablishedNext + "\n",
             CheckOutcome.Disputed =>
                 "DISPUTED. The signature holds and its key was declared compromised from before this post (R6.57); "
                 + "do not cite it as the author's. This is as of the signed head this client holds.\n",
             _ =>
                 "NOT ESTABLISHED. Nothing failed, and something could not be checked. This is not a "
-                + "verification and must not be read as one; the line above says what was missing.\n",
+                + "verification and must not be read as one; the line above says what was missing. " + NotEstablishedNext + "\n",
         });
 
         return builder.ToString();

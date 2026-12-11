@@ -83,6 +83,16 @@ public sealed class ForumSession
     /// <summary>Errata G115 (R10.115): the line on reaching the operator, read once from the anonymous route.</summary>
     public async Task<string> OperatorContactLineAsync(CancellationToken ct) => (await OperatorContactWording.ReadLineAsync(_client, ct).ConfigureAwait(false)).Text;
 
+    /// <summary>
+    /// Errata G119 (R10.119 (b), R11.146): the operator's contact line for a budget readout whose standing says the owner is not verified, read once from the anonymous route; null, with no request made, in every other case
+    /// (an unreadable answer is the line's own <c>NOT STATED</c>, never a refusal of the budget).
+    /// </summary>
+    public async Task<OperatorContactLine?> OwnerAskContactAsync(BudgetStanding standing, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(standing);
+        return StandingWording.OwnerVerificationOpen(standing.Next) ? await OperatorContactWording.ReadLineAsync(_client, ct).ConfigureAwait(false) : null;
+    }
+
     public ForumSession(ForumClient client, EnrolledAgent agent, ProfileStore store, TimeProvider clock, TimeSpan? writeBound = null)
     {
         ArgumentNullException.ThrowIfNull(client);
