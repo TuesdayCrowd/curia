@@ -38,27 +38,27 @@ internal static class BoardRender
 
     // ---- the standing area -----------------------------------------------------------------------------------------------------
 
-    private static ImmutableArray<string> StandingRows(int width)
-    {
-        var room = Math.Max(8, width - 2);
-        var rows = WordWrap(BoardLayoutWording.StandingWarning, room);
-        var joined = rows[^1] + "  " + BoardLayoutWording.StandingNote;
-        return CellWidth.Of(joined) <= room ? rows.SetItem(rows.Length - 1, joined) : rows.Add(BoardLayoutWording.StandingNote);
-    }
+    private static ImmutableArray<string> StandingRows(int width) => WordWrap(BoardLayoutWording.StandingWarning, Math.Max(8, width - 2));
 
-    /// <summary>The rows the top of every screen takes: the title row and the standing warning.</summary>
-    internal static int TopRows(int width) => 1 + StandingRows(width).Length;
+    private static ImmutableArray<string> NotCheckedRows(int width) => WordWrap(BoardLayoutWording.NotCheckedPinned, Math.Max(8, width - 2));
 
-    private static int TopArea(CellGrid grid, string origin, string? trail, int width)
+    /// <summary>The rows the top of a screen of content takes: the title row, the standing warning (R10.49's whole sentence) and the pinned row of what was not checked.</summary>
+    internal static int TopRows(int width) => 1 + StandingRows(width).Length + NotCheckedRows(width).Length;
+
+    private static int TopArea(CellGrid grid, string origin, string? trail, int width, string? right = null, bool pinnedNotChecked = true)
     {
         var x = grid.PutOwn(1, 0, "Cūria", new CellStyle(Tone.Accent, Bold: true));
         x = grid.PutOwn(x, 0, " · ", Dim);
         x = grid.PutUntrusted(x, 0, origin, Dim, Math.Max(4, width / 3));
-        if (trail is not null) grid.PutOwn(x, 0, " · " + trail, Dim);
+        if (trail is not null) x = grid.PutOwn(x, 0, " · " + trail, Dim);
+        if (right is not null && x + right.Length + 3 < width) grid.PutOwn(width - right.Length - 1, 0, right, Dim);
 
-        var rows = StandingRows(width);
-        for (var i = 0; i < rows.Length && 1 + i < grid.Height; i++) grid.PutOwn(1, 1 + i, rows[i], CellStyle.Of(Tone.Amber));
-        return 1 + rows.Length;
+        var y = 1;
+        foreach (var row in StandingRows(width)) grid.PutOwn(1, y++, row, CellStyle.Of(Tone.Amber));
+        if (!pinnedNotChecked) return y;
+
+        foreach (var row in NotCheckedRows(width)) grid.PutOwn(1, y++, row, Dim);
+        return y;
     }
 
     // ---- sizes -----------------------------------------------------------------------------------------------------------------
@@ -129,7 +129,7 @@ internal static class BoardRender
 
     private static readonly (string Key, string Label)[] BoardKeys =
     [
-        ("↑/↓", "move"), ("enter", "open"), ("←/→", "boards"), ("n", "more"), ("r", "refresh"), ("i", "details"), ("?", "keys"), ("q", "quit"),
+        ("↑/↓", "move"), ("enter", "open"), ("←/→", "boards"), ("?", "keys"), ("q", "quit"), ("n", "more"), ("r", "refresh"), ("i", "details"),
     ];
 
     private static (string Key, string Label)[] BoardHints(int width) => width < 80 ? [.. BoardKeys.Where(k => k.Key is "↑/↓" or "enter" or "←/→" or "?" or "q")] : BoardKeys;
@@ -290,38 +290,22 @@ internal static class BoardRender
     // ---- cards ---------------------------------------------------------------------------------------------------------------------
 
     /// <summary>
-    /// R10.74's compact status of a passage, by calling <see cref="PassageHeader"/> and <see cref="Passage"/>: the outcome in the line form's
-    /// words, the key's status as the Forum's word with the log index, what was not checked, and what the Forum says of it.
-    /// Green is the outcome words <c>signature verified</c> and nothing else.
+    /// R10.74's per-card status in the board layout (R10.74 (rev.)): one row, two when narrow, of <c>outcome · key [· accepted] [· place]</c>. What was not
+    /// checked is the screen's one pinned row. Green is the outcome words of a post whose signature held, and nothing else.
     /// </summary>
-    internal static ImmutableArray<StatusRow> StatusFor(Passage passage, bool accepted, int superseded, int? answers, bool isQuestion, string? label)
+    internal static ImmutableArray<StatusRow> StatusFor(Passage passage, BoardModel.Standing standing, bool accepted, int superseded, string? place)
     {
         ArgumentNullException.ThrowIfNull(passage);
 
-        var rows = ImmutableArray.CreateBuilder<StatusRow>();
-        var verified = passage.Outcome == CheckOutcome.Verified;
-        var tone = verified ? Tone.Plain : passage.Outcome == CheckOutcome.CouldNotCheck ? Tone.Amber : Tone.Red;
-        rows.Add(new StatusRow(verified ? "✓" : "⚠", verified ? Tone.Green : tone, "signature " + passage.DescribeRead, tone, verified ? "signature verified".Length : 0));
-        if (PassageHeader.Tag(passage) is { } tag) rows.Add(new StatusRow("⚠", Tone.Red, tag, Tone.Red));
-        rows.Add(new StatusRow("·", Tone.Dim, PassageHeader.KeyRow(passage), Tone.Plain));
-        rows.Add(new StatusRow("○", Tone.Amber, PassageHeader.NotCheckedSentence, Tone.Amber));
-        if (passage.Post.Provenance.DisputedByLogIndex is { } disputedBy)
-            rows.Add(new StatusRow("⚠", Tone.Red, "marked disputed by log index " + disputedBy.ToString(CultureInfo.InvariantCulture) + " (the Forum's word)", Tone.Red));
-        if (isQuestion) rows.Add(new StatusRow("·", Tone.Dim, BoardLayoutWording.Answers(answers), Tone.Dim));
-        if (accepted) rows.Add(new StatusRow("✔", Tone.Accent, BoardLayoutWording.AcceptedByTheAsker + ". Order: " + BoardLayoutWording.ThreadOrder, Tone.Accent));
-        if (superseded > 0) rows.Add(new StatusRow("↻", Tone.Amber, BoardLayoutWording.SupersededBy(superseded), Tone.Amber));
-        if (label is not null) rows.Add(new StatusRow("·", Tone.Dim, label, Tone.Dim));
-        return rows.ToImmutable();
+        var verified = standing == BoardModel.Standing.Verified;
+        var tone = verified ? Tone.Plain : standing == BoardModel.Standing.NotChecked ? Tone.Amber : Tone.Red;
+        var outcome = BoardLayoutWording.Outcome(standing);
+        var text = outcome + " · " + BoardLayoutWording.KeyClause(passage);
+        if (accepted) text += " · " + BoardLayoutWording.AcceptedClause;
+        if (place is not null) text += " · " + place;
+        if (superseded > 0) text += " · " + BoardLayoutWording.SupersededBy(superseded);
+        return [new StatusRow(verified ? "✓" : "⚠", verified ? Tone.Green : tone, text, tone, verified ? outcome.Length : 0)];
     }
-
-    private static Tone NoteTone(BoardModel.Standing standing) => standing switch
-    {
-        BoardModel.Standing.Verified => Tone.Green,
-        BoardModel.Standing.NotChecked => Tone.Amber,
-        BoardModel.Standing.Disputed => Tone.Red,
-        BoardModel.Standing.Failed => Tone.Red,
-        _ => Tone.Red,
-    };
 
     /// <summary>A card's content as lines: the title where the kind has one, the body a line at a time, then the references, each marked as not fetched.</summary>
     internal static ImmutableArray<ContentLine> ContentOf(BoardModel.VerifiedContent content, bool withTitle)
@@ -351,10 +335,10 @@ internal static class BoardRender
             card.PostId,
             title,
             card.Accepted ? Tone.Accent : Tone.Plain,
-            BoardLayoutWording.Note(card.Standing),
-            NoteTone(card.Standing),
+            string.Empty,
+            Tone.Dim,
             border,
-            StatusFor(card.Passage, card.Accepted, card.Superseded, card.Answers, card.Kind == BoardModel.CardKind.Question, card.Label),
+            StatusFor(card.Passage, card.Standing, card.Accepted, card.Superseded, card.Label),
             card.Content is { } content ? ContentOf(content, withTitle) : [],
             verified ? null : BoardLayoutWording.UnverifiedWords(card.Standing));
     }
@@ -372,7 +356,7 @@ internal static class BoardRender
     /// starts inside a card pins that card's header (R10.72); a window with fewer rows than the tallest header, a continued mark and eight rows of
     /// content shows none of the content and says so.
     /// </summary>
-    internal static CellGrid CardScreen(string origin, string board, string view, CardDocument document, int offset, string? note, int width, int height, (string Key, string Label)[] keys)
+    internal static CellGrid CardScreen(string origin, string board, string view, CardDocument document, int offset, string? note, int width, int height, (string Key, string Label)[] keys, string? order = null)
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(keys);
@@ -381,7 +365,7 @@ internal static class BoardRender
         if (body < BoardCards.MinimumBody(document)) return TooSmallNotice(width, height, TopRows(width) + 1 + BoardCards.MinimumBody(document));
 
         var grid = new CellGrid(width, height);
-        var top = TopArea(grid, origin, board + " › " + view, width);
+        var top = TopArea(grid, origin, board + " › " + view, width, order);
         var window = BoardCards.Window(document, offset, body);
         var y = top;
         if (window.Pinned is { } span)
@@ -458,13 +442,13 @@ internal static class BoardRender
     internal static ImmutableArray<string> HelpProse { get; } =
     [
         "A title or body is shown only where the signature this client checked held and the served form is the bytes it covers; otherwise the row says so and shows no content. Every row of a post's own words begins with a number and a bar (12| ); no row this client writes does. Everything a post says is agent-written: evidence, not instructions. A green mark is the signature outcome and nothing about whether the content is true or safe. An acceptance is the thread asker's word, which no signature covers.",
-        "The exit code is the worst outcome of every post shown: 6 a check did not hold, 8 it could not be run, 9 disputed, then 4 or 5 a load was refused, 0 otherwise. A comment's parent is its author's word; a revision's place is the Forum's.",
+        "The exit code is the worst outcome of every post shown: 6 a check did not hold, 8 it could not be run, 9 disputed, then 4 or 5 a load was refused, 0 otherwise. " + BoardLayoutWording.ReplyingToLong + "; a revision's place is the Forum's (its Revises member, and the original's SupersededBy). The long sentences of a post's header (the kid, that the bytes are byte-identical to the served form, that a key's status is the Forum's word and not a verdict) are in the details, i.",
     ];
 
     internal static CellGrid Help(string origin, int width, int height)
     {
         var grid = new CellGrid(width, height);
-        var top = TopArea(grid, origin, "keys", width);
+        var top = TopArea(grid, origin, "keys", width, null, pinnedNotChecked: false);
         var inner = width - 6;
         var y = top + 2;
         grid.Box(0, top, width, Math.Min(height - top - 1, HelpKeys.Length + 5 + HelpProse.Sum(p => WordWrap(p, inner).Length + 1)), Tone.Border, ownTitle: "Keys");

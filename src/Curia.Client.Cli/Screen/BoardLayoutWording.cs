@@ -1,4 +1,5 @@
 using System.Globalization;
+using Curia.Client;
 using Curia.Domain.Serving;
 
 namespace Curia.Client.Cli;
@@ -21,7 +22,7 @@ internal static class BoardLayoutWording
 
     internal const string NotCheckedWords = "⚠ signature could not be checked: content not shown";
 
-    internal const string DisputedWords = "⚠ disputed: the signature held, but the author's key was declared compromised before this post (the Forum's word); content not shown";
+    internal const string DisputedWords = "⚠ disputed: content not shown";
 
     internal const string UnknownLayoutVariable = "browse: CURIA_BROWSE_LAYOUT is neither board nor classic; using the default layout";
 
@@ -45,7 +46,7 @@ internal static class BoardLayoutWording
 
     internal const string ContentNote = "the signed bytes, laid out";
 
-    internal const string PlacementNotStated = "placement not stated: the Forum does not say what this revises";
+    internal const string PlacementNotStated = "revision, placement not stated";
 
     internal const string ParentNotInThread = "parent not in this thread";
 
@@ -67,10 +68,43 @@ internal static class BoardLayoutWording
 
     internal const string NoteFailed = "not verified";
 
+    /// <summary>What no post on the screen was checked for, stated once on a pinned row (R10.74 (rev.)): the set is <see cref="PassageHeader"/>'s, and BDL10 holds the two equal.</summary>
+    internal const string NotCheckedPinned = "not checked here, for any post on this screen: inclusion, consistency, key binding, lifecycle (curia verify <id> checks them)";
+
+    internal const string OutcomeVerified = "signature held, checked here";
+
+    internal const string OutcomeDisputed = "disputed: signature held, key declared compromised";
+
+    internal const string OutcomeNotChecked = "could not be checked";
+
+    internal const string OutcomeFailed = "signature failed";
+
+    internal const string AcceptedClause = "accepted by the asker (the Forum's word)";
+
+    /// <summary>The outcome clause of a card's status, by standing.</summary>
+    internal static string Outcome(BoardModel.Standing standing) => standing switch
+    {
+        BoardModel.Standing.Verified => OutcomeVerified,
+        BoardModel.Standing.Disputed => OutcomeDisputed,
+        BoardModel.Standing.NotChecked => OutcomeNotChecked,
+        BoardModel.Standing.Failed => OutcomeFailed,
+        _ => OutcomeFailed,
+    };
+
+    /// <summary>The key clause: the key set's word, labelled as the Forum's, with the post's log index beside it; never <c>active</c> where the key set stated none, never <c>stated none</c> where it was not read (R10.74).</summary>
+    internal static string KeyClause(Passage passage)
+    {
+        var word = passage.Verdict.KeyStatus ?? (passage.Verdict.CouldNotCheck ? "not read" : "states no status");
+        var log = passage.Post.LogIndex is { } index ? index.ToString(CultureInfo.InvariantCulture) : "not stated";
+        return "key " + word + " (the Forum's word), log " + log;
+    }
+
     internal static string RevisionOf(string id) => "revision of " + id + " (the Forum's placement)";
 
-    internal static string ReplyingTo(string id) =>
-        "replying to " + id + " (as its author wrote it; the Forum has not checked that it answers that post)";
+    internal static string ReplyingTo(string id) => "↳ replying to " + id + " (author's word)";
+
+    /// <summary>The long form of a comment's place, which the help states: the parent is its author's word and the Forum has checked nothing but the thread's membership.</summary>
+    internal const string ReplyingToLong = "a comment's parent is as its author wrote it; the Forum has not checked that it answers that post";
 
     internal static string SupersededBy(int count) =>
         "superseded by " + count.ToString(CultureInfo.InvariantCulture) + " revision(s)";

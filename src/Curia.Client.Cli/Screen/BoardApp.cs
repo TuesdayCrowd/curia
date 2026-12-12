@@ -140,7 +140,8 @@ internal sealed class BoardApp(IBoardSource source, Uri forum, ColorMode colors,
         var document = Document(size.Width);
         _offset = Math.Clamp(_offset, 0, MaxOffset(size));
         var board = _boards.IsEmpty ? string.Empty : _boards[_board].Board;
-        return BoardRender.CardScreen(origin, board, view, document, _offset, _note, size.Width, size.Height, keys);
+        var order = _mode == Mode.Thread && _thread is { } thread && thread.Cards.Any(c => c.Accepted) ? BoardLayoutWording.ThreadOrder : null;
+        return BoardRender.CardScreen(origin, board, view, document, _offset, _note, size.Width, size.Height, keys, order);
     }
 
     private CardDocument Document(int width)

@@ -37,7 +37,13 @@ internal static class BoardWriter
                 }
 
                 bytes.Append(cell.Glyph);
-                if (cell.Risky && x + 1 < grid.Width) bytes.Append(Vt.Address(y + 1, x + 1 + Width(grid, x, y)));
+                if (cell.Risky && x + 1 < grid.Width)
+                {
+                    // The grid gave the glyph more cells than a narrow terminal draws it in: blank them (a cell left unwritten keeps what the
+                    // last frame put there), then address the next cell, so a glyph drawn wider shifts nothing.
+                    var cells = Width(grid, x, y);
+                    bytes.Append(' ', cells - 1).Append(Vt.Address(y + 1, x + 1 + cells));
+                }
             }
 
             bytes.Append(Vt.Plain).Append(Vt.EraseToEndOfRow);

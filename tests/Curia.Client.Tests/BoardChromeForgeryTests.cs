@@ -89,11 +89,11 @@ public sealed class BoardChromeForgeryTests : IDisposable
                     }
                     else
                     {
-                        var flat = Regex.Replace(text, @"\s+", " ");
+                        var flat = Regex.Replace(text, @"[│\s]+", " ");
                         if (!flat.Contains(WarningWords, StringComparison.Ordinal)) problems.Add("content without the standing warning");
-                        if (!flat.Contains("verified locally", StringComparison.Ordinal)) problems.Add("content without the outcome");
-                        if (!flat.Contains("Not checked here", StringComparison.Ordinal)) problems.Add("content without what was not checked");
-                        if (!flat.Contains("key", StringComparison.Ordinal)) problems.Add("content without the key row");
+                        if (!flat.Contains("signature held, checked here", StringComparison.Ordinal)) problems.Add("content without the outcome");
+                        if (!flat.Contains("not checked here, for any post on this screen", StringComparison.Ordinal)) problems.Add("content without what was not checked");
+                        if (!flat.Contains("key active (the Forum's word)", StringComparison.Ordinal)) problems.Add("content without the key row");
                         if (content < 8) problems.Add($"{content} content rows, fewer than eight");
                         if (scrolled > 0 && !flat.Contains("continued", StringComparison.Ordinal) && grid.Height > 0 && rows.Any(r => r.Contains("bodyline", StringComparison.Ordinal))) problems.Add("scrolled card with no continued mark");
                     }
@@ -133,7 +133,7 @@ public sealed class BoardChromeForgeryTests : IDisposable
         var thread = ThreadWithEverything(out _);
         var app = await BoardProbeFixture.ThreadAppAsync([thread[0]], thread, new ScreenSize(120, 200), ct);
         var text = string.Join("\n", BoardProbeFixture.Rows(app.Grid(new ScreenSize(120, 200))));
-        var flat = Regex.Replace(text, @"\s+", " ");
+        var flat = Regex.Replace(text, @"[│\s]+", " ");
 
         Assert.Contains("A comment on the answer.", flat, StringComparison.Ordinal);
         Assert.Contains("Revised body.", flat, StringComparison.Ordinal);
@@ -141,7 +141,7 @@ public sealed class BoardChromeForgeryTests : IDisposable
         Assert.DoesNotContain("are not shown in this layout", flat, StringComparison.Ordinal);
         Assert.Contains("superseded by 1 revision", flat, StringComparison.Ordinal);
         Assert.Contains("revision of 01ROOT (the Forum's placement)", flat, StringComparison.Ordinal);
-        Assert.Contains("replying to 01ANSWER (as its author wrote it; the Forum has not checked that it answers that post)", flat, StringComparison.Ordinal);
+        Assert.Contains("↳ replying to 01ANSWER (author's word)", flat, StringComparison.Ordinal);
         Assert.Contains("parent not in this thread", flat, StringComparison.Ordinal);
 
         // Order: the revision card sits directly after its original; the comment sits directly after the card its parent names.
@@ -230,7 +230,7 @@ public sealed class BoardChromeForgeryTests : IDisposable
 
                 if (green.Length == 0) continue;
                 var words = green.ToString();
-                Assert.True(words.Contains("signature verified", StringComparison.Ordinal), $"a green mark with no outcome words beside it, row {y}: '{words}'");
+                Assert.True(words.Contains("signature held, checked here", StringComparison.Ordinal) || words.Contains("signature verified", StringComparison.Ordinal), $"a green mark with no outcome words beside it, row {y}: '{words}'");
             }
         }
     }

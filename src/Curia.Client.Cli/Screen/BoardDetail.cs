@@ -131,7 +131,7 @@ internal static class BoardDetail
                 BoardLayoutWording.ContentNote,
                 Tone.Dim,
                 Tone.Border,
-                BoardRender.StatusFor(passage, passage.Post.Accepted, provenance.SupersededBy.IsDefaultOrEmpty ? 0 : provenance.SupersededBy.Length, provenance.Answers?.Served, string.Equals(passage.Post.Kind, "question", StringComparison.Ordinal), null),
+                BoardRender.StatusFor(passage, standing, passage.Post.Accepted, provenance.SupersededBy.IsDefaultOrEmpty ? 0 : provenance.SupersededBy.Length, PlaceOf(passage)),
                 ContentLines(content, signed),
                 null);
             laid.Add(BoardCards.Lay(spec, width, 0));
@@ -144,6 +144,12 @@ internal static class BoardDetail
 
         return BoardCards.Assemble(width, laid);
     }
+
+    /// <summary>Where the post sits, as the card words it: a comment's parent (its author's word) or the post a revision revises (the Forum's placement).</summary>
+    private static string? PlaceOf(Passage passage) =>
+        string.Equals(passage.Post.Kind, "comment", StringComparison.Ordinal) && passage.Post.Parent is { Length: > 0 } parent ? BoardLayoutWording.ReplyingTo(parent)
+        : string.Equals(passage.Post.Kind, "revision", StringComparison.Ordinal) && passage.Post.Provenance.Revises?.PostId is { } revises ? BoardLayoutWording.RevisionOf(revises)
+        : null;
 
     private static int ValueX(Row row) => row.Label.Length > 0 ? 5 + LabelWidth : 5;
 

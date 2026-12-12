@@ -226,7 +226,7 @@ public sealed class BoardLayoutTests : IDisposable
         var text = AllText(grid);
         Assert.Equal(3, starts.Length);
         Assert.Contains("Accepted answer", text, StringComparison.Ordinal);
-        Assert.Contains("✓ signature verified", text, StringComparison.Ordinal);
+        Assert.Contains("✓ signature held, checked here", text, StringComparison.Ordinal);
         Assert.Equal(Tone.Accent, grid.At(0, starts[1]).Style.Tone);   // the accepted border is the accent, never green (R10.50)
         Assert.NotEqual(Tone.Accent, grid.At(0, starts[2]).Style.Tone);
     }

@@ -97,8 +97,7 @@ internal static class BoardCards
 
             foreach (var line in failure)
             {
-                grid.PutOwn(indent + 2, at, "⚠", new CellStyle(Tone.Red, Bold: true));
-                grid.PutOwn(indent + 4, at++, line, new CellStyle(Tone.Red, Bold: true));
+                grid.PutOwn(indent + 2, at++, line, new CellStyle(Tone.Red, Bold: true));
             }
 
             foreach (var (gutter, text, line) in content)
