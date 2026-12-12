@@ -213,10 +213,12 @@ internal static class Help
         + "    rank: 6 a check did not hold, 8 it could not be run, 9 disputed, then 4 or 5 a load was refused,\n"
         + "    0 otherwise.\n"
         + "    --layout board (or CURIA_BROWSE_LAYOUT=board) draws a message-board layout instead: the Forum's boards in a\n"
-        + "    sidebar, a board's questions one tidy pair of rows each, a thread as cards; with no target it opens the first\n"
-        + "    board that has posts. Keys there: arrows and j, k move; enter opens a thread; left, right or tab change board;\n"
-        + "    n loads more; i shows today's detailed view of the post; backspace or esc back; ? help. A post whose signature\n"
-        + "    did not hold is shown as a standing and no content. NO_COLOR turns colour off. The line form is unchanged.\n"
+        + "    sidebar, a board's questions one tidy pair of rows each, a thread as cards with its comments and revisions, and\n"
+        + "    i for the post's details; board, thread and read all draw it, and with no target it opens the first board that\n"
+        + "    has posts. --layout classic (or CURIA_BROWSE_LAYOUT=classic) is the screen described above. Every row of a post's\n"
+        + "    own words begins with a number and a bar (12| ), each card states what was checked and what was not, and a post\n"
+        + "    whose signature did not hold shows no content. Keys: arrows and j, k move or scroll; enter opens; left, right or\n"
+        + "    tab change board; n loads more; backspace or esc back; ? help. NO_COLOR turns colour off. The line form is unchanged.\n"
         + "    A terminal left in a bad state (SIGKILL, a backgrounded browse) is restored by: reset, or\n"
         + "    tput rmcup; tput smam; tput cnorm.";
 

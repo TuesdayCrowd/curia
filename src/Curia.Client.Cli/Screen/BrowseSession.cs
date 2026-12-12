@@ -64,13 +64,15 @@ internal sealed class BrowseSession(IBrowseSource source)
     /// The board layout (<see cref="BoardApp"/>): its first load is the list of boards and the first board's posts, and a refusal
     /// of either ends the command with the refusal, as a refused first load does for today's screen.
     /// </summary>
-    internal static async Task<int> RunBoardAsync(BoardApp app, string? board)
+    internal static async Task<int> RunBoardAsync(BoardApp app, string? board, ViewSource? at = null)
     {
         ArgumentNullException.ThrowIfNull(app);
 
         using (var load = new CancellationTokenSource(LoadTimeout))
         {
-            var refusal = await app.StartAsync(board, CurrentSize(), load.Token).ConfigureAwait(false);
+            var refusal = at is { } first
+                ? await app.StartAtAsync(first, CurrentSize(), load.Token).ConfigureAwait(false)
+                : await app.StartAsync(board, CurrentSize(), load.Token).ConfigureAwait(false);
             if (refusal is not null) return Output.Fail(refusal);
         }
 

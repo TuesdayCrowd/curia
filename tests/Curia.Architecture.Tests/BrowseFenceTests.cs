@@ -25,7 +25,7 @@ public sealed class BrowseFenceTests
         "Vt", "ScreenWriter", "ScreenFrame", "ScreenBytes", "ScreenDecision", "TerminalFacts",
         "BrowseCommand", "BrowseState", "BrowseView", "BrowseTransition", "BrowseSession", "OutcomeLedger", "LoadResult",
         "ViewSource", "ForumBrowseSource", "ScreenWrite", "OutcomeRule", "ViewKind", "ContinuedRange", "IBrowseSource",
-        "BoardApp", "BoardColors", "BoardDetail", "BoardModel", "BoardRender", "BoardScreen", "BoardWriter", "BoardsResult", "CellGrid", "CellStyle",
+        "BoardApp", "BoardCards", "BoardColors", "BoardDetail", "BoardLayoutWording", "CardDocument", "CardSpec", "ContentLine", "LaidCard", "SpanInfo", "StatusRow", "BoardModel", "BoardRender", "BoardScreen", "BoardWriter", "BoardsResult", "CellGrid", "CellStyle",
         "ColorMode", "IBoardSource", "IScreenApp", "KeyMeaning", "Tone",
     ];
 

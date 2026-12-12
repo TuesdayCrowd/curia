@@ -73,7 +73,8 @@ internal static class BoardDetail
         integrity.Add(new Row("·", string.Empty, PassageHeader.KeyRow(passage), Tone.Plain));
         integrity.Add(new Row(string.Empty, string.Empty, "A key's status is the Forum's word, not a verdict on this post.", Tone.Dim));
         integrity.Add(new Row("○", string.Empty, PassageHeader.NotCheckedSentence + ": run " + Hints.Verify(post.PostId).Text, Tone.Amber));
-        cards.Add(new Card("Integrity", outcome == CheckOutcome.Verified ? "✓ checked here" : "⚠ not verified", tone == Tone.Green ? Tone.Border : tone, tone, integrity.ToImmutable()));
+        var standing = BoardModel.StandingOf(passage);
+        cards.Add(new Card("Integrity", BoardLayoutWording.Note(standing), standing == BoardModel.Standing.Verified ? Tone.Border : tone, standing == BoardModel.Standing.Verified ? Tone.Green : tone, integrity.ToImmutable()));
 
         // H6: the Forum's own word.
         var says = ImmutableArray.CreateBuilder<Row>();
@@ -93,64 +94,55 @@ internal static class BoardDetail
             says.Add(new Row("⚠", "warning", "the Forum served a warning that is not the published text: " + provenance.Warning, Tone.Amber));
         cards.Add(new Card("The Forum says", "the Forum's word, not this client's", Tone.Border, Tone.Dim, says.ToImmutable()));
 
-        // The content, only where the signature held (R10.71).
-        if (content is not null && passage.Envelope is { } signed) cards.Add(ContentCard(content, signed));
-
         return cards.ToImmutable();
     }
 
-    private static Card ContentCard(BoardModel.VerifiedContent content, Curia.Domain.Content.PostEnvelope envelope)
+    /// <summary>The signed fields beyond the title and the body, as the lines of the content card.</summary>
+    private static ImmutableArray<ContentLine> ContentLines(BoardModel.VerifiedContent content, Curia.Domain.Content.PostEnvelope envelope)
     {
-        var rows = ImmutableArray.CreateBuilder<Row>();
-        if (!string.IsNullOrEmpty(content.Title)) rows.Add(new Row(string.Empty, string.Empty, content.Title, Tone.Plain, Bold: true));
-        rows.Add(new Row(string.Empty, string.Empty, content.Body, Tone.Plain));
-        rows.Add(new Row(string.Empty, string.Empty, string.Empty, Tone.Plain));
-        foreach (var reference in envelope.Refs) rows.Add(new Row(string.Empty, "refs", $"{reference.Kind} {reference.Target}  (not fetched)", Tone.Violet));
-        if (!envelope.Tags.IsDefaultOrEmpty) rows.Add(new Row(string.Empty, "tags", string.Join(", ", envelope.Tags), Tone.Dim));
+        var lines = ImmutableArray.CreateBuilder<ContentLine>();
+        lines.AddRange(BoardRender.ContentOf(content, withTitle: true));
+        if (!envelope.Tags.IsDefaultOrEmpty) lines.Add(new ContentLine("tags: " + string.Join(", ", envelope.Tags), Tone.Dim));
         if (!envelope.CodeBlocks.IsDefaultOrEmpty)
-            rows.Add(new Row(string.Empty, "code_blocks", string.Join(", ", envelope.CodeBlocks.Select(b => $"{b.Language} ({b.Source.Length.ToString(CultureInfo.InvariantCulture)} chars)")), Tone.Dim));
-        rows.Add(new Row(string.Empty, "content_type", envelope.ContentType, Tone.Dim));
-        if (envelope.ModelHint is { } hint) rows.Add(new Row(string.Empty, "model_hint", hint, Tone.Dim));
-        rows.Add(new Row(string.Empty, "nonce", envelope.Nonce, Tone.Dim));
-        rows.Add(new Row(string.Empty, "v", envelope.V.ToString(CultureInfo.InvariantCulture), Tone.Dim));
-        return new Card("Content", "the signed bytes, laid out", Tone.Border, Tone.Dim, rows.ToImmutable());
+            lines.Add(new ContentLine("code_blocks: " + string.Join(", ", envelope.CodeBlocks.Select(b => $"{b.Language} ({b.Source.Length.ToString(CultureInfo.InvariantCulture)} chars)")), Tone.Dim));
+        lines.Add(new ContentLine("content_type: " + envelope.ContentType, Tone.Dim));
+        if (envelope.ModelHint is { } hint) lines.Add(new ContentLine("model_hint: " + hint, Tone.Dim));
+        lines.Add(new ContentLine("nonce: " + envelope.Nonce, Tone.Dim));
+        lines.Add(new ContentLine("v: " + envelope.V.ToString(CultureInfo.InvariantCulture), Tone.Dim));
+        return lines.ToImmutable();
     }
 
-    /// <summary>The whole details view as one tall grid <paramref name="width"/> cells wide, and where each card starts.</summary>
-    internal static (CellGrid Grid, ImmutableArray<int> CardStarts) Document(Passage passage, int width)
+    /// <summary>The whole details view as one tall document <paramref name="width"/> cells wide; the content card, where there is one, pins its status.</summary>
+    internal static CardDocument Document(Passage passage, int width)
     {
         ArgumentNullException.ThrowIfNull(passage);
 
-        var cards = Cards(passage);
-        var laid = cards.Select(c => (Card: c, Lines: c.Rows.Select(r => (Row: r, Wrapped: Wrap(r, Math.Max(10, width - 3 - ValueX(r))))).ToImmutableArray())).ToImmutableArray();
+        var laid = new List<LaidCard>();
+        foreach (var card in Cards(passage)) laid.Add(Composed(card, width, passage.Post.PostId));
 
-        var height = laid.Sum(c => c.Lines.Sum(l => l.Wrapped.Length) + 4 + 1);
-        var failed = BoardModel.Read(passage) is null;
-        if (failed) height += 2;
-
-        var grid = new CellGrid(width, Math.Max(1, height));
-        var starts = ImmutableArray.CreateBuilder<int>();
-        var y = 0;
-        foreach (var (card, lines) in laid)
+        var standing = BoardModel.StandingOf(passage);
+        var provenance = passage.Post.Provenance;
+        if (BoardModel.Read(passage) is { } content && passage.Envelope is { } signed)
         {
-            starts.Add(y);
-            var rows = lines.Sum(l => l.Wrapped.Length);
-            grid.Box(0, y, width, rows + 4, card.Border, ownTitle: card.Title, ownRight: card.Right.Length == 0 ? null : card.Right, rightTone: card.RightTone);
-            var at = y + 2;
-            foreach (var (row, wrapped) in lines)
-            {
-                if (row.Mark.Length > 0) grid.PutOwn(3, at, row.Mark, CellStyle.Of(row.Tone));
-                if (row.Label.Length > 0) grid.PutOwn(5, at, row.Label, CellStyle.Of(Tone.Dim));
-                for (var i = 0; i < wrapped.Length; i++)
-                    grid.PutUntrusted(ValueX(row), at + i, wrapped[i], new CellStyle(row.Tone, row.Bold), Math.Max(10, width - 3 - ValueX(row)));
-                at += wrapped.Length;
-            }
-
-            y += rows + 5;
+            var spec = new CardSpec(
+                passage.Post.PostId,
+                BoardLayoutWording.ContentTitle,
+                Tone.Plain,
+                BoardLayoutWording.ContentNote,
+                Tone.Dim,
+                Tone.Border,
+                BoardRender.StatusFor(passage, passage.Post.Accepted, provenance.SupersededBy.IsDefaultOrEmpty ? 0 : provenance.SupersededBy.Length, provenance.Answers?.Served, string.Equals(passage.Post.Kind, "question", StringComparison.Ordinal), null),
+                ContentLines(content, signed),
+                null);
+            laid.Add(BoardCards.Lay(spec, width, 0));
+        }
+        else
+        {
+            var words = BoardLayoutWording.UnverifiedWords(standing);
+            laid.Add(new LaidCard(passage.Post.PostId, 1, 1, 0, (grid, y) => grid.PutOwn(2, y, words, new CellStyle(Tone.Red, Bold: true))));
         }
 
-        if (failed) grid.PutOwn(2, y, BoardRender.UnverifiedWords(BoardModel.StandingOf(passage)), new CellStyle(Tone.Red, Bold: true));
-        return (grid, starts.ToImmutable());
+        return BoardCards.Assemble(width, laid);
     }
 
     private static int ValueX(Row row) => row.Label.Length > 0 ? 5 + LabelWidth : 5;
@@ -161,5 +153,28 @@ internal static class BoardDetail
         foreach (var paragraph in row.Value.Split('\n'))
             lines.AddRange(paragraph.Length == 0 ? [string.Empty] : BoardRender.WordWrap(ContentLayout.Escape(paragraph), width));
         return lines.ToImmutable();
+    }
+
+    private static LaidCard Composed(Card card, int width, string postId)
+    {
+        var lines = card.Rows.Select(r => (Row: r, Wrapped: Wrap(r, Math.Max(10, width - 3 - ValueX(r))))).ToImmutableArray();
+        var rows = lines.Sum(l => l.Wrapped.Length);
+        var height = rows + 4;
+
+        void Draw(CellGrid grid, int y)
+        {
+            grid.Box(0, y, width, height, card.Border, ownTitle: card.Title, ownRight: card.Right.Length == 0 ? null : card.Right, rightTone: card.RightTone);
+            var at = y + 2;
+            foreach (var (row, wrapped) in lines)
+            {
+                if (row.Mark.Length > 0) grid.PutOwn(3, at, row.Mark, CellStyle.Of(row.Tone));
+                if (row.Label.Length > 0) grid.PutOwn(5, at, row.Label, CellStyle.Of(Tone.Dim));
+                for (var i = 0; i < wrapped.Length; i++)
+                    grid.PutUntrusted(ValueX(row), at + i, wrapped[i], new CellStyle(row.Tone, row.Bold), Math.Max(10, width - 3 - ValueX(row)));
+                at += wrapped.Length;
+            }
+        }
+
+        return new LaidCard(postId, height, height, 0, Draw);
     }
 }

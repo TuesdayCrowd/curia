@@ -108,25 +108,27 @@ internal static class BrowseCommand
         ArgumentNullException.ThrowIfNull(args);
         ArgumentNullException.ThrowIfNull(lineForm);
 
-        var layout = args.Value("layout");
-        if (layout is not null && layout is not ("board" or "classic")) return Output.Fail(LayoutUsage, ExitCode.Usage);
+        var choice = LayoutOf(args, facts);
+        if (choice.Usage) return Output.Fail(LayoutUsage, ExitCode.Usage);
 
-        // The board layout is chosen by --layout board or CURIA_BROWSE_LAYOUT=board; today's screen stays the default.
-        var boardLayout = layout is null
-            ? string.Equals(facts.Variable("CURIA_BROWSE_LAYOUT"), "board", StringComparison.Ordinal)
-            : layout == "board";
+        var boardLayout = choice.Board;
+        if (choice.Note is { } layoutNote && DrawsAScreen(args, facts).Draws) Output.Note($"{new OwnText(layoutNote)}");
 
         // `curia browse` with no target opens the board layout on the first board that has posts; it is not a line form.
         if (args.Positional.Length == 0 && boardLayout && DrawsAScreen(args, facts).Draws)
-            return await RunBoardLayoutAsync(forum, facts, null).ConfigureAwait(false);
+            return await RunBoardLayoutAsync(forum, facts, null, null).ConfigureAwait(false);
 
         if (args.Positional.Length != 2 || args.Positional[0] is not ("board" or "thread" or "read"))
             return Output.Fail(Usage, ExitCode.Usage);
 
         var verb = args.Positional[0];
         var decision = DrawsAScreen(args, facts);
-        if (decision.Draws && boardLayout && verb == "board")
-            return await RunBoardLayoutAsync(forum, facts, args.Positional[1]).ConfigureAwait(false);
+        if (decision.Draws && boardLayout)
+        {
+            return verb == "board"
+                ? await RunBoardLayoutAsync(forum, facts, args.Positional[1], null).ConfigureAwait(false)
+                : await RunBoardLayoutAsync(forum, facts, null, new ViewSource(verb == "thread" ? ViewKind.Thread : ViewKind.Read, args.Positional[1])).ConfigureAwait(false);
+        }
 
         if (!decision.Draws)
         {
@@ -146,11 +148,36 @@ internal static class BrowseCommand
         return await session.RunAsync(new ViewSource(kind, args.Positional[1])).ConfigureAwait(false);
     }
 
-    private static async Task<int> RunBoardLayoutAsync(Uri forum, TerminalFacts facts, string? board)
+    /// <summary>Whether a screen draws the board layout when neither <c>--layout</c> nor <c>CURIA_BROWSE_LAYOUT</c> says (the stage's last commit sets it).</summary>
+    internal const bool BoardIsDefault = false;
+
+    /// <summary>Which layout a screen draws, and why a request for another was not honoured.</summary>
+    internal readonly record struct LayoutChoice(bool Board, bool Usage, string? Note);
+
+    /// <summary>
+    /// The layout: <c>--layout board|classic</c> first (any other value is a usage error), then <c>CURIA_BROWSE_LAYOUT</c>
+    /// (any other value is not honoured), then the default.
+    /// </summary>
+    internal static LayoutChoice LayoutOf(Args args, TerminalFacts facts)
+    {
+        ArgumentNullException.ThrowIfNull(args);
+        ArgumentNullException.ThrowIfNull(facts);
+
+        var flag = args.Value("layout");
+        if (flag is not null) return flag is "board" or "classic" ? new LayoutChoice(flag == "board", false, null) : new LayoutChoice(false, true, null);
+
+        var variable = facts.Variable("CURIA_BROWSE_LAYOUT");
+        if (variable is null) return new LayoutChoice(BoardIsDefault, false, null);
+        if (variable is "board" or "classic") return new LayoutChoice(variable == "board", false, null);
+
+        return new LayoutChoice(BoardIsDefault, false, BoardLayoutWording.UnknownLayoutVariable);
+    }
+
+    private static async Task<int> RunBoardLayoutAsync(Uri forum, TerminalFacts facts, string? board, ViewSource? at)
     {
         using var http = Program.HttpFor(forum);
         var app = new BoardApp(new ForumBrowseSource(new ForumClient(http, forum)), forum, BoardColors.ModeOf(facts), TimeProvider.System);
-        return await BrowseSession.RunBoardAsync(app, board).ConfigureAwait(false);
+        return await BrowseSession.RunBoardAsync(app, board, at).ConfigureAwait(false);
     }
 
     /// <summary>

@@ -40,11 +40,11 @@ internal sealed class BoardApp(IBoardSource source, Uri forum, ColorMode colors,
 
     private BoardModel.Thread? _thread;
     private ImmutableArray<Passage> _threadPosts = [];
-    private (CellGrid Grid, ImmutableArray<int> Starts, int Width)? _document;
+    private (CardDocument Doc, int Width)? _document;
     private int _offset;
 
     private Passage? _detailPassage;
-    private (CellGrid Grid, ImmutableArray<int> Starts, int Width)? _detailDocument;
+    private (CardDocument Doc, int Width)? _detailDocument;
 
     public OutcomeLedger Ledger { get; } = new();
 
@@ -68,6 +68,40 @@ internal sealed class BoardApp(IBoardSource source, Uri forum, ColorMode colors,
         return await LoadBoardAsync(rows[_board].Board, more: false, ct).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// <c>browse thread</c> and <c>browse read</c> in this layout: the post or thread is loaded and counted first, the board it is on is the one behind it
+    /// (backspace goes there), and the view opens on it. A refusal of either load is returned to the caller.
+    /// </summary>
+    internal async Task<Refusal?> StartAtAsync(ViewSource first, ScreenSize size, CancellationToken ct)
+    {
+        var result = await source.LoadAsync(first, ct).ConfigureAwait(false);
+        if (result.Refusal is { } refusal) return refusal;
+
+        Ledger.Add(result.Passages.Select(p => p.Outcome));
+        var board = result.Passages.FirstOrDefault(p => p.Post.PostId == first.Id)?.Post.Board ?? result.Passages.FirstOrDefault()?.Post.Board;
+        var started = await StartAsync(board, size, ct).ConfigureAwait(false);
+        if (started is not null) return started;
+
+        _before = Mode.Board;
+        _offsetBefore = 0;
+        _offset = 0;
+        if (first.Kind == ViewKind.Thread)
+        {
+            _threadPosts = result.Passages;
+            _thread = BoardModel.ThreadOf(first.Id, _threadPosts, clock.GetUtcNow());
+            _document = null;
+            _mode = Mode.Thread;
+        }
+        else
+        {
+            _detailPassage = result.Passages.FirstOrDefault();
+            _detailDocument = null;
+            _mode = _detailPassage is null ? Mode.Board : Mode.Detail;
+        }
+
+        return null;
+    }
+
     public void Say(OwnText note)
     {
         _note = note.Text;
@@ -82,60 +116,50 @@ internal sealed class BoardApp(IBoardSource source, Uri forum, ColorMode colors,
     internal CellGrid Grid(ScreenSize size)
     {
         var origin = forum.Authority;
-        return BoardRender.TooSmall(size.Width, size.Height)
-            ? BoardRender.TooSmallNotice(size.Width, size.Height)
-            : _mode switch
-            {
-                Mode.Help => BoardRender.Help(origin, size.Width, size.Height),
-                Mode.Thread when _thread is not null => ThreadGrid(origin, size),
-                Mode.Detail when _detailPassage is not null => DetailGrid(origin, size),
-                Mode.Board or Mode.Thread or Mode.Detail => BoardGrid(origin, size),
-                _ => BoardGrid(origin, size),
-            };
+        return _mode switch
+        {
+            Mode.Thread when _thread is not null => CardsGrid(origin, size, "thread", BoardRender.ThreadKeys),
+            Mode.Detail when _detailPassage is not null => CardsGrid(origin, size, "details", BoardRender.DetailKeys),
+            Mode.Help => BoardRender.TooSmall(size.Width, size.Height) ? BoardRender.TooSmallNotice(size.Width, size.Height) : BoardRender.Help(origin, size.Width, size.Height),
+            Mode.Board or Mode.Thread or Mode.Detail => BoardGrid(origin, size),
+            _ => BoardGrid(origin, size),
+        };
     }
 
     private CellGrid BoardGrid(string origin, ScreenSize size)
     {
-        _top = BoardRender.TopFor(_selected, _top, BoardRender.Capacity(size.Height));
+        if (BoardRender.TooSmall(size.Width, size.Height)) return BoardRender.TooSmallNotice(size.Width, size.Height);
+
+        _top = BoardRender.TopFor(_selected, _top, BoardRender.Capacity(size.Width, size.Height));
         var more = _boards.IsEmpty || _loaded.GetValueOrDefault(_boards[_board].Board).Cursor is not null;
         return BoardRender.Board(new BoardScreen(origin, _boards, _board, _items, _selected, _top, more && !_boards.IsEmpty, _note), size.Width, size.Height);
     }
 
-    private CellGrid ThreadGrid(string origin, ScreenSize size)
+    private CellGrid CardsGrid(string origin, ScreenSize size, string view, (string Key, string Label)[] keys)
     {
         var document = Document(size.Width);
         _offset = Math.Clamp(_offset, 0, MaxOffset(size));
         var board = _boards.IsEmpty ? string.Empty : _boards[_board].Board;
-        return BoardRender.Thread(origin, board, document.Grid, _offset, _note, size.Width, size.Height);
+        return BoardRender.CardScreen(origin, board, view, document, _offset, _note, size.Width, size.Height, keys);
     }
 
-    private CellGrid DetailGrid(string origin, ScreenSize size)
-    {
-        var document = Document(size.Width);
-        _offset = Math.Clamp(_offset, 0, MaxOffset(size));
-        var board = _boards.IsEmpty ? string.Empty : _boards[_board].Board;
-        return BoardRender.Thread(origin, board, document.Grid, _offset, _note, size.Width, size.Height, "details", BoardRender.DetailKeys);
-    }
-
-    private (CellGrid Grid, ImmutableArray<int> Starts, int Width) Document(int width)
+    private CardDocument Document(int width)
     {
         if (_mode == Mode.Detail && _detailPassage is not null)
         {
-            if (_detailDocument is { } held && held.Width == width) return held;
+            if (_detailDocument is { } held && held.Width == width) return held.Doc;
 
-            var (detail, cardStarts) = BoardDetail.Document(_detailPassage, width);
-            _detailDocument = (detail, cardStarts, width);
-            return _detailDocument.Value;
+            _detailDocument = (BoardDetail.Document(_detailPassage, width), width);
+            return _detailDocument.Value.Doc;
         }
 
-        if (_document is { } kept && kept.Width == width) return kept;
+        if (_document is { } kept && kept.Width == width) return kept.Doc;
 
-        var (grid, starts) = BoardRender.ThreadDocument(_thread!, width);
-        _document = (grid, starts, width);
-        return _document.Value;
+        _document = (BoardRender.ThreadDocument(_thread!, width), width);
+        return _document.Value.Doc;
     }
 
-    private int MaxOffset(ScreenSize size) => Math.Max(0, Document(size.Width).Grid.Height - (size.Height - 3));
+    private int MaxOffset(ScreenSize size) => BoardCards.MaxOffset(Document(size.Width), BoardRender.BodyRows(size.Width, size.Height));
 
     // ---- keys ------------------------------------------------------------------------------
 
@@ -179,7 +203,7 @@ internal sealed class BoardApp(IBoardSource source, Uri forum, ColorMode colors,
 
     private KeyMeaning InBoard(ConsoleKeyInfo key, ScreenSize size)
     {
-        var capacity = BoardRender.Capacity(size.Height);
+        var capacity = BoardRender.Capacity(size.Width, size.Height);
         if (IsUp(key)) _selected = Math.Max(0, _selected - 1);
         else if (IsDown(key)) _selected = Math.Min(Math.Max(0, _items.Length - 1), _selected + 1);
         else if (Page(key) != 0) _selected = Math.Clamp(_selected + (Page(key) * capacity), 0, Math.Max(0, _items.Length - 1));
@@ -199,7 +223,7 @@ internal sealed class BoardApp(IBoardSource source, Uri forum, ColorMode colors,
 
     private KeyMeaning InThread(ConsoleKeyInfo key, bool back, ScreenSize size)
     {
-        var rows = Math.Max(1, size.Height - 3);
+        var rows = BoardRender.BodyRows(size.Width, size.Height);
         if (back)
         {
             _mode = Mode.Board;
@@ -218,7 +242,7 @@ internal sealed class BoardApp(IBoardSource source, Uri forum, ColorMode colors,
                 _offset = Math.Min(MaxOffset(size), starts.FirstOrDefault(s => s > _offset, starts[0]));
         }
         else if (key.KeyChar == 'r') return Reload();
-        else if (key.KeyChar == 'n') _note = "n loads the next page of a board; this view is not one";
+        else if (key.KeyChar == 'n') _note = BoardLayoutWording.NextPageNone;
         else if (key.KeyChar == 'i') return Detail(CardAt(size), size);
         else if (key.KeyChar == '!') ShowCommand(CardAt(size));
         else if (key.KeyChar == '?') Help();
@@ -232,12 +256,12 @@ internal sealed class BoardApp(IBoardSource source, Uri forum, ColorMode colors,
 
         var starts = Document(size.Width).Starts;
         var at = starts.ToList().FindLastIndex(s => s <= _offset);
-        return _thread.Cards[Math.Max(0, at)].PostId;
+        return Document(size.Width).Spans[Math.Max(0, at)].PostId;
     }
 
     private KeyMeaning InDetail(ConsoleKeyInfo key, bool back, ScreenSize size)
     {
-        var rows = Math.Max(1, size.Height - 3);
+        var rows = BoardRender.BodyRows(size.Width, size.Height);
         if (back)
         {
             _mode = _before;
@@ -271,7 +295,7 @@ internal sealed class BoardApp(IBoardSource source, Uri forum, ColorMode colors,
     private void ShowCommand(string? postId)
     {
         _note = postId is null
-            ? "there is no post in view to name a command for"
+            ? BoardLayoutWording.NoPostForCommand
             : new FrameBuilder().Append($"the equivalent command, which also checks inclusion and the key's lifecycle: {Hints.Verify(postId)}").ToString();
     }
 
@@ -281,7 +305,7 @@ internal sealed class BoardApp(IBoardSource source, Uri forum, ColorMode colors,
     {
         if (postId is null)
         {
-            _note = "there is no post in view to show the details of";
+            _note = BoardLayoutWording.DetailsRefusedNoPost;
             return None;
         }
 

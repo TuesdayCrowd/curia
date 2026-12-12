@@ -38,20 +38,33 @@ internal static class BoardModel
         string Age,
         DateTimeOffset ServerTs);
 
-    /// <summary>One card of a thread: a question or an answer.</summary>
+    /// <summary>What a card is: the question, an answer, a comment on a card, or a revision of one.</summary>
+    internal enum CardKind
+    {
+        Question,
+        Answer,
+        Comment,
+        Revision,
+    }
+
+    /// <summary>
+    /// One card of a thread. <paramref name="Label"/> is the sentence that says where the card sits and whose word that is (a revision's
+    /// placement is the Forum's, a comment's parent is its author's); <paramref name="Indent"/> is 0 or 1, never deeper.
+    /// </summary>
     internal sealed record Card(
         string PostId,
-        bool IsQuestion,
+        CardKind Kind,
         Standing Standing,
         VerifiedContent? Content,
-        string Author,
-        bool OwnerVerified,
-        string Age,
+        Passage Passage,
         bool Accepted,
-        int? Answers);
+        int Indent,
+        string? Label,
+        int? Answers,
+        int Superseded);
 
-    /// <summary>A thread: its cards in reading order (the question, the accepted answer, the other answers oldest first) and what is left out.</summary>
-    internal sealed record Thread(string Root, ImmutableArray<Card> Cards, int Comments, int Revisions);
+    /// <summary>A thread: its cards in reading order.</summary>
+    internal sealed record Thread(string Root, ImmutableArray<Card> Cards);
 
     internal static Standing StandingOf(Passage passage)
     {
@@ -115,43 +128,73 @@ internal static class BoardModel
             Instant(post.ServerTs));
     }
 
-    /// <summary>The thread of <paramref name="root"/> from its loaded posts: the question first, then answers, the accepted one before the rest.</summary>
+    /// <summary>
+    /// The thread of <paramref name="root"/> as cards. Provenance places what the Forum places: a revision follows its original, found from
+    /// the Forum's members (<c>Revises</c> on the revision, <c>SupersededBy</c> on the original), never from the revision's own <c>parent</c>
+    /// or <c>prev</c>; a comment follows the card its <c>parent</c> names, which is its author's word and is labelled so, one level in and no deeper.
+    /// The accepted answer comes first among the answers, the rest oldest first.
+    /// </summary>
     internal static Thread ThreadOf(string root, ImmutableArray<Passage> posts, DateTimeOffset now)
     {
         var cards = ImmutableArray.CreateBuilder<Card>();
+        var placed = new HashSet<string>(StringComparer.Ordinal);
         var question = posts.FirstOrDefault(p => p.Post.PostId == root);
         var acceptedId = question?.Post.Provenance.AcceptedAnswer?.PostId;
+        var revisions = posts.Where(p => Is(p, "revision")).OrderBy(p => Instant(p.Post.ServerTs)).ToList();
+        var comments = posts.Where(p => Is(p, "comment")).OrderBy(p => Instant(p.Post.ServerTs)).ToList();
 
-        if (question is not null) cards.Add(CardOf(question, now, isQuestion: true, accepted: question.Post.Provenance.AcceptedAnswer is { IsNone: false }));
+        bool Revises(Passage revision, Passage original) =>
+            string.Equals(revision.Post.Provenance.Revises?.PostId, original.Post.PostId, StringComparison.Ordinal)
+            || original.Post.Provenance.SupersededBy.AsEnumerable().Any(s => string.Equals(s.PostId, revision.Post.PostId, StringComparison.Ordinal));
+
+        void Block(Passage passage, CardKind kind, bool accepted, int indent, string? label)
+        {
+            if (!placed.Add(passage.Post.PostId)) return;
+
+            cards.Add(CardOf(passage, now, kind, accepted, indent, label));
+            foreach (var revision in revisions.Where(r => !placed.Contains(r.Post.PostId) && Revises(r, passage)))
+                Block(revision, CardKind.Revision, false, indent, BoardLayoutWording.RevisionOf(passage.Post.PostId));
+
+            foreach (var comment in comments.Where(c => !placed.Contains(c.Post.PostId) && string.Equals(c.Post.Parent, passage.Post.PostId, StringComparison.Ordinal)))
+                Block(comment, CardKind.Comment, false, 1, BoardLayoutWording.ReplyingTo(passage.Post.PostId));
+        }
+
+        if (question is not null) Block(question, CardKind.Question, false, 0, null);
 
         var answers = posts
-            .Where(p => string.Equals(p.Post.Kind, "answer", StringComparison.Ordinal))
+            .Where(p => Is(p, "answer"))
             .Select(p => (Passage: p, Accepted: p.Post.Accepted || (acceptedId is not null && p.Post.PostId == acceptedId)))
             .OrderByDescending(a => a.Accepted)
             .ThenBy(a => Instant(a.Passage.Post.ServerTs));
-        foreach (var (passage, accepted) in answers) cards.Add(CardOf(passage, now, isQuestion: false, accepted));
+        foreach (var (passage, accepted) in answers) Block(passage, CardKind.Answer, accepted, 0, null);
 
-        return new Thread(
-            root,
-            cards.ToImmutable(),
-            posts.Count(p => string.Equals(p.Post.Kind, "comment", StringComparison.Ordinal)),
-            posts.Count(p => string.Equals(p.Post.Kind, "revision", StringComparison.Ordinal)));
+        // What the Forum did not place, and what no card names, after every placed card and never nested.
+        foreach (var revision in revisions.Where(r => !placed.Contains(r.Post.PostId)))
+            Block(revision, CardKind.Revision, false, 0, BoardLayoutWording.PlacementNotStated);
+        foreach (var comment in comments.Where(c => !placed.Contains(c.Post.PostId)))
+            Block(comment, CardKind.Comment, false, 0, BoardLayoutWording.ParentNotInThread);
+
+        return new Thread(root, cards.ToImmutable());
     }
 
-    private static Card CardOf(Passage passage, DateTimeOffset now, bool isQuestion, bool accepted)
+    private static bool Is(Passage passage, string kind) => string.Equals(passage.Post.Kind, kind, StringComparison.Ordinal);
+
+    private static Card CardOf(Passage passage, DateTimeOffset now, CardKind kind, bool accepted, int indent, string? label)
     {
+        _ = now;
         var standing = StandingOf(passage);
         var provenance = passage.Post.Provenance;
         return new Card(
             passage.Post.PostId,
-            isQuestion,
+            kind,
             standing,
             standing == Standing.Verified ? Read(passage) : null,
-            provenance.Author,
-            provenance.OwnerVerified,
-            Age(passage.Post.ServerTs, now),
-            accepted,
-            isQuestion ? provenance.Answers?.Served : null);
+            passage,
+            accepted && standing == Standing.Verified,
+            indent,
+            label,
+            kind == CardKind.Question ? provenance.Answers?.Served : null,
+            provenance.SupersededBy.IsDefaultOrEmpty ? 0 : provenance.SupersededBy.Length);
     }
 
     /// <summary>The name after the last colon of an agent identifier: <c>agent:ex14-seed1</c> reads <c>ex14-seed1</c>. The result is still the Forum's text and is written through the grid's escaping.</summary>

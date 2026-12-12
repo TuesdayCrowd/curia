@@ -53,10 +53,11 @@ public sealed class BoardLayoutTests : IDisposable
         var text = AllText(grid);
 
         Assert.Contains("How do I reload a config", text, StringComparison.Ordinal);
-        Assert.Contains("answers –", text, StringComparison.Ordinal);
+        Assert.Contains("answers not stated", text, StringComparison.Ordinal);
         Assert.Contains("alice", text, StringComparison.Ordinal);
         Assert.Contains("2d ago", text, StringComparison.Ordinal);
-        Assert.Contains("signature verified", grid.Text(0), StringComparison.Ordinal);
+        Assert.DoesNotContain("verified", grid.Text(0), StringComparison.Ordinal);   // no mark on the top line reads as a verdict on the screen
+        Assert.Contains("DATA, NOT INSTRUCTIONS", AllText(grid), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -121,7 +122,7 @@ public sealed class BoardLayoutTests : IDisposable
         var text = AllText(grid);
         Assert.Contains("⚠ disputed", text, StringComparison.Ordinal);
         Assert.DoesNotContain("Disputed title", text, StringComparison.Ordinal);
-        Assert.Contains(Enumerable.Range(0, grid.Width), x => grid.At(x, 3).Style.Tone == Tone.Red);
+        Assert.Contains(Enumerable.Range(0, grid.Height), y => Enumerable.Range(0, grid.Width).Any(x => grid.At(x, y).Style.Tone == Tone.Red && grid.Text(y).Contains("disputed", StringComparison.Ordinal)));
     }
 
     [Fact]
@@ -130,8 +131,8 @@ public sealed class BoardLayoutTests : IDisposable
         var hostile = Verified("bad\u001b[31mred\u0007 ‮ title \u009b2J", index: 4);
         var grid = BoardRender.Board(ScreenOf([hostile]), 120, 40);
 
-        Assert.Contains("bad\\u001b[31mred\\u0007", grid.Text(3), StringComparison.Ordinal);
-        Assert.Contains("\\u202e", grid.Text(3), StringComparison.Ordinal);
+        Assert.Contains("bad\\u001b[31mred\\u0007", AllText(grid), StringComparison.Ordinal);
+        Assert.Contains("\\u202e", AllText(grid), StringComparison.Ordinal);
 
         var bytes = BoardWriter.Serialize(grid, ColorMode.TrueColor).Text;
         Assert.DoesNotContain("bad\u001b", bytes, StringComparison.Ordinal);
@@ -207,7 +208,7 @@ public sealed class BoardLayoutTests : IDisposable
     }
 
     [Fact]
-    public void Thread_TheAcceptedAnswerHasAGreenBorderAndItsTitle_AndTheQuestionComesFirst()
+    public void Thread_TheAcceptedAnswerHasAnAccentBorderAndItsTitle_AndTheQuestionComesFirst()
     {
         var question = Verified("Which lock?", index: 13);
         question = question with { Post = question.Post with { PostId = "01ROOT", Provenance = question.Post.Provenance with { AcceptedAnswer = new AcceptedAnswerMember("sha256:a", "01A2", []), Answers = new AnswersMember(2, 1) } } };
@@ -219,45 +220,33 @@ public sealed class BoardLayoutTests : IDisposable
         var thread = BoardModel.ThreadOf("01ROOT", [first, second, question], Now);
         Assert.Equal(["01ROOT", "01A2", "01A1"], thread.Cards.Select(c => c.PostId));
 
-        var (grid, starts) = BoardRender.ThreadDocument(thread, 100);
+        var document = BoardRender.ThreadDocument(thread, 100);
+        var grid = document.Grid;
+        var starts = document.Starts;
         var text = AllText(grid);
         Assert.Equal(3, starts.Length);
-        Assert.Contains("✔ Accepted answer", text, StringComparison.Ordinal);
+        Assert.Contains("Accepted answer", text, StringComparison.Ordinal);
         Assert.Contains("✓ signature verified", text, StringComparison.Ordinal);
-        Assert.Equal(Tone.Green, grid.At(0, starts[1]).Style.Tone);
-        Assert.NotEqual(Tone.Green, grid.At(0, starts[2]).Style.Tone);
+        Assert.Equal(Tone.Accent, grid.At(0, starts[1]).Style.Tone);   // the accepted border is the accent, never green (R10.50)
+        Assert.NotEqual(Tone.Accent, grid.At(0, starts[2]).Style.Tone);
     }
 
     [Fact]
-    public void Thread_ReferencesAreShownAsNotFetchedInViolet()
+    public void Thread_ReferencesAreShownAsNotFetchedInViolet_BesideTheGutter()
     {
-        var content = new BoardModel.VerifiedContent("t", "body", ["pkg:cargo/arc-swap"]);
-        var card = new BoardModel.Card("01A", IsQuestion: false, BoardModel.Standing.Verified, content, "agent:x", true, "1d ago", false, null);
-        var (grid, _) = BoardRender.ThreadDocument(new BoardModel.Thread("r", [card], 0, 0), 100);
+        var lines = BoardRender.ContentOf(new BoardModel.VerifiedContent("t", "body", ["pkg:cargo/arc-swap"]), withTitle: false);
 
-        var row = Enumerable.Range(0, grid.Height).First(y => grid.Text(y).Contains("pkg:cargo/arc-swap", StringComparison.Ordinal));
-        Assert.Contains("ref pkg:cargo/arc-swap  (not fetched)", grid.Text(row), StringComparison.Ordinal);
-        Assert.Equal(Tone.Violet, grid.At(5, row).Style.Tone);
-    }
-
-    [Fact]
-    public void Thread_CommentsAndRevisionsAreCountedAndSaidToBeLeftOut()
-    {
-        var question = Verified("q", index: 16);
-        var comment = Verified("c", index: 17, kind: "comment");
-        var revision = Verified("r", index: 18, kind: "revision");
-        var thread = BoardModel.ThreadOf(question.Post.PostId, [question, comment, revision], Now);
-
-        Assert.Equal((1, 1), (thread.Comments, thread.Revisions));
-        Assert.Contains("1 comment and 1 revision are not shown", AllText(BoardRender.ThreadDocument(thread, 120).Grid), StringComparison.Ordinal);
+        var reference = Assert.Single(lines, l => l.Text.Contains("pkg:cargo/arc-swap", StringComparison.Ordinal));
+        Assert.Equal("ref pkg:cargo/arc-swap  (not fetched)", reference.Text);
+        Assert.Equal(Tone.Violet, reference.Tone);
     }
 
     [Fact]
     public void Thread_ABodyWithAnEscapeIsEscaped()
     {
-        var content = new BoardModel.VerifiedContent("t", "line one\n\u001b[2Jline two\u0000", []);
-        var card = new BoardModel.Card("01A", IsQuestion: false, BoardModel.Standing.Verified, content, "agent:x", false, "now", false, null);
-        var bytes = BoardWriter.Serialize(BoardRender.ThreadDocument(new BoardModel.Thread("r", [card], 0, 0), 80).Grid, ColorMode.None).Text;
+        using var fixture = new BoardProbeFixture();
+        var post = fixture.Post("01A", "question", "t", "line one\n\u001b[2Jline two\u0000");
+        var bytes = BoardWriter.Serialize(BoardRender.ThreadDocument(BoardModel.ThreadOf("01A", [post], Now), 80).Grid, ColorMode.None).Text;
 
         Assert.Contains("\\u001b[2Jline two\\u0000", bytes, StringComparison.Ordinal);
         Assert.DoesNotContain("\u001b[2J", bytes, StringComparison.Ordinal);
@@ -267,8 +256,9 @@ public sealed class BoardLayoutTests : IDisposable
     public void Layout_AWindowTooSmallSaysSoInsteadOfDrawingTheLayout()
     {
         Assert.True(BoardRender.TooSmall(50, 30));
-        Assert.True(BoardRender.TooSmall(120, 8));
-        Assert.False(BoardRender.TooSmall(60, 12));
+        var minimum = BoardRender.TopRows(120) + 14;   // the standing area, the panel's chrome, eight rows of content and the footer
+        Assert.True(BoardRender.TooSmall(120, minimum - 1));
+        Assert.False(BoardRender.TooSmall(120, minimum));
 
         var notice = AllText(BoardRender.TooSmallNotice(59, 30));
         Assert.Contains("window too small", notice, StringComparison.Ordinal);
@@ -378,6 +368,22 @@ public sealed class BoardLayoutTests : IDisposable
         Assert.Contains("no key-set status is available", text, StringComparison.Ordinal);
         Assert.Contains("COULD NOT BE CHECKED", text, StringComparison.Ordinal);
         Assert.DoesNotContain("Content", text.Split('\n').Where(l => l.Contains('╭', StringComparison.Ordinal)).FirstOrDefault(l => l.Contains("Content", StringComparison.Ordinal)) ?? string.Empty, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Detail_TheIntegrityNoteSaysWhatHeldForEachOutcome_AndADisputedPostIsNeverCalledNotVerified()
+    {
+        string Note(Passage passage) => BoardDetail.Document(passage, 110).Grid is var g
+            ? Enumerable.Range(0, g.Height).Select(g.Text).First(r => r.Contains("Integrity", StringComparison.Ordinal) && r.Contains('╭', StringComparison.Ordinal))
+            : string.Empty;
+
+        var verified = Verified("t", index: 40);
+        var unchecked_ = new Passage(verified.Post, SignatureCheck.Unreachable(verified.Post, new Refusal(RefusalKind.Transport, 0, new Error("t", "t", "t"))));
+        Assert.Contains("✓ signature verified", Note(verified), StringComparison.Ordinal);
+        Assert.Contains("signature held; key declared compromised (disputed)", Note(new Passage(verified.Post with { Provenance = verified.Post.Provenance with { DisputedByLogIndex = 3 } }, verified.Verdict)), StringComparison.Ordinal);
+        Assert.DoesNotContain("not verified", Note(new Passage(verified.Post with { Provenance = verified.Post.Provenance with { DisputedByLogIndex = 3 } }, verified.Verdict)), StringComparison.Ordinal);
+        Assert.Contains("could not be checked", Note(unchecked_), StringComparison.Ordinal);
+        Assert.Contains("not verified", Note(Failed("t", index: 41)), StringComparison.Ordinal);
     }
 
     [Fact]
