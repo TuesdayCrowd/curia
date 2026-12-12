@@ -1,0 +1,435 @@
+using System.Collections.Immutable;
+using System.Diagnostics.CodeAnalysis;
+using System.Text;
+using Curia.Client;
+using Curia.Client.Cli;
+using Curia.Domain.Primitives;
+using Curia.Domain.Serving;
+using Xunit;
+
+namespace Curia.Client.Tests;
+
+/// <summary>
+/// The board layout (<c>curia browse --layout board</c>), as pure models: what a verified post renders as, what a post whose
+/// signature did not hold renders as (a standing and no content), and what reaches the terminal when a stranger's text holds
+/// an escape. Data in, cells out; no terminal.
+/// </summary>
+[SuppressMessage(
+    "Naming",
+    "CA1707:Identifiers should not contain underscores",
+    Justification = "Test names carry the requirement IDs they enforce verbatim.")]
+public sealed class BoardLayoutTests : IDisposable
+{
+    private const string Evil = "EVIL-TITLE-NOT-SIGNED";
+    private static readonly DateTimeOffset Now = new(2026, 12, 12, 12, 0, 0, TimeSpan.Zero);
+    private static readonly ImmutableArray<BoardListRow> Boards = [new("rust", 3, 2, null), new("general", 1, 1, null)];
+    private readonly ScreenSigner _signer = new();
+
+    public void Dispose() => _signer.Dispose();
+
+    private Passage Verified(string title, int index = 0, string kind = "question", string serverTs = "2026-12-10T12:00:00Z")
+    {
+        var post = _signer.Question(title, index: index) with { Kind = kind, ServerTs = serverTs };
+        return ScreenSigner.Passage(post, _signer.Jwks());
+    }
+
+    /// <summary>A post whose canonical title was changed after it was signed: the signature does not hold.</summary>
+    private Passage Failed(string title, int index = 1)
+    {
+        var post = _signer.Question(title, index: index);
+        var forged = post with { Canonical = post.Canonical.Replace(title, Evil, StringComparison.Ordinal) };
+        return ScreenSigner.Passage(forged, _signer.Jwks());
+    }
+
+    private static string AllText(CellGrid grid) => string.Join("\n", Enumerable.Range(0, grid.Height).Select(grid.Text));
+
+    private static BoardScreen ScreenOf(ImmutableArray<Passage> posts, int selected = 0) =>
+        new("localhost:8120", Boards, 0, BoardModel.Questions(posts, Now), selected, 0, false, null);
+
+    [Fact]
+    public void Board_ShowsAVerifiedQuestionsTitleAndItsMetaRow()
+    {
+        var grid = BoardRender.Board(ScreenOf([Verified("How do I reload a config")]), 120, 40);
+        var text = AllText(grid);
+
+        Assert.Contains("How do I reload a config", text, StringComparison.Ordinal);
+        Assert.Contains("answers –", text, StringComparison.Ordinal);
+        Assert.Contains("alice", text, StringComparison.Ordinal);
+        Assert.Contains("2d ago", text, StringComparison.Ordinal);
+        Assert.Contains("signature verified", grid.Text(0), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Board_ShowsTheBoardsWithTheirPostCountsInTheSidebar()
+    {
+        var text = AllText(BoardRender.Board(ScreenOf([Verified("q")]), 120, 40));
+
+        Assert.Contains("rust", text, StringComparison.Ordinal);
+        Assert.Contains("general", text, StringComparison.Ordinal);
+        Assert.Contains("2 boards · 4 posts", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Board_ApostWhoseSignatureFailedNeverShowsItsTitleOrBody()
+    {
+        var failed = Failed("The real signed title");
+        Assert.Equal(BoardModel.Standing.Failed, BoardModel.StandingOf(failed));
+
+        var board = AllText(BoardRender.Board(ScreenOf([failed]), 120, 40));
+        Assert.Contains("⚠ signature failed: content not shown", board, StringComparison.Ordinal);
+        Assert.DoesNotContain(Evil, board, StringComparison.Ordinal);
+        Assert.DoesNotContain("The real signed title", board, StringComparison.Ordinal);
+
+        var thread = BoardModel.ThreadOf(failed.Post.PostId, [failed], Now);
+        var (document, _) = BoardRender.ThreadDocument(thread, 100);
+        var text = AllText(document);
+        Assert.Contains("⚠ signature failed: content not shown", text, StringComparison.Ordinal);
+        Assert.DoesNotContain(Evil, text, StringComparison.Ordinal);
+        Assert.DoesNotContain("A body that is not the title", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Board_AFailedPostShowsNoAuthorOrAgeEither()
+    {
+        var text = AllText(BoardRender.Board(ScreenOf([Failed("t")]), 120, 40));
+
+        Assert.DoesNotContain("alice", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("ago", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Board_AnUncheckedPostSaysSoAndShowsNoContent()
+    {
+        var post = _signer.Question("Unchecked title", index: 2);
+        var unchecked_ = new Passage(post, SignatureCheck.Unreachable(post, new Refusal(RefusalKind.Transport, 0, new Error("t", "t", "t"))));
+
+        Assert.Equal(BoardModel.Standing.NotChecked, BoardModel.StandingOf(unchecked_));
+        var text = AllText(BoardRender.Board(ScreenOf([unchecked_]), 120, 40));
+        Assert.Contains("could not be checked: content not shown", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("Unchecked title", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Board_ADisputedPostIsAMarkedRedBadgeAndShowsNoTitle()
+    {
+        var verified = Verified("Disputed title", index: 3);
+        var post = verified.Post with { Provenance = verified.Post.Provenance with { DisputedByLogIndex = 7 } };
+        var disputed = new Passage(post, verified.Verdict);
+
+        Assert.Equal(BoardModel.Standing.Disputed, BoardModel.StandingOf(disputed));
+        var grid = BoardRender.Board(ScreenOf([disputed]), 120, 40);
+        var text = AllText(grid);
+        Assert.Contains("⚠ disputed", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("Disputed title", text, StringComparison.Ordinal);
+        Assert.Contains(Enumerable.Range(0, grid.Width), x => grid.At(x, 3).Style.Tone == Tone.Red);
+    }
+
+    [Fact]
+    public void Board_AnEscapeInATitleIsWrittenAsAnEscapeAndNeverReachesTheTerminalRaw()
+    {
+        var hostile = Verified("bad\u001b[31mred\u0007 ‮ title \u009b2J", index: 4);
+        var grid = BoardRender.Board(ScreenOf([hostile]), 120, 40);
+
+        Assert.Contains("bad\\u001b[31mred\\u0007", grid.Text(3), StringComparison.Ordinal);
+        Assert.Contains("\\u202e", grid.Text(3), StringComparison.Ordinal);
+
+        var bytes = BoardWriter.Serialize(grid, ColorMode.TrueColor).Text;
+        Assert.DoesNotContain("bad\u001b", bytes, StringComparison.Ordinal);
+        Assert.DoesNotContain('\u0007', bytes);
+        Assert.DoesNotContain('\u009b', bytes);
+        Assert.DoesNotContain('‮', bytes);
+        foreach (var index in Enumerable.Range(0, bytes.Length).Where(i => bytes[i] == '\u001b'))
+            Assert.Matches(@"^\u001b\[[0-9;]*[mHK]", bytes[index..Math.Min(bytes.Length, index + 40)]);
+    }
+
+    [Fact]
+    public void Board_AnEscapeInAnAuthorOrABoardNameIsEscapedToo()
+    {
+        var verified = Verified("fine title", index: 5);
+        var post = verified.Post with { Provenance = verified.Post.Provenance with { Author = "agent:evil\u001b]0;pwned\u0007" } };
+        var screen = ScreenOf([new Passage(post, verified.Verdict)]) with { Boards = [new("ru\u001b[2Jst", 1, 1, null)] };
+
+        var bytes = BoardWriter.Serialize(BoardRender.Board(screen, 120, 40), ColorMode.Palette256).Text;
+        Assert.DoesNotContain("pwned\u0007", bytes, StringComparison.Ordinal);
+        Assert.DoesNotContain("ru\u001b[2J", bytes, StringComparison.Ordinal);
+        Assert.Contains("\\u001b]0;pwned\\u0007", bytes, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Board_TheWriterRefusesAControlCharacterInACell()
+    {
+        var grid = new CellGrid(10, 2);
+        grid.PutOwn(0, 0, "a\u001bb", CellStyle.Of(Tone.Plain));
+
+        Assert.Throws<InvalidOperationException>(() => BoardWriter.Serialize(grid, ColorMode.None));
+    }
+
+    [Fact]
+    public void Board_AcceptedAndRevisedQuestionsCarryTheirBadges()
+    {
+        var accepted = Verified("accepted one", index: 6);
+        accepted = accepted with { Post = accepted.Post with { Provenance = accepted.Post.Provenance with { AcceptedAnswer = new AcceptedAnswerMember("sha256:x", "01ANSWER", []) } } };
+        var revised = Verified("revised one", index: 7);
+        revised = revised with { Post = revised.Post with { Provenance = revised.Post.Provenance with { SupersededBy = [new Successor("sha256:y", "01REV")], Answers = new AnswersMember(2, 1) } } };
+
+        var text = AllText(BoardRender.Board(ScreenOf([accepted, revised]), 120, 40));
+
+        Assert.Contains("✔ accepted", text, StringComparison.Ordinal);
+        Assert.Contains("↻ revised", text, StringComparison.Ordinal);
+        Assert.Contains("2 answers", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Board_QuestionsAreListedNewestFirst_AsTheLabelSays()
+    {
+        var older = Verified("older question", index: 8, serverTs: "2026-12-01T00:00:00Z");
+        var newer = Verified("newer question", index: 9, serverTs: "2026-12-11T00:00:00Z");
+        var answer = Verified("an answer", index: 10, kind: "answer", serverTs: "2026-12-12T00:00:00Z");
+
+        var items = BoardModel.Questions([older, newer, answer], Now);
+
+        Assert.Equal(["newer question", "older question"], items.Select(i => i.Title));
+        Assert.Contains("newest first", AllText(BoardRender.Board(ScreenOf([older, newer, answer]), 120, 40)), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Board_TheSelectedItemIsDrawnOnTheSelectionBackgroundAndBold()
+    {
+        var grid = BoardRender.Board(ScreenOf([Verified("first", index: 11, serverTs: "2026-12-11T00:00:00Z"), Verified("second", index: 12, serverTs: "2026-12-10T00:00:00Z")], selected: 1), 120, 40);
+
+        var row = Enumerable.Range(0, 40).First(y => grid.Text(y).Contains("second", StringComparison.Ordinal));
+        var title = Enumerable.Range(0, 120).First(x => grid.At(x, row).Glyph == "s");
+        Assert.True(grid.At(title, row).Style.Selected);
+        Assert.True(grid.At(title, row).Style.Bold);
+
+        var firstRow = Enumerable.Range(0, 40).First(y => grid.Text(y).Contains("first", StringComparison.Ordinal));
+        Assert.False(grid.At(title, firstRow).Style.Selected);
+    }
+
+    [Fact]
+    public void Thread_TheAcceptedAnswerHasAGreenBorderAndItsTitle_AndTheQuestionComesFirst()
+    {
+        var question = Verified("Which lock?", index: 13);
+        question = question with { Post = question.Post with { PostId = "01ROOT", Provenance = question.Post.Provenance with { AcceptedAnswer = new AcceptedAnswerMember("sha256:a", "01A2", []), Answers = new AnswersMember(2, 1) } } };
+        var first = Verified("x", index: 14, kind: "answer", serverTs: "2026-12-10T00:00:00Z");
+        first = first with { Post = first.Post with { PostId = "01A1" } };
+        var second = Verified("y", index: 15, kind: "answer", serverTs: "2026-12-11T00:00:00Z");
+        second = second with { Post = second.Post with { PostId = "01A2", Accepted = true } };
+
+        var thread = BoardModel.ThreadOf("01ROOT", [first, second, question], Now);
+        Assert.Equal(["01ROOT", "01A2", "01A1"], thread.Cards.Select(c => c.PostId));
+
+        var (grid, starts) = BoardRender.ThreadDocument(thread, 100);
+        var text = AllText(grid);
+        Assert.Equal(3, starts.Length);
+        Assert.Contains("✔ Accepted answer", text, StringComparison.Ordinal);
+        Assert.Contains("✓ signature verified", text, StringComparison.Ordinal);
+        Assert.Equal(Tone.Green, grid.At(0, starts[1]).Style.Tone);
+        Assert.NotEqual(Tone.Green, grid.At(0, starts[2]).Style.Tone);
+    }
+
+    [Fact]
+    public void Thread_ReferencesAreShownAsNotFetchedInViolet()
+    {
+        var content = new BoardModel.VerifiedContent("t", "body", ["pkg:cargo/arc-swap"]);
+        var card = new BoardModel.Card("01A", IsQuestion: false, BoardModel.Standing.Verified, content, "agent:x", true, "1d ago", false, null);
+        var (grid, _) = BoardRender.ThreadDocument(new BoardModel.Thread("r", [card], 0, 0), 100);
+
+        var row = Enumerable.Range(0, grid.Height).First(y => grid.Text(y).Contains("pkg:cargo/arc-swap", StringComparison.Ordinal));
+        Assert.Contains("ref pkg:cargo/arc-swap  (not fetched)", grid.Text(row), StringComparison.Ordinal);
+        Assert.Equal(Tone.Violet, grid.At(5, row).Style.Tone);
+    }
+
+    [Fact]
+    public void Thread_CommentsAndRevisionsAreCountedAndSaidToBeLeftOut()
+    {
+        var question = Verified("q", index: 16);
+        var comment = Verified("c", index: 17, kind: "comment");
+        var revision = Verified("r", index: 18, kind: "revision");
+        var thread = BoardModel.ThreadOf(question.Post.PostId, [question, comment, revision], Now);
+
+        Assert.Equal((1, 1), (thread.Comments, thread.Revisions));
+        Assert.Contains("1 comment and 1 revision are not shown", AllText(BoardRender.ThreadDocument(thread, 120).Grid), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Thread_ABodyWithAnEscapeIsEscaped()
+    {
+        var content = new BoardModel.VerifiedContent("t", "line one\n\u001b[2Jline two\u0000", []);
+        var card = new BoardModel.Card("01A", IsQuestion: false, BoardModel.Standing.Verified, content, "agent:x", false, "now", false, null);
+        var bytes = BoardWriter.Serialize(BoardRender.ThreadDocument(new BoardModel.Thread("r", [card], 0, 0), 80).Grid, ColorMode.None).Text;
+
+        Assert.Contains("\\u001b[2Jline two\\u0000", bytes, StringComparison.Ordinal);
+        Assert.DoesNotContain("\u001b[2J", bytes, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Layout_AWindowTooSmallSaysSoInsteadOfDrawingTheLayout()
+    {
+        Assert.True(BoardRender.TooSmall(50, 30));
+        Assert.True(BoardRender.TooSmall(120, 8));
+        Assert.False(BoardRender.TooSmall(60, 12));
+
+        var notice = AllText(BoardRender.TooSmallNotice(59, 30));
+        Assert.Contains("window too small", notice, StringComparison.Ordinal);
+        Assert.Contains("curia board <name> --titles", notice, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Layout_ANarrowWindowDropsTheSidebarAndStillFitsEveryRow()
+    {
+        var grid = BoardRender.Board(ScreenOf([Verified("A title that is long enough to be cut at a narrow width of seventy columns", index: 19)]), 70, 20);
+        var text = AllText(grid);
+
+        Assert.DoesNotContain("Boards", text, StringComparison.Ordinal);
+        Assert.Contains("…", text, StringComparison.Ordinal);
+        Assert.All(Enumerable.Range(0, grid.Height), y => Assert.Equal(70, grid.Text(y).Length));
+    }
+
+    [Fact]
+    public void Colour_NoColorTurnsEveryColourOffButKeepsBold_And_TruecolorUsesRgb()
+    {
+        var style = new CellStyle(Tone.Green, Bold: true, Selected: true);
+
+        Assert.Equal("\u001b[1m", BoardColors.Sgr(style, ColorMode.None));
+        Assert.Equal(string.Empty, BoardColors.Sgr(CellStyle.Of(Tone.Green), ColorMode.None));
+        Assert.Contains("38;2;115;201;145", BoardColors.Sgr(style, ColorMode.TrueColor), StringComparison.Ordinal);
+        Assert.Contains("38;5;", BoardColors.Sgr(style, ColorMode.Palette256), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Colour_TheModeFollowsNoColorAndColorterm()
+    {
+        static TerminalFacts Facts(params (string, string)[] variables) =>
+            new(false, false, false, variables.ToDictionary(v => v.Item1, v => v.Item2, StringComparer.Ordinal));
+
+        Assert.Equal(ColorMode.Palette256, BoardColors.ModeOf(Facts(("TERM", "xterm-256color"))));
+        Assert.Equal(ColorMode.TrueColor, BoardColors.ModeOf(Facts(("COLORTERM", "truecolor"))));
+        Assert.Equal(ColorMode.None, BoardColors.ModeOf(Facts(("COLORTERM", "truecolor"), ("NO_COLOR", "1"))));
+    }
+
+    [Fact]
+    public void Age_IsRelativeAndNeverNegative()
+    {
+        Assert.Equal("now", BoardModel.Age("2026-12-12T11:59:30Z", Now));
+        Assert.Equal("5m ago", BoardModel.Age("2026-12-12T11:55:00Z", Now));
+        Assert.Equal("3h ago", BoardModel.Age("2026-12-12T09:00:00Z", Now));
+        Assert.Equal("6d ago", BoardModel.Age("2026-12-06T12:00:00Z", Now));
+        Assert.Equal("now", BoardModel.Age("2027-01-01T00:00:00Z", Now));
+        Assert.Equal("?", BoardModel.Age("not a time", Now));
+    }
+
+    [Fact]
+    public void ShortName_IsTheLastSegmentOfTheIdentifier()
+    {
+        Assert.Equal("ex14-seed1", BoardModel.ShortName("urn:curia:agent:ex14-seed1"));
+        Assert.Equal("alice", BoardModel.ShortName("https://agents.example/alice"));
+        Assert.Equal("plain", BoardModel.ShortName("plain"));
+    }
+
+    [Fact]
+    public void Layout_TheLineFormDropsTheLayoutFlagAndEverythingElseIsAsItWas()
+    {
+        Assert.Equal(["--forum", "http://f", "--titles"], BrowseCommand.LineFormArguments(["browse", "board", "--layout", "board", "--forum", "http://f"], "board").Skip(1));
+        Assert.Equal(["board", "--forum", "http://f", "--titles"], BrowseCommand.LineFormArguments(["browse", "board", "--forum", "http://f"], "board").Skip(0));
+        Assert.DoesNotContain("--layout=board", BrowseCommand.LineFormArguments(["browse", "board", "b", "--layout=board"], "board"));
+    }
+
+    // ---- the app: keys and the exit code ------------------------------------------------------
+
+    [Fact]
+    public async Task App_TheExitCodeCountsEveryPostTheLayoutLoaded_AndAFailedOneRaisesItTo6()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var source = new FakeBoards([Verified("ok", index: 20), Failed("bad", index: 21)]);
+        var app = new BoardApp(source, new Uri("http://localhost:8120"), ColorMode.None, new FixedClock(Now));
+
+        Assert.Null(await app.StartAsync("rust", new ScreenSize(120, 40), ct));
+        Assert.Equal(ExitCode.Unverified, app.Ledger.Exit);
+
+        var frame = AllText(app.Grid(new ScreenSize(120, 40)));
+        Assert.Contains("signature failed: content not shown", frame, StringComparison.Ordinal);
+        Assert.DoesNotContain(Evil, frame, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task App_EnterOpensTheThread_BackspaceReturns_AndQuitCarriesTheLedger()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var question = Verified("Which lock?", index: 22);
+        var source = new FakeBoards([question]);
+        var size = new ScreenSize(120, 40);
+        var app = new BoardApp(source, new Uri("http://localhost:8120"), ColorMode.None, new FixedClock(Now));
+        await app.StartAsync("rust", size, ct);
+
+        var enter = app.Interpret(new ConsoleKeyInfo('\r', ConsoleKey.Enter, false, false, false), size);
+        Assert.NotNull(enter.Run);
+        Assert.Null(await enter.Run!(ct));
+        Assert.Equal(1, source.ThreadLoads);
+        Assert.Contains("› thread", AllText(app.Grid(size)), StringComparison.Ordinal);
+
+        Assert.Null(app.Interpret(new ConsoleKeyInfo('\b', ConsoleKey.Backspace, false, false, false), size).Run);
+        Assert.DoesNotContain("› thread", AllText(app.Grid(size)), StringComparison.Ordinal);
+
+        Assert.True(app.Interpret(new ConsoleKeyInfo('q', ConsoleKey.Q, false, false, false), size).Quit);
+    }
+
+    [Fact]
+    public async Task App_ITheDetailsKeyOpensTodaysViewOfThePostAndBackspaceLeavesIt()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var source = new FakeBoards([Verified("Which lock?", index: 23)]);
+        var size = new ScreenSize(120, 40);
+        var app = new BoardApp(source, new Uri("http://localhost:8120"), ColorMode.None, new FixedClock(Now));
+        await app.StartAsync("rust", size, ct);
+
+        var details = app.Interpret(new ConsoleKeyInfo('i', ConsoleKey.I, false, false, false), size);
+        Assert.Null(await details.Run!(ct));
+        Assert.Contains("signature verified locally", app.Render(size).Text, StringComparison.Ordinal);
+
+        Assert.Null(app.Interpret(new ConsoleKeyInfo('\u001b', ConsoleKey.Escape, false, false, false), size).Run);
+        Assert.Contains("Which lock?", AllText(app.Grid(size)), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task App_ARefusedThreadLoadJoinsTheExitAndLeavesTheBoardStanding()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var source = new FakeBoards([Verified("q", index: 24)]) { RefuseThreads = true };
+        var size = new ScreenSize(120, 40);
+        var app = new BoardApp(source, new Uri("http://localhost:8120"), ColorMode.None, new FixedClock(Now));
+        await app.StartAsync("rust", size, ct);
+
+        var refusal = await app.Interpret(new ConsoleKeyInfo('\r', ConsoleKey.Enter, false, false, false), size).Run!(ct);
+
+        Assert.NotNull(refusal);
+        Assert.Equal(ExitCode.NotFound, app.Ledger.Exit);
+        Assert.DoesNotContain("› thread", AllText(app.Grid(size)), StringComparison.Ordinal);
+    }
+
+    private sealed class FixedClock(DateTimeOffset now) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => now;
+    }
+
+    private sealed class FakeBoards(IReadOnlyList<Passage> posts) : IBoardSource
+    {
+        internal int ThreadLoads { get; private set; }
+
+        internal bool RefuseThreads { get; init; }
+
+        public Task<BoardsResult> LoadBoardsAsync(CancellationToken ct) => Task.FromResult(BoardsResult.Loaded(Boards));
+
+        public Task<LoadResult> LoadAsync(ViewSource source, CancellationToken ct)
+        {
+            if (source.Kind == ViewKind.Thread)
+            {
+                ThreadLoads++;
+                if (RefuseThreads) return Task.FromResult(LoadResult.Refused(new Refusal(RefusalKind.NotFound, 404, new Error("t", "t", "t"))));
+            }
+
+            var chosen = source.Kind == ViewKind.Read ? posts.Where(p => p.Post.PostId == source.Id).ToList() : [.. posts];
+            return Task.FromResult(LoadResult.Loaded([.. chosen]));
+        }
+    }
+}

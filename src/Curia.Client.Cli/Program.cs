@@ -1506,7 +1506,7 @@ internal static class Program
     /// </summary>
     private static async Task<int> BrowseAsync(string[] argv, Args args, CancellationToken ct)
     {
-        if (args.Unknown(["agent", "marking", "forum", "plain", "screen"]) is { } bad)
+        if (args.Unknown(["agent", "marking", "forum", "plain", "screen", "layout"]) is { } bad)
             return Output.Fail($"error: unknown flag {"--" + bad}", ExitCode.Usage);
 
         if (args.Has("plain") && args.Has("screen"))

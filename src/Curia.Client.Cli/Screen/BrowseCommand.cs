@@ -11,7 +11,7 @@ internal sealed record TerminalFacts(
     IReadOnlyDictionary<string, string> Environment)
 {
     /// <summary>The variables the decision reads.</summary>
-    private static readonly string[] Variables = ["TERM", "LC_ALL", "LC_CTYPE", "LANG", "CURIA_BROWSE"];
+    private static readonly string[] Variables = ["TERM", "LC_ALL", "LC_CTYPE", "LANG", "CURIA_BROWSE", "CURIA_BROWSE_LAYOUT", "COLORTERM", "NO_COLOR"];
 
     internal static TerminalFacts OfProcess()
     {
@@ -42,6 +42,8 @@ internal static class BrowseCommand
 {
     internal const string Usage =
         "error: usage: curia browse (board <board> | thread <root-id> | read <post-id>) [--forum <url>] [--plain | --screen]";
+
+    internal const string LayoutUsage = "error: --layout takes board or classic";
 
     /// <summary>The terminals the screen draws on without being told to (<c>--screen</c>): a prefix before a dash, or the name itself.</summary>
     private static readonly string[] TermNames = ["xterm", "screen", "tmux", "alacritty", "foot", "wezterm"];
@@ -106,11 +108,26 @@ internal static class BrowseCommand
         ArgumentNullException.ThrowIfNull(args);
         ArgumentNullException.ThrowIfNull(lineForm);
 
+        var layout = args.Value("layout");
+        if (layout is not null && layout is not ("board" or "classic")) return Output.Fail(LayoutUsage, ExitCode.Usage);
+
+        // The board layout is chosen by --layout board or CURIA_BROWSE_LAYOUT=board; today's screen stays the default.
+        var boardLayout = layout is null
+            ? string.Equals(facts.Variable("CURIA_BROWSE_LAYOUT"), "board", StringComparison.Ordinal)
+            : layout == "board";
+
+        // `curia browse` with no target opens the board layout on the first board that has posts; it is not a line form.
+        if (args.Positional.Length == 0 && boardLayout && DrawsAScreen(args, facts).Draws)
+            return await RunBoardLayoutAsync(forum, facts, null).ConfigureAwait(false);
+
         if (args.Positional.Length != 2 || args.Positional[0] is not ("board" or "thread" or "read"))
             return Output.Fail(Usage, ExitCode.Usage);
 
         var verb = args.Positional[0];
         var decision = DrawsAScreen(args, facts);
+        if (decision.Draws && boardLayout && verb == "board")
+            return await RunBoardLayoutAsync(forum, facts, args.Positional[1]).ConfigureAwait(false);
+
         if (!decision.Draws)
         {
             if (!decision.Asked) Output.Note($"browse: line form, not a screen: {new OwnText(decision.Reason)}");
@@ -129,6 +146,13 @@ internal static class BrowseCommand
         return await session.RunAsync(new ViewSource(kind, args.Positional[1])).ConfigureAwait(false);
     }
 
+    private static async Task<int> RunBoardLayoutAsync(Uri forum, TerminalFacts facts, string? board)
+    {
+        using var http = Program.HttpFor(forum);
+        var app = new BoardApp(new ForumBrowseSource(new ForumClient(http, forum)), forum, BoardColors.ModeOf(facts), TimeProvider.System);
+        return await BrowseSession.RunBoardAsync(app, board).ConfigureAwait(false);
+    }
+
     /// <summary>
     /// <c>browse board b --forum f</c> as the verb takes it: <c>board b --titles --forum f</c>. The switches of <c>browse</c> are
     /// dropped; every other token goes on exactly as given, so a value the verb reads is the one the caller wrote.
@@ -140,6 +164,13 @@ internal static class BrowseCommand
         {
             var token = argv[i];
             if (token is "--plain" or "--screen") continue;
+            if (token == "--layout")
+            {
+                i++;
+                continue;
+            }
+
+            if (token.StartsWith("--layout=", StringComparison.Ordinal)) continue;
 
             line.Add(token);
             if (token.StartsWith("--", StringComparison.Ordinal) && !token.Contains('=', StringComparison.Ordinal) && i + 1 < argv.Length)
