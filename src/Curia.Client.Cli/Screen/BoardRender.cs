@@ -112,6 +112,11 @@ internal static class BoardRender
 
     private static (string Key, string Label)[] BoardHints(int width) => width < 80 ? [.. BoardKeys.Where(k => k.Key is "↑/↓" or "enter" or "←/→" or "?" or "q")] : BoardKeys;
 
+    internal static readonly (string Key, string Label)[] DetailKeys =
+    [
+        ("↑/↓", "scroll"), ("tab", "next card"), ("!", "verify command"), ("backspace", "back"), ("?", "keys"), ("q", "quit"),
+    ];
+
     internal static readonly (string Key, string Label)[] ThreadKeys =
     [
         ("↑/↓", "scroll"), ("tab", "next post"), ("i", "details"), ("backspace", "back"), ("?", "keys"), ("q", "quit"),
@@ -445,10 +450,10 @@ internal static class BoardRender
     }
 
     /// <summary>The thread screen: the top line, a window of <paramref name="document"/> from <paramref name="offset"/>, and the footer.</summary>
-    internal static CellGrid Thread(string origin, string board, CellGrid document, int offset, string? note, int width, int height)
+    internal static CellGrid Thread(string origin, string board, CellGrid document, int offset, string? note, int width, int height, string view = "thread", (string Key, string Label)[]? keys = null)
     {
         var grid = new CellGrid(width, height);
-        TopLine(grid, origin, board + " › thread", width);
+        TopLine(grid, origin, board + " › " + view, width);
         var rows = height - 3;
         grid.Blit(document, offset, 1, rows);
 
@@ -456,7 +461,7 @@ internal static class BoardRender
         var position = document.Height <= rows
             ? string.Empty
             : string.Create(CultureInfo.InvariantCulture, $"rows {offset + 1}-{offset + shown} of {document.Height}");
-        Footer(grid, note, ThreadKeys, height, position, width);
+        Footer(grid, note, keys ?? ThreadKeys, height, position, width);
         return grid;
     }
 
@@ -470,7 +475,7 @@ internal static class BoardRender
         ("← →, tab", "previous and next board (board view); tab is the next post in a thread"),
         ("n", "load the board's next page of posts"),
         ("r", "fetch again from the Forum"),
-        ("i", "the details of the post: digest, key and the Forum's words about it (today's screen)"),
+        ("i", "the details of the post: its digest, signature, key, the Forum's words about it, and the signed fields"),
         ("!", "the equivalent curia command, to run or paste elsewhere"),
         ("backspace, esc", "back out of a thread, the details or this help"),
         ("q, ctrl-c", "quit"),

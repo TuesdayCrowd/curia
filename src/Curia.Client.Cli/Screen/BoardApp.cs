@@ -35,6 +35,7 @@ internal sealed class BoardApp(IBoardSource source, Uri forum, ColorMode colors,
     private int _top;
     private Mode _mode = Mode.Board;
     private Mode _before = Mode.Board;
+    private Mode _helpFrom = Mode.Board;
     private string? _note;
 
     private BoardModel.Thread? _thread;
@@ -42,8 +43,8 @@ internal sealed class BoardApp(IBoardSource source, Uri forum, ColorMode colors,
     private (CellGrid Grid, ImmutableArray<int> Starts, int Width)? _document;
     private int _offset;
 
-    private BrowseSession.ClassicApp? _detail;
-    private BrowseState? _detailState;
+    private Passage? _detailPassage;
+    private (CellGrid Grid, ImmutableArray<int> Starts, int Width)? _detailDocument;
 
     public OutcomeLedger Ledger { get; } = new();
 
@@ -70,17 +71,14 @@ internal sealed class BoardApp(IBoardSource source, Uri forum, ColorMode colors,
     public void Say(OwnText note)
     {
         _note = note.Text;
-        if (_mode == Mode.Detail) _detail?.Say(note);
     }
 
     public ScreenBytes Render(ScreenSize size)
     {
-        if (_mode == Mode.Detail && _detail is not null) return _detail.Render(size);
-
         return BoardWriter.Serialize(Grid(size), colors);
     }
 
-    /// <summary>The cells of the frame <see cref="Render"/> writes (not in the details view, which is today's screen).</summary>
+    /// <summary>The cells of the frame <see cref="Render"/> writes.</summary>
     internal CellGrid Grid(ScreenSize size)
     {
         var origin = forum.Authority;
@@ -90,6 +88,7 @@ internal sealed class BoardApp(IBoardSource source, Uri forum, ColorMode colors,
             {
                 Mode.Help => BoardRender.Help(origin, size.Width, size.Height),
                 Mode.Thread when _thread is not null => ThreadGrid(origin, size),
+                Mode.Detail when _detailPassage is not null => DetailGrid(origin, size),
                 Mode.Board or Mode.Thread or Mode.Detail => BoardGrid(origin, size),
                 _ => BoardGrid(origin, size),
             };
@@ -110,8 +109,25 @@ internal sealed class BoardApp(IBoardSource source, Uri forum, ColorMode colors,
         return BoardRender.Thread(origin, board, document.Grid, _offset, _note, size.Width, size.Height);
     }
 
+    private CellGrid DetailGrid(string origin, ScreenSize size)
+    {
+        var document = Document(size.Width);
+        _offset = Math.Clamp(_offset, 0, MaxOffset(size));
+        var board = _boards.IsEmpty ? string.Empty : _boards[_board].Board;
+        return BoardRender.Thread(origin, board, document.Grid, _offset, _note, size.Width, size.Height, "details", BoardRender.DetailKeys);
+    }
+
     private (CellGrid Grid, ImmutableArray<int> Starts, int Width) Document(int width)
     {
+        if (_mode == Mode.Detail && _detailPassage is not null)
+        {
+            if (_detailDocument is { } held && held.Width == width) return held;
+
+            var (detail, cardStarts) = BoardDetail.Document(_detailPassage, width);
+            _detailDocument = (detail, cardStarts, width);
+            return _detailDocument.Value;
+        }
+
         if (_document is { } kept && kept.Width == width) return kept;
 
         var (grid, starts) = BoardRender.ThreadDocument(_thread!, width);
@@ -133,7 +149,7 @@ internal sealed class BoardApp(IBoardSource source, Uri forum, ColorMode colors,
         switch (_mode)
         {
             case Mode.Help:
-                if (back || key.KeyChar == '?') _mode = _before;
+                if (back || key.KeyChar == '?') _mode = _helpFrom;
                 return None;
             case Mode.Detail:
                 return InDetail(key, back, size);
@@ -221,45 +237,34 @@ internal sealed class BoardApp(IBoardSource source, Uri forum, ColorMode colors,
 
     private KeyMeaning InDetail(ConsoleKeyInfo key, bool back, ScreenSize size)
     {
-        if (_detail is null || _detailState is null)
+        var rows = Math.Max(1, size.Height - 3);
+        if (back)
         {
             _mode = _before;
+            _offset = _offsetBefore;
             return None;
         }
 
-        var inHelp = _detailState.Current is BrowseView.Help;
-        if (back && !inHelp)
+        if (IsUp(key)) _offset = Math.Max(0, _offset - 1);
+        else if (IsDown(key)) _offset = Math.Min(MaxOffset(size), _offset + 1);
+        else if (Page(key) != 0) _offset = Math.Clamp(_offset + (Page(key) * rows), 0, MaxOffset(size));
+        else if (key.Key == ConsoleKey.Home) _offset = 0;
+        else if (key.Key == ConsoleKey.End) _offset = MaxOffset(size);
+        else if (key.Key == ConsoleKey.Tab || key.KeyChar == '\t')
         {
-            _mode = _before;
-            return None;
+            var starts = Document(size.Width).Starts;
+            if (!starts.IsDefaultOrEmpty) _offset = Math.Min(MaxOffset(size), starts.FirstOrDefault(s => s > _offset, starts[0]));
         }
+        else if (key.KeyChar == '!') ShowCommand(_detailPassage?.Post.PostId);
+        else if (key.KeyChar == 'r' && _detailPassage is { } shown) return Detail(shown.Post.PostId, size);
+        else if (key.KeyChar == '?') Help();
 
-        // Escape means backspace to today's screen, which has no use for it.
-        var forwarded = key.Key == ConsoleKey.Escape ? new ConsoleKeyInfo('\b', ConsoleKey.Backspace, false, false, false) : key;
-        var meaning = _detail.Interpret(forwarded, size);
-        if (meaning.Run is not { } run) return meaning;
-
-        return meaning with
-        {
-            Run = async ct =>
-            {
-                var refusal = await run(ct).ConfigureAwait(false);
-                if (refusal is not null) Ledger.AddRefusal(ExitCode.For(refusal));
-                else CountDetail();
-                return refusal;
-            },
-        };
-    }
-
-    private void CountDetail()
-    {
-        if (_detailState is { HasView: true } state && state.Current is not BrowseView.Help)
-            Ledger.Add(state.Current.Passages.Select(p => p.Outcome));
+        return None;
     }
 
     private void Help()
     {
-        _before = _mode;
+        _helpFrom = _mode;
         _mode = Mode.Help;
     }
 
@@ -270,6 +275,8 @@ internal sealed class BoardApp(IBoardSource source, Uri forum, ColorMode colors,
             : new FrameBuilder().Append($"the equivalent command, which also checks inclusion and the key's lifecycle: {Hints.Verify(postId)}").ToString();
     }
 
+    private int _offsetBefore;
+
     private KeyMeaning Detail(string? postId, ScreenSize size)
     {
         if (postId is null)
@@ -278,22 +285,24 @@ internal sealed class BoardApp(IBoardSource source, Uri forum, ColorMode colors,
             return None;
         }
 
-        var state = new BrowseState(source);
-        var before = _mode;
+        var before = _mode == Mode.Detail ? _before : _mode;
+        var offsetBefore = _mode == Mode.Detail ? _offsetBefore : _offset;
         return Load(async ct =>
         {
-            var refusal = await state.ApplyAsync(new BrowseTransition.Open(new ViewSource(ViewKind.Read, postId)), size, ct).ConfigureAwait(false);
-            if (refusal is not null)
+            var result = await source.LoadAsync(new ViewSource(ViewKind.Read, postId), ct).ConfigureAwait(false);
+            if (result.Refusal is { } refusal)
             {
                 Ledger.AddRefusal(ExitCode.For(refusal));
                 return refusal;
             }
 
-            _detailState = state;
-            _detail = new BrowseSession.ClassicApp(state);
+            Ledger.Add(result.Passages.Select(p => p.Outcome));
+            _detailPassage = result.Passages.FirstOrDefault();
+            _detailDocument = null;
             _before = before;
-            _mode = Mode.Detail;
-            CountDetail();
+            _offsetBefore = offsetBefore;
+            _offset = 0;
+            _mode = _detailPassage is null ? before : Mode.Detail;
             return null;
         });
     }

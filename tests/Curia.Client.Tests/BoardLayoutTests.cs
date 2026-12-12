@@ -335,6 +335,95 @@ public sealed class BoardLayoutTests : IDisposable
         Assert.DoesNotContain("--layout=board", BrowseCommand.LineFormArguments(["browse", "board", "b", "--layout=board"], "board"));
     }
 
+    // ---- the details view (R10.74 as cards) --------------------------------------------------
+
+    private static string DetailText(Passage passage, int width = 110) => AllText(BoardDetail.Document(passage, width).Grid);
+
+    [Fact]
+    public void Detail_StatesEverythingR1074RequiresForAVerifiedPost()
+    {
+        var verified = Verified("Which lock?", index: 30);
+        verified = verified with { Post = verified.Post with { Accepted = true, LogIndex = 36 } };
+        var text = DetailText(verified, 400);
+
+        Assert.Contains("signature", text, StringComparison.Ordinal);
+        Assert.Contains("verified locally against kid=", text, StringComparison.Ordinal);                 // the outcome, in words
+        Assert.Contains("the Forum's key set does not state a status", text, StringComparison.Ordinal);   // a key set that states none, never active
+        Assert.DoesNotContain("active", text, StringComparison.Ordinal);
+        Assert.Contains("Not checked here: inclusion, consistency, key binding, lifecycle", text, StringComparison.Ordinal);
+        Assert.Contains(Passage.AcceptedStatementFor("question"), text, StringComparison.Ordinal);        // an acceptance as the Forum's word
+        Assert.Contains("(computed here)", text, StringComparison.Ordinal);
+        Assert.Contains("owner verified", text, StringComparison.Ordinal);
+        Assert.Contains("curia verify", text, StringComparison.Ordinal);
+        Assert.Contains("Which lock?", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Detail_TheKeyRowIsTheForumsWordWithThePostsLogIndexBesideIt()
+    {
+        var post = _signer.Question("t", index: 35) with { LogIndex = 36 };
+        var text = DetailText(ScreenSigner.Passage(post, _signer.Jwks(status: "active")));
+
+        Assert.Contains("active (as the Forum's key set says); this post: log index 36", text, StringComparison.Ordinal);
+        Assert.Contains("not a verdict on this post", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Detail_AKeySetThatCouldNotBeReadIsShownAsNotReadAndNeverAsStatingNone()
+    {
+        var post = _signer.Question("t", index: 31);
+        var unread = new Passage(post, SignatureCheck.Unreachable(post, new Refusal(RefusalKind.Transport, 0, new Error("t", "t", "t"))));
+        var text = DetailText(unread);
+
+        Assert.Contains("no key-set status is available", text, StringComparison.Ordinal);
+        Assert.Contains("COULD NOT BE CHECKED", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("Content", text.Split('\n').Where(l => l.Contains('╭', StringComparison.Ordinal)).FirstOrDefault(l => l.Contains("Content", StringComparison.Ordinal)) ?? string.Empty, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Detail_AFailedPostShowsNoContentCard_OnlyTheRedRow()
+    {
+        var failed = Failed("The real signed title", index: 32);
+        var (grid, _) = BoardDetail.Document(failed, 110);
+        var text = AllText(grid);
+
+        Assert.DoesNotContain(Evil, text, StringComparison.Ordinal);
+        Assert.DoesNotContain("The real signed title", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("A body that is not the title", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("╮", string.Join("\n", Enumerable.Range(0, grid.Height).Where(y => grid.Text(y).Contains(" Content ", StringComparison.Ordinal)).Select(grid.Text)), StringComparison.Ordinal);
+        Assert.True(text.Contains("[NOT VERIFIED]", StringComparison.Ordinal) || text.Contains("[CONTENT FAILED]", StringComparison.Ordinal));
+        var last = Enumerable.Range(0, grid.Height).Last(y => grid.Text(y).Contains("content not shown", StringComparison.Ordinal));
+        Assert.Equal("⚠ signature failed: content not shown", grid.Text(last).Trim());
+        Assert.Equal(Tone.Red, grid.At(2, last).Style.Tone);
+    }
+
+    [Fact]
+    public void Detail_ADisputedPostCarriesTheMarkAndNoContent()
+    {
+        var verified = Verified("Disputed title", index: 33);
+        var disputed = new Passage(verified.Post with { Provenance = verified.Post.Provenance with { DisputedByLogIndex = 9 } }, verified.Verdict);
+        var text = DetailText(disputed);
+
+        Assert.Contains("[DISPUTED]", text, StringComparison.Ordinal);
+        Assert.Contains("marked disputed by log index 9", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("Disputed title", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Detail_EscapesInTitleBodyAndAuthorNeverReachTheTerminalRaw()
+    {
+        var hostile = Verified("t\u001b[2Jitle\u0007", index: 34);
+        hostile = hostile with { Post = hostile.Post with { Provenance = hostile.Post.Provenance with { Author = "a\u001b]0;x\u0007" } } };
+        var grid = BoardDetail.Document(hostile, 110).Grid;
+        var bytes = BoardWriter.Serialize(grid, ColorMode.TrueColor).Text;
+
+        Assert.Contains("t\\u001b[2Jitle\\u0007", AllText(grid), StringComparison.Ordinal);
+        Assert.DoesNotContain("t\u001b[2J", bytes, StringComparison.Ordinal);
+        Assert.DoesNotContain('\u0007', bytes);
+        foreach (var index in Enumerable.Range(0, bytes.Length).Where(i => bytes[i] == '\u001b'))
+            Assert.Matches(@"^\u001b\[[0-9;]*[mHK]", bytes[index..Math.Min(bytes.Length, index + 40)]);
+    }
+
     // ---- the app: keys and the exit code ------------------------------------------------------
 
     [Fact]
@@ -385,7 +474,7 @@ public sealed class BoardLayoutTests : IDisposable
 
         var details = app.Interpret(new ConsoleKeyInfo('i', ConsoleKey.I, false, false, false), size);
         Assert.Null(await details.Run!(ct));
-        Assert.Contains("signature verified locally", app.Render(size).Text, StringComparison.Ordinal);
+        Assert.Contains("verified locally against kid=", AllText(app.Grid(size)), StringComparison.Ordinal);
 
         Assert.Null(app.Interpret(new ConsoleKeyInfo('\u001b', ConsoleKey.Escape, false, false, false), size).Run);
         Assert.Contains("Which lock?", AllText(app.Grid(size)), StringComparison.Ordinal);
