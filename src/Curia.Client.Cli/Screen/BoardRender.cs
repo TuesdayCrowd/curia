@@ -381,6 +381,21 @@ internal static class BoardRender
         }
 
         grid.Blit(document.Grid, window.FirstRow, y, window.Rows);
+
+        // R10.72: where the window's last rows are the start of a card and fewer than eight rows of its content fit, none of that card's content is shown (its header would
+        // stand over a row or two of content): the rows are left blank until a scroll brings the card up.
+        var lastRow = window.FirstRow + window.Rows - 1;
+        foreach (var cut in document.Spans)
+        {
+            if (cut.ContentRows == 0 || cut.Start + cut.Height - 1 <= lastRow || cut.Start > lastRow) continue;
+
+            var visible = Math.Max(0, lastRow - Math.Max(cut.ContentStart, window.FirstRow) + 1);
+            if (visible >= Math.Min(8, cut.ContentRows)) continue;
+
+            var from = Math.Max(cut.Start, window.FirstRow);
+            grid.ClearRows(y + (from - window.FirstRow), lastRow - from + 1);
+        }
+
         var position = document.Grid.Height <= body
             ? string.Empty
             : string.Create(CultureInfo.InvariantCulture, $"rows {offset + 1}-{Math.Min(document.Grid.Height, window.FirstRow + window.Rows)} of {document.Grid.Height}");

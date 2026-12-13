@@ -170,6 +170,30 @@ public sealed partial class BoardCompactStatusTests : IDisposable
     }
 
     [Fact]
+    public async Task BDL12_ACardThatStartsAtTheBottomOfTheWindowShowsEightRowsOfItsContentOrNone()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var tall = string.Join("\n", Enumerable.Range(1, 30).Select(i => $"questionline{i:D2} text"));
+        var question = _fixture.Post("01ROOT", "question", "Long question", tall, serverTs: "2026-12-10T10:00:00Z");
+        var answer = _fixture.Post("01LAST", "answer", "a", string.Join("\n", Enumerable.Range(1, 12).Select(i => $"answerline{i:D2} text")), parent: "01ROOT", serverTs: "2026-12-10T11:00:00Z");
+        var size = new ScreenSize(100, 36);
+        var app = await BoardProbeFixture.ThreadAppAsync([question], [question, answer], size, ct);
+
+        var shown = new List<int>();
+        for (var step = 0; step < 80; step++)
+        {
+            var count = BoardProbeFixture.Rows(app.Grid(size)).Count(r => r.Contains("answerline", StringComparison.Ordinal));
+            shown.Add(count);
+            app.Interpret(new ConsoleKeyInfo('j', ConsoleKey.J, false, false, false), size);
+        }
+
+        // At every scroll position the last card shows none of its rows or at least eight (it has twelve); it is never a header over one row or two.
+        Assert.All(shown, count => Assert.True(count == 0 || count >= 8, $"{count} rows of the last card shown"));
+        Assert.Contains(0, shown);
+        Assert.Contains(12, shown);
+    }
+
+    [Fact]
     public async Task BDL12_TheKeyClauseIsTheKeySetsWordAndNeverActiveWhereItStatedNoneOrWasNotRead()
     {
         var ct = TestContext.Current.CancellationToken;

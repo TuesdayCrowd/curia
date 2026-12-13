@@ -47,6 +47,7 @@ public sealed partial class AnswersHeaderPtyTests(BrowseForumFixture forum) : IC
         var run = await PtyRun.RunAsync(
             [
                 "--env", "CURIA_CLIENT_HOME=" + _home, "--env", "TERM=xterm-256color", "--env", "LANG=en_US.UTF-8", "--env", "LC_ALL=en_US.UTF-8", "--env", "CURIA_BROWSE=screen",
+                "--env", "CURIA_BROWSE_LAYOUT=classic", // errata G121: this fact is about the classic header; the board layout is the default
                 "--size", "80x" + height.ToString(CultureInfo.InvariantCulture), "--timeout", "40", "--alive-ms", "400", "--send", "71@600",
             ],
             ["dotnet", Path.Combine(AppContext.BaseDirectory, "curia.dll"), "browse", "read", postId, "--forum", forum.Client.BaseAddress!.GetLeftPart(UriPartial.Authority)],

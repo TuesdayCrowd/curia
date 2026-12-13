@@ -107,6 +107,15 @@ internal sealed class CellGrid
         return clusters.ToImmutable();
     }
 
+    /// <summary>Blanks <paramref name="count"/> whole rows from <paramref name="y"/>: what a screen shows where it declines to draw a card's content.</summary>
+    internal void ClearRows(int y, int count)
+    {
+        for (var row = y; row < Math.Min(Height, y + count); row++)
+        {
+            for (var x = 0; x < Width; x++) _cells[row][x] = Cell.Blank;
+        }
+    }
+
     internal void Fill(int x, int y, int width, CellStyle style)
     {
         for (var i = 0; i < width; i++) Set(x + i, y, " ", style, false);
