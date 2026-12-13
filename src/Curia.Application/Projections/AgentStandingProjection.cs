@@ -202,9 +202,8 @@ public static class AgentStandingProjector
     /// The event <c>EnrollAgent</c> appends beside <see cref="EnrolledType"/>, in the same append:
     /// R4.34's binding of a key to its identity, carrying the key's public JWK as the key set publishes
     /// it (<see cref="JwkField"/>). Not a Table 6 transition, so the fold skips it, as it skips every
-    /// type it does not model. Resolvers honour a stored key only when an entry of this type binds it,
-    /// or, for an identity enrolled before R4.34, when its <see cref="EnrolledType"/> names the
-    /// <c>kid</c> and no entry of this type does (R4.35).
+    /// type it does not model. Resolvers honour a stored key only when an entry of this type binds it
+    /// (R4.35 (rev. 2), R4.50): <see cref="EnrolledType"/> names a <c>kid</c> and binds none.
     /// </summary>
     public const string KeyBoundType = "agent.key-bound";
 

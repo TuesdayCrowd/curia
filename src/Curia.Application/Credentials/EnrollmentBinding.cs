@@ -8,34 +8,24 @@ using Curia.Domain.Primitives.Boundary;
 namespace Curia.Application.Credentials;
 
 /// <summary>
-/// One key the log binds to an identity (R4.34, errata G16): its <c>kid</c>, the public JWK when the
-/// binding carries one, when the log recorded it, and the event that did.
+/// One key the log binds to an identity (R4.34, R4.50, errata G16, G125): its <c>kid</c>, the public JWK, when the
+/// log recorded it, and the event that did. Only an <c>agent.key-bound</c> entry binds a key.
 /// </summary>
 /// <param name="Kid">The bound <c>kid</c>.</param>
-/// <param name="Jwk">
-/// The key as <see cref="PublicJwk.Of"/> rendered it, from an <c>agent.key-bound</c> entry; the empty
-/// object when that entry carries no JSON object as its <c>jwk</c>, which no key's rendering equals,
-/// so <see cref="Holds"/> holds no key under its <c>kid</c>; or <see langword="null"/> for an identity
-/// enrolled before R4.34, whose <c>agent.enrolled</c> names the <c>kid</c> and no key. Such a binding
-/// cannot tell two keys under one <c>kid</c> apart, and <see cref="Holds"/> says so by answering on
-/// the <c>kid</c> alone.
-/// </param>
+/// <param name="Jwk">The key as <see cref="PublicJwk.Of"/> rendered it, from the <c>agent.key-bound</c> entry that binds it. Never null: a binding always carries its key.</param>
 /// <param name="BoundAt">The instant the log recorded the binding. R4.31 dates a key re-registered after a lost row from here (R6.31).</param>
 /// <param name="EventId">The entry that binds it: where a reader finds the binding in the log (R6.54).</param>
-public sealed record KeyBinding(string Kid, JsonValue.Object? Jwk, DateTimeOffset BoundAt, string EventId)
+public sealed record KeyBinding(string Kid, JsonValue.Object Jwk, DateTimeOffset BoundAt, string EventId)
 {
     /// <summary>
-    /// Whether <paramref name="key"/> is the key this binding names: the same <c>kid</c>, and, where
-    /// the binding carries the key, the same public key, so material with no public JWK is not it. A
-    /// kid-only binding (<see cref="Jwk"/> null) answers on the <c>kid</c> alone, whatever the material.
+    /// Whether <paramref name="key"/> is the key this binding names: the same <c>kid</c> and the same public
+    /// key, so material with no public JWK is not it.
     /// </summary>
     public bool Holds(PublicKeyMaterial key)
     {
         ArgumentNullException.ThrowIfNull(key);
 
         if (!string.Equals(Kid, key.Kid, StringComparison.Ordinal)) return false;
-        if (Jwk is null) return true;
-
         return PublicJwk.Of(key).TryGetValue(out var rendered, out _) && PublicJwk.SameKey(Jwk, rendered!);
     }
 }
@@ -44,11 +34,11 @@ public sealed record KeyBinding(string Kid, JsonValue.Object? Jwk, DateTimeOffse
 /// What an identifier's enrollment bound, as the log records it (R4.31 rev., R4.34; errata G14, G16):
 /// when the identity was enrolled, and every key the log binds to it.
 ///
-/// <para><b>Two kinds of entry bind a key.</b> Since R4.34 an enrollment appends
+/// <para><b>Only an <c>agent.key-bound</c> entry binds a key (R4.34, R4.50).</b> An enrollment appends
 /// <c>agent.key-bound</c> beside <c>agent.enrolled</c>, in the same append, carrying the key's public
-/// JWK; that entry binds the key itself. An identity enrolled before R4.34 has only
-/// <c>agent.enrolled</c>, which names the <c>kid</c>; that binds the <c>kid</c> alone, and only while
-/// no <c>agent.key-bound</c> names the same <c>kid</c>.</para>
+/// JWK; that entry binds the key itself. The <c>agent.enrolled</c> root names a <c>kid</c> and binds none,
+/// as the lifecycle fold treats it (it can neither retire nor declare compromised a key it binds no
+/// key to), so an identity whose log holds a root and no honoured binding holds no key.</para>
 ///
 /// <para><b>Why the log and not the key store.</b> The store can lose rows, and a store written before
 /// errata G14 can hold keys no enrollment bound. The log is append-only under R11.6's grant and
@@ -63,9 +53,6 @@ public sealed record KeyBinding(string Kid, JsonValue.Object? Jwk, DateTimeOffse
 /// </param>
 public sealed record EnrollmentBinding(DateTimeOffset EnrolledAt, ImmutableArray<KeyBinding> Keys)
 {
-    /// <summary>What an <c>agent.key-bound</c> entry whose <c>jwk</c> is not a JSON object carries: no key.</summary>
-    private static readonly JsonValue.Object NoKey = new([]);
-
     /// <summary>
     /// The binding the log holds for <paramref name="agentId"/>, or <see langword="null"/> when it holds
     /// no enrollment. Only entries in <paramref name="agentId"/>'s own stream count (R4.34), so
@@ -82,7 +69,7 @@ public sealed record EnrollmentBinding(DateTimeOffset EnrolledAt, ImmutableArray
     private static EnrollmentBinding? FindIn(IReadOnlyList<AppendedEvent> history, string agentId)
     {
         DateTimeOffset? enrolledAt = null;
-        KeyBinding? legacy = null;
+        string? enrolmentKid = null;
         var bound = ImmutableArray.CreateBuilder<KeyBinding>();
 
         // R4.38: how many lifecycle entries of this identity's own aggregate precede the one being read.
@@ -110,21 +97,20 @@ public sealed record EnrollmentBinding(DateTimeOffset EnrolledAt, ImmutableArray
             {
                 lifecycleEntries++;
                 enrolledAt = appended.ServerTimestamp.Value;
-                if (Text(payload, AgentStandingProjector.KeyIdField) is { } kid)
-                    legacy = new KeyBinding(kid, null, appended.ServerTimestamp.Value, appended.Event.Id.Value);
+                enrolmentKid = Text(payload, AgentStandingProjector.KeyIdField);
             }
             else if (string.Equals(type, AgentStandingProjector.KeyBoundType, StringComparison.Ordinal))
             {
                 var enrolmentOnly = lifecycleEntries == 1 && enrolledAt is not null;
                 lifecycleEntries++;
 
-                // An entry that names a kid binds it, whatever else it carries (R4.35): one with no
-                // object for a jwk binds the kid to no key, and the kid-only clause below does not
-                // stand for it either. A statement-less one binds only as the enrolment's own (R4.38).
+                // An entry binds the key its jwk carries (R4.34): one with no object for a jwk binds nothing, and
+                // the fold honours none (an honoured binding's jwk is always an object). A statement-less one
+                // binds only as the enrolment's own (R4.38).
                 if (Text(payload, AgentStandingProjector.KeyIdField) is not { } kid) continue;
-                if (Member(payload, "statement") is null && !KeyLifecycle.IsEnrolmentBinding(payload, enrolmentOnly, legacy?.Kid)) continue;
+                if (Member(payload, "statement") is null && !KeyLifecycle.IsEnrolmentBinding(payload, enrolmentOnly, enrolmentKid)) continue;
+                if (Member(payload, AgentStandingProjector.JwkField) is not JsonValue.Object jwk) continue;
 
-                var jwk = Member(payload, AgentStandingProjector.JwkField) as JsonValue.Object ?? NoKey;
                 bound.Add(new KeyBinding(kid, jwk, appended.ServerTimestamp.Value, appended.Event.Id.Value));
             }
             else if (KeyLifecycle.IsLifecycleKind(type))
@@ -134,11 +120,6 @@ public sealed record EnrollmentBinding(DateTimeOffset EnrolledAt, ImmutableArray
         }
 
         if (enrolledAt is not { } at) return null;
-
-        // A kid-only binding stands only for a kid no key-binding entry names: once the log carries the
-        // key, the kid alone binds nothing.
-        if (legacy is not null && !bound.Any(b => string.Equals(b.Kid, legacy.Kid, StringComparison.Ordinal)))
-            bound.Insert(0, legacy);
 
         return new EnrollmentBinding(at, bound.ToImmutable());
     }

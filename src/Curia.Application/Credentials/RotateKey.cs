@@ -154,8 +154,8 @@ public sealed class RotateKey
     }
 
     /// <summary>
-    /// R4.45: whether any key the honoured bindings name, live or not, has <paramref name="key"/>'s algorithm and public bytes. The kid is never compared. A binding with no key
-    /// (an identity enrolled before R4.34) or whose key has no material names none.
+    /// R4.45: whether any key the honoured bindings name, live or not, has <paramref name="key"/>'s algorithm and public bytes. The kid is never compared. A binding whose key has no
+    /// material names none.
     /// </summary>
     private static bool BoundBefore(EnrollmentBinding? binding, PublicKeyMaterial key) =>
         binding is not null

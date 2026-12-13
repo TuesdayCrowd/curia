@@ -67,6 +67,17 @@ public sealed class LifecycleShapeFenceTests
         WholeText.Same("KeyLifecycle.Of internal; EnrollmentBinding.Find internal", $"KeyLifecycle.Of {(of.IsPublic ? "public" : "internal")}; EnrollmentBinding.Find {(find.IsPublic ? "public" : "internal")}");
     }
 
+    /// <summary>SPB8 (errata G125, R4.50): a binding the log holds always carries its key, so the kid-only binding cannot come back as <c>Jwk: null</c>.</summary>
+    [Fact]
+    public void SPB8_AKeyBindingsJwkIsNeverNull()
+    {
+        var jwk = typeof(KeyBinding).GetProperty(nameof(KeyBinding.Jwk))!;
+
+        var state = new NullabilityInfoContext().Create(jwk).ReadState;
+
+        WholeText.Same("KeyBinding.Jwk NotNull", $"KeyBinding.Jwk {state}");
+    }
+
     [Fact]
     public void LRV11_NoOverloadOfDisputedPostsFoldTakesALogThatWasNotVerified()
     {

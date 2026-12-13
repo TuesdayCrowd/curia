@@ -71,17 +71,15 @@ public sealed class HonouredVectorTests
             yield return $"{log.Name} keys: Expected: {{{string.Join(", ", keys.OrderBy(k => k.Key, StringComparer.Ordinal).Select(k => k.Key + " " + k.Value))}}}  Actual: {{{string.Join(", ", named.Select(k => k + " " + Word(verified.Honoured.StatusNow(k))))}}}";
 
         var bound = expected.GetProperty("bound").EnumerateArray().Select(b => b.GetString()!).ToArray();
-        // `bound` is the kids the fold binds, by a pair or a rotation, and every binding is compared: the kid-only binding of R4.31 (no key: Jwk null) is the consumers' reading of an enrolment and is not the fold's,
-        // so it is allowed in exactly one place, vector 50, where the Jwk-less set is the enrolment's kid and nothing else (ruling 65 (a); Amendment 7, ruling 88).
-        var actualBound = verified.Binding?.Keys.Where(k => k.Jwk is not null).Select(k => k.Kid).ToArray() ?? [];
+        // `bound` is the kids the fold binds, by a pair or a rotation, and every binding the consumers' reader holds is compared, with no exception (errata G125, R4.50): an enrolment names a kid and binds none, so the reader's
+        // set is the fold's, in every vector, vectors 50 and second-enrolment-between-root-and-pair included (their `bound` is empty), and no binding is without a key.
+        var actualBound = verified.Binding?.Keys.Select(k => k.Kid).ToArray() ?? [];
         if (!bound.SequenceEqual(actualBound))
             yield return $"{log.Name} bound: Expected: [{string.Join(", ", bound)}]  Actual: [{string.Join(", ", actualBound)}]";
 
-        var jwkLess = verified.Binding?.Keys.Where(k => k.Jwk is null).Select(k => k.Kid).ToArray() ?? [];
-        var enrolmentKid = log.Log.Where(e => e.AggregateId.Value == agent && e.Event.Type.Value == AgentStandingProjector.EnrolledType).Select(e => e.Event.Payload is Curia.Canon.Json.JsonValue.Object o ? o.Members.FirstOrDefault(m => m.Key == "kid").Value as Curia.Canon.Json.JsonValue.String : null).FirstOrDefault()?.Value;
-        string[] expectedJwkLess = pairless && enrolmentKid is not null ? [enrolmentKid] : [];
-        if (!expectedJwkLess.SequenceEqual(jwkLess))
-            yield return $"{log.Name} kid-only bindings: Expected: [{string.Join(", ", expectedJwkLess)}]  Actual: [{string.Join(", ", jwkLess)}]";
+        var keyless = verified.Binding?.Keys.Where(k => k.Jwk is null || !k.Jwk.Members.Any()).Select(k => k.Kid).ToArray() ?? [];
+        if (keyless.Length > 0)
+            yield return $"{log.Name} keyless bindings: Expected: []  Actual: [{string.Join(", ", keyless)}]";
     }
 
     /// <summary>Adds one block's differences to <paramref name="failures"/>; a throw is a failure line that begins with the case's name, as every other does. False when it threw.</summary>

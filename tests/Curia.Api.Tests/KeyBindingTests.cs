@@ -140,13 +140,12 @@ public sealed class KeyBindingTests(ForumFixture forum) : IClassFixture<ForumFix
     }
 
     /// <summary>
-    /// R4.35's other binding: an identity enrolled before errata G16 has an <c>agent.enrolled</c> that
-    /// names its <c>kid</c> and no key-binding entry, and the log binds that <c>kid</c> alone. Its key
-    /// still mints its token and signs its posts, and the key set publishes it naming the enrollment's
-    /// leaf, where a reader finds a <c>kid</c> and no key (R6.54's "could not be checked").
+    /// Flipped by errata G125 (R4.35 (rev. 2), R4.50), which withdrew R4.35's other binding: an identity enrolled before errata G16 has an <c>agent.enrolled</c> that
+    /// names its <c>kid</c> and no key-binding entry, and the log binds no key to it. Its key mints no token, as a signature that does not verify mints none, and the key set publishes none (it
+    /// published the enrollment's leaf, where a reader found a <c>kid</c> and no key, and the token minted and the post was accepted).
     /// </summary>
     [Fact]
-    public async Task R4_35_AnIdentityEnrolledBeforeKeyBindingIsHonouredByItsKidAlone()
+    public async Task R4_35_AnIdentityEnrolledBeforeKeyBindingHoldsNoKey()
     {
         var ct = TestContext.Current.CancellationToken;
         var client = forum.Client;
@@ -155,23 +154,12 @@ public sealed class KeyBindingTests(ForumFixture forum) : IClassFixture<ForumFix
         await forum.EnrollBeforeKeyBindingAsync(agent.AgentId, agent.Kid, agent.AssertionKey.ExportSubjectPublicKeyInfo(), ct);
 
         var dpop = DpopClient.For(agent, agent.AssertionKey);
-        var token = await dpop.GetTokenAsync(client, TokenEndpoint, forum.Now, ct);
-        using var asked = await dpop.PostAsync(
-            client, PostsUrl, token,
-            agent.SignQuestion("board-" + suffix, "Enrolled before the log carried keys.", "Before " + suffix, forum.Now),
-            forum.Now, ct);
-        Assert.True(asked.StatusCode == HttpStatusCode.Created, "an identity enrolled before G16 lost its key: " + await asked.Content.ReadAsStringAsync(ct));
-
-        var served = Assert.Single((await KeySetAsync(client, agent.AgentId, ct)).GetProperty("keys").EnumerateArray());
-        Assert.True(
-            served.TryGetProperty("curia_log_index", out var index) && index.ValueKind == JsonValueKind.Number,
-            "the key set names no leaf for the key: " + served.GetRawText());
-        var entry = (await client.GetFromJsonAsync<JsonElement>($"/v1/log/entries/{index.GetInt64()}", ct)).GetProperty("entry");
+        var (status, body) = await dpop.RequestTokenAsync(client, TokenEndpoint, forum.Now, agent.AgentId, ct);
+        var keySet = await KeySetAsync(client, agent.AgentId, ct);
 
         Assert.Equal(
-            $"agent.enrolled {agent.Kid} jwk=absent",
-            $"{entry.GetProperty("event_type").GetString()} {entry.GetProperty("payload").GetProperty("kid").GetString()} "
-            + $"jwk={(entry.GetProperty("payload").TryGetProperty("jwk", out _) ? "present" : "absent")}");
+            $"{(int)HttpStatusCode.Unauthorized} {NotBoundByTheLog}; key set kids []",
+            $"{(int)status} {body}; key set kids [{string.Join(",", keySet.GetProperty("keys").EnumerateArray().Select(k => k.GetProperty("kid").GetString()))}]");
     }
 
     /// <summary>

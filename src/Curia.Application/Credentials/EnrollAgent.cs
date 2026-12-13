@@ -208,7 +208,7 @@ public sealed class EnrollAgent
 
         // R4.34: the key itself, bound to the identity in the log. Appended with the enrollment, in
         // the same call and so the same transaction, so no enrollment is ever recorded whose key the
-        // log does not carry: a crash between two appends would leave an identity bound by kid alone.
+        // log does not carry: a crash between two appends would leave a root and no bound key: an identity that holds none (R4.50).
         if (!NewEvent(AgentStandingProjector.KeyBoundType, actor, new JsonValue.Object(
             [
                 new(AgentStandingProjector.AgentIdField, new JsonValue.String(agentId)),
