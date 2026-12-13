@@ -259,7 +259,7 @@ public static class OperatorCommands
               you kept (keep every head off the host). Exit 0: every source holds a head that verifies and its rows agree with every verified head it holds. Exit 2: two verified heads
               of one size have different roots (a fork: neither is picked). Exit 7: a source's rows contradict a verified head. Exit 8: nothing could be proven (a source holds no head
               that verifies under the announced key, or a retained head is larger than its rows). When several apply the order is 2, then 7, then 8: a damaged copy outranks one that could
-              not be checked, so exit 8 is never read as "run it again" over damage. Exit 1 usage, 3 environment, 5 a store fault. restore-check is the read-only half; nothing here repairs a log.
+              not be checked, so exit 8 is never read as "run it again" over damage. Exit 1 usage, 3 environment, 5 a store fault. restore-check is the read-only half and repairs nothing; restore-repair, below, builds a log from several copies. A copy that is damaged, cut back or not proven ends with a closing line that says not to start the Forum on it.
 
           curia-operator restore-repair --log-keys <file> --source-var <NAME> [--source-var <NAME> ...] --target-var <NAME> --out <dir> [--retained-head <file> ...] [--log-kid <kid> ...]
 

@@ -53,7 +53,7 @@ public sealed class RestoreCheckWordsTests
     public void RST11_NoSentenceIsTypedOutsideItsOneDefinition()
     {
         var root = Root();
-        string[] sentences = [RestoreCheckWording.StartRefusal, RestoreCheckWording.NotDetermined, RestoreCheckWording.Rollback, RestoreCheckWording.TailNote, RestoreCheckWording.CutBack, RestoreCheckWording.CutBackClosing, RestoreCheckWording.DoNotBackfill, RestoreCheckWording.FewerRows, RestoreCheckWording.RootDiffers, RestoreCheckWording.NotVerifiedReason];
+        string[] sentences = [RestoreCheckWording.StartRefusal, RestoreCheckWording.NotDetermined, RestoreCheckWording.Rollback, RestoreCheckWording.TailNote, RestoreCheckWording.CutBack, RestoreCheckWording.CutBackClosing, RestoreCheckWording.DoNotBackfill, RestoreCheckWording.FewerRows, RestoreCheckWording.RootDiffers, RestoreCheckWording.NotVerifiedReason, RestoreCheckWording.DamagedClosing, RestoreCheckWording.DamagedForkClosing, RestoreCheckWording.RetainedClosing, RestoreCheckWording.NothingProvedClosing];
         var problems = new List<string>();
         foreach (var directory in new[] { "src", "tests" })
             foreach (var file in Directory.EnumerateFiles(Path.Combine(root, directory), "*.cs", SearchOption.AllDirectories))
