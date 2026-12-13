@@ -221,14 +221,9 @@ public sealed class RestoreRepairVerbTests
         }
     }
 
-    private static string Testis()
-    {
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "Curia.sln"))) dir = dir.Parent;
-        var path = Path.Combine(dir!.FullName, "rust", "curia-testis", "target", "release", "curia-testis");
-        Assert.True(File.Exists(path), "curia-testis is not built: cargo build --release --bin curia-testis");
-        return path;
-    }
+    // The suite's one locator (CURIA_TESTIS_BIN first, as CI sets it to the debug build; then the crate's
+    // own target directory): a hard-coded release path passed where it happened to exist and failed in CI.
+    private static string Testis() => TestisBinary.Locate();
 
     private static async Task<(int Exit, string Out)> Process(string file, params string[] args)
     {
