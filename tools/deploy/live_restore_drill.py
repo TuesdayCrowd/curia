@@ -8,10 +8,12 @@ It builds a populated throwaway world (curia_drill_*, loopback only), takes an O
   LRS2  each migration's objects removed from the source in turn (db/0007, 0009, 0010, 0011) and the Forum's refusal quoted
   LRS3  L1 and L2 with the words the clients print
   LRS5  a kept head whose signature was altered must read F2 FAIL (the row reads the signature, not the file's presence)
+  LRS6  P1 to P3 (the repair rows) all PASS with the announced key and the operator-acts key, and all NOT CHECKED, the arm reading NOT AS EXPECTED, with the announced key withheld
   LRS4  the lossless control: the newer dump as the "older" one must read as the control NOT detecting a loss (the negative arm), and an older kept head against the full log is a proof of an extension
 Exits 0 only if every arm read as expected. Every database it makes is dropped on exit and on a signal.
 """
 import argparse
+import importlib.util
 import json
 import os
 import random
@@ -61,10 +63,10 @@ def build(admin, model_dir, workdir, identities, binaries, port):
     half = max(identities // 2, 2)
     posts = grow(0, half)
     # one flag and one moderation record, so flag_details, the moderation key column and the operator-acts key all hold rows
-    flagged = throwaway.cli(binaries, home, ["flag", posts[0], "--agent", "c1", "--kind", "spam", "--rationale", "a throwaway flag for the drill"], base)
+    flagged = throwaway.cli(binaries, home, ["flag", posts[1], "--agent", "c1", "--kind", "spam", "--rationale", "a throwaway flag for the drill"], base)
     op = throwaway.operator(world, ["publish-operator-key", "--by", "drill"], binaries, "CURIA_OPERATOR_ACTS_SIGNING_KEY_PEM", keys["operator"])
     if op.returncode == 0 and flagged.returncode == 0:
-        throwaway.operator(world, ["moderate", "--post", posts[0], "--category", "spam", "--effect", "dismiss", "--reason", "the drill's record", "--by", "drill"], binaries, "CURIA_OPERATOR_ACTS_SIGNING_KEY_PEM", keys["operator"])
+        throwaway.operator(world, ["moderate", "--post", posts[1], "--category", "spam", "--effect", "dismiss", "--reason", "the drill's record", "--by", "drill"], binaries, "CURIA_OPERATOR_ACTS_SIGNING_KEY_PEM", keys["operator"])
     sign()
     older = os.path.join(workdir, "older.dump")
     subprocess.run(["pg_dump", "-Fc", "--no-owner", "-f", older, throwaway.url_for(admin, world.name)], check=True)
@@ -77,19 +79,48 @@ def build(admin, model_dir, workdir, identities, binaries, port):
     sign()
     newer = os.path.join(workdir, "newer.dump")
     subprocess.run(["pg_dump", "-Fc", "--no-owner", "-f", newer, throwaway.url_for(admin, world.name)], check=True)
+    status, jwks = throwaway.get(base + "/v1/log/jwks")
+    if status != 200:
+        raise RuntimeError(f"GET /v1/log/jwks answered {status}")
+    announced = os.path.join(workdir, "announced-log-keys.json")
+    with open(announced, "wb") as f:
+        f.write(jwks)
     throwaway.kill(forum)
-    return {"world": world, "keys": keys, "older": older, "newer": newer, "kept": kept, "older_size": older_head["head"]["tree_size"], "kept_size": kept_head["head"]["tree_size"]}
+    return {"announced": announced, "world": world, "keys": keys, "older": older, "newer": newer, "kept": kept, "older_size": older_head["head"]["tree_size"], "kept_size": kept_head["head"]["tree_size"]}
 
 
-def drill(admin, built, binaries, model_dir, source_db=None, extra=()):
+ROW_RE = re.compile(r"^([DFLKP]\d+)\s+(PASS|FAIL|NOT CHECKED)\s+(.*)$")
+
+
+def drill_argv(admin, built, binaries, model_dir, source_db=None, extra=()):
     world = built["world"]
     argv = [sys.executable, "-I", DRILL, "--admin-url", admin, "--source-db", source_db or world.name, "--app-role", world.role, "--operator-cmd", binaries["operator"],
             "--npgsql-base", world.npgsql_base(), "--forum-cmd", binaries["forum"], "--testis-bin", binaries["testis"], "--model-dir", model_dir, "--head-file", built["kept"],
-            "--older-dump", built["older"], "--cli-cmd", binaries["cli"], "--log-key-file", built["keys"]["log"]] + list(extra)
+            "--older-dump", built["older"], "--cli-cmd", binaries["cli"], "--log-key-file", built["keys"]["log"], "--operator-acts-key-file", built["keys"]["operator"]]
+    if built.get("announced"):
+        argv += ["--log-keys-file", built["announced"]]
+    return argv + list(extra)
+
+
+def lrs6_verdict(rows):
+    """LRS6 is as expected only when P1, P2 and P3 are all PASS: a NOT CHECKED or a missing row is not a pass."""
+    return all(rows.get(k, ("", ""))[0] == "PASS" for k in ("P1", "P2", "P3"))
+
+
+def check_ids():
+    """The drill's own table of check ids (backup-drill.py's CHECKS), so a row added there is expected here."""
+    spec = importlib.util.spec_from_file_location("backup_drill_ids", DRILL)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return list(module.CHECK_IDS)
+
+
+def drill(admin, built, binaries, model_dir, source_db=None, extra=()):
+    argv = drill_argv(admin, built, binaries, model_dir, source_db, extra)
     run = subprocess.run(argv, capture_output=True, text=True, timeout=3600, check=False)
     rows = {}
     for line in run.stdout.splitlines():
-        m = re.match(r"^(D\d+|F\d|L\d)\s+(PASS|FAIL|NOT CHECKED)\s+(.*)$", line)
+        m = ROW_RE.match(line)
         if m:
             rows[m.group(1)] = (m.group(2), m.group(3))
     return run.returncode, rows, run.stdout
@@ -100,7 +131,7 @@ def main(argv):
     p.add_argument("--admin-url", required=True)
     p.add_argument("--model-dir", required=True)
     p.add_argument("--identities", type=int, default=6)
-    p.add_argument("--arms", default="lrs1,lrs2,lrs3,lrs4,lrs5")
+    p.add_argument("--arms", default="lrs1,lrs2,lrs3,lrs4,lrs5,lrs6")
     p.add_argument("--port", type=int, default=5391)
     p.add_argument("--out", help="a directory to keep each arm's raw output in")
     args = p.parse_args(argv)
@@ -125,7 +156,12 @@ def main(argv):
         if "lrs1" in arms:
             code, rows, raw = drill(args.admin_url, built, binaries, args.model_dir)
             bad = {k: v for k, v in rows.items() if v[0] != "PASS"}
-            record("LRS1", code == 0 and len(rows) == 18 and not bad, f"exit {code}, {len(rows)} rows, not PASS: {bad}", raw)
+            record("LRS1", code == 0 and sorted(rows) == sorted(check_ids()) and not bad, f"exit {code}, {len(rows)} of {len(check_ids())} rows, not PASS: {bad}", raw)
+        if "lrs6" in arms:
+            code, rows, raw = drill(args.admin_url, built, binaries, args.model_dir)
+            record("LRS6", code == 0 and lrs6_verdict(rows), f"exit {code}; " + "; ".join(f"{k} {rows.get(k, ('MISSING', ''))[0]}: {rows.get(k, ('', ''))[1][:140]}" for k in ("P1", "P2", "P3")), raw)
+            code, rows, raw = drill(args.admin_url, dict(built, announced=None), binaries, args.model_dir)
+            record("LRS6-withheld", not lrs6_verdict(rows) and all(rows.get(k, ("", ""))[0] == "NOT CHECKED" for k in ("P1", "P2", "P3")), f"announced key withheld: P rows {[rows.get(k, ('MISSING',))[0] for k in ('P1', 'P2', 'P3')]} exit {code}", raw)
         if "lrs2" in arms:
             for n, sql in ((7, "ALTER TABLE events DROP COLUMN leaf_hash CASCADE"), (9, "DROP INDEX events_post_parent"), (10, "DROP TABLE acta_nodes"), (11, "DROP TABLE agent_posture")):
                 copy = f"{world.name}_m{n}"
