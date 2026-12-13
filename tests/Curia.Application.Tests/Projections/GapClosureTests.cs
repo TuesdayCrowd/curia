@@ -9,6 +9,7 @@ using Curia.Canon.Json;
 using Curia.Domain;
 using Curia.Application.Ports;
 using Curia.Domain.Acta;
+using Curia.Domain.Content;
 using Curia.Domain.Credentials;
 using Curia.Domain.Primitives;
 using Curia.Domain.Primitives.Boundary;
@@ -185,5 +186,166 @@ public sealed class GapClosureTests
             .Concat(Regex.Matches(acts, "\\(\"([a-z_]+)\", Member\\.Index\\)").Select(m => m.Groups[1].Value))
             .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
         Assert.Equal(named, GapClosure.IndexMembers.Order(StringComparer.Ordinal).ToArray());
+    }
+
+    // ---- a lost subject is moot; an act the repaired log skips for a lost row's sake is owed (MOO1 to MOO4, MOO8, MOO11 to MOO13) ----
+
+    private static Obligation ActOf(ClosurePlan plan, string type) => Assert.Single(plan.Obligations, o => o.EventType == type);
+
+    /// <summary>The moderation vector with its stand-in post row (index 3) replaced by a well-formed post, so the projection the verb reads holds it.</summary>
+    private static async Task<List<AppendedEvent>> ModerationWithARealPostAsync()
+    {
+        var rows = Vector("moderation-honoured");
+        const string post = "01K4CQ4B0000000000000000P1";
+        var scene = new PostLogScene();
+        await scene.PostAsync(post, PostLogScene.DigestOf('a'), PostKind.Question, "agent://curia.example/tuesdaycrowd/scriptor", null, null, Ct).ConfigureAwait(false);
+        var built = await scene.BuildAsync(Ct).ConfigureAwait(false);
+        rows[3] = LogEvents.At(3, post, rows[3].ServerTimestamp.Value, post, PostProjector.PostAcceptedType, "agent://curia.example/tuesdaycrowd/scriptor", built.Log[0].Event.Payload);
+        return rows;
+    }
+
+    [Fact]
+    public async Task MOO1_AModerationOfAPostWhoseRootIsLostIsMootAndKeepsItsDecision()
+    {
+        var plan = Plan(Proven(await ModerationWithARealPostAsync(), 3));
+
+        var act = ActOf(plan, "moderation.applied");
+        Assert.True(act.Moot);
+        Assert.Equal(4, act.OldIndex);
+        Assert.Equal("01K4CQ4B0000000000000000P1", act.Subject);
+        Assert.False(string.IsNullOrEmpty(act.Decision["rationale"]));
+    }
+
+    [Fact]
+    public async Task MOO2_AModerationOfAPostWhoseRootIsKeptIsOwedEvenWhenItsAuthorsEnrolmentRootIsLost()
+    {
+        // index 0 is the enrolment root of the author: the post root (3) stays, the record's prev moves, and moderate accepts a post by an unenrolled author.
+        var plan = Plan(Proven(await ModerationWithARealPostAsync(), 0));
+
+        var act = ActOf(plan, "moderation.applied");
+        Assert.False(act.Moot);
+        Assert.Equal(RowFateKind.NamesAChangedIndex, act.Why);
+    }
+
+    [Fact]
+    public async Task MOO3_AnAttestationOfAnAgentWhoseEnrolmentRootIsLostIsMootAndTheControlWithTheRootKeptIsOwed()
+    {
+        var moot = ActOf(Plan(Proven(Vector("attestation-honoured"), 0)), "agent.owner-attested");
+        Assert.True(moot.Moot);
+
+        var rows = await BuildAsync(false);
+        var owed = ActOf(Plan(Proven(rows, 1), SignedActWriters.Verifier), "agent.owner-attested");
+        Assert.False(owed.Moot);
+    }
+
+    private static async Task<(IReadOnlyList<AppendedEvent> Rows, int Declaration)> WithDeclarationAsync(int prev)
+    {
+        var h = new KeyActHarness();
+        await h.EnrollAsync(KeyActHarness.Alice, TestIdentity.New("k-a")).ConfigureAwait(false);
+        await Filler(h, 0).ConfigureAwait(false);
+        var payload = new JsonValue.Object([
+            new("agent_id", new JsonValue.String(KeyActHarness.Alice)),
+            new("kids", new JsonValue.Array([new JsonValue.String("k-a")])),
+            new("from_index", new JsonValue.Number(0)),
+            new("prev", new JsonValue.Number(prev)),
+            new("reason", new JsonValue.String("operator-observed")),
+            new("actor_id", new JsonValue.String("operator:ops")),
+        ]);
+        Require(await h.Events.AppendAsync(
+            Require(AggregateId.Create(KeyActHarness.Alice)),
+            Require(AggregateVersion.From(2)),
+            [new DomainEvent(Require(EventId.Create("d1")), Require(EventType.Create("agent.key-compromised")), Require(ActorId.Create("operator:ops")), payload)],
+            Ct).ConfigureAwait(false));
+        var rows = Require(await h.Events.ReadAllAsync(Ct).ConfigureAwait(false));
+        return (rows, rows.Select((r, i) => (r, i)).Single(t => t.r.Event.Type.Value == "agent.key-compromised").i);
+    }
+
+    [Fact]
+    public async Task MOO4_ADeclarationOfALostIdentityIsMootAndOneOfAKeptIdentityIsOwedAsAClassificationOnly()
+    {
+        // rows: enrolled 0, key-bound 1, filler 2, declaration 3. The declaration names the lost position as its predecessor.
+        var (kept, _) = await WithDeclarationAsync(2);
+        var owed = ActOf(Plan(Proven(kept, 2), SignedActWriters.Verifier), "agent.key-compromised");
+        Assert.False(owed.Moot);
+        Assert.Equal(ObligationSigner.DeclarationKey, owed.Signer);
+
+        var (lostRoot, _) = await WithDeclarationAsync(0);
+        var moot = ActOf(Plan(Proven(lostRoot, 0), SignedActWriters.Verifier), "agent.key-compromised");
+        Assert.True(moot.Moot);
+    }
+
+    private static async Task<IReadOnlyList<AppendedEvent>> BuildWithRetirementAsync()
+    {
+        var h = new KeyActHarness();
+        await Filler(h, 0).ConfigureAwait(false);
+        await Filler(h, 1).ConfigureAwait(false);
+        await h.EnrollAsync(KeyActHarness.Alice, TestIdentity.New("k-a")).ConfigureAwait(false);
+        Require(await SignedActWriters.Attest(h.Events, h.Clock)
+            .RecordAsync(AgentId.Parse(KeyActHarness.Alice), Require(OwnerId.Create("owner-a")), true, OwnerVerificationMethod.Manual, "attested for a test", Require(ActorId.Create("operator:ops")), Ct).ConfigureAwait(false));
+        // indices: fillers 0, 1; enrolled 2; key-bound 3; operator key 4; attestation 5; then an agent-signed retirement naming the enrolment root.
+        var retired = new JsonValue.Object([new("agent_id", new JsonValue.String(KeyActHarness.Alice)), new("kid", new JsonValue.String("k-a")), new("authorized_by", new JsonValue.String("k-a")), new("prev", new JsonValue.Number(2))]);
+        Require(await h.Events.AppendAsync(
+            Require(AggregateId.Create(KeyActHarness.Alice)),
+            Require(AggregateVersion.From(3)),
+            [new DomainEvent(Require(EventId.Create("r1")), Require(EventType.Create("agent.key-retired")), Require(ActorId.Create(KeyActHarness.Alice)), retired)],
+            Ct).ConfigureAwait(false));
+        var rows = Require(await h.Events.ReadAllAsync(Ct).ConfigureAwait(false));
+        return rows;
+    }
+
+    [Fact]
+    public async Task MOO8_AnObligationOfTheSameSubjectDoesNotWaitOnAMootOne()
+    {
+        var rows = await BuildWithRetirementAsync();
+        var plan = Plan(Proven(rows, 2), SignedActWriters.Verifier);
+
+        Assert.True(ActOf(plan, "agent.owner-attested").Moot);
+        Assert.Null(ActOf(plan, "agent.key-retired").AfterOrdinal);
+        Assert.False(ActOf(plan, "agent.key-retired").Moot, "an obligation with no subject rule is owed, never moot");
+    }
+
+    [Fact]
+    public void MOO11_AnActTheRepairedLogSkipsBecauseItsKeyRowWasLostIsOwedBehindTheKeyPublication()
+    {
+        var rows = Vector("attestation-honoured");
+        var plan = Plan(Proven(rows, 2));
+
+        Assert.Contains(plan.Proven.Rows, r => r.Event.Type.Value == "agent.owner-attested");
+        var key = Assert.Single(plan.Obligations, o => o.Signer == ObligationSigner.KeyPublication);
+        Assert.Equal(LogEntries.OperatorKeyType, key.EventType);
+        Assert.Equal("8-fjJHNfZxgDU8d2skL2pS_a_ENOkweUSzdU7t_p68I", key.Subject);
+        var act = ActOf(plan, "agent.owner-attested");
+        Assert.Equal(RowFateKind.ActNotInForce, act.Why);
+        Assert.False(act.Moot);
+        Assert.Equal(1 + plan.Obligations.ToList().IndexOf(key), act.AfterOrdinal);
+        Assert.Contains(plan.Fates, f => f is { OldPosition: 3, Kind: RowFateKind.ActNotInForce });
+    }
+
+    [Fact]
+    public void MOO12_ControlWithTheKeyRowKeptNothingIsOwed()
+    {
+        Assert.Empty(Plan(Proven(Vector("attestation-honoured"))).Obligations);
+    }
+
+    [Fact]
+    public void MOO13_ControlAnActTheSourceItselfSkippedWithNoLostPositionBeforeItIsNotOwed()
+    {
+        var v = Vector("attestation-honoured");
+        // the key row after the act: the act is skipped as act-key-unpublished by every fold; the lost position (the key row, now last) comes after it.
+        var rows = new List<AppendedEvent> { v[0], v[1], v[3], v[2] };
+        var plan = Plan(Proven(rows, 3));
+
+        Assert.Empty(plan.Obligations);
+        Assert.All(plan.Fates, f => Assert.NotEqual(RowFateKind.ActNotInForce, f.Kind));
+    }
+
+    [Fact]
+    public void MOO13b_ControlAnActSkippedForAReasonNoLostRowCanCauseIsNotOwedEvenWithALostPositionBeforeIt()
+    {
+        // the attestation's signature is bad (act-signature-invalid) and the lost position (the key binding, index 1) precedes it: a lost row did not make the signature bad.
+        var plan = Plan(Proven(Vector("attestation-bad-signature"), 1));
+
+        Assert.DoesNotContain(plan.Obligations, o => o.Why == RowFateKind.ActNotInForce);
+        Assert.All(plan.Fates, f => Assert.NotEqual(RowFateKind.ActNotInForce, f.Kind));
     }
 }

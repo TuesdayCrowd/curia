@@ -7,6 +7,7 @@ using Curia.Canon.Jws;
 using Curia.Canon.Json;
 using Curia.Canon.Sodium;
 using Curia.Domain;
+using Curia.Domain.Acta;
 using Curia.Infrastructure;
 
 namespace Curia.OperatorTool;
@@ -30,7 +31,7 @@ public static class RestoreObligationsVerb
 
     private static long? Number(JsonValue.Object o, string name) => o.Members.FirstOrDefault(m => m.Key == name).Value is JsonValue.Number n ? (long)n.Value : null;
 
-    private sealed record Item(int Ordinal, string Type, string Subject, string Why, long? Old, long? New, ImmutableDictionary<string, string> Decision);
+    private sealed record Item(int Ordinal, string Type, string Subject, string Why, long? Old, long? New, ImmutableDictionary<string, string> Decision, bool Moot);
 
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope", Justification = "The source is opened in a try that only refuses a value that is no connection string, and is disposed by the await using that follows it.")]
     public static async Task<int> RunAsync(
@@ -116,7 +117,7 @@ public static class RestoreObligationsVerb
         var open = 0;
         foreach (var item in items)
         {
-            var (done, words) = Decide(item, honoured, rootsAtRepair);
+            var (done, words) = Decide(item, honoured, rootsAtRepair, rows);
             if (!done) open++;
             await stdout.WriteLineAsync($"obligation {item.Ordinal.ToString(N)}  {(done ? "done" : "open")}  {item.Type}  subject {DisplayLiteral.Of(item.Subject)}  {words}").ConfigureAwait(false);
         }
@@ -144,7 +145,7 @@ public static class RestoreObligationsVerb
                 var decision = ImmutableDictionary.CreateBuilder<string, string>(StringComparer.Ordinal);
                 if (e.Members.FirstOrDefault(m => m.Key == "decision").Value is JsonValue.Object d)
                     foreach (var m in d.Members) if (m.Value is JsonValue.String s) decision[m.Key] = s.Value;
-                items.Add(new Item((int)ordinal, type, subject, why, Number(e, "old"), Number(e, "new"), decision.ToImmutable()));
+                items.Add(new Item((int)ordinal, type, subject, why, Number(e, "old"), Number(e, "new"), decision.ToImmutable(), e.Members.FirstOrDefault(m => m.Key == "moot").Value is JsonValue.Bool { Value: true }));
             }
 
             return true;
@@ -155,7 +156,20 @@ public static class RestoreObligationsVerb
         }
     }
 
-    private static (bool Done, string Words) Decide(Item item, IReadOnlyList<AppendedEvent> honoured, long rootsAtRepair)
+    private static (bool Done, string Words) Decide(Item item, IReadOnlyList<AppendedEvent> honoured, long rootsAtRepair, IReadOnlyList<AppendedEvent> all)
+    {
+        // A moot act is decided by what the target says and never by the file's flag: done only while no honoured row names the subject; where one does, it is an ordinary obligation again.
+        if (item.Moot && !SubjectPresent(item, honoured, all)) return (true, RestoreRepairMootWording.MootDone);
+        var (done, words) = DecideByContent(item, honoured, rootsAtRepair, all);
+        return item.Moot && !done ? (false, RestoreRepairMootWording.SubjectPresent) : (done, words);
+    }
+
+    /// <summary>Whether an honoured row of the target names the moot act's subject: a post's root, an agent's enrolment.</summary>
+    private static bool SubjectPresent(Item item, IReadOnlyList<AppendedEvent> honoured, IReadOnlyList<AppendedEvent> all) => item.Type == "moderation.applied"
+        ? all.Any(r => r.Event.Type.Value == "post.accepted" && r.AggregateId.Value == item.Subject)
+        : honoured.Any(r => r.Event.Type.Value == "agent.enrolled" && r.AggregateId.Value == item.Subject);
+
+    private static (bool Done, string Words) DecideByContent(Item item, IReadOnlyList<AppendedEvent> honoured, long rootsAtRepair, IReadOnlyList<AppendedEvent> all)
     {
         var rows = honoured.Where(r => r.Event.Type.Value == item.Type).Select(r => (Row: r, Payload: r.Event.Payload as JsonValue.Object)).Where(t => t.Payload is not null).ToList();
         if (item.Why == nameof(RowFateKind.KeptNotHonoured))
@@ -188,6 +202,16 @@ public static class RestoreObligationsVerb
             case "agent.key-retired":
                 return (rows.Any(t => Text(t.Payload!, "agent_id") == item.Subject && (item.Decision.GetValueOrDefault("kid", string.Empty).Length == 0 || Text(t.Payload!, "kid") == item.Decision.GetValueOrDefault("kid"))),
                     RestoreRepairWording.DoneByTheAgent);
+            case LogEntries.OperatorKeyType:
+            case LogEntries.DeclarationKeyType:
+            case LogEntries.KeyType:
+            {
+                // A key publication is decided by content: the target publishes the kid under that row type (honoured rows are the lifecycle's, a key row is not one of them).
+                var kid = item.Decision.GetValueOrDefault("kid", item.Subject);
+                var published = all.Any(r => r.Event.Type.Value == item.Type && r.Event.Payload is JsonValue.Object o && Text(o, "kid") == kid);
+                return (published, "the target publishes this key");
+            }
+
             default:
                 return (false, "not checkable here");
         }

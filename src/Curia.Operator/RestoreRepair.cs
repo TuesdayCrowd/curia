@@ -272,6 +272,7 @@ public static class RestoreRepairVerb
         plan = plan with { Obligations = [.. plan.Obligations.Select(o => o.EventType == "moderation.applied" && flagDetails is not null
             ? o with { WillName = ModerationAdjudication.WillName(plan.Proven.Rows, flagDetails, o.Subject, o.Decision.GetValueOrDefault("category", string.Empty)) }
             : o)] };
+        if (AnnouncedKeyObligation.For(plan, announced.Kids) is { } logKey) plan = plan with { Obligations = plan.Obligations.Add(logKey) };
         if (plan.Proven.Rows.Length == 0)
         {
             await stderr.WriteLineAsync("error: curia/restore/nothing-proven: the closure left no row to write. Nothing was written.").ConfigureAwait(false);
@@ -340,13 +341,13 @@ public static class RestoreRepairVerb
         if (log.StoppedBecause is { } reason)
             await o.WriteLineAsync(RestoreRepairWording.Fill(RestoreRepairWording.Unresolved, log.Size, reason.ToString())).ConfigureAwait(false);
 
-        var removedPositions = plan.Fates.Count(f => f.Kind is not RowFateKind.Inserted and not RowFateKind.KeptNotHonoured);
+        var removedPositions = plan.Fates.Count(f => f.Kind is not RowFateKind.Inserted and not RowFateKind.KeptNotHonoured and not RowFateKind.ActNotInForce);
         if (removedPositions > 0)
         {
             await o.WriteLineAsync("old index range -> new index range, minus k").ConfigureAwait(false);
             foreach (var off in plan.Offsets)
                 await o.WriteLineAsync($"  {off.OldFrom.ToString(N)}..{off.OldTo.ToString(N)} -> {(off.OldFrom - off.Minus).ToString(N)}..{(off.OldTo - off.Minus).ToString(N)}  minus {off.Minus.ToString(N)}").ConfigureAwait(false);
-            var firstRemoved = plan.Fates.Where(f => f.Kind is not RowFateKind.Inserted and not RowFateKind.KeptNotHonoured).Min(f => f.OldPosition);
+            var firstRemoved = plan.Fates.Where(f => f.Kind is not RowFateKind.Inserted and not RowFateKind.KeptNotHonoured and not RowFateKind.ActNotInForce).Min(f => f.OldPosition);
             await o.WriteLineAsync(RestoreRepairWording.Fill(RestoreRepairWording.Closed, lostEntries.Count + lostBlocks.Sum(b => b.Length))).ConfigureAwait(false);
             await o.WriteLineAsync(RestoreRepairWording.Fill(RestoreRepairWording.Consequence, firstRemoved)).ConfigureAwait(false);
         }
@@ -354,7 +355,7 @@ public static class RestoreRepairVerb
         foreach (var group in plan.Fates.GroupBy(f => f.Kind).OrderBy(g => g.Key))
             await o.WriteLineAsync($"fate  {group.Key}  {group.Count().ToString(N)}").ConfigureAwait(false);
 
-        var excludedObligations = plan.Obligations.Where(x => x.Why != RowFateKind.KeptNotHonoured).ToList();
+        var excludedObligations = plan.Obligations.Where(x => x.Why is not (RowFateKind.KeptNotHonoured or RowFateKind.ActNotInForce or RowFateKind.KeyNotPublished)).ToList();
         if (excludedObligations.Count > 0)
         {
             await o.WriteLineAsync(RestoreRepairWording.Fill(RestoreRepairWording.NotInserted, excludedObligations.Count)).ConfigureAwait(false);
@@ -369,7 +370,7 @@ public static class RestoreRepairVerb
             foreach (var line in ObligationText.Instructions(ob, ordinal, plan.Obligations)) await o.WriteLineAsync("  " + line).ConfigureAwait(false);
         }
 
-        if (plan.Obligations.Any(x => x.Signer != ObligationSigner.Agent)) await o.WriteLineAsync(RestoreRepairWording.Operator).ConfigureAwait(false);
+        if (plan.Obligations.Any(x => x.Signer != ObligationSigner.Agent && !x.Moot)) await o.WriteLineAsync(RestoreRepairWording.Operator).ConfigureAwait(false);
         await o.WriteLineAsync(RestoreRepairWording.NotTyped).ConfigureAwait(false);
         if (log.Tail.Length > 0) await o.WriteLineAsync(RestoreRepairWording.Fill(RestoreRepairWording.Tail, log.Tail.Length)).ConfigureAwait(false);
         if (log.SetAside.Length > 0) await o.WriteLineAsync($"set aside  {log.SetAside.Length.ToString(N)} row(s) no head proves into the log, in set-aside.jsonl").ConfigureAwait(false);
@@ -396,7 +397,16 @@ public static class ObligationText
 
     public static string Describe(Obligation o) => ArgumentNullGuard(o).Why == RowFateKind.KeptNotHonoured
         ? RestoreRepairWording.Fill(RestoreRepairWording.KeptNotHonoured, o.OldIndex) + "  identity " + DisplayLiteral.Of(o.Subject)
-        : $"{o.EventType} at old index {o.OldIndex.ToString(N)}  subject {DisplayLiteral.Of(o.Subject)}  {Member(o)}  signed by {SignerName(o.Signer)}";
+        : o.Moot
+            ? $"{o.EventType} at old index {o.OldIndex.ToString(N)}  subject {DisplayLiteral.Of(o.Subject)}  signed by {SignerName(o.Signer)}  " + RestoreRepairWording.Fill(RestoreRepairMootWording.Moot, SubjectWord(o))
+            : o.Why == RowFateKind.ActNotInForce && o.Signer != ObligationSigner.KeyPublication
+                ? $"{o.EventType} at old index {o.OldIndex.ToString(N)}  subject {DisplayLiteral.Of(o.Subject)}  signed by {SignerName(o.Signer)}  " + RestoreRepairMootWording.NotInForce
+                : o.Why == RowFateKind.ActNotInForce || o.Why == RowFateKind.KeyNotPublished
+                    ? $"{o.EventType} key {DisplayLiteral.Of(o.Subject)}  signed by {SignerName(o.Signer)}  " + (o.Why == RowFateKind.KeyNotPublished ? RestoreRepairMootWording.LogKey : RestoreRepairMootWording.KeyToPublish)
+                    : $"{o.EventType} at old index {o.OldIndex.ToString(N)}  subject {DisplayLiteral.Of(o.Subject)}  {Member(o)}  signed by {SignerName(o.Signer)}";
+
+    /// <summary>What a moot act's subject is called: the post a moderation names, the agent an attestation or a declaration names.</summary>
+    private static string SubjectWord(Obligation o) => o.EventType == "moderation.applied" ? "post" : "agent";
 
     private static string Member(Obligation o) =>
         o.OldValue is { } old ? $"{o.Member} {old.ToString(N)}" + (o.NewValue is { } nw ? $" -> {nw.ToString(N)}" : " names an entry that is gone") : o.Member;
@@ -435,6 +445,7 @@ public static class ObligationText
     {
         _ = all;
         ArgumentNullException.ThrowIfNull(o);
+        if (o.Moot) yield break;
         if (o.AfterOrdinal is { } after) yield return $"after obligation {after.ToString(N)} is recorded";
         if (o.Why == RowFateKind.KeptNotHonoured)
         {
@@ -461,11 +472,53 @@ public static class ObligationText
             case "agent.key-retired":
                 yield return RestoreRepairWording.Fill(RestoreRepairWording.Agent, DisplayLiteral.Of(o.Subject), o.EventType == "agent.key-retired" ? "retire" : "enrol");
                 break;
+            case LogEntries.OperatorKeyType:
+                yield return $"curia-operator publish-operator-key --by {Q(d.GetValueOrDefault("by", string.Empty))}";
+                break;
+            case LogEntries.DeclarationKeyType:
+                yield return $"curia-operator publish-declaration-key --by {Q(d.GetValueOrDefault("by", string.Empty))}";
+                break;
+            case LogEntries.KeyType:
+                yield return RestoreRepairMootWording.LogKey;
+                break;
             default:
                 yield return "publish the key again with the verb that published it (publish-operator-key, publish-declaration-key, or sign-head for the log key)";
                 break;
         }
 
         _ = ordinal;
+    }
+}
+
+/// <summary>
+/// The log key the repaired log does not publish (architect's ruling of 2026-12-13, B2): the repair is given the announced key, so whether the rows it writes list that key is a fact, not a guess. Owed as
+/// <c>sign-head</c>, which publishes <c>log.key</c> first when the log does not list the key; null when the repaired rows publish it.
+/// </summary>
+public static class AnnouncedKeyObligation
+{
+    public static Obligation? For(ClosurePlan plan, IReadOnlyCollection<string> announcedKids)
+    {
+        ArgumentNullException.ThrowIfNull(plan);
+        ArgumentNullException.ThrowIfNull(announcedKids);
+        var published = plan.Proven.Rows
+            .Where(r => r.Event.Type.Value == LogEntries.KeyType && r.Event.Payload is Curia.Canon.Json.JsonValue.Object)
+            .Select(r => ((Curia.Canon.Json.JsonValue.Object)r.Event.Payload).Members.FirstOrDefault(m => m.Key == "kid").Value as Curia.Canon.Json.JsonValue.String)
+            .Where(k => k is not null)
+            .Select(k => k!.Value)
+            .ToHashSet(StringComparer.Ordinal);
+        if (announcedKids.Count == 0 || announcedKids.Any(published.Contains)) return null;
+        var kid = announcedKids.First();
+        return new Obligation(
+            plan.Proven.Rows.Length,
+            LogEntries.KeyType,
+            kid,
+            ObligationSigner.KeyPublication,
+            "kid",
+            null,
+            null,
+            RowFateKind.KeyNotPublished,
+            System.Collections.Immutable.ImmutableDictionary<string, string>.Empty.Add("kid", kid),
+            [],
+            null);
     }
 }

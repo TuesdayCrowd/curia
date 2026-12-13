@@ -4,6 +4,8 @@ using System.Text;
 using Curia.Application.Credentials;
 using Curia.Application.Reads;
 using Curia.Canon.Json;
+using Curia.Canon.Envelope;
+using Curia.Canon.Jws;
 using Curia.Domain;
 using Curia.Domain.Acta;
 using Curia.Domain.Primitives;
@@ -34,6 +36,12 @@ public enum RowFateKind
 
     /// <summary>A row kept as proven that the Forum will skip (an enrolment key binding whose enrolment root was lost): it binds no key and is not removed, because removing it would shift every later index and would not rescue the identifier.</summary>
     KeptNotHonoured,
+
+    /// <summary>An operator act or declaration the repaired log kept and its folds skip because a lost row could have held what it needs (a key's publication, its chain): owed, and named as possibly in force.</summary>
+    ActNotInForce,
+
+    /// <summary>A key the repaired log does not publish that the verbs that sign under it need (the announced log key).</summary>
+    KeyNotPublished,
 }
 
 public sealed record RowFate(long OldPosition, RowFateKind Kind);
@@ -67,7 +75,8 @@ public sealed record Obligation(
     ImmutableDictionary<string, string> Decision,
     ImmutableArray<string> OriginalAdjudicates,
     int? AfterOrdinal,
-    ImmutableArray<string>? WillName = null);
+    ImmutableArray<string>? WillName = null,
+    bool Moot = false);
 
 /// <summary>Old range, new range, and how far every index in it moved down.</summary>
 public sealed record IndexOffset(long OldFrom, long OldTo, long Minus);
@@ -187,7 +196,7 @@ public static class GapClosure
                         return new ClosureUnsettled("a kept row is decided differently in the target than before (old index " + position.ToString(CultureInfo.InvariantCulture) + ")");
                 }
 
-                return Build(log, byPosition, removed, lost, staleHeads, reasons, passes);
+                return Build(log, byPosition, removed, lost, staleHeads, reasons, passes, verifier, NotInForce(byPosition, removed, lost, verifier));
             }
 
             foreach (var (position, why) in affected)
@@ -196,6 +205,41 @@ public static class GapClosure
                 reasons[position] = why;
             }
         }
+    }
+
+    private static readonly HashSet<string> ActPredicatesALostRowCanCause = new(StringComparer.Ordinal)
+    {
+        OperatorActPredicates.BrokenLink, OperatorActPredicates.KeyUnpublished, OperatorActPredicates.KeyNotFirst,
+    };
+
+    private static readonly HashSet<string> DeclarationPredicatesALostRowCanCause = new(StringComparer.Ordinal)
+    {
+        LifecyclePredicates.DeclarationKeyUnpublished, LifecyclePredicates.KidNotBoundToAgent,
+    };
+
+    /// <summary>
+    /// The operator acts and declarations the repaired log keeps and its folds skip for a predicate a lost row can cause, with a lost position before them (architect's ruling of 2026-12-13, B2): the old fold skipped
+    /// them too when the lost row was their key, so "affected" never saw them. A lost position is the only evidence the repair has that they may have been in force; where none precedes the act, the source skipped it.
+    /// </summary>
+    private static HashSet<long> NotInForce(SortedDictionary<long, AppendedEvent> byPosition, HashSet<long> removed, HashSet<long> lost, LifecycleVerifier verifier)
+    {
+        var result = new HashSet<long>();
+        if (lost.Count == 0) return result;
+        var first = lost.Min();
+        var kept = byPosition.Where(kv => !removed.Contains(kv.Key)).ToList();
+        foreach (var skipped in verifier.OfLog([.. kept.Select(kv => kv.Value)]).AllSkipped())
+        {
+            if (skipped.LogIndex < 0 || skipped.LogIndex >= kept.Count) continue;
+            var (position, ev) = kept[(int)skipped.LogIndex];
+            if (position <= first) continue;
+            var type = ev.Event.Type.Value;
+            var causes = type == "agent.key-compromised" ? DeclarationPredicatesALostRowCanCause
+                : type is AgentStandingProjector.OwnerAttestedType or FlagProjector.ModerationAppliedType ? ActPredicatesALostRowCanCause
+                : null;
+            if (causes is not null && causes.Contains(skipped.Predicate)) result.Add(position);
+        }
+
+        return result;
     }
 
     private static HashSet<string> OldHonoured(SortedDictionary<long, AppendedEvent> rows, LifecycleVerifier verifier)
@@ -246,7 +290,9 @@ public static class GapClosure
         HashSet<long> lost,
         HashSet<long> staleHeads,
         Dictionary<long, RowFateKind> reasons,
-        int passes)
+        int passes,
+        LifecycleVerifier verifier,
+        HashSet<long> notInForce)
     {
         var kept = byPosition.Where(kv => !removed.Contains(kv.Key)).Select(kv => (kv.Key, kv.Value)).ToImmutableArray();
 
@@ -258,7 +304,7 @@ public static class GapClosure
             switch (entry)
             {
                 case ProvenRow row:
-                    fates.Add(new RowFate(row.Position, removed.Contains(row.Position) ? reasons[row.Position] : notHonoured.Contains(row.Position) ? RowFateKind.KeptNotHonoured : RowFateKind.Inserted));
+                    fates.Add(new RowFate(row.Position, removed.Contains(row.Position) ? reasons[row.Position] : notInForce.Contains(row.Position) ? RowFateKind.ActNotInForce : notHonoured.Contains(row.Position) ? RowFateKind.KeptNotHonoured : RowFateKind.Inserted));
                     break;
                 case ProvenLostEntry e: fates.Add(new RowFate(e.Position, RowFateKind.LostPositionProven)); break;
                 case ProvenLostBlock b:
@@ -280,7 +326,7 @@ public static class GapClosure
 
         if (start < log.Size) offsets.Add(new IndexOffset(start, log.Size - 1, minus));
 
-        var obligations = Obligations(byPosition, removed, reasons, lost);
+        var obligations = Obligations(byPosition, removed, reasons, lost, notInForce, kept, verifier);
         foreach (var (identity, firstPosition, _) in orphans)
         {
             obligations = obligations.Add(new Obligation(
@@ -318,29 +364,100 @@ public static class GapClosure
             .OrderBy(o => o.Item2)];
     }
 
-    private static ImmutableArray<Obligation> Obligations(SortedDictionary<long, AppendedEvent> rows, HashSet<long> removed, Dictionary<long, RowFateKind> reasons, HashSet<long> lost)
+    private static ImmutableArray<Obligation> Obligations(
+        SortedDictionary<long, AppendedEvent> rows,
+        HashSet<long> removed,
+        Dictionary<long, RowFateKind> reasons,
+        HashSet<long> lost,
+        HashSet<long> notInForce,
+        ImmutableArray<(long Key, AppendedEvent Value)> kept,
+        LifecycleVerifier verifier)
     {
+        var keptEvents = kept.Select(k => k.Value).ToList();
+        var seen = verifier.OfLog(keptEvents);
+        var posts = PostProjector.Fold(keptEvents).Select(p => p.PostId).ToHashSet(StringComparer.Ordinal);
+
         var list = new List<Obligation>();
-        foreach (var position in removed.Where(rows.ContainsKey).OrderBy(p => p))
+        foreach (var position in removed.Where(rows.ContainsKey).Concat(notInForce).OrderBy(p => p))
         {
             var ev = rows[position];
             var type = ev.Event.Type.Value;
             if (!TrackedTypes.Contains(type) && type is not (LogEntries.KeyType or LogEntries.OperatorKeyType or LogEntries.DeclarationKeyType)) continue;
             if (reasons.TryGetValue(position, out var why) && why == RowFateKind.StaleHead) continue;
-            list.Add(Describe(position, ev, why, removed, lost));
+            var obligation = Describe(position, ev, notInForce.Contains(position) ? RowFateKind.ActNotInForce : why, removed, lost);
+            list.Add(obligation.Why == RowFateKind.ActNotInForce ? obligation : obligation with { Moot = !SubjectInRepairedLog(obligation, seen, posts) });
         }
 
-        // A dependency across signers: the later obligation of a subject waits for an earlier one signed by someone else.
-        var withAfter = new List<Obligation>();
-        for (var i = 0; i < list.Count; i++)
+        // The keys a not-in-force act needs published before it, one obligation per kid, first in the list so every act waits on its key.
+        var keys = new List<Obligation>();
+        foreach (var act in list.Where(o => o.Why == RowFateKind.ActNotInForce))
         {
-            var o = list[i];
-            var before = list.Take(i).Select((x, k) => (x, k)).LastOrDefault(t => t.x.Subject == o.Subject && t.x.Signer != o.Signer);
+            var ev = rows[act.OldIndex];
+            var keyType = ev.Event.Type.Value == "agent.key-compromised" ? LogEntries.DeclarationKeyType : LogEntries.OperatorKeyType;
+            if (KidOf(ev) is not { Length: > 0 } kid || keys.Any(k => k.EventType == keyType && k.Subject == kid)) continue;
+            var actIndex = kept.ToList().FindIndex(k => k.Key == act.OldIndex);
+            var published = kept.Where((k, i) => i < actIndex && k.Value.Event.Type.Value == keyType && KeyRowKid(k.Value) == kid).Any();
+            if (published) continue;
+            keys.Add(new Obligation(
+                lost.Min(),
+                keyType,
+                kid,
+                ObligationSigner.KeyPublication,
+                "kid",
+                null,
+                null,
+                RowFateKind.ActNotInForce,
+                ImmutableDictionary<string, string>.Empty.Add("kid", kid).Add("by", act.Decision.GetValueOrDefault("by", act.Decision.GetValueOrDefault("operator", string.Empty))),
+                [],
+                null));
+        }
+
+        var ordered = keys.Concat(list).ToList();
+
+        // A dependency across signers: the later obligation of a subject waits for an earlier one signed by someone else, never for a moot one (it is not owed, so nothing is waiting to be recorded).
+        var withAfter = new List<Obligation>();
+        for (var i = 0; i < ordered.Count; i++)
+        {
+            var o = ordered[i];
+            if (o.Why == RowFateKind.ActNotInForce && o.Signer != ObligationSigner.KeyPublication)
+            {
+                var keyType = o.EventType == "agent.key-compromised" ? LogEntries.DeclarationKeyType : LogEntries.OperatorKeyType;
+                var needs = ordered.FindIndex(k => k.Signer == ObligationSigner.KeyPublication && k.EventType == keyType && k.Subject == KidOf(rows[o.OldIndex]));
+                withAfter.Add(needs >= 0 ? o with { AfterOrdinal = needs + 1 } : o);
+                continue;
+            }
+
+            var before = ordered.Take(i).Select((x, k) => (x, k)).LastOrDefault(t => !t.x.Moot && t.x.Subject == o.Subject && t.x.Signer != o.Signer);
             withAfter.Add(before.x is null ? o : o with { AfterOrdinal = before.k + 1 });
         }
 
         return [.. withAfter];
     }
+
+    /// <summary>
+    /// Whether the verb that re-issues <paramref name="o"/> accepts its subject against the repaired log (architect's rule, 2026-12-13): <c>ApplyModeration</c> needs the post in the projection AND a root for its stream;
+    /// <c>AttestOwner</c> needs an honoured enrolment AND a root. A type this does not name has no subject rule and is owed, never moot: a missing rule fails owed.
+    /// </summary>
+    private static bool SubjectInRepairedLog(Obligation o, VerifiedLog seen, HashSet<string> posts) => o.EventType switch
+    {
+        FlagProjector.ModerationAppliedType =>
+            posts.Contains(o.Subject) && OperatorActStatements.ChainOf(seen, o.Subject, PostProjector.PostAcceptedType, FlagProjector.ModerationAppliedType).Prev is not null,
+        AgentStandingProjector.OwnerAttestedType or "agent.key-compromised" =>
+            seen.Standings().GetValueOrDefault(o.Subject)?.EnrolledAt is not null
+            && OperatorActStatements.ChainOf(seen, o.Subject, AgentStandingProjector.EnrolledType, AgentStandingProjector.OwnerAttestedType).Prev is not null,
+        _ => true,
+    };
+
+    /// <summary>The kid a signed act's authorization header names.</summary>
+    private static string? KidOf(AppendedEvent ev) =>
+        ev.Event.Payload is JsonValue.Object row
+        && row.Members.FirstOrDefault(m => m.Key == "authorization").Value is JsonValue.String authorization
+        && DetachedJws.ReadProtectedHeader(new JwsSignature(authorization.Value)).TryGetValue(out var header, out _)
+            ? header!.Kid
+            : null;
+
+    internal static string? KeyRowKid(AppendedEvent ev) =>
+        ev.Event.Payload is JsonValue.Object row && row.Members.FirstOrDefault(m => m.Key == "kid").Value is JsonValue.String kid ? kid.Value : null;
 
     private static Obligation Describe(long position, AppendedEvent ev, RowFateKind why, HashSet<long> removed, HashSet<long> lost)
     {
