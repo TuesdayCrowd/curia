@@ -73,12 +73,12 @@ public sealed class RootLostKeyBoundTests
     }
 
     /// <summary>
-    /// RKB2, as measured (it differs from the ruling's premise): a root appended under the SAME identifier after the orphan has its pair skipped as broken-link, as the ruling says, and the real
+    /// Seam_RKB2, a characterisation (register item 448's lead; expected to flip when that item lands), as measured: a root appended under the SAME identifier after the orphan has its pair skipped as broken-link, as the ruling says, and the real
     /// log-bound-key reader still answers for the root's own <c>kid</c> (a kid-only binding, which answers on the kid alone), so a re-enrolment under the old identifier is not provably barred from a live key.
     /// The words of the obligation ("a new identifier") are therefore cautious and not necessary; the architect has this finding (the probe pins what the readers do, not what the ruling expects).
     /// </summary>
     [Fact]
-    public async Task RKB2_ALaterRootUnderTheSameIdentifierHasItsPairSkippedButItsRootsKidIsStillBoundByTheReader()
+    public async Task Seam_RKB2_ALaterRootUnderTheSameIdentifierHasItsPairSkippedButItsRootsKidIsStillBoundByTheReader()
     {
         var first = new KeyActHarness();
         await first.EnrollAsync(KeyActHarness.Alice, TestIdentity.New("k-first"));
@@ -139,5 +139,61 @@ public sealed class RootLostKeyBoundTests
 
         Assert.Single(plan.Obligations, o => o.Why == RowFateKind.KeptNotHonoured);
         Assert.Equal(2, plan.Fates.Count(f => f.Kind == RowFateKind.KeptNotHonoured));
+    }
+
+    /// <summary>
+    /// RKB2' (the architect's ruling, 2026-12-12): through the real <see cref="EnrollIdentity"/>, an enrolment of an identifier whose log holds only the orphan is refused <c>IdentifierReserved</c>, whether the key store holds
+    /// nothing or holds the key, appends nothing, and the log-bound-key reader answers <c>NotBoundByTheLog</c> for the orphan's kid.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RKB2prime_TheRouteRefusesAnEnrolmentOfAnIdentifierWhoseOnlyRowIsTheOrphan(bool storeHoldsTheKey)
+    {
+        var first = new KeyActHarness();
+        var key = TestIdentity.New("k-orphan");
+        await first.EnrollAsync(KeyActHarness.Alice, key);
+        var orphanOnly = (await LogAsync(first)).Skip(1).ToList();
+        var store = await StoreOfAsync(first, orphanOnly);
+        var registry = storeHoldsTheKey ? first.Registry : new InMemoryAuthorKeyRegistry();
+        var verifier = new LifecycleVerifier(first.Verifiers);
+        var enroll = new EnrollIdentity(store, registry, new EnrollAgent(store, verifier, first.Clock), verifier, first.Clock);
+
+        var refused = await enroll.EnrollAsync(Typed.Agent(KeyActHarness.Alice), KeyActHarness.Copy(key.Material), Ct);
+        Assert.False(refused.TryGetValue(out _, out var error));
+        Assert.Equal(EnrollmentErrors.IdentifierReservedType, error!.Type);
+        Assert.Single(Require(await store.ReadAllAsync(Ct)));
+
+        var bound = await KeysOver(first, store).RequireBoundAsync(Typed.Agent(KeyActHarness.Alice), Typed.Kid("k-orphan"), KeyActHarness.Copy(key.Material), Ct);
+        Assert.False(bound.TryGetValue(out _, out var notBound));
+        Assert.Equal(AuthorKeyErrors.NotBoundByTheLogType, notBound!.Type);
+    }
+
+    /// <summary>RKB4: sources that make an orphan followed by a root for the same identity are refused, and no row is planned.</summary>
+    [Fact]
+    public async Task RKB4_AnOrphanFollowedByARootForTheSameIdentityIsRefusedAndNoRowIsPlanned()
+    {
+        var first = new KeyActHarness();
+        await first.EnrollAsync(KeyActHarness.Alice, TestIdentity.New("k-first"));
+        var second = new KeyActHarness();
+        await second.EnrollAsync(KeyActHarness.Alice, TestIdentity.New("k-second"));
+        var rows = (await LogAsync(first)).Skip(1).Concat(await LogAsync(second)).ToList();
+        var entries = rows.Select((r, i) => (ProvenEntry)new ProvenRow(i, r)).ToImmutableArray();
+
+        var outcome = GapClosure.Plan(new ProvenLog(rows.Count, entries, [], [], [], null, []), new LifecycleVerifier(first.Verifiers));
+
+        var refused = Assert.IsType<ClosureOrphanThenRoot>(outcome);
+        Assert.Equal(KeyActHarness.Alice, refused.Identity);
+    }
+
+    /// <summary>RKB4 control: the same two enrolments in the order the Forum writes them (root, pair, then nothing) are planned.</summary>
+    [Fact]
+    public async Task RKB4b_ARootBeforeItsPairIsPlannedAndNothingIsRefused()
+    {
+        var h = new KeyActHarness();
+        await h.EnrollAsync(KeyActHarness.Alice, TestIdentity.New("k-a"));
+        var rows = await LogAsync(h);
+        var entries = rows.Select((r, i) => (ProvenEntry)new ProvenRow(i, r)).ToImmutableArray();
+        Assert.IsType<ClosurePlanned>(GapClosure.Plan(new ProvenLog(rows.Count, entries, [], [], [], null, []), new LifecycleVerifier(h.Verifiers)));
     }
 }

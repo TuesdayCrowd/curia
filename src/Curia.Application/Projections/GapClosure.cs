@@ -85,6 +85,12 @@ public abstract record ClosureOutcome;
 
 public sealed record ClosurePlanned(ClosurePlan Plan) : ClosureOutcome;
 
+/// <summary>
+/// An identity holds an enrolment key binding with no root before it and a root after it: a log the Forum's writers cannot make, so the sources are not copies of one Forum's log (the architect's ruling of 2026-12-12).
+/// The verb refuses (exit 2, <c>curia/restore/orphan-then-root</c>), names the identity and writes nothing.
+/// </summary>
+public sealed record ClosureOrphanThenRoot(string Identity) : ClosureOutcome;
+
 /// <summary>The closure did not settle, or settled to rows the folds do not honour as they honoured them (<c>curia/restore/closure-unsettled</c>): the verb refuses and writes nothing.</summary>
 public sealed record ClosureUnsettled(string Reason) : ClosureOutcome;
 
@@ -122,6 +128,14 @@ public static class GapClosure
                     for (var i = 0L; i < entry.Length; i++) { removed.Add(entry.Position + i); lost.Add(entry.Position + i); }
                     break;
             }
+        }
+
+        // An identity whose first kept lifecycle row is an enrolment key binding and which holds a root later: a shape the Forum's writers cannot make (the route refuses it, IdentifierReserved).
+        foreach (var group in byPosition.Where(kv => kv.Value.Event.Type.Value is "agent.enrolled" or "agent.key-bound").GroupBy(kv => kv.Value.AggregateId.Value, StringComparer.Ordinal))
+        {
+            var ordered = group.OrderBy(kv => kv.Key).ToList();
+            if (ordered[0].Value.Event.Type.Value == "agent.key-bound" && ordered.Any(kv => kv.Value.Event.Type.Value == "agent.enrolled"))
+                return new ClosureOrphanThenRoot(group.Key);
         }
 
         var reasons = new Dictionary<long, RowFateKind>();
