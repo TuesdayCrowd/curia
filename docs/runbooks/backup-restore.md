@@ -118,7 +118,7 @@ python3 -I tools/deploy/backup-drill.py --admin-url "$ADMIN_URL" --source-db cur
   --operator-acts-key-file operator-acts-key.pem
 ```
 
-A row that reads `NOT CHECKED` is not a pass: without `--log-keys-file` the rows D13, K1 to K4 and P1 to P3 are `NOT CHECKED`, and without `--operator-acts-key-file` P3 to P7 are; the drill then exits 8. `tools/deploy/live_restore_drill.py` runs this whole table over a throwaway world it builds and expects all 28 rows `PASS`.
+A row that reads `NOT CHECKED` is not a pass: without `--log-keys-file` the rows D13, K1 to K4 and P1 to P3 are `NOT CHECKED`, and without `--operator-acts-key-file` P3 to P7 are; the drill then exits 8. `tools/deploy/live_restore_drill.py` runs this whole table over a throwaway world it builds and expects all 30 rows `PASS`.
 
 | Check | What it shows |
 |---|---|

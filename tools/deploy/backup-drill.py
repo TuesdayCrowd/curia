@@ -67,6 +67,8 @@ CHECKS = [
     ("P3", "the re-issues the report printed, run through the real operator tool with the operator-acts key: restore-obligations exits 0 and readiness R18 passes (needs --operator-acts-key-file)"),
     ("P4", "a copy that lost the moderated post's own root: the moderation is named as moot and no command is printed for it; restore-obligations exits 0 and readiness R18 passes (needs --operator-acts-key-file)"),
     ("P5", "a copy that lost the operator key's row: the key publication is owed first, then each act, as printed; restore-obligations exits 7 and R18 FAIL before, 0 and PASS after; a repair that owes nothing while lifecycle-audit skips acts is the failure (needs --operator-acts-key-file)"),
+    ("P6", "a copy that lost an agent's enrolment root and, behind it, shifted an operator act: the operator's re-issues run as printed, then restore-obligations exits 9 (only the agent owes), readiness R18 passes with a warning naming the identity and R10 passes clean, the lost agent's key binding named orphaned by the repair's own file (needs --operator-acts-key-file)"),
+    ("P7", "a copy that lost the operator key's row, repaired and its re-issues run as printed: lifecycle-audit with the repair's obligations file exits 0 and names every old act superseded, readiness R10 passes clean with the file and fails without it (needs --operator-acts-key-file)"),
 ]
 CHECK_IDS = [c for c, _ in CHECKS]
 
@@ -605,6 +607,16 @@ def r18(args, readiness, target, obligations):
         os.environ.pop("CURIA_EVENTS_POSTGRES", None)
 
 
+def r10(args, readiness, target, obligations):
+    """Readiness R10 as the script runs it, over the target, given the obligations files (errata G126, R11.149)."""
+    import types
+    os.environ["CURIA_EVENTS_POSTGRES"] = f"{args.npgsql_base};Database={target}"
+    try:
+        return readiness.check_r10(types.SimpleNamespace(restore_obligations=list(obligations), operator_cmd=args.operator_cmd))
+    finally:
+        os.environ.pop("CURIA_EVENTS_POSTGRES", None)
+
+
 def make_copy(admin_url, template, sql=None):
     name = "curia_drill_" + uuid.uuid4().hex[:10]
     throwaway.check_name(name)
@@ -643,6 +655,11 @@ def p5_loss_sql(off, on):
     return off + "DELETE FROM events WHERE event_type = 'log.operator-key'" + on
 
 
+def p6_loss_sql(off, on):
+    """P6's loss: the enrolment root of the second drill agent. Its key binding is kept and the Forum skips it for good (the owner must enrol again under a new identifier), and the moderation record, which sits after the root, names an index the closing changed, so the operator owes it again."""
+    return off + "DELETE FROM events WHERE event_type = 'agent.enrolled' AND aggregate_id = (SELECT aggregate_id FROM events WHERE event_type = 'agent.enrolled' ORDER BY seq OFFSET 1 LIMIT 1)" + on
+
+
 ACT_TYPES = ("moderation.applied", "agent.owner-attested")
 
 
@@ -668,7 +685,7 @@ def reissue_row(report, row, loss_sql, mode, admin_url, restored, args, work, re
         report.add(row, FAIL, f"restore-repair exit {run.returncode} (expected 9): {first_line(run.stderr)}")
         return
     owed = len(json.load(open(obligations, encoding="utf-8"))["obligations"])
-    if mode == "key":
+    if mode in ("key", "superseded"):
         audit_env = dict(os.environ)
         audit_env["CURIA_EVENTS_POSTGRES"] = f"{args.npgsql_base};Database={target}"
         audit = subprocess.run(shlex.split(args.operator_cmd) + ["lifecycle-audit"], capture_output=True, text=True, env=audit_env, timeout=600, check=False)
@@ -679,7 +696,7 @@ def reissue_row(report, row, loss_sql, mode, admin_url, restored, args, work, re
     if not owed:
         report.add(row, NOT_CHECKED, "no obligation was owed, so there is nothing to re-issue")
         return
-    if os.path.getsize(os.path.join(out, "agent-actions.txt")) > 0:
+    if mode != "agent" and os.path.getsize(os.path.join(out, "agent-actions.txt")) > 0:
         report.add(row, NOT_CHECKED, "an obligation only an agent's own key can discharge is owed: it cannot be re-issued here")
         return
     # the report's own steps, in its order: the derived columns and tables are backfilled with the target's owner connection, then the operational tables the log does not prove are copied from the best source (here the one source copy, which kept the rows), then the re-issues run
@@ -705,8 +722,8 @@ def reissue_row(report, row, loss_sql, mode, admin_url, restored, args, work, re
     with open(args.operator_acts_key_file, encoding="utf-8") as f:
         env["CURIA_OPERATOR_ACTS_SIGNING_KEY_PEM"] = f.read()
     printed = [line for line in open(os.path.join(out, "reissue-operator.txt"), encoding="utf-8").read().splitlines() if line.strip() and not line.startswith("#") and not line.startswith("after ")]
-    before = run_obligations(args, target, obligations) if mode == "key" else None
-    before_row = r18(args, readiness, target, obligations) if mode == "key" else None
+    before = run_obligations(args, target, obligations) if mode in ("key", "superseded") else None
+    before_row = r18(args, readiness, target, obligations) if mode in ("key", "superseded") else None
     failures, ran = [], 0
     for line in printed:
         words = shlex.split(line)
@@ -722,16 +739,37 @@ def reissue_row(report, row, loss_sql, mode, admin_url, restored, args, work, re
         moot = any(o.get("moot") for o in json.load(open(obligations, encoding="utf-8"))["obligations"])
         ok = moot and not any("moderate" in line for line in printed) and not failures and verb.returncode == 0 and r18row[0] == PASS
         extra = f"the moderation is {'named moot' if moot else 'not named moot'}, {len(printed)} command(s) printed (expected none for it); "
-    if mode == "key":
+    if mode in ("key", "superseded"):
         first_is_key = bool(printed) and shlex.split(printed[0])[1:2] == ["publish-operator-key"]
         ok = ran > 1 and first_is_key and not failures and before.returncode == 7 and before_row[0] == FAIL and verb.returncode == 0 and r18row[0] == PASS
         extra = f"the key is {'first' if first_is_key else 'not first'} of {len(printed)} printed command(s); before the re-issues restore-obligations exit {before.returncode} (expected 7) and R18 {before_row[0]} (expected FAIL); "
+    if mode in ("superseded", "agent"):
+        # Errata G126: the repair's own file explains the rows its repair left skipped, and readiness reads them clean (R10) and the lost agent as a warning (R18).
+        audit_env = dict(os.environ)
+        audit_env["CURIA_EVENTS_POSTGRES"] = f"{args.npgsql_base};Database={target}"
+        base_audit = subprocess.run(shlex.split(args.operator_cmd) + ["lifecycle-audit"], capture_output=True, text=True, env=audit_env, timeout=600, check=False)
+        named = subprocess.run(shlex.split(args.operator_cmd) + ["lifecycle-audit", "--obligations", obligations], capture_output=True, text=True, env=audit_env, timeout=600, check=False)
+        r10_with = r10(args, readiness, target, [obligations])
+        r10_without = r10(args, readiness, target, [])
+        if mode == "superseded":
+            want = sum(1 for o in json.load(open(obligations, encoding="utf-8"))["obligations"] if o["type"] in ACT_TYPES)
+            got = sum(1 for line in named.stdout.splitlines() if line.startswith("superseded  "))
+            ok = ok and base_audit.returncode == 7 and named.returncode == 0 and got == want > 0 and r10_with[0] == PASS and not r10_with[1].startswith(readiness.WARNING) and r10_without[0] == FAIL
+            extra += f"lifecycle-audit exit {base_audit.returncode} without the file (expected 7) and {named.returncode} with it (expected 0), {got} of {want} act(s) superseded; R10 {r10_with[0]} with the file and {r10_without[0]} without (expected PASS and FAIL); "
+        else:
+            orphaned = sum(1 for line in named.stdout.splitlines() if line.startswith("orphaned  "))
+            ok = (ran > 0 and not failures and verb.returncode == 9 and r18row[0] == PASS and r18row[1].startswith(readiness.WARNING) and named.returncode == 0 and orphaned >= 1
+                  and r10_with[0] == PASS and not r10_with[1].startswith(readiness.WARNING))
+            extra = (f"restore-obligations exit {verb.returncode} (expected 9); R18 {r18row[0]}{' with a warning' if r18row[1].startswith(readiness.WARNING) else ' without a warning'} (expected PASS with one); "
+                     f"lifecycle-audit with the file exit {named.returncode} (expected 0), {orphaned} orphaned; R10 {r10_with[0]} (expected PASS, clean); ")
+            report.add(row, PASS if ok else FAIL, extra + f"{owed} obligation(s) owed; {ran} printed command(s) ran as printed" + ("; a printed command failed (" + "; ".join(failures[:2]) + ")" if failures else ""))
+            return
     report.add(row, PASS if ok else FAIL, extra + (f"{owed} obligation(s) owed; backfills run, {copied}; {ran} printed command(s) ran as printed; " if not failures else "a printed command failed (" + "; ".join(failures[:2]) + "); ") + f"restore-obligations exit {verb.returncode} (expected 0); readiness R18 {r18row[0]} (expected PASS)")
 
 
 def other_reissue_rows(report, admin_url, restored, args, work, readiness, new, off, on):
     """P3, P4 and P5: the three losses whose printed re-issues are run as printed."""
-    for row, loss, mode in (("P3", p3_loss_sql, "owed"), ("P4", p4_loss_sql, "moot"), ("P5", p5_loss_sql, "key")):
+    for row, loss, mode in (("P3", p3_loss_sql, "owed"), ("P4", p4_loss_sql, "moot"), ("P5", p5_loss_sql, "key"), ("P6", p6_loss_sql, "agent"), ("P7", p5_loss_sql, "superseded")):
         reissue_row(report, row, loss, mode, admin_url, restored, args, work, readiness, new, off, on)
 
 
@@ -739,7 +777,7 @@ def repair_rows(report, admin_url, restored, args, work, readiness):
     """P1 to P5: a repair over copies of the restored copy, each row on databases it makes and drops (errata G122). Without the operator tool, the connection base or the announced key they are NOT CHECKED."""
     missing = restore_check_inputs(args)
     if missing:
-        report.fill(NOT_CHECKED, "not given: " + ", ".join(missing), ("P1", "P2", "P3", "P4", "P5"))
+        report.fill(NOT_CHECKED, "not given: " + ", ".join(missing), ("P1", "P2", "P3", "P4", "P5", "P6", "P7"))
         return
     made = []
     try:
@@ -787,7 +825,7 @@ def repair_rows(report, admin_url, restored, args, work, readiness):
     finally:
         for name in made:
             psql(admin_url, "postgres", f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)')
-        for check in ("P1", "P2", "P3", "P4", "P5"):
+        for check in ("P1", "P2", "P3", "P4", "P5", "P6", "P7"):
             report.rows.setdefault(check, (NOT_CHECKED, "the check was not reached"))
 
 

@@ -506,7 +506,7 @@ class RepairDrillDriver(unittest.TestCase):
         live = load_module("live_rdl6", LIVE)
         drill = load_module("drill_rdl6", DRILL)
         self.assertEqual(drill.CHECK_IDS, live.check_ids())
-        self.assertEqual(28, len(live.check_ids()))
+        self.assertEqual(30, len(live.check_ids()))
 
 
 def inspect_source(fn):
