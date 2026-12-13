@@ -57,11 +57,48 @@ internal sealed class BrowseSession(IBrowseSource source)
 
         if (state.Current is BrowseView.Board { Posts.IsEmpty: true }) return Program.EmptyBoard(first.Id);
 
-        return await RunScreenAsync(state).ConfigureAwait(false);
+        return await RunScreenAsync(new ClassicApp(state)).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// The board layout (<see cref="BoardApp"/>): its first load is the list of boards and the first board's posts, and a refusal
+    /// of either ends the command with the refusal, as a refused first load does for today's screen.
+    /// </summary>
+    internal static async Task<int> RunBoardAsync(BoardApp app, string? board, ViewSource? at = null)
+    {
+        ArgumentNullException.ThrowIfNull(app);
+
+        using (var load = new CancellationTokenSource(LoadTimeout))
+        {
+            var refusal = at is { } first
+                ? await app.StartAtAsync(first, CurrentSize(), load.Token).ConfigureAwait(false)
+                : await app.StartAsync(board, CurrentSize(), load.Token).ConfigureAwait(false);
+            if (refusal is not null) return Output.Fail(refusal);
+        }
+
+        return await RunScreenAsync(app).ConfigureAwait(false);
+    }
+
+    /// <summary>Today's screen as an <see cref="IScreenApp"/>: the state, its renderer and the keys' transitions, unchanged.</summary>
+    internal sealed class ClassicApp(BrowseState state) : IScreenApp
+    {
+        public OutcomeLedger Ledger => state.Ledger;
+
+        public ScreenBytes Render(ScreenSize size) => ScreenWriter.Serialize(state.Render(size), size);
+
+        public void Say(OwnText note) => state.Say(note);
+
+        public KeyMeaning Interpret(ConsoleKeyInfo key, ScreenSize size)
+        {
+            var meaning = BrowseSession.Interpret(key, size);
+            if (meaning.Transition is not { } transition) return new KeyMeaning(meaning.Quit, meaning.Suspend, null, ShowsLoading: false);
+
+            return new KeyMeaning(false, false, ct => state.ApplyAsync(transition, size, ct), transition.Rule is OutcomeRule.Counted);
+        }
     }
 
     [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "R10.73: every exception is caught so the terminal is given back and the fault reported quoted; the exit joins the ledger as a local error.")]
-    private static async Task<int> RunScreenAsync(BrowseState state)
+    private static async Task<int> RunScreenAsync(IScreenApp state)
     {
         // The command declines to draw on Windows (R10.73); this makes the signals below unreachable there as well.
         if (OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("a screen is not drawn on Windows");
@@ -143,12 +180,12 @@ internal sealed class BrowseSession(IBrowseSource source)
         return state.Ledger.Exit;
     }
 
-    private static async Task<int> LoopAsync(BrowseState state, EventQueue events, CancellationToken terminating)
+    private static async Task<int> LoopAsync(IScreenApp state, EventQueue events, CancellationToken terminating)
     {
         while (true)
         {
             var size = CurrentSize();
-            Output.Draw(ScreenWriter.Serialize(state.Render(size), size));
+            Output.Draw(state.Render(size));
 
             var next = await events.NextAsync().ConfigureAwait(false);
             var done = await next.Match(
@@ -159,7 +196,7 @@ internal sealed class BrowseSession(IBrowseSource source)
     }
 
     /// <summary>What a signal does: a window change or a continue redraws, a stop asks for no suspending, the rest end the session.</summary>
-    private static int? HandleSignal(BrowseState state, SignalKind kind) => kind switch
+    private static int? HandleSignal(IScreenApp state, SignalKind kind) => kind switch
     {
         SignalKind.Terminate => 128 + 15,
         SignalKind.Hangup => 128 + 1,
@@ -169,33 +206,33 @@ internal sealed class BrowseSession(IBrowseSource source)
         _ => throw new InvalidOperationException("a signal the screen registered no meaning for"),
     };
 
-    private static int? Say(BrowseState state, [ConstantExpected] string sentence)
+    private static int? Say(IScreenApp state, [ConstantExpected] string sentence)
     {
         state.Say(new OwnText(sentence));
         return null;
     }
 
-    private static async Task<int?> HandleKeyAsync(BrowseState state, ConsoleKeyInfo key, ScreenSize size, EventQueue events, CancellationToken terminating)
+    private static async Task<int?> HandleKeyAsync(IScreenApp state, ConsoleKeyInfo key, ScreenSize size, EventQueue events, CancellationToken terminating)
     {
-        var meaning = Interpret(key, size);
+        var meaning = state.Interpret(key, size);
         if (meaning.Quit) return state.Ledger.Exit;
 
         if (meaning.Suspend) return Say(state, SuspendSentence);
 
-        if (meaning.Transition is not { } transition) return null;
+        if (meaning.Run is not { } run) return null;
 
         using var load = CancellationTokenSource.CreateLinkedTokenSource(terminating);
         load.CancelAfter(LoadTimeout);
         try
         {
             // The status row says a load is in flight before it starts, so that nothing reads the state while it is changing.
-            if (transition.Rule is OutcomeRule.Counted)
+            if (meaning.ShowsLoading)
             {
                 state.Say(new OwnText(LoadingSentence));
-                Output.Draw(ScreenWriter.Serialize(state.Render(size), size));
+                Output.Draw(state.Render(size));
             }
 
-            var applying = state.ApplyAsync(transition, size, load.Token);
+            var applying = run(load.Token);
             while (!applying.IsCompleted)
             {
                 var heard = events.Peek();
@@ -227,8 +264,8 @@ internal sealed class BrowseSession(IBrowseSource source)
     }
 
     /// <summary>What an event during a load asks of the session: leave with a code, or nothing (a key is discarded, a window change waits).</summary>
-    private static int? LeaveDuringLoad(BrowseState state, SessionEvent heard, ScreenSize size) => heard.Match<int?>(
-        key => Interpret(key.Info, size).Quit ? state.Ledger.Exit : null,
+    private static int? LeaveDuringLoad(IScreenApp state, SessionEvent heard, ScreenSize size) => heard.Match<int?>(
+        key => IsQuit(key.Info) ? state.Ledger.Exit : null,
         signal => signal.Kind switch
         {
             SignalKind.Terminate => 128 + 15,
@@ -244,15 +281,22 @@ internal sealed class BrowseSession(IBrowseSource source)
     /// A key as the screen reads it. Ctrl-C and Ctrl-\ arrive as keys when the terminal's interrupt characters are not
     /// handled by the line discipline, and as signals when they are; the signals are handled above, so both quit.
     /// </summary>
+    /// <summary>
+    /// Whether <paramref name="key"/> quits. The runtime reads Ctrl-\ (0x1C) as Control and the key 4, with no character; Ctrl-C and Ctrl-Z carry theirs.
+    /// </summary>
+    internal static bool IsQuit(ConsoleKeyInfo key) =>
+        key.KeyChar is '\u0003' or '\u001c' or 'q' or 'Q'
+        || (key.Modifiers.HasFlag(ConsoleModifiers.Control) && key.Key is ConsoleKey.C or ConsoleKey.D4 or ConsoleKey.Oem5);
+
+    internal static bool IsSuspend(ConsoleKeyInfo key) =>
+        key.KeyChar == '\u001a' || (key.Modifiers.HasFlag(ConsoleModifiers.Control) && key.Key == ConsoleKey.Z);
+
     private static Meaning Interpret(ConsoleKeyInfo key, ScreenSize size)
     {
         var page = Math.Max(1, size.Height - 6);
 
-        // The runtime reads Ctrl-\ (0x1C) as Control and the key 4, with no character; Ctrl-C and Ctrl-Z carry theirs.
-        var control = key.Modifiers.HasFlag(ConsoleModifiers.Control);
-        if (key.KeyChar is '\u0003' or '\u001c' or 'q' or 'Q' || (control && key.Key is ConsoleKey.C or ConsoleKey.D4 or ConsoleKey.Oem5))
-            return new Meaning(Quit: true, Suspend: false, null);
-        if (key.KeyChar == '\u001a' || (control && key.Key == ConsoleKey.Z)) return new Meaning(Quit: false, Suspend: true, null);
+        if (IsQuit(key)) return new Meaning(Quit: true, Suspend: false, null);
+        if (IsSuspend(key)) return new Meaning(Quit: false, Suspend: true, null);
 
         var transition = ByKey(key.Key, page) ?? ByCharacter(key.KeyChar, page);
         return new Meaning(Quit: false, Suspend: false, transition);

@@ -12,7 +12,7 @@ internal enum ViewKind
 }
 
 /// <summary>Where a view's posts come from, so a reload can fetch them again.</summary>
-internal readonly record struct ViewSource(ViewKind Kind, string Id, string? Cursor = null);
+internal readonly record struct ViewSource(ViewKind Kind, string Id, string? Cursor = null, int? Limit = null);
 
 /// <summary>
 /// The screen's views as a closed hierarchy with an explicit <see cref="Match{T}"/> (CS-11): a view added later breaks every

@@ -43,6 +43,8 @@ public sealed partial class ParentReadFenceTests
         ("src/Curia.Mcp/ForumTools.cs", 2, "curia_read's walk to a root and its cut line (plan ruling 5)"),
         ("src/Curia.Mcp/WriteTools.cs", 2, "two reads: the receipt prints the draft's parent (.Parent), and RevisedQuestionPointerAsync matches a verified revision's signed envelope by the property pattern `Parent: { Length: > 0 }` to name the question a revision revises in a refusal; it decides no placement because each step is accepted only when the parent's Forum-served superseded_by lists the digest recomputed from the revision (the author's word is never trusted alone), and it places no post, only a pointer"),
         ("src/Curia.Client.Cli/Screen/PassageHeader.cs", 1, "the screen's header prints the author's parent"),
+        ("src/Curia.Client.Cli/Screen/BoardModel.cs", 1, "the board layout places a comment under the card its parent names, labelled as its author's word (replying to <id> (as its author wrote it; the Forum has not checked that it answers that post)) and one level in; a revision is placed from the Forum's own members (Revises, SupersededBy) and never from its parent"),
+        ("src/Curia.Client.Cli/Screen/BoardDetail.cs", 2, "the board layout's details card prints the author's parent as a display value, as the screen's header does, and the content card's status words a comment's place as its author's word (replying to <id> (author's word))"),
     ];
 
     // The member access `.Parent`, and the property pattern `Parent:` (`is { Parent: { Length: > 0 } p }`), which reads the same member without the dot.

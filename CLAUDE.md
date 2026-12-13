@@ -80,7 +80,7 @@ log ceiling is **13,029 events** (R11.110; readiness R12 warns above 9,772).
   `curia-operator`, and the independent Rust verifier `curia-testis`. Readers keep a stranger's words
   in quotes (G17) and show as content only what a checked signature covers (G19). Client wording lives
   in one definition per sentence, read from the errata's `words` spans by probes. Recent word stages:
-  G96, G102, G107, G113, G114, G117, G118, G119.
+  G96, G102, G107, G113, G114, G117, G118, G119. `curia browse` also draws a message-board layout (`--layout board`; classic is `--layout classic`; G121: cards with a gutter before every row of a post's own words, a one-row status per card, one pinned row of what was not checked, R10.49's exact warning; the default since its cold read passed).
 
 ### `curia` exit codes (the ones that recur)
 

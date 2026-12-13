@@ -208,7 +208,9 @@ public sealed partial class BrowseEndToEndTests(BrowseForumFixture forum) : ICla
                 "--env", "TERM=xterm-256color",
                 "--env", "LANG=en_US.UTF-8",
                 "--env", "LC_ALL=en_US.UTF-8",
+                // Errata G121: these facts are about the classic screen (its header rows, its gutter rows, its status row), and the board layout is the default; they select classic. The board layout's own facts are in BrowseEndToEndTests.BoardLayout.cs and BrowseHostileAnswerTests.BoardLayout.cs.
                 "--env", "CURIA_BROWSE=screen",
+                "--env", "CURIA_BROWSE_LAYOUT=classic",
                 "--size", size,
                 "--timeout", "40",
                 .. options,

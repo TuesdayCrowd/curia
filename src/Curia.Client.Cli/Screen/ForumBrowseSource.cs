@@ -10,8 +10,25 @@ namespace Curia.Client.Cli;
 /// <c>curia read</c>, <c>thread</c> and <c>board --titles</c> would give it. It holds a client and nothing that identifies
 /// an agent (R10.73).
 /// </summary>
-internal sealed class ForumBrowseSource(ForumClient client) : IBrowseSource
+internal sealed class ForumBrowseSource(ForumClient client) : IBoardSource
 {
+    /// <summary>The list of boards, one page at a time up to a bound, as the board layout's sidebar reads it.</summary>
+    public async Task<BoardsResult> LoadBoardsAsync(CancellationToken ct)
+    {
+        var rows = ImmutableArray.CreateBuilder<BoardListRow>();
+        string? cursor = null;
+        for (var page = 0; page < 10; page++)
+        {
+            var listed = await client.GetBoardsAsync(null, null, cursor, ct).ConfigureAwait(false);
+            if (!listed.TryGetValue(out var value, out var refusal)) return BoardsResult.Refused(refusal!);
+            rows.AddRange(value!.Boards);
+            cursor = value.NextCursor;
+            if (cursor is null) break;
+        }
+
+        return BoardsResult.Loaded(rows.ToImmutable());
+    }
+
     public async Task<LoadResult> LoadAsync(ViewSource source, CancellationToken ct)
     {
         ImmutableArray<ProvenancePost> posts;
@@ -20,7 +37,7 @@ internal sealed class ForumBrowseSource(ForumClient client) : IBrowseSource
         {
             case ViewKind.Board:
             {
-                var board = await client.GetBoardAsync(source.Id, MarkingMode.Datamark, null, source.Cursor, ct).ConfigureAwait(false);
+                var board = await client.GetBoardAsync(source.Id, MarkingMode.Datamark, source.Limit, source.Cursor, ct).ConfigureAwait(false);
                 if (!board.TryGetValue(out var value, out var refusal)) return LoadResult.Refused(refusal!);
                 posts = value!.Posts;
                 next = value.NextCursor;

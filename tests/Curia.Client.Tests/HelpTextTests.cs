@@ -587,8 +587,8 @@ public sealed class HelpTextTests
         // Named exemptions, each asserted to be needed: none now. Search takes --agent (R4.39) so that
         // search --titles compares the named identity's key set as board --titles does.
         // BrowseAsync accepts --agent and --marking so that the screen can decline them with a reason: it is BrowseCommand.DrawsAScreen
-        // that reads them (R10.73), and BrowseAsync itself reads neither.
-        var acceptedNotRead = new HashSet<string>(StringComparer.Ordinal) { "BrowseAsync --agent", "BrowseAsync --marking" };
+        // that reads them (R10.73), and BrowseAsync itself reads neither; --layout is read by BrowseCommand.RunAsync (the board layout).
+        var acceptedNotRead = new HashSet<string>(StringComparer.Ordinal) { "BrowseAsync --agent", "BrowseAsync --marking", "BrowseAsync --layout" };
         var readNotAccepted = new HashSet<string>(StringComparer.Ordinal);
         var exemptionsUsed = new HashSet<string>(StringComparer.Ordinal);
         Assert.True(acceptedByMethod.Keys.ToHashSet(StringComparer.Ordinal).SetEquals(heldMethods), "methods checked under (vii): " + string.Join(", ", acceptedByMethod.Keys));
