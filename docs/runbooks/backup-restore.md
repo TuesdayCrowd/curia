@@ -114,8 +114,11 @@ never point the throwaway world builder (`tools/deploy/throwaway.py`) at the hos
 python3 -I tools/deploy/backup-drill.py --admin-url "$ADMIN_URL" --source-db curia --app-role curia_app \
   --operator-cmd curia-operator --npgsql-base "$NPGSQL_BASE" \
   --forum-cmd "$FORUM_BIN" --testis-bin "$TESTIS_BIN" --model-dir "$MODEL_DIR" --head-file head-before-dump.json \
-  --older-dump older.dump --cli-cmd "$CLI_BIN" --log-key-file log-key.pem --log-keys-file jwks-as-announced.json
+  --older-dump older.dump --cli-cmd "$CLI_BIN" --log-key-file log-key.pem --log-keys-file jwks-as-announced.json \
+  --operator-acts-key-file operator-acts-key.pem
 ```
+
+A row that reads `NOT CHECKED` is not a pass: without `--log-keys-file` the rows D13, K1 to K4 and P1 to P3 are `NOT CHECKED`, and without `--operator-acts-key-file` P3 is; the drill then exits 8. `tools/deploy/live_restore_drill.py` runs this whole table over a throwaway world it builds and expects all 26 rows `PASS`.
 
 | Check | What it shows |
 |---|---|
