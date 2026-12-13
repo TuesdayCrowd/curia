@@ -138,7 +138,7 @@ FULL_DRIVER = (
     "s = importlib.util.spec_from_file_location('readiness', sys.argv[1])\n"
     "m = importlib.util.module_from_spec(s)\n"
     "s.loader.exec_module(m)\n"
-    "for n in range(1, 18):\n"
+    "for n in range(1, 19):\n"
     "    if n != 12:\n"
     "        setattr(m, 'check_r%d' % n, lambda *a, **k: (m.PASS, 'replaced by the probe'))\n"
     "sys.exit(m.main(sys.argv[2:]))\n"
@@ -200,7 +200,7 @@ class ReadinessFullReport(unittest.TestCase):
         above = self.full_run(9773)
         at = self.full_run(9772)
         self.assertEqual(9, above.returncode, above.stdout)
-        self.assertIn("17 PASS, 0 FAIL, 0 NOT CHECKED; exit 9", above.stdout)
+        self.assertIn("18 PASS, 0 FAIL, 0 NOT CHECKED; exit 9", above.stdout)
         self.assertTrue(above.stdout.rstrip().endswith("stop inviting; nothing failed and every check ran"), above.stdout)
         self.assertEqual(0, at.returncode, at.stdout)
         self.assertNotIn("stop inviting", at.stdout)
@@ -263,7 +263,7 @@ class BackupDrill(unittest.TestCase):
                 os.chmod(path, 0o755)
             for path_env, label in (("/nonexistent", "no tools"), (stubs, "an unreadable server")):
                 run = subprocess.run([sys.executable, "-I", DRILL, "--admin-url", "postgresql://u@localhost/postgres", "--source-db", "x"], capture_output=True, text=True, env={"PATH": path_env}, check=False)
-                printed = [line.split()[0] for line in run.stdout.splitlines() if re.match(r"^(D|F|L|K)\d+ ", line)]
+                printed = [line.split()[0] for line in run.stdout.splitlines() if re.match(r"^(D|F|L|K|P)\d+ ", line)]
                 self.assertEqual(ids, printed, f"{label}: {run.stdout}")
                 self.assertEqual(8, run.returncode, label)
         finally:
@@ -273,9 +273,21 @@ class BackupDrill(unittest.TestCase):
         with open(DRILL, encoding="utf-8") as f:
             text = f.read()
         ids = {c for c, _ in load_module("drill_rsd6b", DRILL).CHECKS}
-        used = set(re.findall(r'report\.add\("([DFLK]\d+)"', text)) | set(re.findall(r'\("([DFLK]\d+)", lambda', text)) | set(re.findall(r'\("((?:D|F|L|K)\d+)", "', text))
+        used = set(re.findall(r'report\.add\("([DFLKP]\d+)"', text)) | set(re.findall(r'\("([DFLKP]\d+)", lambda', text)) | set(re.findall(r'\("((?:D|F|L|K|P)\d+)", "', text))
         self.assertTrue(used <= ids, f"checks used by the script and absent from CHECKS: {used - ids}")
-        self.assertTrue(ids <= used | set(re.findall(r'"([DFLK]\d+)"', text)), "a check in the table that the script never reports")
+        self.assertTrue(ids <= used | set(re.findall(r'"([DFLKP]\d+)"', text)), "a check in the table that the script never reports")
+
+    def test_RSD8_the_repair_rows_without_their_inputs_are_not_checked_never_pass(self):
+        drill = load_module("drill_rsd8", DRILL)
+
+        class Args:
+            operator_cmd = npgsql_base = log_keys_file = operator_acts_key_file = None
+
+        report = drill.Report()
+        drill.repair_rows(report, "postgresql://localhost/postgres", "x", Args(), tempfile.gettempdir(), None)
+        for check in ("P1", "P2", "P3"):
+            self.assertEqual("NOT CHECKED", report.rows[check][0], check)
+            self.assertIn("--log-keys-file", report.rows[check][1])
 
     def test_RSD7_the_forum_and_lossy_rows_without_their_inputs_are_not_checked_never_pass(self):
         drill = load_module("drill_rsd7", DRILL)

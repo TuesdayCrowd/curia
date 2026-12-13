@@ -61,6 +61,9 @@ CHECKS = [
     ("K2", "a deleted row inside a signed head's range: restore-check exits 7 and a Forum started on the copy refuses (exit 78)"),
     ("K3", "an extra row inside a signed head's range: restore-check exits 7 and a Forum started on the copy refuses (exit 78)"),
     ("K4", "derived state only (stored leaves and nodes lost): restore-check exits 0 and a Forum starts and logs 7039"),
+    ("P1", "a repair from two copies, the latest with an altered row and an older one intact: restore-repair writes the proven prefix without the altered row, exits 9, and restore-check over the target exits 0"),
+    ("P2", "a repair of a copy that lost a row whose stored node remains: the gap is closed and named; restore-obligations and readiness R18 agree (7 and FAIL while an obligation is open, 0 and PASS when none is owed)"),
+    ("P3", "the re-issues the report printed, run through the real operator tool with the operator-acts key: restore-obligations exits 0 and readiness R18 passes (needs --operator-acts-key-file)"),
 ]
 CHECK_IDS = [c for c, _ in CHECKS]
 
@@ -564,6 +567,130 @@ def damage_rows(report, admin_url, restored, args, work):
             psql(admin_url, "postgres", f'DROP DATABASE IF EXISTS "{copy}" WITH (FORCE)')
 
 
+TARGET_EMPTY_SQL = ("TRUNCATE events RESTART IDENTITY CASCADE; TRUNCATE acta_nodes, agent_posture, agent_posture_cursor, search_docs, search_terms, search_index_versions, post_embeddings, agent_keys, flag_details, "
+                    "authn_replay, authn_dpop_nonces")
+
+
+def run_repair(args, copies, target, out):
+    """curia-operator restore-repair over named copies into an empty target (errata G122, R12.24): databases are named by variable, the announced key is a file."""
+    env = dict(os.environ)
+    for stale in ("CURIA_EVENTS_POSTGRES", "CURIA_LOG_SIGNING_KEY_PEM", "CURIA_DECLARATION_SIGNING_KEY_PEM", "CURIA_OPERATOR_ACTS_SIGNING_KEY_PEM"):
+        env.pop(stale, None)
+    argv = shlex.split(args.operator_cmd) + ["restore-repair", "--log-keys", args.log_keys_file]
+    for i, name in enumerate(copies, 1):
+        env[f"CURIA_DRILL_COPY{i}"] = f"{args.npgsql_base};Database={name}"
+        argv += ["--source-var", f"CURIA_DRILL_COPY{i}"]
+    env["CURIA_DRILL_TARGET"] = f"{args.npgsql_base};Database={target}"
+    argv += ["--target-var", "CURIA_DRILL_TARGET", "--out", out]
+    return subprocess.run(argv, capture_output=True, text=True, env=env, timeout=1800, check=False)
+
+
+def run_obligations(args, target, obligations):
+    env = dict(os.environ)
+    env["CURIA_DRILL_TARGET"] = f"{args.npgsql_base};Database={target}"
+    argv = shlex.split(args.operator_cmd) + ["restore-obligations", "--obligations", obligations, "--source-var", "CURIA_DRILL_TARGET"]
+    return subprocess.run(argv, capture_output=True, text=True, env=env, timeout=600, check=False)
+
+
+def r18(args, readiness, target, obligations):
+    """Readiness R18 as the script runs it, over the target (errata G122, R11.110 (add.))."""
+    import types
+    os.environ["CURIA_EVENTS_POSTGRES"] = f"{args.npgsql_base};Database={target}"
+    try:
+        return readiness.check_r18(types.SimpleNamespace(restore_obligations=obligations, operator_cmd=args.operator_cmd))
+    finally:
+        os.environ.pop("CURIA_EVENTS_POSTGRES", None)
+
+
+def make_copy(admin_url, template, sql=None):
+    name = "curia_drill_" + uuid.uuid4().hex[:10]
+    throwaway.check_name(name)
+    made = psql(admin_url, "postgres", f'CREATE DATABASE "{name}" TEMPLATE "{template}";')
+    if made[0] != 0:
+        return name, f"the copy could not be made: {first_line(made[2])}"
+    if sql:
+        hurt = psql(admin_url, name, sql)
+        if hurt[0] != 0:
+            return name, f"the copy could not be changed: {first_line(hurt[2])}"
+    return name, None
+
+
+def repair_rows(report, admin_url, restored, args, work, readiness):
+    """P1 to P3: a repair over copies of the restored copy, each row on databases it makes and drops (errata G122). Without the operator tool, the connection base or the announced key they are NOT CHECKED."""
+    missing = restore_check_inputs(args)
+    if missing:
+        report.fill(NOT_CHECKED, "not given: " + ", ".join(missing), ("P1", "P2", "P3"))
+        return
+    made = []
+    try:
+        def new(sql=None):
+            name, problem = make_copy(admin_url, restored, sql)
+            made.append(name)
+            return name, problem
+
+        off, on = "ALTER TABLE events DISABLE TRIGGER USER; ", "; ALTER TABLE events ENABLE TRIGGER USER"
+        first_head = "(SELECT min(seq) FROM events WHERE event_type = 'log.head')"
+        latest, p1 = new(damage_sql("K1"))
+        older, p2 = new(off + f"DELETE FROM events WHERE seq > {first_head}" + on)
+        target, p3 = new(TARGET_EMPTY_SQL)
+        if p1 or p2 or p3:
+            report.add("P1", NOT_CHECKED, p1 or p2 or p3)
+        else:
+            out = os.path.join(work, "p1")
+            run = run_repair(args, [latest, older], target, out)
+            rows = psql(admin_url, target, "SELECT count(*) FROM events WHERE payload ? 'drill_altered'")[1]
+            check = restore_check(args, target)
+            ok = run.returncode == 9 and rows == "0" and check.returncode == 0
+            report.add("P1", PASS if ok else FAIL, f"restore-repair exit {run.returncode} (expected 9); {rows} altered row(s) in the target (expected 0); restore-check over the target exit {check.returncode} (expected 0)" + ("" if ok else ": " + first_line(run.stderr)))
+        lost, q1 = new(off + "DELETE FROM events WHERE seq = (SELECT min(seq) FROM events WHERE event_type = 'agent.enrolled')" + on)
+        target2, q2 = new(TARGET_EMPTY_SQL)
+        if q1 or q2:
+            report.add("P2", NOT_CHECKED, q1 or q2)
+            report.add("P3", NOT_CHECKED, "P2 did not run")
+            return
+        out2 = os.path.join(work, "p2")
+        run = run_repair(args, [lost], target2, out2)
+        obligations = os.path.join(out2, "obligations.json")
+        if run.returncode != 9 or not os.path.exists(obligations) or "content lost, position proven" not in run.stdout:
+            report.add("P2", FAIL, f"restore-repair exit {run.returncode} (expected 9) and the loss {'is' if 'content lost, position proven' in run.stdout else 'is not'} named: {first_line(run.stderr)}")
+            report.add("P3", NOT_CHECKED, "P2 did not pass")
+            return
+        owed = len(json.load(open(obligations, encoding="utf-8"))["obligations"])
+        verb = run_obligations(args, target2, obligations)
+        row = r18(args, readiness, target2, obligations)
+        expected_exit, expected_row = (7, FAIL) if owed else (0, PASS)
+        ok = verb.returncode == expected_exit and row[0] == expected_row
+        report.add("P2", PASS if ok else FAIL, f"{owed} obligation(s) owed; restore-obligations exit {verb.returncode} (expected {expected_exit}); readiness R18 {row[0]} (expected {expected_row})")
+        if not args.operator_acts_key_file:
+            report.add("P3", NOT_CHECKED, "not given: --operator-acts-key-file")
+        elif not owed:
+            report.add("P3", NOT_CHECKED, "no obligation was owed, so there is nothing to re-issue")
+        elif os.path.getsize(os.path.join(out2, "agent-actions.txt")) > 0:
+            report.add("P3", NOT_CHECKED, "an obligation only an agent's own key can discharge is owed: it cannot be re-issued here")
+        else:
+            env = dict(os.environ)
+            env["CURIA_EVENTS_POSTGRES"] = f"{args.npgsql_base};Database={target2}"
+            with open(args.operator_acts_key_file, encoding="utf-8") as f:
+                env["CURIA_OPERATOR_ACTS_SIGNING_KEY_PEM"] = f.read()
+            failures = []
+            for line in open(os.path.join(out2, "reissue-operator.txt"), encoding="utf-8").read().splitlines():
+                if not line.strip() or line.startswith("#") or line.startswith("after "):
+                    continue
+                words = shlex.split(line)
+                done = subprocess.run(shlex.split(args.operator_cmd) + words[1:], capture_output=True, text=True, env=env, timeout=600, check=False)
+                if done.returncode != 0:
+                    failures.append(f"exit {done.returncode}: {first_line(done.stderr) or first_line(done.stdout)}")
+            verb = run_obligations(args, target2, obligations)
+            row = r18(args, readiness, target2, obligations)
+            ok = not failures and verb.returncode == 0 and row[0] == PASS
+            report.add("P3", PASS if ok else FAIL, "every printed command ran as printed; " if not failures else "a printed command failed (" + "; ".join(failures[:2]) + "); " + f"restore-obligations exit {verb.returncode} (expected 0); readiness R18 {row[0]} (expected PASS)")
+    finally:
+        for name in made:
+            psql(admin_url, "postgres", f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)')
+        for check in ("P1", "P2", "P3"):
+            report.rows.setdefault(check, (NOT_CHECKED, "the check was not reached"))
+
+
 def forum_inputs(args):
     missing = [flag for flag, value in (("--forum-cmd", args.forum_cmd), ("--testis-bin", args.testis_bin), ("--model-dir", args.model_dir), ("--head-file", args.head_file), ("--npgsql-base", args.npgsql_base)) if not value]
     return missing
@@ -842,6 +969,7 @@ def main(argv):
     p.add_argument("--cli-cmd")
     p.add_argument("--log-key-file", help="the log key PEM file, for L2's fork (the older log published the same key)")
     p.add_argument("--log-keys-file", help="the log's public key as announced (the body of GET /v1/log/jwks): restore-check's anchor, for D13 and K1 to K4; never read from the copy")
+    p.add_argument("--operator-acts-key-file", help="the operator-acts signing key PEM, for P3: the printed re-issues are run with it against the repaired copy")
     p.add_argument("--l0-off", action="store_true", help="waive L0's precondition (a negative arm: the control must then say it did not detect the loss)")
     p.add_argument("--list", action="store_true", help="print the check ids and exit")
     args = p.parse_args(argv)
@@ -870,6 +998,7 @@ def main(argv):
             report.add("D13", *check_d13(args, restored))
             forum_phase(report, args.admin_url, restored, args, work)
             damage_rows(report, args.admin_url, restored, args, work)
+            repair_rows(report, args.admin_url, restored, args, work, readiness)
         if args.older_dump and args.head_file:
             with open(args.head_file, encoding="utf-8") as f:
                 lossy_control(report, args.admin_url, args, work, json.load(f))

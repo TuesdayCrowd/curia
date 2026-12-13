@@ -33,8 +33,11 @@ public sealed partial class RestoreCheckFenceTests
         "src/Curia.Infrastructure/ReadOnlySession.cs",
     ];
 
-    /// <summary>What <c>RestoreSource</c> may take from the adapters: the three read halves, and its own disposal.</summary>
-    private static readonly string[] AllowedAdapterMembers = [".ctor", "get_EventReader", "get_ActaNodeStore", "get_PostureAuditStore", "DisposeAsync"];
+    /// <summary>
+    /// What <c>RestoreSource</c> may take from the adapters: the three read halves, its own disposal, and (errata G122) the flag-detail store, of which it calls <c>ReadAllAsync</c> alone and exposes only that method
+    /// (<c>ReadFlagDetailsAsync</c>): the repair joins the details with the log's flag rows to say which flags a re-issued moderation record will name.
+    /// </summary>
+    private static readonly string[] AllowedAdapterMembers = [".ctor", "get_EventReader", "get_ActaNodeStore", "get_PostureAuditStore", "get_FlagDetails", "DisposeAsync"];
 
     [GeneratedRegex(@"""[^""\n]*\b(INSERT|UPDATE|DELETE|TRUNCATE|DROP|ALTER|CREATE)\b[^""\n]*""", RegexOptions.CultureInvariant | RegexOptions.NonBacktracking)]
     private static partial Regex WriteStatement();

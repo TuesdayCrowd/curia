@@ -19,4 +19,7 @@ internal static class LogHeadRows
         result[index] = new AppendedEvent(old.Seq, old.AggregateId, old.ServerTimestamp, new DomainEvent(old.Event.Id, old.Event.Type, old.Event.Actor, payload));
         return result;
     }
+
+    /// <summary>The row <paramref name="row"/> as another copy holds it at the sequence value of <paramref name="at"/>: the same event at a different position, which is what two sources that do not share a numbering look like.</summary>
+    internal static AppendedEvent AtTheSeqOf(AppendedEvent row, AppendedEvent at) => new(at.Seq, row.AggregateId, row.ServerTimestamp, row.Event);
 }

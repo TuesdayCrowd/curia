@@ -89,6 +89,9 @@ public static class ExitCode
     /// could not be run". Where a source is damaged or two heads fork, those outrank it (7, then 2 first of all), so a person with a damaged copy never reads 8 as "run it again".
     /// </summary>
     public const int NotChecked = 8;
+
+    /// <summary>Errata G122, R12.24: <c>restore-repair</c> wrote, and something was lost, closed, set aside as proven or is owed. Never 0: <c>restore-repair &amp;&amp; sign-head</c> stops here.</summary>
+    public const int RepairedWithLoss = 9;
 }
 
 /// <summary>
@@ -120,7 +123,7 @@ public static class Program
             return await OperatorCommands.HelpAsync(args, Console.Out).ConfigureAwait(false);
 
         // Errata G120, R11.139's rule for a verb that opens other databases: restore-check takes its sources by variable name and does not read CURIA_EVENTS_POSTGRES.
-        var opensItsOwnSources = args.Length > 0 && args[0] == "restore-check";
+        var opensItsOwnSources = args.Length > 0 && args[0] is "restore-check" or "restore-repair" or "restore-obligations";
         var connectionString = System.Environment.GetEnvironmentVariable("CURIA_EVENTS_POSTGRES");
         if (!opensItsOwnSources && string.IsNullOrWhiteSpace(connectionString))
         {
@@ -257,6 +260,26 @@ public static class OperatorCommands
               of one size have different roots (a fork: neither is picked). Exit 7: a source's rows contradict a verified head. Exit 8: nothing could be proven (a source holds no head
               that verifies under the announced key, or a retained head is larger than its rows). When several apply the order is 2, then 7, then 8: a damaged copy outranks one that could
               not be checked, so exit 8 is never read as "run it again" over damage. Exit 1 usage, 3 environment, 5 a store fault. restore-check is the read-only half; nothing here repairs a log.
+
+          curia-operator restore-repair --log-keys <file> --source-var <NAME> [--source-var <NAME> ...] --target-var <NAME> --out <dir> [--retained-head <file> ...] [--log-kid <kid> ...]
+
+              Errata G122: assembles, from several restored copies, the longest log that signed heads prove, and writes it by INSERT into an EMPTY target database that is neither a source nor the
+              Forum's own. It opens every source read-only, reads the log's public key from the file the owner announced (no key, no read of any source) and admits a row only as a member of a segment
+              whose recomputed leaves fold to the root of a head that verifies under that key; a stored leaf, a stored node or a source's own log.key row is a hint at most and never an admission. Where a
+              row is lost and its position is proven by a stored hash, the gap is closed: every later log index is lower, a log.head stating a size past the first lost position is not inserted, and a signed
+              row that names an index the closing changed (or follows such a row) is NOT inserted and NOT dropped silently: the report names it, says what is not in force until it is signed again, and prints
+              the command the operator signs it with (or says what only the agent can do). An enrolment key binding whose enrolment root was lost is kept and the Forum skips it; the owner enrols again under
+              a new identifier. Rows after the last proven head are the tail: authored, not proven, written under --out and never inserted. The verb signs nothing and writes only by INSERT into the empty target
+              and under --out (obligations.json, reissue-operator.txt, agent-actions.txt, evidence/, set-aside.jsonl, unproven-tail.jsonl). Exit 0: the target equals a proven prefix and nothing was lost, closed,
+              set aside or is owed (a tail alone is the normal state of a live log); 9: it wrote and something was lost, closed, set aside or is owed; 2: refused, nothing written (a fork, sources that do not share
+              one numbering, a target that is not empty or is a source, a search past its bound, an orphan followed by a root); 8: nothing could be proven; 1 usage; 3 environment; 5 a store fault. Do not
+              announce the Forum until restore-obligations shows no open obligation.
+
+          curia-operator restore-obligations --obligations <file> --source-var <NAME>
+
+              Errata G122: reads the obligations.json restore-repair wrote and a database read-only, and says per obligation whether it is done, decided by what the log's honoured rows say and never by an index.
+              Exit 0 only when every obligation is done; 7 when one is open (do not announce the Forum); 8 when the database could not be read; 2 for a file that is not an obligations file; 1 usage; 3 environment.
+              An obligation only an agent can discharge is reported as found and never as satisfied. Readiness R18 runs this with --restore-obligations.
 
           curia-operator backfill-leaves
 
@@ -530,6 +553,12 @@ public static class OperatorCommands
             return await LifecycleAuditAsync(args.Skip(1).ToArray(), connectionString, clock, lifecycleGate, stdout, stderr, cancellationToken)
                 .ConfigureAwait(false);
 
+        if (args[0] == "restore-repair")
+            return await RestoreRepairVerb.RunAsync(args.Skip(1).ToArray(), System.Environment.GetEnvironmentVariable, clock, stdout, stderr, cancellationToken)
+                .ConfigureAwait(false);
+        if (args[0] == "restore-obligations")
+            return await RestoreObligationsVerb.RunAsync(args.Skip(1).ToArray(), System.Environment.GetEnvironmentVariable, clock, stdout, stderr, cancellationToken)
+                .ConfigureAwait(false);
         if (args[0] == "restore-check")
             return await RestoreCheckVerb.RunAsync(args.Skip(1).ToArray(), System.Environment.GetEnvironmentVariable, clock, stdout, stderr, cancellationToken)
                 .ConfigureAwait(false);
