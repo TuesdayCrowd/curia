@@ -79,6 +79,12 @@ public static class SegmentSolver
 
     public const long NodeBudget = 25_000_000;
 
+    /// <summary>How many times a complete assignment may depart from the first choice at a position: the most anomalies one segment is searched for. A segment needing more is unresolved, never guessed.</summary>
+    public const int MaxDiscrepancies = 6;
+
+    /// <summary>How many slots ahead a row that matches a hint is looked for when the next slot's row matches none.</summary>
+    private const int LaterWindow = 16;
+
     public static SegmentResult Solve(SegmentProblem problem) => Solve(problem, NodeBudget);
 
     internal static SegmentResult Solve(SegmentProblem problem, long nodeBudget)
@@ -93,48 +99,70 @@ public static class SegmentSolver
 
         bool Feasible(int rel, int slot) => n - rel <= (slots.Length - slot) + suffix[rel];
 
-        var entries = new List<SegmentEntry>();
-        var asides = new List<SetAside>();
-        var frames = new Stack<Frame>();
         long nodes = 1;
         var attempts = 0;
         if (!Feasible(0, 0)) return new SegmentUnresolved(UnresolvedReason.NoSourceHoldsTheSegment);
         if (n == 0) return new SegmentProven([], [], 0);
 
-        frames.Push(new Frame(Moves(problem, n, 0, 0), 0, 0, 0));
-        while (frames.Count > 0)
+        List<Move> FeasibleMoves(int rel, int slot) => [.. Moves(problem, n, rel, slot).Where(m => Feasible(m.NewRel, m.NewSlot))];
+
+        // Limited-discrepancy search: pass L visits only the complete assignments that depart from each position's first choice at most L times (the first choice is the row the hints agree with, or the placeholder
+        // a hint names where no row matches). A forged hint is one departure and the true one is another, so a forged hint tried first cannot exhaust the search before the true one is reached.
+        for (var limit = 0; limit <= MaxDiscrepancies; limit++)
         {
-            var frame = frames.Peek();
-            entries.RemoveRange(frame.EntriesLength, entries.Count - frame.EntriesLength);
-            asides.RemoveRange(frame.AsidesLength, asides.Count - frame.AsidesLength);
-            if (frame.Next >= frame.Moves.Count)
+            var entries = new List<SegmentEntry>();
+            var asides = new List<SetAside>();
+            var frames = new Stack<Frame>();
+            var departureRefused = false;
+            frames.Push(new Frame(FeasibleMoves(0, 0), 0, 0, 0, limit));
+            while (frames.Count > 0)
             {
-                frames.Pop();
-                continue;
+                var frame = frames.Peek();
+                entries.RemoveRange(frame.EntriesLength, entries.Count - frame.EntriesLength);
+                asides.RemoveRange(frame.AsidesLength, asides.Count - frame.AsidesLength);
+                if (frame.Next >= frame.Moves.Count)
+                {
+                    frames.Pop();
+                    continue;
+                }
+
+                var index = frame.Next++;
+                var cost = index > 0 ? 1 : 0;
+                if (cost > frame.Remaining)
+                {
+                    departureRefused = true;
+                    continue;
+                }
+
+                var move = frame.Moves[index];
+                if (++nodes > nodeBudget) return new SegmentUnresolved(UnresolvedReason.SearchBudgetExceeded, nodes);
+
+                if (move.Entry is not null) entries.Add(move.Entry);
+                asides.AddRange(move.Asides);
+                var remaining = frame.Remaining - cost;
+                if (move.NewRel == n)
+                {
+                    // An assignment with fewer departures than this pass allows was tried by an earlier pass.
+                    if (limit > 0 && remaining > 0) continue;
+                    if (++attempts > Cap) return new SegmentUnresolved(UnresolvedReason.CapExceeded, nodes);
+                    if (Folds(problem, entries).AsSpan().SequenceEqual(problem.TargetRoot.AsSpan()))
+                        return new SegmentProven([.. entries], [.. asides], move.NewSlot, nodes);
+                    continue;
+                }
+
+                frames.Push(new Frame(FeasibleMoves(move.NewRel, move.NewSlot), 0, entries.Count, asides.Count, remaining));
             }
 
-            var move = frame.Moves[frame.Next++];
-            if (++nodes > nodeBudget) return new SegmentUnresolved(UnresolvedReason.SearchBudgetExceeded, nodes);
-            if (!Feasible(move.NewRel, move.NewSlot)) continue;
-
-            if (move.Entry is not null) entries.Add(move.Entry);
-            asides.AddRange(move.Asides);
-            if (move.NewRel == n)
-            {
-                if (++attempts > Cap) return new SegmentUnresolved(UnresolvedReason.CapExceeded, nodes);
-                if (Folds(problem, entries).AsSpan().SequenceEqual(problem.TargetRoot.AsSpan()))
-                    return new SegmentProven([.. entries], [.. asides], move.NewSlot, nodes);
-                continue;
-            }
-
-            frames.Push(new Frame(Moves(problem, n, move.NewRel, move.NewSlot), 0, entries.Count, asides.Count));
+            if (!departureRefused) break;
         }
 
         return new SegmentUnresolved(attempts == 0 ? UnresolvedReason.NoSourceHoldsTheSegment : UnresolvedReason.EveryVariantFailsTheHead, nodes);
     }
 
-    private sealed class Frame(List<Move> moves, int next, int entriesLength, int asidesLength)
+    private sealed class Frame(List<Move> moves, int next, int entriesLength, int asidesLength, int remaining)
     {
+        internal int Remaining { get; } = remaining;
+
         internal List<Move> Moves { get; } = moves;
 
         internal int Next { get; set; } = next;
@@ -209,27 +237,28 @@ public static class SegmentSolver
             }
         }
 
-        // A hint at this position that no row of the slot matches says the row of this slot is not the one that belongs here: the placeholder is tried first. A hint is never an admission, so the take stays an alternative.
-        if (hints.Length > 0 && !someVariantMatchesAHint) { moves.AddRange(placeholders); moves.AddRange(takes); }
-        else { moves.AddRange(takes); moves.AddRange(placeholders); }
+        var skip = hasSlot
+            ? new Move(null, rel, slot + 1, [.. Enumerable.Range(0, problem.Slots[slot].Variants.Length).Select(o => new SetAside(slot, o, SetAsideReason.Extra))])
+            : (Move?)null;
 
+        var blocks = new List<Move>();
         for (var level = 40; level >= 1; level--)
         {
             var size = 1L << level;
             if (position % size != 0 || rel + size > n) continue;
             if (!problem.NodeHints.TryGetValue((level, position >> level), out var nodes)) continue;
-            foreach (var hash in nodes) moves.Add(new Move(new SegmentBlock(level, hash), rel + (int)size, slot, []));
+            foreach (var hash in nodes) blocks.Add(new Move(new SegmentBlock(level, hash), rel + (int)size, slot, []));
         }
 
-        if (hasSlot)
-        {
-            var variants = problem.Slots[slot].Variants;
-            moves.Add(new Move(
-                null,
-                rel,
-                slot + 1,
-                [.. Enumerable.Range(0, variants.Length).Select(o => new SetAside(slot, o, SetAsideReason.Extra))]));
-        }
+        // The first choice at a position (a departure from it costs one, see Solve). A row that matches a hint is taken. Where a hint exists and the slot's row matches none, the row is either not the one that belongs here
+        // and a later slot's row is (an extra or an altered row stands in the way: skip it), or no row holds it (a placeholder): a hint is never an admission, so each stays an alternative.
+        var laterRowMatches = hasSlot && hints.Length > 0 && !someVariantMatchesAHint
+            && Enumerable.Range(slot + 1, Math.Min(LaterWindow, problem.Slots.Length - slot - 1)).Any(t => problem.Slots[t].Variants.Any(v => hints.Any(h => Same(h, v.Leaf))));
+        if (laterRowMatches && skip is { } skipFirst) moves.Add(skipFirst);
+        if (hints.Length > 0 && !someVariantMatchesAHint) { moves.AddRange(placeholders); moves.AddRange(takes); }
+        else { moves.AddRange(takes); moves.AddRange(placeholders); }
+        moves.AddRange(blocks);
+        if (!laterRowMatches && skip is { } skipLast) moves.Add(skipLast);
 
         return moves;
     }

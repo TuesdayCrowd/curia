@@ -110,6 +110,44 @@ public sealed class SegmentSolverTests
         AssertLost(found.Entries[12], Leaf(12));
     }
 
+    /// <summary>
+    /// RSV6b (the live run's finding, LRR5): a forged hint tried before the true one, in a segment as long as a real one, must not hide the true one. Every position has a hint (as a whole node table gives), the lost row's position
+    /// holds the forged hash first and the true hash second, and the search finds the true one with few attempts instead of exhausting its bound inside the forged branch.
+    /// </summary>
+    [Fact]
+    public void RSV6b_AForgedHintTriedFirstInALongSegmentDoesNotHideTheTrueOne()
+    {
+        const int n = 300;
+        var hints = Enumerable.Range(0, n).ToDictionary(i => (long)i, i => ImmutableArray.Create(Leaf(i)));
+        hints[120] = [Other(120), Leaf(120)];
+        var result = SegmentSolver.Solve(Problem(n, Truthful(n, except: 120), hints));
+
+        var proven = Assert.IsType<SegmentProven>(result);
+        AssertLost(proven.Entries[120], Leaf(120));
+    }
+
+    /// <summary>
+    /// RSV11 (the budget measurement's finding): with a hint at every position, as a whole stored node table gives, an extra row or an altered row must be set aside and every genuine row taken. A search that put a
+    /// placeholder wherever the next slot's row did not match would "prove" the segment from hashes alone and discard rows it holds.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RSV11_WithAHintAtEveryPositionAnExtraOrAlteredRowIsSetAsideAndNoGenuineRowIsDemotedToAHash(bool altered)
+    {
+        const int n = 60;
+        var hints = Enumerable.Range(0, n).ToDictionary(i => (long)i, i => ImmutableArray.Create(Leaf(i)));
+        var slots = Truthful(n).ToList();
+        if (altered) slots[5] = One(Other(5)); else slots.Insert(5, One(Other(5)));
+        var kept = altered ? n - 1 : n;
+
+        var proven = Assert.IsType<SegmentProven>(SegmentSolver.Solve(Problem(n, slots, hints)));
+
+        Assert.Equal(kept, proven.Entries.OfType<SegmentRow>().Count());
+        Assert.Equal(altered ? 1 : 0, proven.Entries.OfType<SegmentLost>().Count());
+        Assert.Single(proven.SetAsides, a => a.Slot == 5);
+    }
+
     [Fact]
     public void RSV7_ALostRowWithNoHintAnywhereIsUnresolvedAndNamesTheMissingLeaves()
     {
