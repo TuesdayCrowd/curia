@@ -26,6 +26,7 @@ internal sealed class BoardProbeFixture : IDisposable
     private readonly string _root = Directory.CreateTempSubdirectory("curia-bdl-").FullName;
     private readonly EnrolledAgent _agent;
     private readonly ForumJwk _jwk;
+    private readonly ForumJwk _jwkNoStatus;
     private int _sequence;
 
     internal BoardProbeFixture()
@@ -35,6 +36,7 @@ internal sealed class BoardProbeFixture : IDisposable
         using var key = _agent.ExportPublicKey();
         var p = key.ExportParameters(includePrivateParameters: false);
         _jwk = new ForumJwk("EC", "P-256", "ES256", "bdl-1", Base64Url.EncodeToString(p.Q.X!), Base64Url.EncodeToString(p.Q.Y!), null, null, Status: "active");
+        _jwkNoStatus = _jwk with { Status = null };
     }
 
     public void Dispose()
@@ -44,7 +46,7 @@ internal sealed class BoardProbeFixture : IDisposable
     }
 
     /// <summary>A verified passage: signed title and body, served at <paramref name="id"/> as <paramref name="kind"/>.</summary>
-    internal Passage Post(string id, string kind, string title, string body, string? parent = null, string serverTs = "2026-12-10T12:00:00Z", Func<Provenance, Provenance>? provenance = null, bool accepted = false)
+    internal Passage Post(string id, string kind, string title, string body, string? parent = null, string serverTs = "2026-12-10T12:00:00Z", Func<Provenance, Provenance>? provenance = null, bool accepted = false, bool keyStatesNone = false)
     {
         var draft = new PostDraft { Kind = PostKind.Question, Board = "b", Title = title, Body = body };
         Assert.True(SubmissionBuilder.Build(_agent, draft, DateTimeOffset.UnixEpoch.AddSeconds(++_sequence)).TryGetValue(out var signed, out var error), error?.Type);
@@ -62,7 +64,7 @@ internal sealed class BoardProbeFixture : IDisposable
             LogIndex = 40 + _sequence,
         };
         if (provenance is not null) post = post with { Provenance = provenance(post.Provenance) };
-        return new Passage(post, SignatureCheck.Verify(post, [_jwk]));
+        return new Passage(post, SignatureCheck.Verify(post, [keyStatesNone ? _jwkNoStatus : _jwk]));
     }
 
     /// <summary>The same post with its signed title changed after signing: the signature does not hold.</summary>

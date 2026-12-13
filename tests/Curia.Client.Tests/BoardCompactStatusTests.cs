@@ -170,6 +170,22 @@ public sealed partial class BoardCompactStatusTests : IDisposable
     }
 
     [Fact]
+    public async Task BDL12_TheKeyClauseIsTheKeySetsWordAndNeverActiveWhereItStatedNoneOrWasNotRead()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var none = _fixture.Post("01NONE", "question", "No status", "Body.", keyStatesNone: true);
+        var unread = _fixture.Post("01UNREAD", "answer", "x", "Body.", parent: "01NONE", serverTs: "2026-12-10T13:00:00Z");
+        unread = new Passage(unread.Post, SignatureCheck.Unreachable(unread.Post, new Refusal(RefusalKind.Transport, 0, new Error("t", "t", "t"))));
+        var size = new ScreenSize(120, 80);
+        var app = await BoardProbeFixture.ThreadAppAsync([none], [none, unread], size, ct);
+        var flat = Flat(BoardProbeFixture.Rows(app.Grid(size)));
+
+        Assert.Contains("key states no status (the Forum's word), log", flat, StringComparison.Ordinal);
+        Assert.Contains("key not read (the Forum's word), log", flat, StringComparison.Ordinal);
+        Assert.DoesNotContain("key active", flat, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task BDL12_ACardCutByTheWindowPinsItsStatusAndShowsEightRowsOfContentOrNone_AndAShortCardIsDrawnWhole()
     {
         var ct = TestContext.Current.CancellationToken;

@@ -128,7 +128,7 @@ public sealed class BoardLayoutTests : IDisposable
     [Fact]
     public void Board_AnEscapeInATitleIsWrittenAsAnEscapeAndNeverReachesTheTerminalRaw()
     {
-        var hostile = Verified("bad\u001b[31mred\u0007 ‮ title \u009b2J", index: 4);
+        var hostile = Verified("bad\u001b[31mred\u0007 \u202e title \u009b2J", index: 4);
         var grid = BoardRender.Board(ScreenOf([hostile]), 120, 40);
 
         Assert.Contains("bad\\u001b[31mred\\u0007", AllText(grid), StringComparison.Ordinal);
@@ -138,7 +138,7 @@ public sealed class BoardLayoutTests : IDisposable
         Assert.DoesNotContain("bad\u001b", bytes, StringComparison.Ordinal);
         Assert.DoesNotContain('\u0007', bytes);
         Assert.DoesNotContain('\u009b', bytes);
-        Assert.DoesNotContain('‮', bytes);
+        Assert.DoesNotContain('\u202e', bytes);
         foreach (var index in Enumerable.Range(0, bytes.Length).Where(i => bytes[i] == '\u001b'))
             Assert.Matches(@"^\u001b\[[0-9;]*[mHK]", bytes[index..Math.Min(bytes.Length, index + 40)]);
     }
@@ -500,6 +500,43 @@ public sealed class BoardLayoutTests : IDisposable
         Assert.NotNull(refusal);
         Assert.Equal(ExitCode.NotFound, app.Ledger.Exit);
         Assert.DoesNotContain("› thread", AllText(app.Grid(size)), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task App_NLoadsTheNextPageOfTheBoardAndAppendsItsQuestions_PastTheFiveItOpensWith()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var pages = Enumerable.Range(0, 6).Select(i => Verified($"page {i} question", index: 50 + i, serverTs: $"2026-12-1{i}T00:00:00Z")).ToArray();
+        var source = new PagedBoards(pages);
+        var size = new ScreenSize(120, 60);
+        var app = new BoardApp(source, new Uri("http://localhost:8120"), ColorMode.None, new FixedClock(Now));
+        await app.StartAsync("rust", size, ct);
+
+        Assert.Equal(BoardApp.MaxPages, source.BoardLoads);
+        Assert.Contains("n loads more", AllText(app.Grid(size)), StringComparison.Ordinal);
+        Assert.DoesNotContain("page 5 question", AllText(app.Grid(size)), StringComparison.Ordinal);
+
+        var more = app.Interpret(new ConsoleKeyInfo('n', ConsoleKey.N, false, false, false), size);
+        Assert.Null(await more.Run!(ct));
+
+        var text = AllText(app.Grid(size));
+        Assert.Contains("page 5 question", text, StringComparison.Ordinal);
+        Assert.Contains("page 0 question", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("n loads more", text, StringComparison.Ordinal);
+        Assert.Equal(BoardApp.MaxPages + 1, source.BoardLoads);
+    }
+
+    private sealed class PagedBoards(Passage[] pages) : IBoardSource
+    {
+        internal int BoardLoads { get; private set; }
+
+        public Task<BoardsResult> LoadBoardsAsync(CancellationToken ct) => Task.FromResult(BoardsResult.Loaded(Boards));
+
+        public Task<LoadResult> LoadAsync(ViewSource source, CancellationToken ct)
+        {
+            var page = BoardLoads++;
+            return Task.FromResult(LoadResult.Loaded([pages[page]], page + 1 < pages.Length ? "cursor-" + (page + 1) : null));
+        }
     }
 
     private sealed class FixedClock(DateTimeOffset now) : TimeProvider

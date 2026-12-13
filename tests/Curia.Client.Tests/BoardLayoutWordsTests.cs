@@ -1,6 +1,7 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using Curia.Client.Cli;
+using Curia.Tests.Shared;
 using Xunit;
 
 namespace Curia.Client.Tests;
@@ -28,6 +29,43 @@ public sealed class BoardLayoutWordsTests
         Assert.Null(render.GetMethod("ThreadFootnote", BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public));
         foreach (var name in new[] { "FailedWords", "NotCheckedWords", "DisputedWords" })
             Assert.Null(render.GetField(name, BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public));
+    }
+
+    [Fact]
+    public void BDL7_EverySentenceDrawnIsASpanOfR10121Words_ReadFromTheErrata()
+    {
+        // Every label is published exactly once.
+        Assert.All(PublishedBoardLayoutWords.Labels, label => Assert.False(string.IsNullOrWhiteSpace(PublishedBoardLayoutWords.Span(label)), label));
+
+        static string S(string label) => PublishedBoardLayoutWords.Span(label);
+        Assert.Equal(BoardLayoutWording.NotCheckedPinned, S("The pinned row:"));
+        Assert.Equal(BoardLayoutWording.OutcomeVerified, S("Outcome, signature held:"));
+        Assert.Equal(BoardLayoutWording.OutcomeDisputed, S("Outcome, disputed:"));
+        Assert.Equal(BoardLayoutWording.OutcomeNotChecked, S("Outcome, not checked:"));
+        Assert.Equal(BoardLayoutWording.OutcomeFailed, S("Outcome, failed:"));
+        Assert.Equal(BoardLayoutWording.AcceptedClause, S("The acceptance:"));
+        Assert.Equal(BoardLayoutWording.ReplyingTo("<id>"), S("A comment's place:"));
+        Assert.Equal(BoardLayoutWording.RevisionOf("<id>"), S("A revision's place:"));
+        Assert.Equal(BoardLayoutWording.PlacementNotStated, S("A revision the Forum does not place:"));
+        Assert.Equal(BoardLayoutWording.SupersededBy(0).Replace("0", "<n>", StringComparison.Ordinal), S("The original's clause:"));
+        Assert.Equal(BoardLayoutWording.ParentNotInThread, S("A comment whose parent names no card:"));
+        Assert.Equal(BoardLayoutWording.FailedWords, S("A failed card:"));
+        Assert.Equal(BoardLayoutWording.NotCheckedWords, S("An unchecked card:"));
+        Assert.Equal(BoardLayoutWording.DisputedWords, S("A disputed card:"));
+        Assert.Equal(BoardLayoutWording.ThreadOrder, S("The order:"));
+        Assert.Equal(BoardLayoutWording.Continued(1, 2, 3).Replace("1", "<a>", StringComparison.Ordinal).Replace("2", "<b>", StringComparison.Ordinal).Replace("3", "<n>", StringComparison.Ordinal), S("The continued mark:"));
+        Assert.Equal(BoardLayoutWording.WindowTooSmall, S("The window too small:"));
+        Assert.Equal(BoardLayoutWording.LineFormHint, S("Its way out:"));
+        Assert.Equal(BoardLayoutWording.UnknownLayoutVariable, S("An unknown layout variable:"));
+
+        // The key clause's template, by the three readings of the key set.
+        Assert.Equal("key <word> (the Forum's word), log <index>", S("The key clause:"));
+        Assert.Equal("states no status", S("The key clause where the key set states no status:"));
+        Assert.Equal("not read", S("The key clause where the key set was not read:"));
+        using var fixture = new BoardProbeFixture();
+        var post = fixture.Post("01K", "question", "t", "b");
+        var clause = BoardLayoutWording.KeyClause(post);
+        Assert.Equal(S("The key clause:").Replace("<word>", post.Verdict.KeyStatus, StringComparison.Ordinal).Replace("<index>", post.Post.LogIndex!.Value.ToString(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal), clause);
     }
 
     [Fact]

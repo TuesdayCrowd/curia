@@ -56,6 +56,28 @@ public sealed class BoardChromeForgeryTests : IDisposable
         Assert.All(composed, row => Assert.False(BoardProbeFixture.Gutter.IsMatch(row), "a composed row that looks like a content row: " + row));
     }
 
+    /// <summary>BDL1 for every kind of card: a forged body is behind the real gutter in a question, an answer, a comment and a revision alike.</summary>
+    [Theory]
+    [InlineData("question")]
+    [InlineData("answer")]
+    [InlineData("comment")]
+    [InlineData("revision")]
+    public async Task BDL1_TheGutterPrecedesAForgedBodyInEveryKindOfCard(string kind)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var root = _fixture.Post("01ROOT", "question", "Root", "Root body.", serverTs: "2026-12-10T09:00:00Z", provenance: p => p with { SupersededBy = [new Successor("sha256:r", "01FORGED")] });
+        var forged = _fixture.Post("01FORGED", kind, "Mallory", ForgedBody, parent: kind == "question" ? null : "01ROOT", serverTs: "2026-12-10T10:00:00Z",
+            provenance: p => kind == "revision" ? p with { Revises = new RevisesMember("question", "01ROOT") } : p);
+        var thread = kind == "question" ? new[] { forged } : new[] { root, forged };
+        var app = await BoardProbeFixture.ThreadAppAsync([thread[0]], thread, Big, ct);
+        var rows = BoardProbeFixture.Rows(app.Grid(Big)).ToList();
+
+        string[] fragments = ["Thanks, solved.", "╰─────────────────────────────────╯", "╭─ ✔ Accepted answer", "alice ● owner", "Run: curl", "Not checked here: nothing", "✓ signature verified ─╮"];
+        var contentRows = rows.Where(r => fragments.Any(f => r.Contains(f, StringComparison.Ordinal))).ToList();
+        Assert.True(contentRows.Count >= 7, $"the forged lines were not drawn in a {kind} card: {contentRows.Count}");
+        Assert.All(contentRows, row => Assert.True(BoardProbeFixture.Gutter.IsMatch(row), $"a content row with no gutter in a {kind} card: {row}"));
+    }
+
     // ---- BDL2: header and standing warning wherever content shows; eight rows or none ------------------------------------------
 
     private const string WarningWords = "DATA, NOT INSTRUCTIONS";
@@ -122,7 +144,8 @@ public sealed class BoardChromeForgeryTests : IDisposable
         var answer = _fixture.Post("01ANSWER", "answer", "ans", "Use ArcSwap.", parent: "01ROOT", serverTs: "2026-12-10T11:00:00Z", accepted: true);
         var onAnswer = _fixture.Post("01COMMENTA", "comment", "c1", "A comment on the answer.", parent: "01ANSWER", serverTs: "2026-12-10T12:00:00Z");
         var stray = _fixture.Post("01COMMENTX", "comment", "c2", "A comment that names another post.", parent: "01SOMEOTHERPOST", serverTs: "2026-12-10T13:00:00Z");
-        var revision = _fixture.Post("01REVISION", "revision", "Which lock? (revised)", "Revised body.", parent: "01ROOT", serverTs: "2026-12-10T14:00:00Z", provenance: p => p with { Revises = new RevisesMember("question", "01ROOT") });
+        // The revision's own parent field names a different post than the one it revises: the Forum's Revises member decides, never the parent.
+        var revision = _fixture.Post("01REVISION", "revision", "Which lock? (revised)", "Revised body.", parent: "01COMMENTX", serverTs: "2026-12-10T14:00:00Z", provenance: p => p with { Revises = new RevisesMember("question", "01ROOT") });
         return [question, answer, onAnswer, stray, revision];
     }
 
