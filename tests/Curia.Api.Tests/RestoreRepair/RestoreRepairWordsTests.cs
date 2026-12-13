@@ -150,4 +150,33 @@ public sealed class RestoreRepairWordsTests
         Assert.Equal(words.Keys.Order(StringComparer.Ordinal), spans.Keys.Order(StringComparer.Ordinal));
         foreach (var (name, sentence) in words) Assert.Equal(sentence, spans[name]);
     }
+
+    /// <summary>
+    /// RRW9 (errata G126, R10.123 words): every sentence of <see cref="RestoreRepairReadsCleanWording"/> is a span of the errata's <c>**R10.123 words.**</c> paragraph, and the paragraph holds no span the class lacks. A constant
+    /// added without a span is red, not quiet. Red until the errata entry carries the paragraph (Task 6).
+    /// </summary>
+    [Fact]
+    public void RRW9_EverySentenceOfTheReadsCleanWordingIsASpanOfTheErrataAndTheOtherWayRound()
+    {
+        var text = Errata();
+        var at = text.IndexOf("**R10.123 words.**", StringComparison.Ordinal);
+        Assert.True(at >= 0, "the errata holds no R10.123 words paragraph");
+        var paragraph = text[at..text.IndexOf("\n\n", at, StringComparison.Ordinal)];
+        var spans = System.Text.RegularExpressions.Regex.Matches(paragraph, @"\*([\w ]+):\* `([^`]*)`").ToDictionary(m => m.Groups[1].Value, m => m.Groups[2].Value, StringComparer.Ordinal);
+        var names = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["OwedByAgent"] = "Owed by an agent", ["WaitsOnAgent"] = "Waits on an agent", ["AgentOwedNotBlocking"] = "Agent-owed not blocking",
+            ["GuardOwed"] = "Guard-owed", ["Superseded"] = "Superseded", ["Orphaned"] = "Orphaned",
+        };
+
+        var words = typeof(RestoreRepairReadsCleanWording).GetFields(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static)
+            .Where(f => f.IsLiteral && f.FieldType == typeof(string))
+            .ToDictionary(f => f.Name, f => (string)f.GetRawConstantValue()!, StringComparer.Ordinal);
+        foreach (var (name, sentence) in words)
+        {
+            Assert.True(names.TryGetValue(name, out var label), $"the constant {name} has no span name in this probe: add its span to the errata's R10.123 words paragraph and its name here");
+            Assert.True(spans.ContainsKey(label!), $"the constant {name} has no span *{label}:* in the errata's R10.123 words paragraph");
+            Assert.Equal(sentence, spans[label!]);
+        }
+    }
 }

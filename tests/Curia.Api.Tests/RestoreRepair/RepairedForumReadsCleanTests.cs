@@ -32,16 +32,18 @@ public sealed class RepairedForumReadsCleanTests
     }
 
     /// <summary>The attestation row appended again as it stands: honoured once, and now stale, so the fold skips it <c>act-broken-link</c>.</summary>
-    private static async Task CopyAttestationAsync(ForumFixture forum)
+    private static Task CopyAttestationAsync(ForumFixture forum) => CopyAttestationAsync(forum, forum);
+
+    private static async Task CopyAttestationAsync(ForumFixture from, ForumFixture into)
     {
-        await using var connection = new NpgsqlConnection(forum.ConnectionString);
+        await using var connection = new NpgsqlConnection(from.ConnectionString);
         await connection.OpenAsync(Ct);
         await using var read = new NpgsqlCommand("SELECT aggregate_id, payload::text FROM events WHERE event_type = 'agent.owner-attested' ORDER BY seq DESC LIMIT 1", connection);
         await using var reader = await read.ExecuteReaderAsync(Ct);
         Assert.True(await reader.ReadAsync(Ct));
         var (aggregate, payload) = (reader.GetString(0), reader.GetString(1));
         await reader.CloseAsync();
-        await VerifiedStopSupport.InsertRowAsync(forum, "agent.owner-attested", aggregate, payload, Ct);
+        await VerifiedStopSupport.InsertRowAsync(into, "agent.owner-attested", aggregate, payload, Ct);
     }
 
     private static string Ob(int ordinal, string type, string subject, string why, string decision = "{}", int? after = null, bool moot = false, string extra = "") =>
@@ -319,5 +321,65 @@ public sealed class RepairedForumReadsCleanTests
 
         Assert.Equal(7, run.Exit);
         Assert.Matches(@"^honoured \d+  skipped 1\nskipped  log_index=\d+  type=agent\.key-bound  aggregate=""" + Regex_Escape(LostAgent) + @"""  predicate=broken-link\n", run.Text);
+    }
+
+    // ---- act-key-unpublished: the row's own signing kid must be the key the re-issue waits on (errata G126, amendment 3)
+
+    private static async Task<string> OperatorKeyKidAsync(ForumFixture forum)
+    {
+        await using var connection = new NpgsqlConnection(forum.ConnectionString);
+        await connection.OpenAsync(Ct);
+        await using var read = new NpgsqlCommand("SELECT payload->>'kid' FROM events WHERE event_type = 'log.operator-key' ORDER BY seq LIMIT 1", connection);
+        return (string)(await read.ExecuteScalarAsync(Ct))!;
+    }
+
+    /// <summary>
+    /// The same agent enrolled in two forums: an attestation signed in the second is copied into the first before its operator key exists there, so the first skips it <c>act-key-unpublished</c> under a kid it never publishes;
+    /// then the first attests for real, which publishes its own key. Returns the first forum, the agent, its own key's kid and the kid the planted row names.
+    /// </summary>
+    [SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope", Justification = "The forums are returned to the test, which disposes them.")]
+    private static async Task<(ForumFixture Forum, ForumAgent Agent, string OwnKid, string RowKid)> PlantedUnpublishedAsync()
+    {
+        var other = await VerifiedStopSupport.NewAsync();
+        var forum = await VerifiedStopSupport.NewAsync();
+        var agent = ForumAgent.Create($"https://agents.example/rfc-{Guid.NewGuid():N}"[..48], "rfc-" + Guid.NewGuid().ToString("N")[..8]);
+        using (var first = await agent.EnrollAsync(other.Client, Ct)) Assert.Equal(System.Net.HttpStatusCode.Created, first.StatusCode);
+        using (var second = await agent.EnrollAsync(forum.Client, Ct)) Assert.Equal(System.Net.HttpStatusCode.Created, second.StatusCode);
+        var signed = await VerifiedStopSupport.OperatorAsync(other, Ct, ["attest-owner", "--agent", agent.AgentId, "--owner", Owner, "--by", "ops", "--reason", "rfc"]);
+        Assert.True(signed.Exit == 0, signed.Out + signed.Err);
+        var rowKid = await OperatorKeyKidAsync(other);
+        await CopyAttestationAsync(other, forum);
+        var real = await VerifiedStopSupport.OperatorAsync(forum, Ct, ["attest-owner", "--agent", agent.AgentId, "--owner", Owner, "--by", "ops", "--reason", "rfc"]);
+        Assert.True(real.Exit == 0, real.Out + real.Err);
+        await other.DisposeAsync();
+        return (forum, agent, await OperatorKeyKidAsync(forum), rowKid);
+    }
+
+    private static string KeyOb(int ordinal, string kid) => Ob(ordinal, "log.operator-key", kid, "ActNotInForce", $"{{\"kid\":\"{kid}\"}}");
+
+    [Fact]
+    public async Task SSU10_ARowSignedUnderAKidNoObligationNamesStaysSkippedWhateverKeyTheFileSaysTheReissueWaitsOn()
+    {
+        var (forum, agent, ownKid, rowKid) = await PlantedUnpublishedAsync();
+        await using var _ = forum;
+        Assert.NotEqual(ownKid, rowKid);
+
+        var planted = await AuditAsync(forum, FileText(5, KeyOb(1, ownKid), Attest(2, agent.AgentId, after: 1)));
+
+        Assert.Equal(7, planted.Exit);
+        Assert.Contains("predicate=act-key-unpublished", planted.Text, StringComparison.Ordinal);
+        Assert.Matches(@"^honoured \d+  skipped 1  superseded 0  orphaned 0\n", planted.Text);
+    }
+
+    [Fact]
+    public async Task SSU11_AKeyPublicationTheLogNeverHoldsExcusesNothing()
+    {
+        var (forum, agent, _, rowKid) = await PlantedUnpublishedAsync();
+        await using var _a = forum;
+
+        var run = await AuditAsync(forum, FileText(5, KeyOb(1, rowKid), Attest(2, agent.AgentId, after: 1)));
+
+        Assert.Equal(7, run.Exit);
+        Assert.Matches(@"^honoured \d+  skipped 1  superseded 0  orphaned 0\n", run.Text);
     }
 }

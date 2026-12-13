@@ -250,13 +250,14 @@ public sealed class EnrolProofClientTests
     [Theory]
     [InlineData(409, "curia/enroll/kid-already-registered")]
     [InlineData(409, "curia/enroll/identifier-reserved")]
+    [InlineData(409, "curia/enroll/already-enrolled")]
     [InlineData(400, "curia/enroll/invalid")]
     public async Task R11_107_EPP20_ARefusalOfTheRequestItselfSaysTheProfileCannotBeEnrolled(int status, string type)
     {
         using var host = new AgentHost();
         var forum = new EnrolForum().Refuse(status, type).Refuse(status, type);
         host.OnOther = forum.Handle;
-        var words = Words(PublishedEnrolWords.NotContinuable, type, host.Store.DirectoryFor("epp20nc"), type == "curia/enroll/identifier-reserved" ? "A refusal" : null);
+        var words = Words(PublishedEnrolWords.NotContinuable, type, host.Store.DirectoryFor("epp20nc"), type is "curia/enroll/identifier-reserved" or "curia/enroll/already-enrolled" ? "A refusal" : null);
 
         var first = await host.RunAsync(Enrol("epp20nc"));
         Assert.Equal(3, first.Exit);
@@ -287,6 +288,17 @@ public sealed class EnrolProofClientTests
         Assert.Equal(3, run.Exit);
         Assert.Equal(2, run.Text.Split(title).Length);
         Assert.Contains($"({DisplayLiteral.Of(type)}: {DisplayLiteral.Of(title)})", run.Text, StringComparison.Ordinal);
+    }
+
+    /// <summary>SW2 (errata G126, amendment 3): the span <c>Not continuable</c> has three placeholders and no other variable part, <c>&lt;title&gt;</c> once; the filled line is the span with the sanitised title substituted (EPP20 and SAE3 compare the printed line with it).</summary>
+    [Fact]
+    public void SW2_TheNotContinuableSpanHoldsTheTitlePlaceholderOnceAndNoOtherVariablePart()
+    {
+        var span = PublishedEnrolWords.NotContinuable;
+
+        Assert.Equal(1, span.Split("<title>").Length - 1);
+        var placeholders = System.Text.RegularExpressions.Regex.Matches(span, "<[a-z]+>", System.Text.RegularExpressions.RegexOptions.None, TimeSpan.FromSeconds(5)).Select(m => m.Value).Distinct().Order(StringComparer.Ordinal).ToArray();
+        Assert.Equal(["<directory>", "<title>", "<type>"], placeholders);
     }
 
     [Fact]

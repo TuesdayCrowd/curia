@@ -65,17 +65,21 @@ public sealed class RepairedForumReadsCleanTests
         Assert.Single(r.Remaining);
     }
 
+    private static ReconcilableObligation Waiting(string keyKid, bool done = true) => new("2", "moderation.applied", "p1", "ActNotInForce", false, done, keyKid);
+
     [Fact]
-    public void SSU9_AnActKeyUnpublishedRowIsSupersededOnlyByAnObligationThatWaitsOnTheLostKeyPublication()
+    public void SSU9_AnActKeyUnpublishedRowIsSupersededOnlyWhenItsOwnSigningKidIsTheKeyTheObligationWaitsOn()
     {
         var row = Row(16, "moderation.applied", "p1", "act-key-unpublished");
 
-        var waits = AuditReconciliation.Reconcile([row], [new ReconcilableObligation("2", "moderation.applied", "p1", "ActNotInForce", false, true, WaitsOnKey: true)]);
-        var plain = AuditReconciliation.Reconcile([row], [Ob("2", "moderation.applied", "p1")]);
+        var same = AuditReconciliation.Reconcile([row], [Waiting("kid-a")], _ => "kid-a");
+        var other = AuditReconciliation.Reconcile([row], [Waiting("kid-a")], _ => "kid-b");
+        var unread = AuditReconciliation.Reconcile([row], [Waiting("kid-a")], _ => null);
+        var noKey = AuditReconciliation.Reconcile([row], [Ob("2", "moderation.applied", "p1")], _ => "kid-a");
+        var noReader = AuditReconciliation.Reconcile([row], [Waiting("kid-a")]);
 
-        Assert.Single(waits.Superseded);
-        Assert.Empty(plain.Superseded);
-        Assert.Single(plain.Remaining);
+        Assert.Single(same.Superseded);
+        Assert.Equal([0, 0, 0, 0], new[] { other.Superseded.Length, unread.Superseded.Length, noKey.Superseded.Length, noReader.Superseded.Length });
     }
 
     [Fact]

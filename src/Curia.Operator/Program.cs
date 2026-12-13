@@ -985,16 +985,18 @@ public static class OperatorCommands
             {
                 var honouredRows = verified.HonouredEvents.Events.ToList();
                 var known = new List<ReconcilableObligation>();
+                var publishedKeys = PublishedKeys.OfLog(log!);
+                var crossClassKids = PublishedKeys.HeldInTwoClasses(log!).Select(c => c.Kid).ToHashSet(StringComparer.Ordinal);
                 for (var f = 0; f < obligationFiles.Count; f++)
                     foreach (var item in obligationFiles[f].Items)
                     {
                         var (done, _) = ObligationsFileReader.Decide(item, honouredRows, obligationFiles[f].RootsAtRepair, log!);
                         var label = obligationFiles.Count == 1 ? item.Ordinal.ToString(CultureInfo.InvariantCulture) : $"{item.Ordinal.ToString(CultureInfo.InvariantCulture)} of file {(f + 1).ToString(CultureInfo.InvariantCulture)}";
-                        var waitsOnKey = item.After is { } after && obligationFiles[f].Items.Any(x => x.Ordinal == after && x.Type is LogEntries.OperatorKeyType or LogEntries.DeclarationKeyType);
-                        known.Add(new ReconcilableObligation(label, item.Type, item.Subject, item.Why, item.Moot, done, waitsOnKey));
+                        var keyKid = KeyWaitedOn(item, obligationFiles[f], honouredRows, log!, publishedKeys, crossClassKids);
+                        known.Add(new ReconcilableObligation(label, item.Type, item.Subject, item.Why, item.Moot, done, keyKid));
                     }
 
-                reconciled = AuditReconciliation.Reconcile(skipped, known);
+                reconciled = AuditReconciliation.Reconcile(skipped, known, row => SigningKidOf(log!, row));
                 skipped = reconciled.Remaining;
             }
 
@@ -1107,6 +1109,28 @@ public static class OperatorCommands
 
             return skipped.IsEmpty && leaves.Mismatched.Count == 0 && targets.Mismatched.Count == 0 && targets.Missing.Count == 0 && !nodes.HasFindings && !counted!.WithholdsAHead ? ExitCode.Ok : ExitCode.LifecycleRowsSkipped;
         }
+    }
+
+    /// <summary>
+    /// Errata G126, R6.79 (amendment 3): the kid of the lost operator key whose re-publication <paramref name="item"/> waits on, or null. It is that of the key-publication obligation its <c>after</c> names only when that
+    /// obligation was produced by the repair's own fate for an act (<c>ActNotInForce</c>), is done by <see cref="ObligationsFileReader.Decide"/>'s content test, and the published operator-key row holds a position in
+    /// its class and is not held in two classes. A kid the log never honours excuses nothing.
+    /// </summary>
+    private static string? KeyWaitedOn(ObligationItem item, ObligationsFile file, IReadOnlyList<AppendedEvent> honoured, IReadOnlyList<AppendedEvent> all, PublishedKeys published, HashSet<string> crossClass)
+    {
+        if (item.After is not { } after) return null;
+        var key = file.Items.FirstOrDefault(x => x.Ordinal == after && x.Type == LogEntries.OperatorKeyType && x.Why == nameof(RowFateKind.ActNotInForce));
+        if (key is null || !ObligationsFileReader.Decide(key, honoured, file.RootsAtRepair, all).Done) return null;
+        var kid = key.Decision.GetValueOrDefault("kid", key.Subject);
+        return published.OperatorKeys.Any(k => string.Equals(k.Kid, kid, StringComparison.Ordinal)) && !crossClass.Contains(kid) ? kid : null;
+    }
+
+    /// <summary>The kid in the protected header of a skipped act row's own authorization (unauthenticated: the row is inert and only the audit's excuse rests on it), or null when it cannot be read.</summary>
+    private static string? SigningKidOf(IReadOnlyList<AppendedEvent> log, SkippedRow row)
+    {
+        if (row.LogIndex < 0 || row.LogIndex >= log.Count || log[(int)row.LogIndex].Event.Payload is not JsonValue.Object payload) return null;
+        if (payload.Members.FirstOrDefault(m => m.Key == "authorization").Value is not JsonValue.String authorization) return null;
+        return DetachedJws.ReadProtectedHeader(new JwsSignature(authorization.Value)).TryGetValue(out var header, out _) ? header!.Kid : null;
     }
 
     /// <summary>
