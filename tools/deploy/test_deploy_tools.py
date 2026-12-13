@@ -377,6 +377,126 @@ class BackupDrill(unittest.TestCase):
         self.assertEqual(["b"], names)
 
 
+LIVE = os.path.join(HERE, "live_restore_drill.py")
+
+
+class RepairDrillDriver(unittest.TestCase):
+    """RDL1 to RDL6 (errata G122's drill rows P1 to P3 run live): what the live driver sends to backup-drill.py and how it reads what comes back."""
+
+    def built(self, announced=True):
+        import types
+        d = tempfile.mkdtemp()
+        files = {}
+        for n in ("announced", "operator", "log", "kept", "older"):
+            files[n] = os.path.join(d, n)
+            open(files[n], "w").write("x")
+        world = types.SimpleNamespace(name="curia_drill_x", role="curia_drill_x_r", npgsql_base=lambda: "Host=127.0.0.1")
+        return {"world": world, "keys": {"log": files["log"], "operator": files["operator"]}, "kept": files["kept"], "older": files["older"], "announced": files["announced"] if announced else None}
+
+    def argv(self, announced=True):
+        live = load_module("live_rdl", LIVE)
+        bins = {"operator": "op", "forum": "f", "testis": "t", "cli": "c"}
+        return live.drill_argv("postgresql://127.0.0.1/postgres", self.built(announced), bins, "/m")
+
+    def test_RDL1_the_driver_sends_the_announced_key_and_the_operator_acts_key_as_existing_files(self):
+        argv = self.argv()
+        for flag in ("--log-keys-file", "--operator-acts-key-file"):
+            self.assertIn(flag, argv)
+            self.assertTrue(os.path.isfile(argv[argv.index(flag) + 1]), flag)
+        flags = set(re.findall(r'add_argument\("(--[a-z-]+)"', open(DRILL, encoding="utf-8").read()))
+        self.assertTrue({a for a in argv if a.startswith("--")} <= flags, "a flag the driver sends and backup-drill.py does not define")
+
+    def test_RDL2_the_row_parser_reads_every_kind_of_row_including_not_checked_p_and_k_rows(self):
+        live = load_module("live_rdl2", LIVE)
+        for line, key in (("P1  NOT CHECKED  not given: --log-keys-file", "P1"), ("K4  PASS  ok", "K4"), ("D13 FAIL x", "D13"), ("L2 PASS y", "L2"), ("F3 PASS z", "F3")):
+            m = live.ROW_RE.match(line)
+            self.assertIsNotNone(m, line)
+            self.assertEqual(key, m.group(1))
+
+    def test_RDL3_lrs6_is_as_expected_only_when_p1_p2_and_p3_all_pass(self):
+        live = load_module("live_rdl3", LIVE)
+        ok = {"P1": ("PASS", ""), "P2": ("PASS", ""), "P3": ("PASS", "")}
+        self.assertTrue(live.lrs6_verdict(ok))
+        for bad in ("NOT CHECKED", "FAIL"):
+            for which in ("P1", "P2", "P3"):
+                self.assertFalse(live.lrs6_verdict(dict(ok, **{which: (bad, "")})), (which, bad))
+        self.assertFalse(live.lrs6_verdict({"P1": ("PASS", ""), "P2": ("PASS", "")}), "a missing row is not a pass")
+
+    def test_RDL4_with_the_announced_key_withheld_the_driver_still_builds_and_lrs6_cannot_be_green(self):
+        live = load_module("live_rdl4", LIVE)
+        argv = self.argv(announced=False)
+        self.assertNotIn("--log-keys-file", argv)
+        self.assertIn("--operator-acts-key-file", argv)
+        withheld = {k: ("NOT CHECKED", "not given: --log-keys-file") for k in ("P1", "P2", "P3")}
+        self.assertFalse(live.lrs6_verdict(withheld))
+
+    def test_RDL5_p3_loses_an_earlier_posts_root_by_sql_a_function_builds(self):
+        drill = load_module("drill_rdl5", DRILL)
+        sql = drill.p3_loss_sql("A; ", "; B")
+        self.assertIn("event_type = 'post.accepted'", sql)
+        self.assertIn("event_type = 'moderation.applied'", sql)
+        self.assertNotIn("agent.enrolled", sql)
+        self.assertIn("aggregate_id <>", sql, "the loss must not be the moderated post itself: its re-issue names a post that is gone")
+        self.assertTrue(sql.startswith("A; ") and sql.endswith("; B"))
+        self.assertIn("p3_loss_sql(", inspect_source(drill.p3_row))
+
+    def p1_with(self, planted, target_rows, check_exit=0):
+        import types
+        drill = load_module("drill_rdl7_%s_%s" % (planted, target_rows), DRILL)
+        seen = []
+
+        class Stop(Exception):
+            pass
+
+        def psql(admin, db, sql):
+            return (0, planted if db == "latest" else target_rows, "")
+
+        def run_repair(args, copies, target, out):
+            if seen:
+                raise Stop()
+            seen.append(1)
+            return types.SimpleNamespace(returncode=9, stdout="", stderr="")
+
+        names = iter(["latest", "older", "target", "lost", "target2"])
+        drill.make_copy = lambda admin, template, sql=None: (next(names), None)
+        drill.psql = psql
+        drill.run_repair = run_repair
+        drill.restore_check = lambda args, db: types.SimpleNamespace(returncode=check_exit, stdout="", stderr="")
+        report = drill.Report()
+        args = types.SimpleNamespace(operator_cmd="op", npgsql_base="Host=x", log_keys_file="k", operator_acts_key_file=None)
+        try:
+            drill.repair_rows(report, "postgresql://127.0.0.1/postgres", "restored", args, tempfile.gettempdir(), None)
+        except Stop:
+            pass
+        return report.rows["P1"]
+
+    def test_RDL7_p1_fails_on_the_marker_count_alone_and_when_the_marker_was_never_planted(self):
+        self.assertEqual("PASS", self.p1_with("1", "0")[0])
+        self.assertEqual("FAIL", self.p1_with("1", "1")[0], "an altered row in the target, every other clause green")
+        self.assertEqual("FAIL", self.p1_with("0", "0")[0], "a count of 0 proves nothing when the marker was never planted")
+
+    def test_RDL7b_p3_withholds_the_operational_copy_only_under_its_negative_control_flag(self):
+        src = open(DRILL, encoding="utf-8").read()
+        self.assertIn('"--p3-no-operational-copy"', src)
+        body = inspect_source(load_module("drill_rdl7b", DRILL).p3_row)
+        self.assertLess(body.index("backfill-leaves"), body.index("pg_dump"), "the backfills run before the operational tables are copied")
+        self.assertLess(body.index("pg_dump"), body.index("reissue-operator.txt"), "the copy runs before the re-issues")
+        self.assertIn("p3_no_operational_copy", body)
+        live = open(LIVE, encoding="utf-8").read()
+        self.assertIn("--p3-no-operational-copy", live)
+
+    def test_RDL6_the_clean_arm_expects_every_row_of_the_drills_own_table(self):
+        live = load_module("live_rdl6", LIVE)
+        drill = load_module("drill_rdl6", DRILL)
+        self.assertEqual(drill.CHECK_IDS, live.check_ids())
+        self.assertEqual(26, len(live.check_ids()))
+
+
+def inspect_source(fn):
+    import inspect
+    return inspect.getsource(fn)
+
+
 class ThrowawayFence(unittest.TestCase):
     """RSD12: the world builder refuses, before any psql or pg_dump runs, a host that is not loopback or a socket and a name without the prefix."""
 
