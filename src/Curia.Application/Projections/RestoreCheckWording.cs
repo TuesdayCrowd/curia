@@ -38,6 +38,18 @@ public static class RestoreCheckWording
     public const string CutBackClosing =
         "find a newer backup, or the retained head of the longer log, and run restore-check again with --retained-head; do not start this Forum on this copy until then";
 
+    public const string DamagedClosing =
+        "do not start this Forum on a damaged copy, and keep every copy with this report; if you hold another copy, run restore-repair over every copy with the announced key, then run restore-check over the repaired database";
+
+    public const string DamagedForkClosing =
+        "do not start this Forum on a damaged copy, and keep every copy with this report; two verified heads of one size have different roots, so restore-repair will refuse: find which signed head is authentic before any repair";
+
+    public const string RetainedClosing =
+        "find a newer backup of the log that head belongs to and run restore-check again; do not start this Forum on this copy until then";
+
+    public const string NothingProvedClosing =
+        "nothing in this copy was proven: check that the announced key file is the one this log was announced under, or check another copy; do not start this Forum on this copy until restore-check agrees";
+
     public const string DoNotBackfill =
         "do not run backfill-nodes or backfill-posture on this copy until the cut-back is resolved: neither removes the stored state past the end, and they would only make the copy look complete";
 

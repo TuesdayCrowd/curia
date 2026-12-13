@@ -48,12 +48,32 @@ public sealed class RestoreCheckWordsTests
         Assert.Equal(RestoreCheckWording.StartRefusal, Span("**R11.147 words.**", "Start refusal"));
     }
 
+    /// <summary>RDW4 (errata G124, R10.120 words (rev.)): the four closings are published spans, in a paragraph whose start differs from G120's so RST11's <c>Single</c> holds.</summary>
+    [Fact]
+    public void RDW4_EveryClosingTheCodePrintsEqualsItsSpanInTheErrata()
+    {
+        const string words = "**R10.120 words (rev.).**";
+        Assert.Equal(RestoreCheckWording.DamagedClosing, Span(words, "Damaged closing"));
+        Assert.Equal(RestoreCheckWording.DamagedForkClosing, Span(words, "Damaged closing, fork"));
+        Assert.Equal(RestoreCheckWording.RetainedClosing, Span(words, "Retained closing"));
+        Assert.Equal(RestoreCheckWording.NothingProvedClosing, Span(words, "Nothing proven closing"));
+    }
+
+    /// <summary>RDW6: the runbook holds the damaged closing verbatim, read from the file at test time, in the paragraph of the exit codes.</summary>
+    [Fact]
+    public void RDW6_TheRunbookQuotesTheDamagedClosing()
+    {
+        var runbook = File.ReadAllText(Path.Combine(Root(), "docs", "runbooks", "backup-restore.md"));
+        var paragraph = runbook.Split('\n').Single(l => l.StartsWith("Exit 0 means every source holds a head that verifies", StringComparison.Ordinal));
+        Assert.Contains("`" + RestoreCheckWording.DamagedClosing + "`", paragraph, StringComparison.Ordinal);
+    }
+
     /// <summary>The old-literal fence: no sentence of a span is typed in the sources outside its one definition, and no test holds a copy of one.</summary>
     [Fact]
     public void RST11_NoSentenceIsTypedOutsideItsOneDefinition()
     {
         var root = Root();
-        string[] sentences = [RestoreCheckWording.StartRefusal, RestoreCheckWording.NotDetermined, RestoreCheckWording.Rollback, RestoreCheckWording.TailNote, RestoreCheckWording.CutBack, RestoreCheckWording.CutBackClosing, RestoreCheckWording.DoNotBackfill, RestoreCheckWording.FewerRows, RestoreCheckWording.RootDiffers, RestoreCheckWording.NotVerifiedReason];
+        string[] sentences = [RestoreCheckWording.StartRefusal, RestoreCheckWording.NotDetermined, RestoreCheckWording.Rollback, RestoreCheckWording.TailNote, RestoreCheckWording.CutBack, RestoreCheckWording.CutBackClosing, RestoreCheckWording.DoNotBackfill, RestoreCheckWording.FewerRows, RestoreCheckWording.RootDiffers, RestoreCheckWording.NotVerifiedReason, RestoreCheckWording.DamagedClosing, RestoreCheckWording.DamagedForkClosing, RestoreCheckWording.RetainedClosing, RestoreCheckWording.NothingProvedClosing];
         var problems = new List<string>();
         foreach (var directory in new[] { "src", "tests" })
             foreach (var file in Directory.EnumerateFiles(Path.Combine(root, directory), "*.cs", SearchOption.AllDirectories))

@@ -197,6 +197,8 @@ public static class RestoreCheckVerb
             await stdout.WriteLineAsync(
                 $"fork  two verified heads of tree_size {fork.A.Head.TreeSize.ToString(N)} have different roots: {Describe(fork.A)} root {LogEntries.Prefixed(fork.A.Head.Root)} and {Describe(fork.B)} root {LogEntries.Prefixed(fork.B.Head.Root)}; neither is picked")
                 .ConfigureAwait(false);
+            if (results.Any(r => r.Damaged))
+                await stdout.WriteLineAsync("closing  " + RestoreCheckWording.DamagedForkClosing).ConfigureAwait(false);
             await stderr.WriteLineAsync("error: curia/restore/fork: the log key signed two histories. Nothing was chosen and nothing was written.").ConfigureAwait(false);
             return ExitCode.Refused;
         }
@@ -204,7 +206,12 @@ public static class RestoreCheckVerb
         if (retainedHeads.Count == 0)
             await stdout.WriteLineAsync(RestoreCheckWording.Rollback).ConfigureAwait(false);
 
-        if (results.Any(r => r.Damaged)) return ExitCode.LifecycleRowsSkipped;
+        if (results.Any(r => r.Damaged))
+        {
+            await stdout.WriteLineAsync("closing  " + RestoreCheckWording.DamagedClosing).ConfigureAwait(false);
+            return ExitCode.LifecycleRowsSkipped;
+        }
+
         if (results.Any(r => r.NotChecked)) return ExitCode.NotChecked;
         return ExitCode.Ok;
     }
@@ -276,8 +283,13 @@ public static class RestoreCheckVerb
         var damaged = disagreeing.Count > 0 || retainedDamaged;
         var notChecked = !damaged && (report.Verified.Length == 0 || claimedByRetainedOnly || cutBack);
         await stdout.WriteLineAsync($"verdict  {(damaged ? "damaged" : notChecked ? "not checked" : "agrees")}").ConfigureAwait(false);
-        if (notChecked && cutBack && !claimedByRetainedOnly)
-            await stdout.WriteLineAsync("closing  " + RestoreCheckWording.CutBackClosing).ConfigureAwait(false);
+        if (notChecked)
+        {
+            // One closing per source, the first that applies: a retained head larger than the rows, then cut back, then no head that verifies.
+            var closing = claimedByRetainedOnly ? RestoreCheckWording.RetainedClosing : cutBack ? RestoreCheckWording.CutBackClosing : RestoreCheckWording.NothingProvedClosing;
+            await stdout.WriteLineAsync("closing  " + closing).ConfigureAwait(false);
+        }
+
         return new SourceResult(source.Number, report, [], damaged, notChecked);
     }
 
