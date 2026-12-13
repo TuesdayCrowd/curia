@@ -28,6 +28,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.parse
 import uuid
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -615,6 +616,15 @@ def make_copy(admin_url, template, sql=None):
     return name, None
 
 
+def owner_connection(admin_url, database):
+    """An Npgsql connection string for the database's owner: the admin login that made the target copy owns it (the backfill verbs refuse the Forum's role)."""
+    parsed = urllib.parse.urlparse(admin_url)
+    parts = [f"Host={parsed.hostname or 'localhost'}", f"Port={parsed.port or 5432}", f"Username={urllib.parse.unquote(parsed.username or '')}"]
+    if parsed.password:
+        parts.append(f"Password={urllib.parse.unquote(parsed.password)}")
+    return ";".join(parts + [f"Database={database}"])
+
+
 def p3_loss_sql(off, on):
     """P3's own loss: the root of the earliest post that is not the moderated one (a `post.accepted`). It owes only the operator-acts key's act: the moderation record's `prev` names an entry the numbering moved, and its subject still exists, so the printed `moderate` can run. Not the moderated post's own root (the printed command names a post that is gone and cannot run), not the `moderation.applied` row (a lost row nothing names is untyped and owes nothing) and not P2's `agent.enrolled` (it owes an agent's own act)."""
     moderated = "(SELECT aggregate_id FROM events WHERE event_type = 'moderation.applied' ORDER BY seq LIMIT 1)"
@@ -644,13 +654,24 @@ def p3_row(report, admin_url, restored, args, work, readiness, new, off, on):
     if os.path.getsize(os.path.join(out, "agent-actions.txt")) > 0:
         report.add("P3", NOT_CHECKED, "an obligation only an agent's own key can discharge is owed: it cannot be re-issued here")
         return
-    # the report's own second step: the operational tables the log does not prove, copied from the best source (the Forum, and `moderate`, honour them only as the log binds them)
-    dump = os.path.join(work, "p3-operational.sql")
-    got = subprocess.run(["pg_dump", "--data-only", "--no-owner", "-t", "agent_keys", "-t", "flag_details", "-f", dump, url_for(admin_url, lost)], capture_output=True, text=True, check=False)
-    put = subprocess.run(["psql", "-v", "ON_ERROR_STOP=1", "-q", "-f", dump, url_for(admin_url, target)], capture_output=True, text=True, check=False) if got.returncode == 0 else got
-    if put.returncode != 0:
-        report.add("P3", FAIL, "the operational tables could not be copied into the target: " + first_line(put.stderr))
-        return
+    # the report's own steps, in its order: the derived columns and tables are backfilled with the target's owner connection, then the operational tables the log does not prove are copied from the best source (here the one source copy, which kept the rows), then the re-issues run
+    owner = dict(os.environ)
+    owner["CURIA_EVENTS_POSTGRES"] = owner_connection(admin_url, target)
+    for verb in ("backfill-leaves", "backfill-nodes", "backfill-posture"):
+        done = subprocess.run(shlex.split(args.operator_cmd) + [verb], capture_output=True, text=True, env=owner, timeout=600, check=False)
+        if done.returncode != 0:
+            report.add("P3", FAIL, f"{verb} over the repaired target exit {done.returncode}: {first_line(done.stderr) or first_line(done.stdout)}")
+            return
+    copied = "operational tables agent_keys and flag_details copied from the one source copy (the best source: it kept the rows)"
+    if getattr(args, "p3_no_operational_copy", False):
+        copied = "the operational-table copy was withheld (the negative control)"
+    else:
+        dump = os.path.join(work, "p3-operational.sql")
+        got = subprocess.run(["pg_dump", "--data-only", "--no-owner", "-t", "agent_keys", "-t", "flag_details", "-f", dump, url_for(admin_url, lost)], capture_output=True, text=True, check=False)
+        put = subprocess.run(["psql", "-v", "ON_ERROR_STOP=1", "-q", "-f", dump, url_for(admin_url, target)], capture_output=True, text=True, check=False) if got.returncode == 0 else got
+        if put.returncode != 0:
+            report.add("P3", FAIL, "the operational tables could not be copied into the target: " + first_line(put.stderr))
+            return
     env = dict(os.environ)
     env["CURIA_EVENTS_POSTGRES"] = f"{args.npgsql_base};Database={target}"
     with open(args.operator_acts_key_file, encoding="utf-8") as f:
@@ -667,7 +688,7 @@ def p3_row(report, admin_url, restored, args, work, readiness, new, off, on):
     verb = run_obligations(args, target, obligations)
     row = r18(args, readiness, target, obligations)
     ok = ran > 0 and not failures and verb.returncode == 0 and row[0] == PASS
-    report.add("P3", PASS if ok else FAIL, (f"{owed} obligation(s) owed, {ran} printed command(s) ran as printed; " if not failures else "a printed command failed (" + "; ".join(failures[:2]) + "); ") + f"restore-obligations exit {verb.returncode} (expected 0); readiness R18 {row[0]} (expected PASS)")
+    report.add("P3", PASS if ok else FAIL, (f"{owed} obligation(s) owed; backfills run, {copied}; {ran} printed command(s) ran as printed; " if not failures else "a printed command failed (" + "; ".join(failures[:2]) + "); ") + f"restore-obligations exit {verb.returncode} (expected 0); readiness R18 {row[0]} (expected PASS)")
 
 
 def repair_rows(report, admin_url, restored, args, work, readiness):
@@ -693,10 +714,12 @@ def repair_rows(report, admin_url, restored, args, work, readiness):
         else:
             out = os.path.join(work, "p1")
             run = run_repair(args, [latest, older], target, out)
-            rows = psql(admin_url, target, "SELECT count(*) FROM events WHERE payload ? 'drill_altered'")[1]
+            marked = "SELECT count(*) FROM events WHERE payload ? 'drill_altered'"
+            planted = psql(admin_url, latest, marked)[1]
+            rows = psql(admin_url, target, marked)[1]
             check = restore_check(args, target)
-            ok = run.returncode == 9 and rows == "0" and check.returncode == 0
-            report.add("P1", PASS if ok else FAIL, f"restore-repair exit {run.returncode} (expected 9); {rows} altered row(s) in the target (expected 0); restore-check over the target exit {check.returncode} (expected 0)" + ("" if ok else ": " + first_line(run.stderr)))
+            ok = run.returncode == 9 and planted == "1" and rows == "0" and check.returncode == 0
+            report.add("P1", PASS if ok else FAIL, f"restore-repair exit {run.returncode} (expected 9); {planted} altered row(s) planted in the latest copy (expected 1, so a count of 0 below means the repair left it out and not that it never existed); {rows} altered row(s) in the target (expected 0); restore-check over the target exit {check.returncode} (expected 0)" + ("" if ok else ": " + first_line(run.stderr)))
         lost, q1 = new(off + "DELETE FROM events WHERE seq = (SELECT min(seq) FROM events WHERE event_type = 'agent.enrolled')" + on)
         target2, q2 = new(TARGET_EMPTY_SQL)
         if q1 or q2:
@@ -1003,6 +1026,7 @@ def main(argv):
     p.add_argument("--log-key-file", help="the log key PEM file, for L2's fork (the older log published the same key)")
     p.add_argument("--log-keys-file", help="the log's public key as announced (the body of GET /v1/log/jwks): restore-check's anchor, for D13 and K1 to K4; never read from the copy")
     p.add_argument("--operator-acts-key-file", help="the operator-acts signing key PEM, for P3: the printed re-issues are run with it against the repaired copy")
+    p.add_argument("--p3-no-operational-copy", action="store_true", help="a negative control: P3 withholds the copy of agent_keys and flag_details, so the printed moderate must refuse and the row must read FAIL")
     p.add_argument("--l0-off", action="store_true", help="waive L0's precondition (a negative arm: the control must then say it did not detect the loss)")
     p.add_argument("--list", action="store_true", help="print the check ids and exit")
     args = p.parse_args(argv)

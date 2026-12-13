@@ -9,6 +9,7 @@ It builds a populated throwaway world (curia_drill_*, loopback only), takes an O
   LRS3  L1 and L2 with the words the clients print
   LRS5  a kept head whose signature was altered must read F2 FAIL (the row reads the signature, not the file's presence)
   LRS6  P1 to P3 (the repair rows) all PASS with the announced key and the operator-acts key, and all NOT CHECKED, the arm reading NOT AS EXPECTED, with the announced key withheld
+  LRS7  P3 with the copy of agent_keys and flag_details withheld (the report's second step): the printed moderate must refuse and the row must read FAIL
   LRS4  the lossless control: the newer dump as the "older" one must read as the control NOT detecting a loss (the negative arm), and an older kept head against the full log is a proof of an extension
 Exits 0 only if every arm read as expected. Every database it makes is dropped on exit and on a signal.
 """
@@ -131,7 +132,7 @@ def main(argv):
     p.add_argument("--admin-url", required=True)
     p.add_argument("--model-dir", required=True)
     p.add_argument("--identities", type=int, default=6)
-    p.add_argument("--arms", default="lrs1,lrs2,lrs3,lrs4,lrs5,lrs6")
+    p.add_argument("--arms", default="lrs1,lrs2,lrs3,lrs4,lrs5,lrs6,lrs7")
     p.add_argument("--port", type=int, default=5391)
     p.add_argument("--out", help="a directory to keep each arm's raw output in")
     args = p.parse_args(argv)
@@ -162,6 +163,10 @@ def main(argv):
             record("LRS6", code == 0 and lrs6_verdict(rows), f"exit {code}; " + "; ".join(f"{k} {rows.get(k, ('MISSING', ''))[0]}: {rows.get(k, ('', ''))[1][:140]}" for k in ("P1", "P2", "P3")), raw)
             code, rows, raw = drill(args.admin_url, dict(built, announced=None), binaries, args.model_dir)
             record("LRS6-withheld", not lrs6_verdict(rows) and all(rows.get(k, ("", ""))[0] == "NOT CHECKED" for k in ("P1", "P2", "P3")), f"announced key withheld: P rows {[rows.get(k, ('MISSING',))[0] for k in ('P1', 'P2', 'P3')]} exit {code}", raw)
+        if "lrs7" in arms:
+            code, rows, raw = drill(args.admin_url, built, binaries, args.model_dir, extra=["--p3-no-operational-copy"])
+            word = rows.get("P3", ("", ""))
+            record("LRS7-p3-without-the-copy", word[0] == "FAIL" and "printed command failed" in word[1] and rows.get("P1", ("", ""))[0] == "PASS" and rows.get("P2", ("", ""))[0] == "PASS", f"the operational-table copy withheld: P3 {word[0]}: {word[1][:200]}", raw)
         if "lrs2" in arms:
             for n, sql in ((7, "ALTER TABLE events DROP COLUMN leaf_hash CASCADE"), (9, "DROP INDEX events_post_parent"), (10, "DROP TABLE acta_nodes"), (11, "DROP TABLE agent_posture")):
                 copy = f"{world.name}_m{n}"
