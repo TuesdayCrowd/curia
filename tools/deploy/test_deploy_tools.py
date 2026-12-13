@@ -285,7 +285,7 @@ class BackupDrill(unittest.TestCase):
 
         report = drill.Report()
         drill.repair_rows(report, "postgresql://localhost/postgres", "x", Args(), tempfile.gettempdir(), None)
-        for check in ("P1", "P2", "P3"):
+        for check in ("P1", "P2", "P3", "P4", "P5"):
             self.assertEqual("NOT CHECKED", report.rows[check][0], check)
             self.assertIn("--log-keys-file", report.rows[check][1])
 
@@ -413,12 +413,12 @@ class RepairDrillDriver(unittest.TestCase):
             self.assertIsNotNone(m, line)
             self.assertEqual(key, m.group(1))
 
-    def test_RDL3_lrs6_is_as_expected_only_when_p1_p2_and_p3_all_pass(self):
+    def test_RDL3_lrs6_is_as_expected_only_when_p1_to_p5_all_pass(self):
         live = load_module("live_rdl3", LIVE)
-        ok = {"P1": ("PASS", ""), "P2": ("PASS", ""), "P3": ("PASS", "")}
+        ok = {k: ("PASS", "") for k in ("P1", "P2", "P3", "P4", "P5")}
         self.assertTrue(live.lrs6_verdict(ok))
         for bad in ("NOT CHECKED", "FAIL"):
-            for which in ("P1", "P2", "P3"):
+            for which in ("P1", "P2", "P3", "P4", "P5"):
                 self.assertFalse(live.lrs6_verdict(dict(ok, **{which: (bad, "")})), (which, bad))
         self.assertFalse(live.lrs6_verdict({"P1": ("PASS", ""), "P2": ("PASS", "")}), "a missing row is not a pass")
 
@@ -427,7 +427,7 @@ class RepairDrillDriver(unittest.TestCase):
         argv = self.argv(announced=False)
         self.assertNotIn("--log-keys-file", argv)
         self.assertIn("--operator-acts-key-file", argv)
-        withheld = {k: ("NOT CHECKED", "not given: --log-keys-file") for k in ("P1", "P2", "P3")}
+        withheld = {k: ("NOT CHECKED", "not given: --log-keys-file") for k in ("P1", "P2", "P3", "P4", "P5")}
         self.assertFalse(live.lrs6_verdict(withheld))
 
     def test_RDL5_p3_loses_an_earlier_posts_root_by_sql_a_function_builds(self):
@@ -438,7 +438,7 @@ class RepairDrillDriver(unittest.TestCase):
         self.assertNotIn("agent.enrolled", sql)
         self.assertIn("aggregate_id <>", sql, "the loss must not be the moderated post itself: its re-issue names a post that is gone")
         self.assertTrue(sql.startswith("A; ") and sql.endswith("; B"))
-        self.assertIn("p3_loss_sql(", inspect_source(drill.p3_row))
+        self.assertIn("p3_loss_sql", inspect_source(drill.other_reissue_rows))
 
     def p1_with(self, planted, target_rows, check_exit=0):
         import types
@@ -478,18 +478,35 @@ class RepairDrillDriver(unittest.TestCase):
     def test_RDL7b_p3_withholds_the_operational_copy_only_under_its_negative_control_flag(self):
         src = open(DRILL, encoding="utf-8").read()
         self.assertIn('"--p3-no-operational-copy"', src)
-        body = inspect_source(load_module("drill_rdl7b", DRILL).p3_row)
+        body = inspect_source(load_module("drill_rdl7b", DRILL).reissue_row)
         self.assertLess(body.index("backfill-leaves"), body.index("pg_dump"), "the backfills run before the operational tables are copied")
         self.assertLess(body.index("pg_dump"), body.index("reissue-operator.txt"), "the copy runs before the re-issues")
         self.assertIn("p3_no_operational_copy", body)
         live = open(LIVE, encoding="utf-8").read()
         self.assertIn("--p3-no-operational-copy", live)
 
+    def test_RDL8_p4_loses_the_moderated_posts_own_root_and_p5_the_operator_key_row(self):
+        drill = load_module("drill_rdl8", DRILL)
+        p4 = drill.p4_loss_sql("A; ", "; B")
+        self.assertIn("event_type = 'post.accepted'", p4)
+        self.assertIn("aggregate_id = (SELECT aggregate_id FROM events WHERE event_type = 'moderation.applied'", p4)
+        self.assertNotIn("<>", p4, "P4 loses the moderated post itself, where P3 avoids it")
+        p5 = drill.p5_loss_sql("A; ", "; B")
+        self.assertIn("event_type = 'log.operator-key'", p5)
+        for sql in (p4, p5):
+            self.assertTrue(sql.startswith("A; ") and sql.endswith("; B"))
+
+    def test_RDL9_the_audit_parser_counts_only_skipped_operator_acts(self):
+        drill = load_module("drill_rdl9", DRILL)
+        text = "honoured 10  skipped 4\nskipped  log_index=12  type=moderation.applied  aggregate=\"x\"  predicate=act-broken-link\nskipped  log_index=13  type=agent.owner-attested  aggregate=\"y\"  predicate=act-broken-link\nskipped  log_index=20  type=agent.key-bound  aggregate=\"z\"  predicate=broken-link\nmoderated-posts  max 1"
+        self.assertEqual(2, drill.skipped_acts(text))
+        self.assertEqual(0, drill.skipped_acts("honoured 14  skipped 0"))
+
     def test_RDL6_the_clean_arm_expects_every_row_of_the_drills_own_table(self):
         live = load_module("live_rdl6", LIVE)
         drill = load_module("drill_rdl6", DRILL)
         self.assertEqual(drill.CHECK_IDS, live.check_ids())
-        self.assertEqual(26, len(live.check_ids()))
+        self.assertEqual(28, len(live.check_ids()))
 
 
 def inspect_source(fn):

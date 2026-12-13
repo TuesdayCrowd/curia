@@ -57,6 +57,7 @@ internal static class RestoreRepairFiles
             ("new", o.NewValue is { } nw ? Num(nw) : JsonValue.Null.Instance),
             ("after", o.AfterOrdinal is { } a ? Num(a) : JsonValue.Null.Instance),
             ("decision", new JsonValue.Object([.. o.Decision.Select(kv => new KeyValuePair<string, JsonValue>(kv.Key, S(kv.Value)))])),
+            ("moot", new JsonValue.Bool(o.Moot)),
             ("adjudicates", new JsonValue.Array([.. o.OriginalAdjudicates.Select(x => (JsonValue)S(x))])),
             ("will_name", o.WillName is { } w ? new JsonValue.Array([.. w.Select(x => (JsonValue)S(x))]) : JsonValue.Null.Instance))).ToImmutableArray();
         var document = Obj(("version", Num(1)), ("honoured_roots_at_repair", Num(roots)), ("obligations", new JsonValue.Array(obligations)));

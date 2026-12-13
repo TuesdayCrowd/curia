@@ -129,4 +129,25 @@ public sealed class RestoreRepairWordsTests
         Assert.Equal(words.Keys.Order(StringComparer.Ordinal), spans.Keys.Order(StringComparer.Ordinal));
         foreach (var (name, sentence) in words) Assert.Equal(sentence, spans[name]);
     }
+
+    /// <summary>
+    /// MOO9 and MOO17 (R10.122 words (rev.)): the sentences of a moot act, an act possibly in force, a key to publish and the log key are spans of the errata's second words paragraph, read from it and compared with the one definition,
+    /// and a sentence in the class the errata does not publish fails too. RRW8's paragraph is not edited.
+    /// </summary>
+    [Fact]
+    public void MOO9_MOO17_EverySentenceOfTheMootAndKeyWordsIsASpanOfTheErrataAndTheOtherWayRound()
+    {
+        var text = Errata();
+        var at = text.IndexOf("**R10.122 words (rev.).**", StringComparison.Ordinal);
+        Assert.True(at >= 0, "the errata holds no R10.122 words (rev.) paragraph");
+        var end = text.IndexOf("\n\n", at, StringComparison.Ordinal);
+        var paragraph = text[at..end];
+        var spans = System.Text.RegularExpressions.Regex.Matches(paragraph, @"\*(\w+):\* `([^`]*)`").ToDictionary(m => m.Groups[1].Value, m => m.Groups[2].Value, StringComparer.Ordinal);
+
+        var words = typeof(RestoreRepairMootWording).GetFields(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static)
+            .Where(f => f.IsLiteral && f.FieldType == typeof(string))
+            .ToDictionary(f => f.Name, f => (string)f.GetRawConstantValue()!, StringComparer.Ordinal);
+        Assert.Equal(words.Keys.Order(StringComparer.Ordinal), spans.Keys.Order(StringComparer.Ordinal));
+        foreach (var (name, sentence) in words) Assert.Equal(sentence, spans[name]);
+    }
 }

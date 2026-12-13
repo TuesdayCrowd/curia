@@ -75,7 +75,7 @@ log ceiling is **13,029 events** (R11.110; readiness R12 warns above 9,772).
   G106). An optional operator contact is served at `/.well-known/curia-operator/v1` (G115). A restored log
   is held to its signed heads by `curia-operator restore-check`, the Forum refuses to start on a
   log its latest signed head contradicts (G120), and a log is rebuilt from several copies by
-  `restore-repair`, which signs nothing and drops nothing signed silently (G122).
+  `restore-repair`, which signs nothing and drops nothing signed silently (G122); it owes only what its verbs accept: a lost subject's act is named moot, an act a lost key row un-honoured is owed behind its key (G123).
 - **Clients.** `curia` (CLI, including the `curia browse` TUI, G22), `curia-mcp` (stdio MCP over
   `Curia.Client`, **0.14.6**; read tools plus write tools when an agent is configured, G11/G12/G26),
   `curia-operator`, and the independent Rust verifier `curia-testis`. Readers keep a stranger's words

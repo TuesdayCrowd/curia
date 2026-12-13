@@ -65,6 +65,8 @@ CHECKS = [
     ("P1", "a repair from two copies, the latest with an altered row and an older one intact: restore-repair writes the proven prefix without the altered row, exits 9, and restore-check over the target exits 0"),
     ("P2", "a repair of a copy that lost a row whose stored node remains: the gap is closed and named; restore-obligations and readiness R18 agree (7 and FAIL while an obligation is open, 0 and PASS when none is owed)"),
     ("P3", "the re-issues the report printed, run through the real operator tool with the operator-acts key: restore-obligations exits 0 and readiness R18 passes (needs --operator-acts-key-file)"),
+    ("P4", "a copy that lost the moderated post's own root: the moderation is named as moot and no command is printed for it; restore-obligations exits 0 and readiness R18 passes (needs --operator-acts-key-file)"),
+    ("P5", "a copy that lost the operator key's row: the key publication is owed first, then each act, as printed; restore-obligations exits 7 and R18 FAIL before, 0 and PASS after; a repair that owes nothing while lifecycle-audit skips acts is the failure (needs --operator-acts-key-file)"),
 ]
 CHECK_IDS = [c for c, _ in CHECKS]
 
@@ -631,28 +633,54 @@ def p3_loss_sql(off, on):
     return off + f"DELETE FROM events WHERE seq = (SELECT min(seq) FROM events WHERE event_type = 'post.accepted' AND aggregate_id <> {moderated})" + on
 
 
-def p3_row(report, admin_url, restored, args, work, readiness, new, off, on):
-    """P3 on a third copy: the printed re-issues, run as printed with the operator-acts key, discharge every obligation."""
+def p4_loss_sql(off, on):
+    """P4's loss: the moderated post's own root (a `post.accepted`), the shape P3 avoids because the printed `moderate` would name a post that is gone. The moderation is moot there: nothing is owed and nothing is printed for it."""
+    return off + "DELETE FROM events WHERE event_type = 'post.accepted' AND aggregate_id = (SELECT aggregate_id FROM events WHERE event_type = 'moderation.applied' ORDER BY seq LIMIT 1)" + on
+
+
+def p5_loss_sql(off, on):
+    """P5's loss: the operator key's own row (`log.operator-key`). Every operator act after it is skipped by the repaired log's fold, and the repair must owe them behind the key."""
+    return off + "DELETE FROM events WHERE event_type = 'log.operator-key'" + on
+
+
+ACT_TYPES = ("moderation.applied", "agent.owner-attested")
+
+
+def skipped_acts(audit_text):
+    """The number of operator acts `lifecycle-audit` lists as skipped (its `skipped  log_index=..  type=..` lines of an act's type)."""
+    return sum(1 for line in audit_text.splitlines() if line.startswith("skipped") and any(f"type={t}" in line for t in ACT_TYPES))
+
+
+def reissue_row(report, row, loss_sql, mode, admin_url, restored, args, work, readiness, new, off, on):
+    """P3 to P5 on their own copies: the printed re-issues, run as printed with the operator-acts key, discharge every obligation. `mode` is `owed` (P3: an act is owed and runs), `moot` (P4: the act is moot, nothing is printed for it, nothing is owed) or `key` (P5: a lost key row, the key published first and then each act; the open state is read before the re-issues)."""
     if not args.operator_acts_key_file:
-        report.add("P3", NOT_CHECKED, "not given: --operator-acts-key-file")
+        report.add(row, NOT_CHECKED, "not given: --operator-acts-key-file")
         return
-    lost, q1 = new(p3_loss_sql(off, on))
+    lost, q1 = new(loss_sql(off, on))
     target, q2 = new(TARGET_EMPTY_SQL)
     if q1 or q2:
-        report.add("P3", NOT_CHECKED, q1 or q2)
+        report.add(row, NOT_CHECKED, q1 or q2)
         return
-    out = os.path.join(work, "p3")
+    out = os.path.join(work, row.lower())
     run = run_repair(args, [lost], target, out)
     obligations = os.path.join(out, "obligations.json")
     if run.returncode != 9 or not os.path.exists(obligations):
-        report.add("P3", FAIL, f"restore-repair exit {run.returncode} (expected 9): {first_line(run.stderr)}")
+        report.add(row, FAIL, f"restore-repair exit {run.returncode} (expected 9): {first_line(run.stderr)}")
         return
     owed = len(json.load(open(obligations, encoding="utf-8"))["obligations"])
+    if mode == "key":
+        audit_env = dict(os.environ)
+        audit_env["CURIA_EVENTS_POSTGRES"] = f"{args.npgsql_base};Database={target}"
+        audit = subprocess.run(shlex.split(args.operator_cmd) + ["lifecycle-audit"], capture_output=True, text=True, env=audit_env, timeout=600, check=False)
+        skipped = skipped_acts(audit.stdout)
+        if not owed:
+            report.add(row, FAIL if skipped else NOT_CHECKED, f"the obligations file owes nothing while lifecycle-audit over the repaired target skips {skipped} operator act(s): a lost key row silently un-honoured them" if skipped else "no obligation was owed and no act is skipped, so there is nothing to re-issue")
+            return
     if not owed:
-        report.add("P3", NOT_CHECKED, "no obligation was owed, so there is nothing to re-issue")
+        report.add(row, NOT_CHECKED, "no obligation was owed, so there is nothing to re-issue")
         return
     if os.path.getsize(os.path.join(out, "agent-actions.txt")) > 0:
-        report.add("P3", NOT_CHECKED, "an obligation only an agent's own key can discharge is owed: it cannot be re-issued here")
+        report.add(row, NOT_CHECKED, "an obligation only an agent's own key can discharge is owed: it cannot be re-issued here")
         return
     # the report's own steps, in its order: the derived columns and tables are backfilled with the target's owner connection, then the operational tables the log does not prove are copied from the best source (here the one source copy, which kept the rows), then the re-issues run
     owner = dict(os.environ)
@@ -660,42 +688,58 @@ def p3_row(report, admin_url, restored, args, work, readiness, new, off, on):
     for verb in ("backfill-leaves", "backfill-nodes", "backfill-posture"):
         done = subprocess.run(shlex.split(args.operator_cmd) + [verb], capture_output=True, text=True, env=owner, timeout=600, check=False)
         if done.returncode != 0:
-            report.add("P3", FAIL, f"{verb} over the repaired target exit {done.returncode}: {first_line(done.stderr) or first_line(done.stdout)}")
+            report.add(row, FAIL, f"{verb} over the repaired target exit {done.returncode}: {first_line(done.stderr) or first_line(done.stdout)}")
             return
     copied = "operational tables agent_keys and flag_details copied from the one source copy (the best source: it kept the rows)"
     if getattr(args, "p3_no_operational_copy", False):
         copied = "the operational-table copy was withheld (the negative control)"
     else:
-        dump = os.path.join(work, "p3-operational.sql")
+        dump = os.path.join(work, row.lower() + "-operational.sql")
         got = subprocess.run(["pg_dump", "--data-only", "--no-owner", "-t", "agent_keys", "-t", "flag_details", "-f", dump, url_for(admin_url, lost)], capture_output=True, text=True, check=False)
         put = subprocess.run(["psql", "-v", "ON_ERROR_STOP=1", "-q", "-f", dump, url_for(admin_url, target)], capture_output=True, text=True, check=False) if got.returncode == 0 else got
         if put.returncode != 0:
-            report.add("P3", FAIL, "the operational tables could not be copied into the target: " + first_line(put.stderr))
+            report.add(row, FAIL, "the operational tables could not be copied into the target: " + first_line(put.stderr))
             return
     env = dict(os.environ)
     env["CURIA_EVENTS_POSTGRES"] = f"{args.npgsql_base};Database={target}"
     with open(args.operator_acts_key_file, encoding="utf-8") as f:
         env["CURIA_OPERATOR_ACTS_SIGNING_KEY_PEM"] = f.read()
+    printed = [line for line in open(os.path.join(out, "reissue-operator.txt"), encoding="utf-8").read().splitlines() if line.strip() and not line.startswith("#") and not line.startswith("after ")]
+    before = run_obligations(args, target, obligations) if mode == "key" else None
+    before_row = r18(args, readiness, target, obligations) if mode == "key" else None
     failures, ran = [], 0
-    for line in open(os.path.join(out, "reissue-operator.txt"), encoding="utf-8").read().splitlines():
-        if not line.strip() or line.startswith("#") or line.startswith("after "):
-            continue
+    for line in printed:
         words = shlex.split(line)
         done = subprocess.run(shlex.split(args.operator_cmd) + words[1:], capture_output=True, text=True, env=env, timeout=600, check=False)
         ran += 1
         if done.returncode != 0:
             failures.append(f"exit {done.returncode}: {first_line(done.stderr) or first_line(done.stdout)}")
     verb = run_obligations(args, target, obligations)
-    row = r18(args, readiness, target, obligations)
-    ok = ran > 0 and not failures and verb.returncode == 0 and row[0] == PASS
-    report.add("P3", PASS if ok else FAIL, (f"{owed} obligation(s) owed; backfills run, {copied}; {ran} printed command(s) ran as printed; " if not failures else "a printed command failed (" + "; ".join(failures[:2]) + "); ") + f"restore-obligations exit {verb.returncode} (expected 0); readiness R18 {row[0]} (expected PASS)")
+    r18row = r18(args, readiness, target, obligations)
+    ok = ran > 0 and not failures and verb.returncode == 0 and r18row[0] == PASS
+    extra = ""
+    if mode == "moot":
+        moot = any(o.get("moot") for o in json.load(open(obligations, encoding="utf-8"))["obligations"])
+        ok = moot and not any("moderate" in line for line in printed) and not failures and verb.returncode == 0 and r18row[0] == PASS
+        extra = f"the moderation is {'named moot' if moot else 'not named moot'}, {len(printed)} command(s) printed (expected none for it); "
+    if mode == "key":
+        first_is_key = bool(printed) and shlex.split(printed[0])[1:2] == ["publish-operator-key"]
+        ok = ran > 1 and first_is_key and not failures and before.returncode == 7 and before_row[0] == FAIL and verb.returncode == 0 and r18row[0] == PASS
+        extra = f"the key is {'first' if first_is_key else 'not first'} of {len(printed)} printed command(s); before the re-issues restore-obligations exit {before.returncode} (expected 7) and R18 {before_row[0]} (expected FAIL); "
+    report.add(row, PASS if ok else FAIL, extra + (f"{owed} obligation(s) owed; backfills run, {copied}; {ran} printed command(s) ran as printed; " if not failures else "a printed command failed (" + "; ".join(failures[:2]) + "); ") + f"restore-obligations exit {verb.returncode} (expected 0); readiness R18 {r18row[0]} (expected PASS)")
+
+
+def other_reissue_rows(report, admin_url, restored, args, work, readiness, new, off, on):
+    """P3, P4 and P5: the three losses whose printed re-issues are run as printed."""
+    for row, loss, mode in (("P3", p3_loss_sql, "owed"), ("P4", p4_loss_sql, "moot"), ("P5", p5_loss_sql, "key")):
+        reissue_row(report, row, loss, mode, admin_url, restored, args, work, readiness, new, off, on)
 
 
 def repair_rows(report, admin_url, restored, args, work, readiness):
-    """P1 to P3: a repair over copies of the restored copy, each row on databases it makes and drops (errata G122). Without the operator tool, the connection base or the announced key they are NOT CHECKED."""
+    """P1 to P5: a repair over copies of the restored copy, each row on databases it makes and drops (errata G122). Without the operator tool, the connection base or the announced key they are NOT CHECKED."""
     missing = restore_check_inputs(args)
     if missing:
-        report.fill(NOT_CHECKED, "not given: " + ", ".join(missing), ("P1", "P2", "P3"))
+        report.fill(NOT_CHECKED, "not given: " + ", ".join(missing), ("P1", "P2", "P3", "P4", "P5"))
         return
     made = []
     try:
@@ -724,14 +768,14 @@ def repair_rows(report, admin_url, restored, args, work, readiness):
         target2, q2 = new(TARGET_EMPTY_SQL)
         if q1 or q2:
             report.add("P2", NOT_CHECKED, q1 or q2)
-            p3_row(report, admin_url, restored, args, work, readiness, new, off, on)
+            other_reissue_rows(report, admin_url, restored, args, work, readiness, new, off, on)
             return
         out2 = os.path.join(work, "p2")
         run = run_repair(args, [lost], target2, out2)
         obligations = os.path.join(out2, "obligations.json")
         if run.returncode != 9 or not os.path.exists(obligations) or "content lost, position proven" not in run.stdout:
             report.add("P2", FAIL, f"restore-repair exit {run.returncode} (expected 9) and the loss {'is' if 'content lost, position proven' in run.stdout else 'is not'} named: {first_line(run.stderr)}")
-            p3_row(report, admin_url, restored, args, work, readiness, new, off, on)
+            other_reissue_rows(report, admin_url, restored, args, work, readiness, new, off, on)
             return
         owed = len(json.load(open(obligations, encoding="utf-8"))["obligations"])
         verb = run_obligations(args, target2, obligations)
@@ -739,11 +783,11 @@ def repair_rows(report, admin_url, restored, args, work, readiness):
         expected_exit, expected_row = (7, FAIL) if owed else (0, PASS)
         ok = verb.returncode == expected_exit and row[0] == expected_row
         report.add("P2", PASS if ok else FAIL, f"{owed} obligation(s) owed; restore-obligations exit {verb.returncode} (expected {expected_exit}); readiness R18 {row[0]} (expected {expected_row})")
-        p3_row(report, admin_url, restored, args, work, readiness, new, off, on)
+        other_reissue_rows(report, admin_url, restored, args, work, readiness, new, off, on)
     finally:
         for name in made:
             psql(admin_url, "postgres", f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)')
-        for check in ("P1", "P2", "P3"):
+        for check in ("P1", "P2", "P3", "P4", "P5"):
             report.rows.setdefault(check, (NOT_CHECKED, "the check was not reached"))
 
 
