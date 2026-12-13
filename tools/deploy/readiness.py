@@ -37,6 +37,9 @@ Checks (the runbook docs/runbooks/hosted-instance.md says what each is for):
   R15 the number of discussion posts (a post that is not a vote or a verification) equals the number the keyword index holds (errata G88, R12.19), by psql
       (--db-admin-url); without it, or without psql, NOT CHECKED: a count that was not made is never a count that matched
 
+  R18 the re-issues a repaired log owes (errata G122, R11.110 (add.)): without --restore-obligations a PASS that says it was not asked and cannot tell whether this log was repaired; with the
+      obligations.json curia-operator restore-repair wrote, curia-operator restore-obligations over CURIA_EVENTS_POSTGRES: exit 0 PASS, exit 7 FAIL (an obligation is open: do not announce),
+      anything else NOT CHECKED
   R17 the operator's contact (errata G115, R9.93, R11.142) is as --expect-contact says (default published): GET /.well-known/curia-operator/v1 answers 200 with a contact
       of the closed form (mailto: or https://, ASCII, 7 to 200 bytes, no space, user part, query or fragment) and a `form` that is its form (PASS, naming the form and never
       the value), or, with --expect-contact none, the Forum's typed 404 curia/operator/contact-not-published; a 404 where one is expected (set CURIA_OPERATOR_CONTACT and
@@ -67,7 +70,7 @@ import urllib.parse
 
 PASS, FAIL, NOT_CHECKED = "PASS", "FAIL", "NOT CHECKED"
 WARNING = "warning: "  # the one spelling of the marker: a PASS whose reason begins with it makes a full report exit 9 (errata G98); both producers build from it
-ALL_CHECKS = ["R1", "R2", "R3", "R4", "R5", "R6", "R7", "R8", "R9", "R10", "R11", "R12", "R13", "R14", "R15", "R16", "R17"]
+ALL_CHECKS = ["R1", "R2", "R3", "R4", "R5", "R6", "R7", "R8", "R9", "R10", "R11", "R12", "R13", "R14", "R15", "R16", "R17", "R18"]
 FOREIGN_HOST = "not-this-forum.invalid"
 HOST_NOT_SERVED = "curia/request/host-not-served"
 ENROLMENT_CLOSED = "curia/edge/enrolment-closed"
@@ -391,6 +394,24 @@ def check_r10(args):
     return FAIL, f"lifecycle-audit exit {run.returncode}"
 
 
+def check_r18(args):
+    """R18 (errata G122, R11.110 (add.)): the re-issues a repaired log owes. Without --restore-obligations this is a PASS that says it was not asked and that it cannot tell whether this log was repaired: the marker is a file kept outside the log."""
+    if not args.restore_obligations:
+        return PASS, "--restore-obligations was not given, so this check did not look; it cannot tell whether this log was ever repaired (the file restore-repair wrote is the only marker, and it lives outside the log): a repaired Forum is passed the file and is not announced until none is open"
+    if not os.environ.get("CURIA_EVENTS_POSTGRES"):
+        return NOT_CHECKED, "CURIA_EVENTS_POSTGRES is not set: restore-obligations reads the repaired database"
+    try:
+        run = subprocess.run(shlex.split(args.operator_cmd) + ["restore-obligations", "--obligations", args.restore_obligations, "--source-var", "CURIA_EVENTS_POSTGRES"], capture_output=True, text=True, timeout=300, check=False)
+    except FileNotFoundError:
+        return NOT_CHECKED, f"the operator tool ({args.operator_cmd}) was not found"
+    summary = next((line for line in run.stdout.splitlines() if line.startswith("restore-obligations  ")), "")
+    if run.returncode == 0:
+        return PASS, f"restore-obligations exit 0: {summary}"
+    if run.returncode == 7:
+        return FAIL, f"restore-obligations exit 7: {summary}; do not announce this Forum until curia-operator restore-obligations --obligations <file> --source-var CURIA_EVENTS_POSTGRES shows none open"
+    return NOT_CHECKED, f"restore-obligations exit {run.returncode}: the obligations could not be read or the database could not be reached"
+
+
 def check_r11(args):
     if not args.db_admin_url:
         return NOT_CHECKED, "--db-admin-url was not given"
@@ -690,6 +711,7 @@ def parse(argv):
     p.add_argument("--expect-enrolment", choices=("closed", "open"), default="closed", help="R13: closed (the default, edge refuses) or open (the Forum's own refusal of a proofless body)")
     p.add_argument("--expect-contact", choices=("published", "none"), default="published", help="R17: published (the default; a hosted Forum names how to reach its operator) or none (the Forum's typed 404)")
     p.add_argument("--max-head-age", type=int, default=7200)
+    p.add_argument("--restore-obligations", help="R18: the obligations.json restore-repair wrote; without it R18 is a PASS that says it was not asked")
     p.add_argument("--operator-cmd", default="curia-operator", help="R10 only: no operator verb counts events, so R12 does not use it")
     p.add_argument("--only", help="comma list of check ids; every other check reports NOT CHECKED; a partial run never exits 9: every check not selected is NOT CHECKED, and 8 outranks 9")
     p.add_argument("--timeout", type=float, default=10.0)
@@ -712,7 +734,7 @@ def main(argv):
         "R5": lambda: check_r5(target), "R6": lambda: check_r6(target, args), "R7": lambda: check_r7(target, args),
         "R8": lambda: check_r8(target), "R9": lambda: check_r9(target, args), "R10": lambda: check_r10(args), "R11": lambda: check_r11(args),
         "R12": lambda: check_r12(target, args), "R13": lambda: check_r13(target, args), "R14": lambda: check_r14(args),
-        "R15": lambda: check_r15(args), "R16": lambda: check_r16(args), "R17": lambda: check_r17(target, args),
+        "R15": lambda: check_r15(args), "R16": lambda: check_r16(args), "R17": lambda: check_r17(target, args), "R18": lambda: check_r18(args),
     }
     report = Report()
     for check in ALL_CHECKS:
