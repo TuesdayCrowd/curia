@@ -8,7 +8,7 @@ It builds a populated throwaway world (curia_drill_*, loopback only), takes an O
   LRS2  each migration's objects removed from the source in turn (db/0007, 0009, 0010, 0011) and the Forum's refusal quoted
   LRS3  L1 and L2 with the words the clients print
   LRS5  a kept head whose signature was altered must read F2 FAIL (the row reads the signature, not the file's presence)
-  LRS6  P1 to P5 (the repair rows) all PASS with the announced key and the operator-acts key, and all NOT CHECKED, the arm reading NOT AS EXPECTED, with the announced key withheld
+  LRS6  P1 to P7 (the repair rows) all PASS with the announced key and the operator-acts key, and all NOT CHECKED, the arm reading NOT AS EXPECTED, with the announced key withheld
   LRS7  P3 with the copy of agent_keys and flag_details withheld (the report's second step): the printed moderate must refuse and the row must read FAIL
   LRS4  the lossless control: the newer dump as the "older" one must read as the control NOT detecting a loss (the negative arm), and an older kept head against the full log is a proof of an extension
 Exits 0 only if every arm read as expected. Every database it makes is dropped on exit and on a signal.
@@ -29,7 +29,7 @@ sys.path.insert(0, HERE)
 import throwaway  # noqa: E402
 
 DRILL = os.path.join(HERE, "backup-drill.py")
-PROWS = ("P1", "P2", "P3", "P4", "P5")
+PROWS = ("P1", "P2", "P3", "P4", "P5", "P6", "P7")
 
 
 def build(admin, model_dir, workdir, identities, binaries, port):
@@ -105,7 +105,7 @@ def drill_argv(admin, built, binaries, model_dir, source_db=None, extra=()):
 
 
 def lrs6_verdict(rows):
-    """LRS6 is as expected only when P1 to P5 are all PASS: a NOT CHECKED or a missing row is not a pass."""
+    """LRS6 is as expected only when P1 to P7 are all PASS: a NOT CHECKED or a missing row is not a pass."""
     return all(rows.get(k, ("", ""))[0] == "PASS" for k in PROWS)
 
 

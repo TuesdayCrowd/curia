@@ -210,9 +210,12 @@ public static class OperatorCommands
               for each row). Run a log-key rotation without --if-grown: it publishes a key on a log
               that may be quiet.
 
-          curia-operator lifecycle-audit
+          curia-operator lifecycle-audit [--obligations <file> ...]
 
-              Reads the whole log and verifies every identity's lifecycle rows by R6.64 and every
+              Errata G126, R6.79: given the obligations.json of each repair this log went through (repeat the flag, once per repair), a skipped act-broken-link row that a done obligation of the same type and subject
+              explains is printed "superseded  log_index=<i>  type=<t>  aggregate=<id>  by obligation <n>", and a skipped broken-link row of an agent's lifecycle whose enrolment root was lost, named by the repair's
+              kept-not-honoured obligation, is printed "orphaned  ..." the same way; each obligation explains at most one row, the first line then reads "honoured <h>  skipped <n>  superseded <u>  orphaned <o>", and only
+              the rows nothing explains count toward exit 7. Without the flag the report and the exit are unchanged. Reads the whole log and verifies every identity's lifecycle rows by R6.64 and every
               operator-act row (owner attestations and moderation records) by R6.67, the procedures
               the Forum decides by. It reads no key and writes nothing. Prints
               "honoured <h>  skipped <n>", over both kinds of row; with n above 0 it prints one line per skipped row,
@@ -278,8 +281,9 @@ public static class OperatorCommands
           curia-operator restore-obligations --obligations <file> --source-var <NAME>
 
               Errata G122: reads the obligations.json restore-repair wrote and a database read-only, and says per obligation whether it is done, decided by what the log's honoured rows say and never by an index.
-              Exit 0 only when every obligation is done; 7 when one is open (do not announce the Forum); 8 when the database could not be read; 2 for a file that is not an obligations file; 1 usage; 3 environment.
-              An obligation only an agent can discharge is reported as found and never as satisfied. Readiness R18 runs this with --restore-obligations.
+              Exit 0 only when every obligation is done; 7 when one the operator owes is open (do not announce the Forum); 9 when the operator owes nothing and only obligations owed by an agent are open (errata G126, R12.25:
+              they are named and do not stop an announcement; an obligation of a type not classified as agent-owed is the operator's, and a declaration of compromise stays open while the lifecycle guard is on); 8 when the
+              database could not be read; 2 for a file that is not an obligations file; 1 usage; 3 environment. An obligation only an agent can discharge is reported as found and never as satisfied. Readiness R18 runs this with --restore-obligations.
 
           curia-operator backfill-leaves
 
@@ -948,10 +952,23 @@ public static class OperatorCommands
         TextWriter stderr,
         CancellationToken cancellationToken)
     {
-        if (argv.Length != 0)
+        // Errata G126, R6.79: --obligations <file> (repeatable, one per repair) names the repairs this log went through; without it the report is as it always was.
+        var obligationFiles = new List<ObligationsFile>();
+        for (var i = 0; i < argv.Length; i++)
         {
-            await stderr.WriteLineAsync($"error: unexpected argument '{argv[0]}'. lifecycle-audit takes no argument.").ConfigureAwait(false);
-            return ExitCode.Usage;
+            if (argv[i] != "--obligations" || i + 1 >= argv.Length)
+            {
+                await stderr.WriteLineAsync($"error: unexpected argument '{argv[i]}'. lifecycle-audit takes --obligations <file> (repeatable) and nothing else.").ConfigureAwait(false);
+                return ExitCode.Usage;
+            }
+
+            if (!ObligationsFileReader.TryRead(argv[++i], out var parsedFile))
+            {
+                await stderr.WriteLineAsync("error: curia/restore/not-an-obligations-file: the file is not the obligations file restore-repair writes.").ConfigureAwait(false);
+                return ExitCode.Refused;
+            }
+
+            obligationFiles.Add(parsedFile);
         }
 
         var adapters = new PostgresAdapters(connectionString, clock, lifecycleGate);
@@ -963,7 +980,27 @@ public static class OperatorCommands
 
             var verified = Verifier.OfLog(log!);
             var skipped = verified.AllSkipped();
-            await stdout.WriteLineAsync($"honoured {verified.AllHonouredCount().ToString(CultureInfo.InvariantCulture)}  skipped {skipped.Length.ToString(CultureInfo.InvariantCulture)}").ConfigureAwait(false);
+            Reconciled? reconciled = null;
+            if (obligationFiles.Count > 0)
+            {
+                var honouredRows = verified.HonouredEvents.Events.ToList();
+                var known = new List<ReconcilableObligation>();
+                for (var f = 0; f < obligationFiles.Count; f++)
+                    foreach (var item in obligationFiles[f].Items)
+                    {
+                        var (done, _) = ObligationsFileReader.Decide(item, honouredRows, obligationFiles[f].RootsAtRepair, log!);
+                        var label = obligationFiles.Count == 1 ? item.Ordinal.ToString(CultureInfo.InvariantCulture) : $"{item.Ordinal.ToString(CultureInfo.InvariantCulture)} of file {(f + 1).ToString(CultureInfo.InvariantCulture)}";
+                        known.Add(new ReconcilableObligation(label, item.Type, item.Subject, item.Why, item.Moot, done));
+                    }
+
+                reconciled = AuditReconciliation.Reconcile(skipped, known);
+                skipped = reconciled.Remaining;
+            }
+
+            var firstLine = $"honoured {verified.AllHonouredCount().ToString(CultureInfo.InvariantCulture)}  skipped {skipped.Length.ToString(CultureInfo.InvariantCulture)}";
+            if (reconciled is not null)
+                firstLine += $"  superseded {reconciled.Superseded.Length.ToString(CultureInfo.InvariantCulture)}  orphaned {reconciled.Orphaned.Length.ToString(CultureInfo.InvariantCulture)}";
+            await stdout.WriteLineAsync(firstLine).ConfigureAwait(false);
 
             foreach (var row in skipped.Take(AuditListed))
             {
@@ -974,6 +1011,21 @@ public static class OperatorCommands
 
             if (skipped.Length > AuditListed)
                 await stdout.WriteLineAsync($"and {(skipped.Length - AuditListed).ToString(CultureInfo.InvariantCulture)} more").ConfigureAwait(false);
+
+            if (reconciled is not null)
+            {
+                foreach (var (kind, rows, note) in new[] { ("superseded", reconciled.Superseded, RestoreRepairReadsCleanWording.Superseded), ("orphaned", reconciled.Orphaned, RestoreRepairReadsCleanWording.Orphaned) })
+                {
+                    foreach (var explained in rows.Take(AuditListed))
+                        await stdout.WriteLineAsync(
+                            $"{kind}  log_index={explained.Row.LogIndex.ToString(CultureInfo.InvariantCulture)}  type={TerminalText.Line(explained.Row.Type)}  aggregate={DisplayLiteral.Of(explained.Row.Aggregate)}  by obligation {explained.By}")
+                            .ConfigureAwait(false);
+                    if (rows.Length > AuditListed)
+                        await stdout.WriteLineAsync($"and {(rows.Length - AuditListed).ToString(CultureInfo.InvariantCulture)} more {kind}").ConfigureAwait(false);
+                    if (!rows.IsEmpty)
+                        await stdout.WriteLineAsync(note).ConfigureAwait(false);
+                }
+            }
 
             // R6.69: the stored leaves, held to the rows. Said only when there is something to say, so a log that has them all and right reads as it always did.
             if (!StoredLeafAudit.Check(log!).TryGetValue(out var leaves, out var leafError))

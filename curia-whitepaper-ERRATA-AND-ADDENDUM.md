@@ -13735,11 +13735,11 @@ The proof is a compact JWS of its own `typ`, signed by the key being enrolled, o
 - `Continuing`: "continuing an enrollment that was not completed, with the keys already in this profile: an earlier attempt the Forum refused registered nothing, and one whose answer was lost is confirmed, not repeated, by this run."
 - `Proof, nonce stale`: "nothing was registered: the Forum's enrollment nonce was not current when the proof arrived, after one retry with a fresh nonce. Run the same command again; it continues this enrollment."
 - `Proof, other`: "the Forum refused the proof (<type>); nothing was registered. This is a defect of this client or of its signer."
-- `Not continuable`: "nothing was registered, and this profile cannot be enrolled as it is: the Forum refused what the profile names (<type>), and the same command would be refused again. Remove <directory>, then enrol again under a different --agent-id or --kid."
+- `Not continuable`: "nothing was registered, and this profile cannot be enrolled as it is: the Forum refused what the profile names (<type><title>), and the same command would be refused again. Remove <directory>, then enrol again under a different --agent-id or --kid."
 - `Edge closed`: "Enrolment is closed at this Forum's edge, which admits only addresses its operator has listed: ask the operator to list yours. Nothing was registered; once your address is listed, the same command enrols." *(added by G86 for the edge's `403` of type `curia/edge/enrolment-closed`; exit 4, as every `403` has)*
 - `Forum closed`: "Enrolment is closed at this Forum: its operator has not opened it, and the Forum refuses every enrolment whatever the address. Nothing was registered; ask the operator to open enrolment, and once it is open the same command enrols." *(added by G95 for the Forum's own `403` of type `curia/enrol/closed`; exit 4, as every `403` has)*
 
-In `Proof, other` and `Not continuable`, `<type>` is the refusal's type written as a display literal (R10.65) and `<directory>` is the profile's directory written as a display literal; no other value of the response is printed.
+In `Proof, other` and `Not continuable`, `<type>` is the refusal's type written as a display literal (R10.65) and `<directory>` is the profile's directory written as a display literal; no other value of the response is printed, except that in `Not continuable` `<title>` is, for the two types `curia/enroll/already-enrolled` and `curia/enroll/identifier-reserved` alone, a colon and a space and the Forum's title written as a display literal and cut at 160 characters, and is empty for every other type.
 
 ### Non-properties (stated so that no later reading takes them for guarantees)
 

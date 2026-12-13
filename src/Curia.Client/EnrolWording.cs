@@ -29,7 +29,7 @@ public static class EnrolWording
         "the Forum refused the proof (<type>); nothing was registered. This is a defect of this client or of its signer.";
 
     private const string NotContinuable =
-        "nothing was registered, and this profile cannot be enrolled as it is: the Forum refused what the profile names (<type>), and the same command would be refused again. Remove <directory>, then enrol again under a different --agent-id or --kid.";
+        "nothing was registered, and this profile cannot be enrolled as it is: the Forum refused what the profile names (<type><title>), and the same command would be refused again. Remove <directory>, then enrol again under a different --agent-id or --kid.";
 
     /// <summary>The edge's <c>403</c> of type <c>curia/edge/enrolment-closed</c> (errata G86, R7.33 (rev.) (d)): the span <c>Edge closed</c>.</summary>
     private const string EdgeClosed =
@@ -83,11 +83,25 @@ public static class EnrolWording
         }
 
         return (refusal.Kind == RefusalKind.Conflict && refusal.Status == 409) || (refusal.Kind == RefusalKind.Content && refusal.Status == 400)
-            ? Fill(NotContinuable, type, profileDirectory)
+            ? Fill(NotContinuable, type, profileDirectory, TitleOf(refusal))
             : null;
     }
 
-    private static string Fill(string span, string type, string directory) =>
-        span.Replace("<type>", DisplayLiteral.Of(type), StringComparison.Ordinal)
+    /// <summary>The two enrol refusals whose Forum-served title is part of what the client prints (errata G126, R4.51): the title is the one sentence that says what to do, so the client carries no sentence of its own.</summary>
+    private static readonly string[] TitledTypes = ["curia/enroll/already-enrolled", "curia/enroll/identifier-reserved"];
+
+    /// <summary>The longest title the client prints, in UTF-16 units: a title here is a fixed Forum constant, and a Forum that sent more is not believed past this.</summary>
+    internal const int TitleLimit = 160;
+
+    private static string TitleOf(Refusal refusal)
+    {
+        if (Array.IndexOf(TitledTypes, refusal.Error.Type) < 0 || string.IsNullOrEmpty(refusal.Error.Title)) return string.Empty;
+        var title = refusal.Error.Title.Length > TitleLimit ? refusal.Error.Title[..TitleLimit] : refusal.Error.Title;
+        return ": " + DisplayLiteral.Of(title);
+    }
+
+    private static string Fill(string span, string type, string directory, string title = "") =>
+        span.Replace("<title>", title, StringComparison.Ordinal)
+            .Replace("<type>", DisplayLiteral.Of(type), StringComparison.Ordinal)
             .Replace("<directory>", DisplayLiteral.Of(directory), StringComparison.Ordinal);
 }

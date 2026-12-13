@@ -20,7 +20,8 @@ Checks (the runbook docs/runbooks/hosted-instance.md says what each is for):
   R8  X-Forwarded-Host and X-Forwarded-Proto change nothing
   R9  with --probe-limits: the edge answers 429 on GET /v1/enroll/nonce and POST /oauth/token
   R10 lifecycle-audit exits 0 (needs CURIA_EVENTS_POSTGRES and the operator tool); a PASS that warns, naming the counts, when its report holds a `positionless` or `cross-class` line
-      (a key that holds no position, or is held in two classes: the audit reports them and exits 0 by design; errata G112, R11.110 (add.))
+      (a key that holds no position, or is held in two classes: the audit reports them and exits 0 by design; errata G112, R11.110 (add.)); given --restore-obligations (once per repair), the audit
+      is run with each file (errata G126, R11.149): a row it reports as superseded or orphaned is a PASS naming the counts and carrying no warning, a skipped row it cannot explain is a FAIL as before
   R11 the app role's grants and the db/0002 tables, by psql (--db-admin-url)
   R12 the log holds no more than --event-ceiling events (default 13,029, errata G90 (R11.110 (rev. 4)); a warning above --event-warn, 9,772):
       counted by psql (--db-admin-url, the rows at seq > 0), else the exact current_tree_size the head route states (the Forum's own, unsigned
@@ -38,7 +39,8 @@ Checks (the runbook docs/runbooks/hosted-instance.md says what each is for):
       (--db-admin-url); without it, or without psql, NOT CHECKED: a count that was not made is never a count that matched
 
   R18 the re-issues a repaired log owes (errata G122, R11.110 (add.)): without --restore-obligations a PASS that says it was not asked and cannot tell whether this log was repaired; with the
-      obligations.json curia-operator restore-repair wrote, curia-operator restore-obligations over CURIA_EVENTS_POSTGRES: exit 0 PASS, exit 7 FAIL (an obligation is open: do not announce),
+      obligations.json curia-operator restore-repair wrote (repeatable, one per repair; the worst verdict wins), curia-operator restore-obligations over CURIA_EVENTS_POSTGRES: exit 0 PASS, exit 9 a PASS that
+      warns and names each agent still owing a re-enrolment (errata G126, R11.149: owed by an agent, it does not stop an announcement), exit 7 FAIL (an obligation the operator owes is open: do not announce),
       anything else NOT CHECKED
   R17 the operator's contact (errata G115, R9.93, R11.142) is as --expect-contact says (default published): GET /.well-known/curia-operator/v1 answers 200 with a contact
       of the closed form (mailto: or https://, ASCII, 7 to 200 bytes, no space, user part, query or fragment) and a `form` that is its form (PASS, naming the form and never
@@ -371,11 +373,22 @@ def check_r9(t, args):
     return (FAIL if failed else PASS), "; ".join(parts)
 
 
+def obligation_files(args):
+    """The obligations files given with --restore-obligations: one string (a caller that passes one path) or a list (the flag is repeatable), as a list."""
+    given = getattr(args, "restore_obligations", None)
+    if not given:
+        return []
+    return [given] if isinstance(given, str) else list(given)
+
+
 def check_r10(args):
     if not os.environ.get("CURIA_EVENTS_POSTGRES"):
         return NOT_CHECKED, "CURIA_EVENTS_POSTGRES is not set: lifecycle-audit reads the log"
+    # Errata G126, R11.149: each repair's file lets the audit say which skipped rows its record explains. Without a file an unexplained skip is a finding, as before.
+    files = obligation_files(args)
+    audit_args = [a for f in files for a in ("--obligations", f)]
     try:
-        run = subprocess.run(shlex.split(args.operator_cmd) + ["lifecycle-audit"], capture_output=True, text=True, timeout=300, check=False)
+        run = subprocess.run(shlex.split(args.operator_cmd) + ["lifecycle-audit"] + audit_args, capture_output=True, text=True, timeout=300, check=False)
     except FileNotFoundError:
         return NOT_CHECKED, f"the operator tool ({args.operator_cmd}) was not found"
     lines = run.stdout.splitlines()
@@ -385,31 +398,50 @@ def check_r10(args):
         # `positionless-note` and `cross-class-note` are the notes and a kid is written after `kid=`, so neither is ever at the start of a line. The reason names counts and the command and no line.
         positionless = sum(1 for line in lines if line.startswith("positionless  "))
         cross_class = sum(1 for line in lines if line.startswith("cross-class  "))
+        superseded = sum(1 for line in lines if line.startswith("superseded  "))
+        orphaned = sum(1 for line in lines if line.startswith("orphaned  "))
+        explained = f" ({superseded} skipped row(s) superseded by a re-issue and {orphaned} orphaned by a lost enrolment, each named by the repair's own file)" if superseded or orphaned else ""
         if positionless or cross_class:
-            return PASS, (f"{WARNING}lifecycle-audit exit 0: {first}; {positionless} positionless and {cross_class} cross-class line(s) in its report: read them with curia-operator lifecycle-audit "
+            return PASS, (f"{WARNING}lifecycle-audit exit 0: {first}{explained}; {positionless} positionless and {cross_class} cross-class line(s) in its report: read them with curia-operator lifecycle-audit "
                           "and the entry at each log_index with GET <forum>/v1/log/entries/<index>, and hold key announcements until you have read them")
-        return PASS, f"lifecycle-audit exit 0: {first}"
+        return PASS, f"lifecycle-audit exit 0: {first}{explained}"
     if run.returncode == 7:
         return FAIL, f"lifecycle-audit exit 7: {first} (the Forum skips rows it does not honour; read them before anything signs over them)"
     return FAIL, f"lifecycle-audit exit {run.returncode}"
 
 
-def check_r18(args):
-    """R18 (errata G122, R11.110 (add.)): the re-issues a repaired log owes. Without --restore-obligations this is a PASS that says it was not asked and that it cannot tell whether this log was repaired: the marker is a file kept outside the log."""
-    if not args.restore_obligations:
-        return PASS, "--restore-obligations was not given, so this check did not look; it cannot tell whether this log was ever repaired (the file restore-repair wrote is the only marker, and it lives outside the log): a repaired Forum is passed the file and is not announced until none is open"
-    if not os.environ.get("CURIA_EVENTS_POSTGRES"):
-        return NOT_CHECKED, "CURIA_EVENTS_POSTGRES is not set: restore-obligations reads the repaired database"
+def _r18_one(args, path):
     try:
-        run = subprocess.run(shlex.split(args.operator_cmd) + ["restore-obligations", "--obligations", args.restore_obligations, "--source-var", "CURIA_EVENTS_POSTGRES"], capture_output=True, text=True, timeout=300, check=False)
+        run = subprocess.run(shlex.split(args.operator_cmd) + ["restore-obligations", "--obligations", path, "--source-var", "CURIA_EVENTS_POSTGRES"], capture_output=True, text=True, timeout=300, check=False)
     except FileNotFoundError:
         return NOT_CHECKED, f"the operator tool ({args.operator_cmd}) was not found"
     summary = next((line for line in run.stdout.splitlines() if line.startswith("restore-obligations  ")), "")
     if run.returncode == 0:
         return PASS, f"restore-obligations exit 0: {summary}"
+    if run.returncode == 9:
+        # Errata G126, R11.149: only an agent owes what is open. The identity is named so the person announcing can tell its owner; the obligation line names it as `subject "<id>"`.
+        agents = [line.split("subject ", 1)[1].split("  ", 1)[0] for line in run.stdout.splitlines() if line.startswith("obligation ") and "  open  " in line and "subject " in line]
+        return PASS, (f"{WARNING}restore-obligations exit 9: {summary}; owed by an agent, not by the operator, and no bar to announcing: {', '.join(agents) or 'an agent'} must enrol again under a new identifier "
+                      "(curia-operator restore-obligations --obligations <file> --source-var CURIA_EVENTS_POSTGRES names each)")
     if run.returncode == 7:
-        return FAIL, f"restore-obligations exit 7: {summary}; do not announce this Forum until curia-operator restore-obligations --obligations <file> --source-var CURIA_EVENTS_POSTGRES shows none open"
+        return FAIL, f"restore-obligations exit 7: {summary}; do not announce this Forum until curia-operator restore-obligations --obligations <file> --source-var CURIA_EVENTS_POSTGRES shows none open that the operator owes"
     return NOT_CHECKED, f"restore-obligations exit {run.returncode}: the obligations could not be read or the database could not be reached"
+
+
+def check_r18(args):
+    """R18 (errata G122, R11.110 (add.); errata G126, R11.149): the re-issues a repaired log owes. Without --restore-obligations this is a PASS that says it was not asked and that it cannot tell whether this log was repaired: the marker is a file kept outside the log. One file per repair; the worst verdict wins (FAIL, then NOT CHECKED, then a PASS that warns, then PASS)."""
+    files = obligation_files(args)
+    if not files:
+        return PASS, "--restore-obligations was not given, so this check did not look; it cannot tell whether this log was ever repaired (the file restore-repair wrote is the only marker, and it lives outside the log): a repaired Forum is passed the file and is not announced until the operator owes nothing open"
+    if not os.environ.get("CURIA_EVENTS_POSTGRES"):
+        return NOT_CHECKED, "CURIA_EVENTS_POSTGRES is not set: restore-obligations reads the repaired database"
+    results = [_r18_one(args, f) for f in files]
+    for wanted in (FAIL, NOT_CHECKED):
+        found = [r for r in results if r[0] == wanted]
+        if found:
+            return found[0]
+    warned = [r for r in results if r[1].startswith(WARNING)]
+    return warned[0] if warned else results[0]
 
 
 def check_r11(args):
@@ -711,7 +743,7 @@ def parse(argv):
     p.add_argument("--expect-enrolment", choices=("closed", "open"), default="closed", help="R13: closed (the default, edge refuses) or open (the Forum's own refusal of a proofless body)")
     p.add_argument("--expect-contact", choices=("published", "none"), default="published", help="R17: published (the default; a hosted Forum names how to reach its operator) or none (the Forum's typed 404)")
     p.add_argument("--max-head-age", type=int, default=7200)
-    p.add_argument("--restore-obligations", help="R18: the obligations.json restore-repair wrote; without it R18 is a PASS that says it was not asked")
+    p.add_argument("--restore-obligations", action="append", help="R18: the obligations.json restore-repair wrote (repeat it, once per repair); without it R18 is a PASS that says it was not asked")
     p.add_argument("--operator-cmd", default="curia-operator", help="R10 only: no operator verb counts events, so R12 does not use it")
     p.add_argument("--only", help="comma list of check ids; every other check reports NOT CHECKED; a partial run never exits 9: every check not selected is NOT CHECKED, and 8 outranks 9")
     p.add_argument("--timeout", type=float, default=10.0)

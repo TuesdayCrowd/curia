@@ -202,6 +202,12 @@ public static class AuthorKeyErrors
     /// <summary>The slug of <see cref="AlreadyEnrolled"/>, for callers that match on it.</summary>
     public const string AlreadyEnrolledType = "curia/enroll/already-enrolled";
 
+    /// <summary>
+    /// Errata G126, R4.51, R10.123 words (<c>Already enrolled</c>): one title, true at every place this is raised (the identifier is enrolled and the key sent is not one it holds, whether it holds
+    /// another key or none), so it says what is so of both and what to do, and never that a different key is involved.
+    /// </summary>
+    public const string AlreadyEnrolledTitle = "That agent identifier is already enrolled and holds no key this request matches; enrol under a new identifier";
+
     /// <summary>The slug of <see cref="MaterialImmutable"/>, for callers that match on it.</summary>
     public const string MaterialImmutableType = "curia/keys/material-immutable";
 
@@ -289,7 +295,7 @@ public static class AuthorKeyErrors
     /// </summary>
     public static Error AlreadyEnrolled(string agentId) => new(
         AlreadyEnrolledType,
-        "That agent identifier is already enrolled with a different key",
+        AlreadyEnrolledTitle,
         $"agent={agentId}: nothing was registered. An enrolled identity gains a key only through " +
         "R4.18, by rotation signed by a key it already holds; no recovery exists, so an identity " +
         "whose keys are all ended is terminal (R4.49), and a new identity needs an agent identifier of its own.");

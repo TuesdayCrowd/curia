@@ -24,8 +24,9 @@ public sealed class EnrolProofClientTests
 
     private static string Requests(AgentRun run) => string.Join(", ", run.Requests.Select(r => $"{r.Method} {r.Path}"));
 
-    private static string Words(string span, string? type = null, string? directory = null) =>
-        span.Replace("<type>", type is null ? "<type>" : DisplayLiteral.Of(type), StringComparison.Ordinal)
+    private static string Words(string span, string? type = null, string? directory = null, string? title = null) =>
+        span.Replace("<title>", title is null ? string.Empty : ": " + DisplayLiteral.Of(title), StringComparison.Ordinal)
+            .Replace("<type>", type is null ? "<type>" : DisplayLiteral.Of(type), StringComparison.Ordinal)
             .Replace("<directory>", directory is null ? "<directory>" : DisplayLiteral.Of(directory), StringComparison.Ordinal);
 
     private static void AssertSays(AgentRun run, string words) =>
@@ -255,7 +256,7 @@ public sealed class EnrolProofClientTests
         using var host = new AgentHost();
         var forum = new EnrolForum().Refuse(status, type).Refuse(status, type);
         host.OnOther = forum.Handle;
-        var words = Words(PublishedEnrolWords.NotContinuable, type, host.Store.DirectoryFor("epp20nc"));
+        var words = Words(PublishedEnrolWords.NotContinuable, type, host.Store.DirectoryFor("epp20nc"), type == "curia/enroll/identifier-reserved" ? "A refusal" : null);
 
         var first = await host.RunAsync(Enrol("epp20nc"));
         Assert.Equal(3, first.Exit);
@@ -268,6 +269,43 @@ public sealed class EnrolProofClientTests
         Assert.Equal(1, second.Requests.Count(r => r.Method == "POST"));
         Assert.Equal(fingerprint, host.FingerprintOf("epp20nc"));
     }
+    /// <summary>
+    /// SAE3 (errata G126, R4.51): for the two enrol refusals whose title says what to do, the client prints the Forum's title after the type, once, and no sentence of its own; the exit is as it was.
+    /// SAE4: the title is written as a display literal, so a control sequence in it is escaped, and cut at 160 characters, so a long one cannot fill a terminal.
+    /// </summary>
+    [Theory]
+    [InlineData("curia/enroll/already-enrolled", "That agent identifier is already enrolled and holds no key this request matches; enrol under a new identifier")]
+    [InlineData("curia/enroll/identifier-reserved", "That identifier is not available: the Forum keeps records under it; enrol under a new identifier")]
+    public async Task SAE3_TheClientPrintsTheTitleTheForumServedAfterTheTypeAndExitsAsBefore(string type, string title)
+    {
+        using var host = new AgentHost();
+        var forum = new EnrolForum().Refuse(409, type, title);
+        host.OnOther = forum.Handle;
+
+        var run = await host.RunAsync(Enrol("sae3"));
+
+        Assert.Equal(3, run.Exit);
+        Assert.Equal(2, run.Text.Split(title).Length);
+        Assert.Contains($"({DisplayLiteral.Of(type)}: {DisplayLiteral.Of(title)})", run.Text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task SAE4_AControlSequenceInAServedTitleIsEscapedAndALongOneIsCut()
+    {
+        using var host = new AgentHost();
+        var hostile = "red\\u001b[2J" + new string('x', 400);
+        var forum = new EnrolForum().Refuse(409, "curia/enroll/already-enrolled", hostile);
+        host.OnOther = forum.Handle;
+
+        var run = await host.RunAsync(Enrol("sae4"));
+
+        Assert.Equal(3, run.Exit);
+        Assert.DoesNotContain("\u001b", run.Text, StringComparison.Ordinal);
+        Assert.Contains("\\u001b[2J", run.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain(new string('x', 200), run.Text, StringComparison.Ordinal);
+        Assert.Contains(new string('x', 100), run.Text, StringComparison.Ordinal);
+    }
+
     /// <summary>
     /// G86_EPP21 (R7.33 (rev.) (d)): the edge's <c>403</c> of type <c>curia/edge/enrolment-closed</c> is worded as the errata's <c>Edge closed</c> span says (the operator lists addresses; nothing was registered; the same command enrols once listed),
     /// not by the generic denial line with its empty <c>((none))</c> reason and "Retrying will not change this"; the exit stays 4, and the profile stays continuable (the same command sends one <c>POST</c> and prints the same).
