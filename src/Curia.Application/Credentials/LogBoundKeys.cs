@@ -45,8 +45,8 @@ public sealed record AgentKeySet(
 
 /// <summary>
 /// R4.35 (errata G16): the Forum honours a key the Registrar's store holds only when the event log
-/// binds it to the same identity -- an <c>agent.key-bound</c> entry carrying exactly that key, or,
-/// for an identity enrolled before R4.34, an <c>agent.enrolled</c> naming its <c>kid</c> -- for a
+/// binds it to the same identity -- an <c>agent.key-bound</c> entry the lifecycle honours, carrying exactly
+/// that key (R4.35 (rev. 2), R4.50: an <c>agent.enrolled</c> names a <c>kid</c> and binds none) -- for a
 /// post's author (R6.2), for a token's client (R5.20), and in the key set it serves (R4.16 rev.).
 ///
 /// <para><b>Why a rule over the store and not a column in it.</b> The store can hold rows the log

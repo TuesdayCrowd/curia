@@ -292,7 +292,7 @@ public sealed class KeyBytesBoundOnceTests
             keys is null
                 ? "LifecycleRead.Binding: absent"
                 : "LifecycleRead.Binding: " + string.Join(", ", keys.Select(k =>
-                    $"{k.Kid} {((k.Jwk is null ? null : ClosedJwk.Read(k.Jwk, k.Kid))?.Material(k.Kid) is { } m && KeyEnrollment.SameMaterial(m, new[] { k0, k9, k1 }.Single(i => i.Kid == k.Kid).Material) ? "same key" : "other key")}"));
+                    $"{k.Kid} {(ClosedJwk.Read(k.Jwk, k.Kid)?.Material(k.Kid) is { } m && KeyEnrollment.SameMaterial(m, new[] { k0, k9, k1 }.Single(i => i.Kid == k.Kid).Material) ? "same key" : "other key")}"));
 
         Assert.Equal(
             "LifecycleRead.Binding: alice-1 same key, alice-9 same key, alice-2 same key",

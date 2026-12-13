@@ -392,8 +392,8 @@ public class ForumFixture : WebApplicationFactory<Program>, IAsyncLifetime
     /// provisioning role, and an <c>agent.enrolled</c> naming its <c>kid</c> and no key, appended
     /// through the host's own event store -- and no <c>agent.key-bound</c>. <c>EnrollAgent</c> no longer
     /// writes this shape, so it is built here, with exactly the members <c>EnrollAgent</c> wrote until
-    /// G16: <c>agent_id</c>, <c>kid</c> and <c>reason</c>. Such an identity is bound by its <c>kid</c>
-    /// alone (R4.35).
+    /// G16: <c>agent_id</c>, <c>kid</c> and <c>reason</c>. Such an identity holds no key (errata G125,
+    /// R4.35 (rev. 2), R4.50: it was bound by its <c>kid</c> alone): the helper seeds it to show the Forum refuses it.
     /// </summary>
     internal async Task EnrollBeforeKeyBindingAsync(string agentId, string kid, byte[] publicKey, CancellationToken ct)
     {

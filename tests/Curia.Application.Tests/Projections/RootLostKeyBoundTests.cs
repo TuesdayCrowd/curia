@@ -73,12 +73,12 @@ public sealed class RootLostKeyBoundTests
     }
 
     /// <summary>
-    /// Seam_RKB2, a characterisation (register item 448's lead; expected to flip when that item lands), as measured: a root appended under the SAME identifier after the orphan has its pair skipped as broken-link, as the ruling says, and the real
-    /// log-bound-key reader still answers for the root's own <c>kid</c> (a kid-only binding, which answers on the kid alone), so a re-enrolment under the old identifier is not provably barred from a live key.
-    /// The words of the obligation ("a new identifier") are therefore cautious and not necessary; the architect has this finding (the probe pins what the readers do, not what the ruling expects).
+    /// Seam_RKB2, flipped by errata G125 (R4.50; register item 448 (a) and (n)): a root appended under the SAME identifier after the orphan has its pair skipped as broken-link, as the ruling says, and the real
+    /// log-bound-key reader now agrees with the fold: the root's own <c>kid</c> binds no key (it answered on the kid alone before), so a re-enrolment under the old identifier is barred from a live key, and the words of the obligation
+    /// ("a new identifier") are necessary and not only cautious.
     /// </summary>
     [Fact]
-    public async Task Seam_RKB2_ALaterRootUnderTheSameIdentifierHasItsPairSkippedButItsRootsKidIsStillBoundByTheReader()
+    public async Task Seam_RKB2_ALaterRootUnderTheSameIdentifierHasItsPairSkippedAndItsRootsKidBindsNoKey()
     {
         var first = new KeyActHarness();
         await first.EnrollAsync(KeyActHarness.Alice, TestIdentity.New("k-first"));
@@ -94,7 +94,8 @@ public sealed class RootLostKeyBoundTests
 
         var keys = KeysOver(first, await StoreOfAsync(first, rows));
         var answered = await keys.RequireBoundAsync(Typed.Agent(KeyActHarness.Alice), Typed.Kid("k-second"), KeyActHarness.Copy(again.Material), Ct);
-        Assert.True(answered.TryGetValue(out _, out var error), "the reader binds the root's kid: " + error?.Type);
+        Assert.False(answered.TryGetValue(out _, out _), "the reader binds the root's kid");
+        Assert.Equal(AuthorKeyErrors.NotBoundByTheLogType, answered.Match(_ => "bound", e => e.Type));
     }
 
     [Fact]

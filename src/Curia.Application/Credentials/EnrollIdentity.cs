@@ -30,8 +30,8 @@ namespace Curia.Application.Credentials;
 /// enrolled, "holding no key" means the store lost its row, and the bound key is registered again
 /// from the instant the log bound it -- R4.31's one exception -- unless another identity has
 /// registered that <c>kid</c> since, which the store refuses as it refuses any <c>kid</c> held
-/// elsewhere. For an identity enrolled before R4.34 the log binds the <c>kid</c> alone, and the
-/// exception registers whatever bytes arrive under it.</item>
+/// elsewhere. An identity whose log holds a root and no honoured binding (enrolled before R4.34, or
+/// whose pair the lifecycle skipped) holds no key to register again, and is refused for any key (R4.50).</item>
 /// <item><b>The log's record</b> (<see cref="EnrollAgent"/>): appended once, and re-read and
 /// reported thereafter. A refusal at any earlier step appends nothing.</item>
 /// </list>

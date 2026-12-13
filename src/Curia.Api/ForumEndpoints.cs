@@ -782,8 +782,8 @@ public static class ForumEndpoints
     /// log keeps it for its own records, or R4.31 because the key store holds several keys for it and
     /// the log binds none (<c>curia/enroll/keys-ambiguous</c>, errata G16). And a lost key row is
     /// registered again only with the key the log binds (R4.31 rev., R4.34), unless another identity
-    /// took its <c>kid</c>; for an identity enrolled before R4.34, whose log binds the <c>kid</c>
-    /// alone, it is bound again on its <c>kid</c> alone, by whoever presents it first. Neither is open
+    /// took its <c>kid</c>; an identity whose log holds a root and no honoured binding (enrolled before
+    /// R4.34, or whose pair the lifecycle skipped) holds no key, and is refused for any key (R4.50). Neither is open
     /// to an identity enrolled before R4.36 or R4.37 whose agent identifier or <c>kid</c> those rules
     /// refuse: the checks below run before anything is read, so its re-announcement is refused with
     /// theirs and a lost key row of its is never registered again. It keeps the rows it has.</para>

@@ -29,9 +29,10 @@ namespace Curia.Api.Tests;
 /// not the key it carries, so for an identity enrolled since then the row is refused before any
 /// signature is checked (R4.35), which <see cref="R4_35_ARowReplacedUnderAKeyTheLogBindsMintsNoToken"/>
 /// holds. The rows R4.15's and R4.28's rules still decide are those of identities enrolled before
-/// G16, whose log binds the <c>kid</c> alone; the token theory's two replaced rows and the key set's
-/// three are made under such identities (<see cref="ForumFixture.EnrollBeforeKeyBindingAsync"/>), so
-/// the verifier's rule is still what refuses the first and the renderer's what omits the second.</para>
+/// G16, whose log named the <c>kid</c> and no key; the token theory's two replaced rows are made under such identities
+/// (<see cref="ForumFixture.EnrollBeforeKeyBindingAsync"/>). Since errata G125 (R4.50) such an identity holds no key at all, so the log refuses a
+/// root-only identity's every row before the verifier's rule or the renderer's is reached: the token theory still refuses (by the log's own word, the same answer), and the key
+/// set serves none (R4_28, flipped).</para>
 /// </summary>
 [SuppressMessage(
     "Naming",
@@ -55,7 +56,7 @@ public sealed class StoredKeyFormTests(ForumFixture forum) : IClassFixture<Forum
 
     private static string Suffix() => Guid.NewGuid().ToString("N")[..8];
 
-    /// <summary>An identity enrolled as before errata G16: the log binds its <c>kid</c> alone, so a row replaced under it still reaches the verifier.</summary>
+    /// <summary>An identity enrolled as before errata G16: the log names its <c>kid</c> and binds no key (errata G125, R4.50), so the Forum refuses every key it presents.</summary>
     private async Task<ForumAgent> EnrolledBeforeKeyBindingAsync(string name, CancellationToken ct)
     {
         var agent = ForumAgent.Create($"https://agents.example/{name}", name);
@@ -114,14 +115,10 @@ public sealed class StoredKeyFormTests(ForumFixture forum) : IClassFixture<Forum
     }
 
     /// <summary>
-    /// R4.28: the key set publishes a stored key only in its algorithm's form. Since errata G16 the
-    /// rows that reach the renderer are those of identities enrolled before it, which the log binds
-    /// by <c>kid</c> alone, whatever the stored bytes (R4.35); a row the log does not bind is refused
-    /// before it is rendered. So each row under test is such an identity's own, replaced as the
-    /// provisioning role: 32 raw bytes and a P-384 key under <c>ES256</c>, and a P-256 key under
-    /// <c>EdDSA</c>. Each key set is empty, not 404, because the store holds a row; before R4.28 each
-    /// answered 500. An honest identity enrolled the same way is the control: its key is served, on
-    /// P-256's 32-byte coordinates.
+    /// R4.28, flipped by errata G125 (R4.50): the key set serves only the keys the log binds. Since errata G16 a row the log does not bind is refused before it is rendered, and since G125
+    /// an identity enrolled before R4.34 (a root and no honoured binding) is bound to no key, so the rows that once reached the renderer through the kid-only clause (32 raw bytes and a P-384
+    /// key under <c>ES256</c>, a P-256 key under <c>EdDSA</c>, and the honest control, which was served on P-256's 32-byte coordinates) are all held and none published. Each key set is
+    /// empty, not 404, because the store holds a row, and none answers 500.
     /// </summary>
     [Fact]
     public async Task R4_28_AKeySetServesOnlyTheStoredKeysItCanPublish()
@@ -138,7 +135,7 @@ public sealed class StoredKeyFormTests(ForumFixture forum) : IClassFixture<Forum
         await ReplaceAsync(spkiAsEddsa.Kid, "EdDSA", KeyMaterials.Build("p256-spki", Message).Material, ct);
 
         Assert.Equal(
-            $"honest: 200 kids=[{honest.Kid}] x=32 y=32; raw: 200 kids=[] x= y=; p384: 200 kids=[] x= y=; spki-as-eddsa: 200 kids=[] x= y=",
+            "honest: 200 kids=[] x= y=; raw: 200 kids=[] x= y=; p384: 200 kids=[] x= y=; spki-as-eddsa: 200 kids=[] x= y=",
             $"honest: {await KeySetAsync(honest.AgentId, ct)}; raw: {await KeySetAsync(raw.AgentId, ct)}; "
             + $"p384: {await KeySetAsync(p384.AgentId, ct)}; spki-as-eddsa: {await KeySetAsync(spkiAsEddsa.AgentId, ct)}");
     }

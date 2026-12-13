@@ -71,7 +71,10 @@ public sealed class ActaEndpointTests(ForumFixture forum) : IClassFixture<ForumF
         var agent = ForumAgent.Create($"https://agents.example/{name}-{suffix}", $"{name}-{suffix}");
         if (beforeKeyBinding)
         {
+            // A root-only identity mints no token (errata G125, R4.50): its post is a hand-signed row appended by the owner, as an old or hand-built log holds it.
             await forum.EnrollBeforeKeyBindingAsync(agent.AgentId, agent.Kid, agent.AssertionKey.ExportSubjectPublicKeyInfo(), ct);
+            var (storedId, _) = await forum.AppendStoredPostAsync(agent.SignQuestion("board-" + suffix, "Whose key does the log say signed this?", "R6.54 " + suffix, forum.Now), ct);
+            return (agent, storedId);
         }
         else
         {
@@ -91,10 +94,9 @@ public sealed class ActaEndpointTests(ForumFixture forum) : IClassFixture<ForumF
     /// R6.54 (errata G16), offline: <c>curia-testis log author</c> establishes from served log documents
     /// alone -- the post's entry and proof, its key's binding entry and proof, one signed head -- that
     /// the post was signed by the key its author's enrollment bound, earlier in the log. No agent key
-    /// set is handed to it. Three controls: another identity's binding offered as the key's is refused
-    /// (it binds another identity's <c>kid</c>, exit 1); an identity enrolled before G16, whose log names
-    /// its <c>kid</c> and no key, is reported as not checked (exit 3), never as verified; and so is a
-    /// post whose author's key the log bound only after it (exit 3), never as failed.
+    /// set is handed to it. The control: another identity's binding offered as the key's is refused
+    /// (it binds another identity's <c>kid</c>, exit 1). The root-only cases moved to
+    /// <see cref="R6_54_AReaderReportsAPostByARootOnlyIdentityAsCouldNotBeChecked"/> (errata G125).
     /// </summary>
     [Fact]
     public async Task R6_54_TestisEstablishesAuthorshipFromTheLogAlone()
@@ -105,75 +107,101 @@ public sealed class ActaEndpointTests(ForumFixture forum) : IClassFixture<ForumF
 
         var (author, postId) = await AskAsync(http, "author", beforeKeyBinding: false, ct);
         var (other, _) = await AskAsync(http, "other", beforeKeyBinding: false, ct);
+        var (exit, _, stderr) = await SignHeadAsync(ct);
+        Assert.True(exit == ExitCode.Ok, stderr);
+
+        var verified = await AuthorAsync(http, dir, postId, author, "own", ct);
+        Assert.StartsWith("exit 0:", verified, StringComparison.Ordinal);
+        Assert.Contains("lifecycle: verified through leaf ", verified, StringComparison.Ordinal);
+        Assert.Contains($"author: {DisplayLiteral.Of(author.AgentId)}", verified, StringComparison.Ordinal);
+        Assert.Contains($"kid: {DisplayLiteral.Of(author.Kid)}", verified, StringComparison.Ordinal);
+        Assert.Contains($"key_index: {await KeyIndexAsync(http, author, ct)}", verified, StringComparison.Ordinal);
+
+        var refused = await AuthorAsync(http, dir, postId, other, "other", ct);
+        Assert.StartsWith("exit 1:", refused, StringComparison.Ordinal);
+        Assert.Contains("curia/acta/binding-mismatch", refused, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// R6.54, which stays a reader's rule (errata G125, R4.50): an identity whose log names its <c>kid</c> in an <c>agent.enrolled</c> and carries no key is reported as could not be checked
+    /// (exit 3), never as verified and never as failed, and so is a post whose author's key the log bound only after it. The Forum can no longer produce such a post (a root-only identity mints no
+    /// token), so each post is a hand-signed stored row appended by the owner, as an old, restored or hand-built log would hold it.
+    /// </summary>
+    [Fact]
+    public async Task R6_54_AReaderReportsAPostByARootOnlyIdentityAsCouldNotBeChecked()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var http = forum.Client;
+        var dir = Scratch();
+
         var (before, beforePostId) = await AskAsync(http, "before-g16", beforeKeyBinding: true, ct);
         var (late, latePostId) = await AskAsync(http, "bound-late", beforeKeyBinding: true, ct);
         await forum.BindKeyAfterItsPostsAsync(late.AgentId, late.Kid, late.AssertionKey.ExportSubjectPublicKeyInfo(), ct);
         var (exit, _, stderr) = await SignHeadAsync(ct);
         Assert.True(exit == ExitCode.Ok, stderr);
 
-        async Task<long> KeyIndexAsync(ForumAgent agent) =>
-            (await http.GetFromJsonAsync<JsonElement>($"/v1/jwks?agent={Uri.EscapeDataString(agent.AgentId)}", ct))
-                .GetProperty("keys")[0].TryGetProperty("curia_log_index", out var index)
-                ? index.GetInt64()
-                : throw new InvalidOperationException($"the key set names no leaf for {agent.AgentId}'s key");
-
-        // R6.54 (add.): the lifecycle the client's PostVerifier fetches, in log order -- every lifecycle index the author's
-        // key set lists below the head's tree size, up to and including the first at or after the post.
-        async Task<string> LifecycleArgsAsync(ForumAgent agent, long postIndex, string label)
-        {
-            var treeSize = (await http.GetFromJsonAsync<JsonElement>("/v1/log/head", ct)).GetProperty("head").GetProperty("tree_size").GetInt64();
-            var published = (await http.GetFromJsonAsync<JsonElement>($"/v1/jwks?agent={Uri.EscapeDataString(agent.AgentId)}", ct))
-                .GetProperty("curia_lifecycle").EnumerateArray().Select(e => e.GetInt64()).Where(i => i < treeSize).Order().ToList();
-            var wanted = published.Where(i => i < postIndex).ToList();
-            if (published.FirstOrDefault(i => i >= postIndex, -1) is >= 0 and var stop) wanted.Add(stop);
-
-            var args = new StringBuilder();
-            foreach (var index in wanted)
-            {
-                args.Append(CultureInfo.InvariantCulture, $" --lifecycle-entry \"{await SaveAsync(http, $"/v1/log/entries/{index}", dir, $"{label}-lc-{index}-entry.json", ct)}\"");
-                args.Append(CultureInfo.InvariantCulture, $" --lifecycle-proof \"{await SaveAsync(http, $"/v1/log/proof/{index}?tree_size={treeSize}", dir, $"{label}-lc-{index}-proof.json", ct)}\"");
-            }
-
-            return args.ToString();
-        }
-
-        async Task<string> AuthorAsync(string post, ForumAgent keyOf, string label, bool withLifecycle = true)
-        {
-            var postIndex = (await http.GetFromJsonAsync<JsonElement>($"/v1/posts/{post}", ct)).GetProperty("log_index").GetInt64();
-            var keyIndex = await KeyIndexAsync(keyOf);
-            var args =
-                $"log author --entry \"{await SaveAsync(http, $"/v1/log/entries/{postIndex}", dir, label + "-entry.json", ct)}\"" +
-                $" --proof \"{await SaveAsync(http, $"/v1/log/proof/{postIndex}", dir, label + "-proof.json", ct)}\"" +
-                $" --key-entry \"{await SaveAsync(http, $"/v1/log/entries/{keyIndex}", dir, label + "-key-entry.json", ct)}\"" +
-                $" --key-proof \"{await SaveAsync(http, $"/v1/log/proof/{keyIndex}", dir, label + "-key-proof.json", ct)}\"" +
-                $" --head \"{await SaveAsync(http, "/v1/log/head", dir, label + "-head.json", ct)}\"" +
-                $" --log-jwks \"{await SaveAsync(http, "/v1/log/jwks", dir, label + "-log-jwks.json", ct)}\"" +
-                (withLifecycle ? await LifecycleArgsAsync(keyOf, postIndex, label) : string.Empty);
-            var (code, stdout, failure) = TestisBinary.Run(TestisBinary.Locate(), args);
-            return $"exit {code}: {stdout}{failure}";
-        }
-
-        var verified = await AuthorAsync(postId, author, "own");
-        Assert.StartsWith("exit 0:", verified, StringComparison.Ordinal);
-        Assert.Contains("lifecycle: verified through leaf ", verified, StringComparison.Ordinal);
-        Assert.Contains($"author: {DisplayLiteral.Of(author.AgentId)}", verified, StringComparison.Ordinal);
-        Assert.Contains($"kid: {DisplayLiteral.Of(author.Kid)}", verified, StringComparison.Ordinal);
-        Assert.Contains($"key_index: {await KeyIndexAsync(author)}", verified, StringComparison.Ordinal);
-
-        var refused = await AuthorAsync(postId, other, "other");
-        Assert.StartsWith("exit 1:", refused, StringComparison.Ordinal);
-        Assert.Contains("curia/acta/binding-mismatch", refused, StringComparison.Ordinal);
-
-        var notChecked = await AuthorAsync(beforePostId, before, "before");
+        var notChecked = await AuthorAsync(http, dir, beforePostId, before, "before", ct, keyIndex: await EnrolmentIndexAsync(before, ct));
         Assert.StartsWith("exit 3:", notChecked, StringComparison.Ordinal);
         Assert.Contains("curia/acta/key-not-carried", notChecked, StringComparison.Ordinal);
 
         // The late binding is the identity's prev-less first binding, after its post (spec section 4.4): the lifecycle
         // the client fetches includes it, and it reads as that binding and not as a broken link.
-        var boundLate = await AuthorAsync(latePostId, late, "late");
+        var boundLate = await AuthorAsync(http, dir, latePostId, late, "late", ct);
         Assert.StartsWith("exit 3:", boundLate, StringComparison.Ordinal);
         Assert.Contains("curia/acta/bound-after-post", boundLate, StringComparison.Ordinal);
         Assert.DoesNotContain("curia/acta/broken-link", boundLate, StringComparison.Ordinal);
+    }
+
+    private static async Task<long> KeyIndexAsync(HttpClient http, ForumAgent agent, CancellationToken ct) =>
+        (await http.GetFromJsonAsync<JsonElement>($"/v1/jwks?agent={Uri.EscapeDataString(agent.AgentId)}", ct))
+            .GetProperty("keys")[0].TryGetProperty("curia_log_index", out var index)
+            ? index.GetInt64()
+            : throw new InvalidOperationException($"the key set names no leaf for {agent.AgentId}'s key");
+
+    /// <summary>The log index of the identity's <c>agent.enrolled</c> entry, read from the table: the key set serves none for a root-only identity (R4.50).</summary>
+    private async Task<long> EnrolmentIndexAsync(ForumAgent agent, CancellationToken ct)
+    {
+        await using var c = new Npgsql.NpgsqlConnection(forum.ConnectionString);
+        await c.OpenAsync(ct);
+        await using var q = new Npgsql.NpgsqlCommand(
+            "SELECT count(*) FROM events WHERE seq < (SELECT seq FROM events WHERE aggregate_id = @a AND event_type = 'agent.enrolled')", c);
+        q.Parameters.AddWithValue("a", agent.AgentId);
+        return (long)(await q.ExecuteScalarAsync(ct))!;
+    }
+
+    /// <summary>R6.54 (add.): the lifecycle the client's PostVerifier fetches, in log order -- every lifecycle index the author's key set lists below the head's tree size, up to and including the first at or after the post.</summary>
+    private static async Task<string> LifecycleArgsAsync(HttpClient http, string dir, ForumAgent agent, long postIndex, string label, CancellationToken ct)
+    {
+        var treeSize = (await http.GetFromJsonAsync<JsonElement>("/v1/log/head", ct)).GetProperty("head").GetProperty("tree_size").GetInt64();
+        var published = (await http.GetFromJsonAsync<JsonElement>($"/v1/jwks?agent={Uri.EscapeDataString(agent.AgentId)}", ct))
+            .GetProperty("curia_lifecycle").EnumerateArray().Select(e => e.GetInt64()).Where(i => i < treeSize).Order().ToList();
+        var wanted = published.Where(i => i < postIndex).ToList();
+        if (published.FirstOrDefault(i => i >= postIndex, -1) is >= 0 and var stop) wanted.Add(stop);
+
+        var args = new StringBuilder();
+        foreach (var index in wanted)
+        {
+            args.Append(CultureInfo.InvariantCulture, $" --lifecycle-entry \"{await SaveAsync(http, $"/v1/log/entries/{index}", dir, $"{label}-lc-{index}-entry.json", ct)}\"");
+            args.Append(CultureInfo.InvariantCulture, $" --lifecycle-proof \"{await SaveAsync(http, $"/v1/log/proof/{index}?tree_size={treeSize}", dir, $"{label}-lc-{index}-proof.json", ct)}\"");
+        }
+
+        return args.ToString();
+    }
+
+    private static async Task<string> AuthorAsync(HttpClient http, string dir, string post, ForumAgent keyOf, string label, CancellationToken ct, long? keyIndex = null)
+    {
+        var postIndex = (await http.GetFromJsonAsync<JsonElement>($"/v1/posts/{post}", ct)).GetProperty("log_index").GetInt64();
+        var keyAt = keyIndex ?? await KeyIndexAsync(http, keyOf, ct);
+        var args =
+            $"log author --entry \"{await SaveAsync(http, $"/v1/log/entries/{postIndex}", dir, label + "-entry.json", ct)}\"" +
+            $" --proof \"{await SaveAsync(http, $"/v1/log/proof/{postIndex}", dir, label + "-proof.json", ct)}\"" +
+            $" --key-entry \"{await SaveAsync(http, $"/v1/log/entries/{keyAt}", dir, label + "-key-entry.json", ct)}\"" +
+            $" --key-proof \"{await SaveAsync(http, $"/v1/log/proof/{keyAt}", dir, label + "-key-proof.json", ct)}\"" +
+            $" --head \"{await SaveAsync(http, "/v1/log/head", dir, label + "-head.json", ct)}\"" +
+            $" --log-jwks \"{await SaveAsync(http, "/v1/log/jwks", dir, label + "-log-jwks.json", ct)}\"" +
+            await LifecycleArgsAsync(http, dir, keyOf, postIndex, label, ct);
+        var (code, stdout, failure) = TestisBinary.Run(TestisBinary.Locate(), args);
+        return $"exit {code}: {stdout}{failure}";
     }
 
     /// <summary>

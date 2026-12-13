@@ -702,11 +702,11 @@ public sealed class EnrollIdentityTests
     /// <summary>
     /// R4.31 rev. under R6.64 (errata G68; this fact was "an entry that names a kid binds it, whatever else it carries": one whose <c>jwk</c> is not a key bound the <c>kid</c> to no key, so after a lost
     /// row no bytes under that <c>kid</c> were registered): the first binding after the enrolment is its pair only when its <c>jwk</c> is a key in R6.62's closed form. One that is not is skipped
-    /// (<c>statement-mismatch</c>) and binds nothing, so the identity's <c>agent.enrolled</c>, which names the <c>kid</c>, is the log's only binding, and it is the kid-only kind: after a lost row whatever
-    /// bytes arrive under the <c>kid</c> are registered (errata G14's fourth cost). No writer in this solution produces such an entry.
+    /// (<c>statement-mismatch</c>) and binds nothing, so the identity's <c>agent.enrolled</c>, which names the <c>kid</c>, binds nothing (errata G125, R4.50: this was "the kid-only kind", and after a lost row whatever
+    /// bytes arrived under the <c>kid</c> were registered): the identity holds no key, and the same key is refused as already enrolled. No writer in this solution produces such an entry.
     /// </summary>
     [Fact]
-    public async Task R4_31_AKeyBindingThatCarriesNoKeyIsSkippedAndTheEnrolmentsKidAloneStands()
+    public async Task R4_31_AKeyBindingThatCarriesNoKeyIsSkippedAndTheEnrolmentBindsNoKey()
     {
         var ct = TestContext.Current.CancellationToken;
         var clock = new ManualTimeProvider(Start);
@@ -743,20 +743,18 @@ public sealed class EnrollIdentityTests
         clock.Advance(TimeSpan.FromDays(1));
         var lost = new InMemoryAuthorKeyRegistry();
 
-        Assert.True(Require(await Enroll(events, lost, clock).EnrollAsync(Typed.Agent(Alice), NewKey("alice-1"), ct)).WasAlreadyEnrolled);
-        Assert.Single(await lost.KeysForAsync(Typed.Agent(Alice), ct));
+        Assert.Equal("curia/enroll/already-enrolled", Refusal(await Enroll(events, lost, clock).EnrollAsync(Typed.Agent(Alice), NewKey("alice-1"), ct)).Type);
+        Assert.Empty(await lost.KeysForAsync(Typed.Agent(Alice), ct));
         Assert.Equal(EnrollmentEntries, Types(await StreamAsync(events, Alice, ct)));
     }
 
     /// <summary>
     /// An identity enrolled before R4.34 has an <c>agent.enrolled</c> naming its <c>kid</c> and no
-    /// <c>agent.key-bound</c>, and the log binds that <c>kid</c> alone: after a lost row, whatever
-    /// bytes arrive under it are registered, as errata G14's fourth cost says, while any other
-    /// <c>kid</c> is still refused. Pinned so the kid-only branch is a decision a test holds, not an
-    /// accident of the code.
+    /// <c>agent.key-bound</c>, and the log binds no key to it (errata G125, R4.50; this was the pin of the withdrawn kid-only clause, under which whatever bytes arrived under the <c>kid</c>
+    /// were registered, as errata G14's fourth cost said): every key is refused as already enrolled, the one the root names included, and nothing is registered or appended.
     /// </summary>
     [Fact]
-    public async Task R4_31_AnIdentityEnrolledBeforeR4_34IsBoundByItsKidAlone()
+    public async Task R4_31_AnIdentityEnrolledBeforeR4_34CanNeitherBindNorBeRebound()
     {
         var ct = TestContext.Current.CancellationToken;
         var clock = new ManualTimeProvider(Start);
@@ -782,8 +780,8 @@ public sealed class EnrollIdentityTests
         var enroll = Enroll(events, lost, clock);
 
         Assert.Equal("curia/enroll/already-enrolled", Refusal(await enroll.EnrollAsync(Typed.Agent(Alice), NewKey("mallory-1"), ct)).Type);
-        Assert.True(Require(await enroll.EnrollAsync(Typed.Agent(Alice), NewKey("alice-1"), ct)).WasAlreadyEnrolled);
-        Assert.Equal(Start, Assert.Single(await lost.KeysForAsync(Typed.Agent(Alice), ct)).NotBefore);
+        Assert.Equal("curia/enroll/already-enrolled", Refusal(await enroll.EnrollAsync(Typed.Agent(Alice), NewKey("alice-1"), ct)).Type);
+        Assert.Empty(await lost.KeysForAsync(Typed.Agent(Alice), ct));
         Assert.Equal([AgentStandingProjector.EnrolledType], Types(await StreamAsync(events, Alice, ct)));
     }
 

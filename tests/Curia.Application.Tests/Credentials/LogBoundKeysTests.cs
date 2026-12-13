@@ -108,11 +108,11 @@ public sealed class LogBoundKeysTests
     }
 
     /// <summary>
-    /// An identity enrolled before R4.34: its <c>agent.enrolled</c> names the kid, no entry carries the
-    /// key, and the key resolves on the kid alone; a second kid the store holds does not.
+    /// An identity enrolled before R4.34 (errata G125, R4.35 (rev. 2), R4.50): its <c>agent.enrolled</c> names the kid, no entry carries the
+    /// key, and the log binds no key: neither the kid it names nor another the store holds resolves. This was the pin of the withdrawn kid-only clause (it resolved <c>alice-1</c>).
     /// </summary>
     [Fact]
-    public async Task R4_35_AnIdentityEnrolledBeforeR4_34IsBoundByItsKidAlone()
+    public async Task R4_35_AnIdentityEnrolledBeforeR4_34BindsNoKey()
     {
         var clock = new ManualTimeProvider(Start);
         var events = new InMemoryEventStore(clock, new PermissiveLifecycleAppendGate());
@@ -134,7 +134,7 @@ public sealed class LogBoundKeysTests
         var keys = new LogBoundKeys(store, store, events, TestVerifier.Es256);
 
         Assert.Equal(
-            "alice-1: resolved; hole-1: curia/keys/not-bound-by-the-log",
+            "alice-1: curia/keys/not-bound-by-the-log; hole-1: curia/keys/not-bound-by-the-log",
             $"alice-1: {(await keys.ResolveAsync(Typed.Agent(Alice), Typed.Kid("alice-1"), At, TestContext.Current.CancellationToken)).Match(_ => "resolved", e => e.Type)}; "
             + $"hole-1: {(await keys.ResolveAsync(Typed.Agent(Alice), Typed.Kid("hole-1"), At, TestContext.Current.CancellationToken)).Match(_ => "resolved", e => e.Type)}");
     }

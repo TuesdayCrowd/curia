@@ -17,7 +17,7 @@ public sealed class ScopedEquivalenceTests
     private static string Describe(Curia.Application.Credentials.VerifiedLifecycle v) =>
         string.Join(";", v.Honoured.Entries.Select(e => e.EventId + ":" + e.Type)) + "|"
         + string.Join(";", v.Skipped.Select(s => $"{s.LogIndex}:{s.Type}:{s.Predicate}")) + "|"
-        + string.Join(";", v.Binding?.Keys.Select(k => k.Kid + (k.Jwk is null ? "?" : "")) ?? []);
+        + string.Join(";", v.Binding?.Keys.Select(k => k.Kid) ?? []);
 
     [Theory]
     [InlineData("honoured")]
