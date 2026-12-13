@@ -124,6 +124,7 @@ public sealed class OperatorActsFenceTests
         ("Curia.Application.Projections.AgentStandingProjector", "the projector reads an attestation's members from the events it is handed (honoured ones, from a VerifiedLog)"),
         ("Curia.Application.Projections.FlagProjector", "the projector reads a moderation record from the events it is handed (honoured ones, from a VerifiedLog)"),
         ("Curia.Application.Credentials.AttestOwner", "the writer appends an attestation"),
+        ("Curia.Application.Projections.GapClosure", "the repair's closure (errata G122, R6.78) names the act rows it must not insert and the members a re-issue of each needs; it decides nothing by them (the folds decide, and the closure reads their verdicts)"),
         ("Curia.Application.Moderation.ApplyModeration", "the writer appends a moderation record"),
         ("Curia.Application.Ingest.LogFacts", "the delta trigger: a moderation row in an appended delta is what makes ServableAfter decide the delta's acts again"),
         ("Curia.Application.Reads.DocsReference", "the reference of a docs clause: the rows of the moderation type name the posts whose docs are the named side (errata G88); moderation is decided by the verifier"),

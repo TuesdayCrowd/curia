@@ -203,36 +203,19 @@ public static class LogHeadAgreement
         {
             var wanted = sizes.Where(s => s >= 0 && s <= Leaves.Length).Distinct().Order().ToList();
             var roots = new Dictionary<long, ImmutableArray<byte>>();
-            var stack = new List<(int Count, ImmutableArray<byte> Hash)>();
+            var stack = new Frontier();
             var next = 0;
             for (var count = 0; ; count++)
             {
                 while (next < wanted.Count && wanted[next] == count)
                 {
-                    if (stack.Count == 0)
-                    {
-                        roots[count] = MerkleTree.EmptyRoot();
-                    }
-                    else
-                    {
-                        var accumulated = stack[^1].Hash;
-                        for (var i = stack.Count - 2; i >= 0; i--) accumulated = MerkleTree.NodeHash(stack[i].Hash.AsSpan(), accumulated.AsSpan());
-                        roots[count] = accumulated;
-                    }
-
+                    roots[count] = stack.Root();
                     next++;
                 }
 
                 if (next >= wanted.Count) break;
 
-                stack.Add((1, Leaves[count]));
-                while (stack.Count >= 2 && stack[^1].Count == stack[^2].Count)
-                {
-                    var right = stack[^1];
-                    var left = stack[^2];
-                    stack.RemoveRange(stack.Count - 2, 2);
-                    stack.Add((left.Count * 2, MerkleTree.NodeHash(left.Hash.AsSpan(), right.Hash.AsSpan())));
-                }
+                stack.Push(Leaves[count]);
             }
 
             return roots;

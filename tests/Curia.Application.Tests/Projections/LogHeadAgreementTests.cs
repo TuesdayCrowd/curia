@@ -26,7 +26,7 @@ public sealed class LogHeadAgreementTests
     private static bool Verifies(SignedHead head) => head.Kid == "ok";
 
     /// <summary>A log of plain rows and heads, in order, with the oracle's leaves kept as it is built: <c>(size, flip, kid)</c> is a head over the first <c>size</c> leaves, its root's first byte flipped when asked.</summary>
-    private sealed class Fixture
+    internal sealed class Fixture
     {
         private readonly List<LogBuilder.Entry> _entries = [];
         private readonly List<byte[]> _leaves = [];

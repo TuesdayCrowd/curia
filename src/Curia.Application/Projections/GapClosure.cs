@@ -1,0 +1,348 @@
+using System.Collections.Immutable;
+using System.Globalization;
+using System.Text;
+using Curia.Application.Credentials;
+using Curia.Application.Reads;
+using Curia.Canon.Json;
+using Curia.Domain;
+using Curia.Domain.Acta;
+using Curia.Domain.Primitives;
+
+namespace Curia.Application.Projections;
+
+/// <summary>
+/// The rows a repair may write, in order, and nothing else (errata G122, R6.78): the constructor is internal and its one caller is <see cref="GapClosure"/>, which receives only a
+/// <see cref="ProvenLog"/>, so a row no head proves cannot be passed to the writer without a compile error.
+/// </summary>
+public sealed class ProvenRows
+{
+    internal ProvenRows(ImmutableArray<AppendedEvent> rows) => Rows = rows;
+
+    public ImmutableArray<AppendedEvent> Rows { get; }
+}
+
+/// <summary>What became of one position of the old numbering (R10.122 words: the closed list).</summary>
+public enum RowFateKind
+{
+    Inserted,
+    LostPositionProven,
+    BlockLost,
+    StaleHead,
+    NamesAChangedIndex,
+    NamesALostEntry,
+    FollowsInChain,
+}
+
+public sealed record RowFate(long OldPosition, RowFateKind Kind);
+
+/// <summary>Who must sign an act again (R10.122 words).</summary>
+public enum ObligationSigner
+{
+    /// <summary>The operator-acts key: an owner attestation or a moderation record.</summary>
+    OperatorActsKey,
+
+    /// <summary>The declaration key: a compromise declaration.</summary>
+    DeclarationKey,
+
+    /// <summary>The agent's own key: an enrolment, a rotation or a retirement. The operator cannot sign it.</summary>
+    Agent,
+
+    /// <summary>The operator publishes a key again: <c>publish-operator-key</c>, <c>publish-declaration-key</c> or <c>sign-head</c> for the log key.</summary>
+    KeyPublication,
+}
+
+/// <summary>A signed row the repair did not insert, with what to do about it. The decision members are what <c>restore-obligations</c> decides "done" by, by content and never by index.</summary>
+public sealed record Obligation(
+    long OldIndex,
+    string EventType,
+    string Subject,
+    ObligationSigner Signer,
+    string Member,
+    long? OldValue,
+    long? NewValue,
+    RowFateKind Why,
+    ImmutableDictionary<string, string> Decision,
+    ImmutableArray<string> OriginalAdjudicates,
+    int? AfterOrdinal);
+
+/// <summary>Old range, new range, and how far every index in it moved down.</summary>
+public sealed record IndexOffset(long OldFrom, long OldTo, long Minus);
+
+public sealed record ClosurePlan(
+    ProvenRows Proven,
+    ImmutableArray<(long OldPosition, AppendedEvent Event)> Kept,
+    ImmutableArray<RowFate> Fates,
+    ImmutableArray<Obligation> Obligations,
+    ImmutableArray<IndexOffset> Offsets,
+    ImmutableArray<AppendedEvent> StaleHeads,
+    ImmutableArray<AppendedEvent> Excluded,
+    int Passes);
+
+public abstract record ClosureOutcome;
+
+public sealed record ClosurePlanned(ClosurePlan Plan) : ClosureOutcome;
+
+/// <summary>The closure did not settle, or settled to rows the folds do not honour as they honoured them (<c>curia/restore/closure-unsettled</c>): the verb refuses and writes nothing.</summary>
+public sealed record ClosureUnsettled(string Reason) : ClosureOutcome;
+
+/// <summary>
+/// Errata G122, R6.78, trap 339. A row whose signed members name a log index the closing changes is not inserted and is not dropped silently. The set is settled by a fixpoint over the folds' own
+/// decisions (the old decisions: <c>OfSlice</c> over the proven rows with their own indices and <c>ReadScope.Whole</c>, read from the honoured set because <c>Skipped()</c> is out of scope on a slice;
+/// the new decisions: <c>OfLog</c> over the target rows numbered by position), with an explicit member scan (<c>prev</c>, <c>from_index</c>) as the second derivation. No fold is copied.
+/// </summary>
+public static class GapClosure
+{
+    public const int MaxPasses = 64;
+
+    public static IReadOnlySet<string> TrackedTypes { get; } = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "agent.enrolled", "agent.key-bound", "agent.key-retired", "agent.key-compromised", AgentStandingProjector.OwnerAttestedType, FlagProjector.ModerationAppliedType,
+    };
+
+    /// <summary>The members of a signed statement that name a log index: the closed table (B1 Task 0 (g)); the fence reads the three statement sources against it.</summary>
+    public static IReadOnlyList<string> IndexMembers { get; } = ["prev", "from_index"];
+
+    public static ClosureOutcome Plan(ProvenLog log, LifecycleVerifier verifier)
+    {
+        ArgumentNullException.ThrowIfNull(log);
+        ArgumentNullException.ThrowIfNull(verifier);
+
+        var byPosition = new SortedDictionary<long, AppendedEvent>();
+        var removed = new HashSet<long>();
+        var lost = new HashSet<long>();
+        foreach (var entry in log.Entries)
+        {
+            switch (entry)
+            {
+                case ProvenRow row: byPosition[row.Position] = row.Event; break;
+                default:
+                    for (var i = 0L; i < entry.Length; i++) { removed.Add(entry.Position + i); lost.Add(entry.Position + i); }
+                    break;
+            }
+        }
+
+        var reasons = new Dictionary<long, RowFateKind>();
+        var staleHeads = new HashSet<long>();
+        var oldHonoured = OldHonoured(byPosition, verifier);
+
+        var passes = 0;
+        while (true)
+        {
+            if (++passes > MaxPasses) return new ClosureUnsettled("the closure did not settle in " + MaxPasses.ToString(CultureInfo.InvariantCulture) + " passes");
+
+            if (removed.Count > 0)
+            {
+                var first = removed.Min();
+                foreach (var (position, ev) in byPosition)
+                    if (!removed.Contains(position) && ev.Event.Type.Value == LogEntries.HeadType
+                        && ActaLog.ReadHeadClaim(position, ev.Event.Payload).TryGetValue(out var head, out _) && head!.TreeSize > first)
+                    {
+                        removed.Add(position);
+                        staleHeads.Add(position);
+                        reasons[position] = RowFateKind.StaleHead;
+                    }
+            }
+
+            var keptNow = byPosition.Where(kv => !removed.Contains(kv.Key)).ToList();
+            var newHonoured = verifier.OfLog([.. keptNow.Select(kv => kv.Value)]).HonouredEvents.Events.Select(e => e.Event.Id.Value).ToHashSet(StringComparer.Ordinal);
+
+            var affected = new List<(long Position, RowFateKind Why)>();
+            foreach (var (position, ev) in keptNow)
+            {
+                if (!TrackedTypes.Contains(ev.Event.Type.Value)) continue;
+                var id = ev.Event.Id.Value;
+                var wasHonoured = oldHonoured.Contains(id);
+                var isHonoured = newHonoured.Contains(id);
+                // A row naming a lost entry is never inserted, whatever the old fold said (the lost entry was a row of its chain); a row whose other members move is held only if the folds honoured it.
+                var scan = ScanMembers(ev, removed, lost);
+                if (scan is { Why: RowFateKind.NamesALostEntry } || (wasHonoured && scan is not null)) affected.Add((position, scan!.Value.Why));
+                else if (wasHonoured != isHonoured) affected.Add((position, RowFateKind.FollowsInChain));
+            }
+
+            if (affected.Count == 0)
+            {
+                // The self-check: what the folds honour in the target is what they honoured of those rows before.
+                foreach (var (position, ev) in keptNow)
+                {
+                    if (!TrackedTypes.Contains(ev.Event.Type.Value)) continue;
+                    if (oldHonoured.Contains(ev.Event.Id.Value) != newHonoured.Contains(ev.Event.Id.Value))
+                        return new ClosureUnsettled("a kept row is decided differently in the target than before (old index " + position.ToString(CultureInfo.InvariantCulture) + ")");
+                }
+
+                return Build(log, byPosition, removed, lost, staleHeads, reasons, passes);
+            }
+
+            foreach (var (position, why) in affected)
+            {
+                removed.Add(position);
+                reasons[position] = why;
+            }
+        }
+    }
+
+    private static HashSet<string> OldHonoured(SortedDictionary<long, AppendedEvent> rows, LifecycleVerifier verifier)
+    {
+        var positioned = rows.Select(kv => new PositionedEvent(kv.Key, kv.Value)).ToList();
+        var high = positioned.Count == 0 ? EventSequence.Zero : positioned[^1].Event.Seq;
+        var slice = new LogSlice(positioned, high, ReadScope.Whole);
+        return verifier.OfSlice(slice).HonouredEvents.Events.Select(e => e.Event.Id.Value).ToHashSet(StringComparer.Ordinal);
+    }
+
+    /// <summary>The second derivation: a row any of whose signed index members names a removed position or moves under the closing.</summary>
+    private static (RowFateKind Why, string Member, long Old, long? New)? ScanMembers(AppendedEvent ev, HashSet<long> removed, HashSet<long> lost)
+    {
+        if (!Statement(ev.Event.Payload).TryGetValue(out var statement, out _)) return null;
+        foreach (var member in IndexMembers)
+        {
+            if (statement!.Members.FirstOrDefault(m => string.Equals(m.Key, member, StringComparison.Ordinal)).Value is not JsonValue.Number number) continue;
+            var value = (long)number.Value;
+            if (member == "prev")
+            {
+                if (lost.Contains(value)) return (RowFateKind.NamesALostEntry, member, value, null);
+                if (removed.Contains(value)) return (RowFateKind.NamesAChangedIndex, member, value, null);
+            }
+
+            var moved = value - removed.Count(r => r < value);
+            if (moved != value) return (RowFateKind.NamesAChangedIndex, member, value, moved);
+        }
+
+        return null;
+    }
+
+    private static Result<JsonValue.Object> Statement(JsonValue payload)
+    {
+        if (payload is not JsonValue.Object o) return Result<JsonValue.Object>.Fail(new Error("curia/restore/payload", "not an object", null));
+        if (o.Members.FirstOrDefault(m => m.Key == "statement").Value is JsonValue.String text
+            && JsonReader.ParseUnrestricted(Encoding.UTF8.GetBytes(text.Value)).TryGetValue(out var parsed, out _) && parsed is JsonValue.Object inner)
+            return Result<JsonValue.Object>.Ok(inner);
+        return Result<JsonValue.Object>.Ok(o);
+    }
+
+    private static ClosurePlanned Build(
+        ProvenLog log,
+        SortedDictionary<long, AppendedEvent> byPosition,
+        HashSet<long> removed,
+        HashSet<long> lost,
+        HashSet<long> staleHeads,
+        Dictionary<long, RowFateKind> reasons,
+        int passes)
+    {
+        var kept = byPosition.Where(kv => !removed.Contains(kv.Key)).Select(kv => (kv.Key, kv.Value)).ToImmutableArray();
+
+        var fates = ImmutableArray.CreateBuilder<RowFate>();
+        foreach (var entry in log.Entries)
+        {
+            switch (entry)
+            {
+                case ProvenRow row:
+                    fates.Add(new RowFate(row.Position, removed.Contains(row.Position) ? reasons[row.Position] : RowFateKind.Inserted));
+                    break;
+                case ProvenLostEntry e: fates.Add(new RowFate(e.Position, RowFateKind.LostPositionProven)); break;
+                case ProvenLostBlock b:
+                    for (var i = 0L; i < b.Length; i++) fates.Add(new RowFate(b.Position + i, RowFateKind.BlockLost));
+                    break;
+                default: break;
+            }
+        }
+
+        var offsets = new List<IndexOffset>();
+        long minus = 0, start = 0;
+        for (var p = 0L; p < log.Size; p++)
+        {
+            if (!removed.Contains(p)) continue;
+            if (p > start) offsets.Add(new IndexOffset(start, p - 1, minus));
+            minus++;
+            start = p + 1;
+        }
+
+        if (start < log.Size) offsets.Add(new IndexOffset(start, log.Size - 1, minus));
+
+        var obligations = Obligations(byPosition, removed, reasons, lost);
+        var excluded = removed.Where(p => byPosition.ContainsKey(p) && !staleHeads.Contains(p)).OrderBy(p => p).Select(p => byPosition[p]).ToImmutableArray();
+        var stale = staleHeads.OrderBy(p => p).Select(p => byPosition[p]).ToImmutableArray();
+        var plan = new ClosurePlan(new ProvenRows([.. kept.Select(k => k.Value)]), kept, fates.ToImmutable(), obligations, [.. offsets], stale, excluded, passes);
+        return new ClosurePlanned(plan);
+    }
+
+    private static ImmutableArray<Obligation> Obligations(SortedDictionary<long, AppendedEvent> rows, HashSet<long> removed, Dictionary<long, RowFateKind> reasons, HashSet<long> lost)
+    {
+        var list = new List<Obligation>();
+        foreach (var position in removed.Where(rows.ContainsKey).OrderBy(p => p))
+        {
+            var ev = rows[position];
+            var type = ev.Event.Type.Value;
+            if (!TrackedTypes.Contains(type) && type is not (LogEntries.KeyType or LogEntries.OperatorKeyType or LogEntries.DeclarationKeyType)) continue;
+            if (reasons.TryGetValue(position, out var why) && why == RowFateKind.StaleHead) continue;
+            list.Add(Describe(position, ev, why, removed, lost));
+        }
+
+        // A dependency across signers: the later obligation of a subject waits for an earlier one signed by someone else.
+        var withAfter = new List<Obligation>();
+        for (var i = 0; i < list.Count; i++)
+        {
+            var o = list[i];
+            var before = list.Take(i).Select((x, k) => (x, k)).LastOrDefault(t => t.x.Subject == o.Subject && t.x.Signer != o.Signer);
+            withAfter.Add(before.x is null ? o : o with { AfterOrdinal = before.k + 1 });
+        }
+
+        return [.. withAfter];
+    }
+
+    private static Obligation Describe(long position, AppendedEvent ev, RowFateKind why, HashSet<long> removed, HashSet<long> lost)
+    {
+        var type = ev.Event.Type.Value;
+        var statement = Statement(ev.Event.Payload).TryGetValue(out var s, out _) ? s! : new JsonValue.Object([]);
+        string Text(string name) => statement.Members.FirstOrDefault(m => m.Key == name).Value is JsonValue.String str ? str.Value : string.Empty;
+        long? Num(string name) => statement.Members.FirstOrDefault(m => m.Key == name).Value is JsonValue.Number n ? (long)n.Value : null;
+        var member = Num("from_index") is not null && type == "agent.key-compromised" ? "from_index" : "prev";
+        var oldValue = Num(member);
+        long? newValue = oldValue is { } v && !removed.Contains(v) ? v - removed.Count(r => r < v) : null;
+        var decision = ImmutableDictionary.CreateBuilder<string, string>(StringComparer.Ordinal);
+        var adjudicates = ImmutableArray<string>.Empty;
+        var subject = ev.AggregateId.Value;
+        ObligationSigner signer;
+        switch (type)
+        {
+            case AgentStandingProjector.OwnerAttestedType:
+                signer = ObligationSigner.OperatorActsKey;
+                subject = Text("agent_id");
+                decision["owner_id"] = Text("owner_id");
+                decision["owner_verified"] = statement.Members.FirstOrDefault(m => m.Key == "owner_verified").Value is JsonValue.Bool b && b.Value ? "true" : "false";
+                decision["method"] = Text("method");
+                decision["reason"] = Text("reason");
+                decision["by"] = RoleOf(Text("actor_id"));
+                break;
+            case FlagProjector.ModerationAppliedType:
+                signer = ObligationSigner.OperatorActsKey;
+                subject = Text("post_id");
+                decision["category"] = Text("category");
+                decision["effect"] = Text("effect");
+                decision["rationale"] = Text("rationale");
+                decision["by"] = RoleOf(Text("actor_id"));
+                if (statement.Members.FirstOrDefault(m => m.Key == "adjudicates").Value is JsonValue.Array a)
+                    adjudicates = [.. a.Items.OfType<JsonValue.String>().Select(x => x.Value)];
+                break;
+            case "agent.key-compromised":
+                signer = ObligationSigner.DeclarationKey;
+                subject = Text("agent_id");
+                decision["kid"] = statement.Members.FirstOrDefault(m => m.Key == "kids").Value is JsonValue.Array { Items.Length: > 0 } k && k.Items[0] is JsonValue.String k0 ? k0.Value : string.Empty;
+                decision["reason"] = Text("reason");
+                decision["operator"] = RoleOf(Text("actor_id"));
+                break;
+            case "agent.enrolled":
+            case "agent.key-bound":
+            case "agent.key-retired":
+                signer = ObligationSigner.Agent;
+                decision["kid"] = Text("kid");
+                decision["authorized_by"] = Text("authorized_by");
+                break;
+            default:
+                signer = ObligationSigner.KeyPublication;
+                break;
+        }
+
+        return new Obligation(position, type, subject.Length == 0 ? ev.AggregateId.Value : subject, signer, member, oldValue, newValue, why, decision.ToImmutable(), adjudicates, null);
+    }
+
+    private static string RoleOf(string actor) => actor.StartsWith("operator:", StringComparison.Ordinal) ? actor["operator:".Length..] : actor;
+}
