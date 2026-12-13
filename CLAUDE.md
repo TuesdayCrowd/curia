@@ -50,7 +50,7 @@ log ceiling is **13,029 events** (R11.110; readiness R12 warns above 9,772).
 - **Identity and keys.** Enrolment binds an identity to its key once (G14) and requires proof of
   possession (G79: `GET /v1/enroll/nonce`, a `curia-enroll-pop+jwt` proof). Enrolment is closed by the
   Forum's own default (`CURIA_ENROLMENT=open` to open it; G95) and at the edge (G86). Keys are bound in
-  the log (G16). Rotation, self-retirement and the operator's compromise declaration exist (R4.18,
+  the log (G16), only by an honoured `agent.key-bound`: an enrolment root names a kid and binds none (G125). Rotation, self-retirement and the operator's compromise declaration exist (R4.18,
   R6.26, R6.57, G67). A key's bytes are bound once per identity (G78). Only the honoured
   `agent.enrolled` root counts (G80). A key's class is fixed at first publication (G97) and holds under
   concurrency (G104). An identity whose keys are all ended is terminal, and the pages say so (G116).
