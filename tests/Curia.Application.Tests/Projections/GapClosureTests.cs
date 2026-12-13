@@ -76,12 +76,13 @@ public sealed class GapClosureTests
     /// so it is inserted as proven and is inert. The attestation that does name the lost root is owed, and nothing is waiting on another signer here.
     /// </summary>
     [Fact]
-    public void GCL3_ABindingThatStatesNoIndexAndWasAlreadySkippedIsInsertedAsProven()
+    public void GCL3_ABindingThatStatesNoIndexAndWasAlreadySkippedIsInsertedAsProvenAndOwedPerIdentity()
     {
         var plan = Plan(Proven(Vector("attestation-honoured"), 0));
 
         Assert.Contains(plan.Proven.Rows, r => r.Event.Type.Value == "agent.key-bound");
-        Assert.Null(Assert.Single(plan.Obligations).AfterOrdinal);
+        Assert.Null(Assert.Single(plan.Obligations, o => o.EventType == "agent.owner-attested").AfterOrdinal);
+        Assert.Single(plan.Obligations, o => o.Why == RowFateKind.KeptNotHonoured);
     }
 
     private static readonly string[] DecisionKeys = ["category", "effect", "rationale", "by"];
@@ -161,6 +162,16 @@ public sealed class GapClosureTests
 
         var early = Plan(Proven(rows, 2), SignedActWriters.Verifier);
         Assert.Equal(2, early.StaleHeads.Length);
+    }
+
+    [Fact]
+    public void GCL7b_AHeadStatingExactlyTheFirstRemovedPositionDescribesAnUnchangedPrefixAndIsKept()
+    {
+        var rows = new LogHeadAgreementTests.Fixture().Plain(7).Head(6).Plain(2).Head(9).Rows();
+        // Position 6 is lost: head(6) covers positions 0 to 5, which the repair leaves exactly as they were; head(9) covers the lost one.
+        var plan = Plan(Proven(rows, 6), SignedActWriters.Verifier);
+        Assert.Single(plan.StaleHeads);
+        Assert.Single(plan.Proven.Rows, r => r.Event.Type.Value == LogEntries.HeadType);
     }
 
     [Fact]

@@ -62,9 +62,9 @@ public sealed record SegmentProblem(
 
 public abstract record SegmentResult;
 
-public sealed record SegmentProven(ImmutableArray<SegmentEntry> Entries, ImmutableArray<SetAside> SetAsides, int NextSlot) : SegmentResult;
+public sealed record SegmentProven(ImmutableArray<SegmentEntry> Entries, ImmutableArray<SetAside> SetAsides, int NextSlot, long Visited = 0) : SegmentResult;
 
-public sealed record SegmentUnresolved(UnresolvedReason Reason) : SegmentResult;
+public sealed record SegmentUnresolved(UnresolvedReason Reason, long Visited = 0) : SegmentResult;
 
 /// <summary>
 /// Errata G122, R6.78: the stage's one new algorithm. A depth-first search over the positions of a segment that assigns each a row of the next slot, a placeholder hash from a stored leaf hint, a block
@@ -114,23 +114,23 @@ public static class SegmentSolver
             }
 
             var move = frame.Moves[frame.Next++];
-            if (++nodes > nodeBudget) return new SegmentUnresolved(UnresolvedReason.SearchBudgetExceeded);
+            if (++nodes > nodeBudget) return new SegmentUnresolved(UnresolvedReason.SearchBudgetExceeded, nodes);
             if (!Feasible(move.NewRel, move.NewSlot)) continue;
 
             if (move.Entry is not null) entries.Add(move.Entry);
             asides.AddRange(move.Asides);
             if (move.NewRel == n)
             {
-                if (++attempts > Cap) return new SegmentUnresolved(UnresolvedReason.CapExceeded);
+                if (++attempts > Cap) return new SegmentUnresolved(UnresolvedReason.CapExceeded, nodes);
                 if (Folds(problem, entries).AsSpan().SequenceEqual(problem.TargetRoot.AsSpan()))
-                    return new SegmentProven([.. entries], [.. asides], move.NewSlot);
+                    return new SegmentProven([.. entries], [.. asides], move.NewSlot, nodes);
                 continue;
             }
 
             frames.Push(new Frame(Moves(problem, n, move.NewRel, move.NewSlot), 0, entries.Count, asides.Count));
         }
 
-        return new SegmentUnresolved(attempts == 0 ? UnresolvedReason.NoSourceHoldsTheSegment : UnresolvedReason.EveryVariantFailsTheHead);
+        return new SegmentUnresolved(attempts == 0 ? UnresolvedReason.NoSourceHoldsTheSegment : UnresolvedReason.EveryVariantFailsTheHead, nodes);
     }
 
     private sealed class Frame(List<Move> moves, int next, int entriesLength, int asidesLength)

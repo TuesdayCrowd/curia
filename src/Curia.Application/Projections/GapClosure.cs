@@ -31,6 +31,9 @@ public enum RowFateKind
     NamesAChangedIndex,
     NamesALostEntry,
     FollowsInChain,
+
+    /// <summary>A row kept as proven that the Forum will skip (an enrolment key binding whose enrolment root was lost): it binds no key and is not removed, because removing it would shift every later index and would not rescue the identifier.</summary>
+    KeptNotHonoured,
 }
 
 public sealed record RowFate(long OldPosition, RowFateKind Kind);
@@ -229,13 +232,15 @@ public static class GapClosure
     {
         var kept = byPosition.Where(kv => !removed.Contains(kv.Key)).Select(kv => (kv.Key, kv.Value)).ToImmutableArray();
 
+        var orphans = OrphanedIdentities(byPosition, removed);
+        var notHonoured = orphans.SelectMany(o => o.Positions).ToHashSet();
         var fates = ImmutableArray.CreateBuilder<RowFate>();
         foreach (var entry in log.Entries)
         {
             switch (entry)
             {
                 case ProvenRow row:
-                    fates.Add(new RowFate(row.Position, removed.Contains(row.Position) ? reasons[row.Position] : RowFateKind.Inserted));
+                    fates.Add(new RowFate(row.Position, removed.Contains(row.Position) ? reasons[row.Position] : notHonoured.Contains(row.Position) ? RowFateKind.KeptNotHonoured : RowFateKind.Inserted));
                     break;
                 case ProvenLostEntry e: fates.Add(new RowFate(e.Position, RowFateKind.LostPositionProven)); break;
                 case ProvenLostBlock b:
@@ -258,10 +263,41 @@ public static class GapClosure
         if (start < log.Size) offsets.Add(new IndexOffset(start, log.Size - 1, minus));
 
         var obligations = Obligations(byPosition, removed, reasons, lost);
+        foreach (var (identity, firstPosition, _) in orphans)
+        {
+            obligations = obligations.Add(new Obligation(
+                firstPosition,
+                "agent.enrolled",
+                identity,
+                ObligationSigner.Agent,
+                "root",
+                null,
+                null,
+                RowFateKind.KeptNotHonoured,
+                ImmutableDictionary<string, string>.Empty.Add("new_identifier", "true"),
+                [],
+                null));
+        }
+
         var excluded = removed.Where(p => byPosition.ContainsKey(p) && !staleHeads.Contains(p)).OrderBy(p => p).Select(p => byPosition[p]).ToImmutableArray();
         var stale = staleHeads.OrderBy(p => p).Select(p => byPosition[p]).ToImmutableArray();
         var plan = new ClosurePlan(new ProvenRows([.. kept.Select(k => k.Value)]), kept, fates.ToImmutable(), obligations, [.. offsets], stale, excluded, passes);
         return new ClosurePlanned(plan);
+    }
+
+    /// <summary>
+    /// An identity whose enrolment root is not among the kept rows but whose enrolment key binding is (architect's ruling, 2026-12-12): the binding is inserted, proven by its position, and the Forum skips it as
+    /// <c>broken-link</c> and binds no key. One entry per identity: the first such row's old position and every such row's.
+    /// </summary>
+    private static List<(string Identity, long First, long[] Positions)> OrphanedIdentities(SortedDictionary<long, AppendedEvent> rows, HashSet<long> removed)
+    {
+        var kept = rows.Where(kv => !removed.Contains(kv.Key)).ToList();
+        var rooted = kept.Where(kv => kv.Value.Event.Type.Value == "agent.enrolled").Select(kv => kv.Value.AggregateId.Value).ToHashSet(StringComparer.Ordinal);
+        return [.. kept
+            .Where(kv => kv.Value.Event.Type.Value == "agent.key-bound" && !rooted.Contains(kv.Value.AggregateId.Value))
+            .GroupBy(kv => kv.Value.AggregateId.Value, StringComparer.Ordinal)
+            .Select(g => (g.Key, g.Min(kv => kv.Key), g.Select(kv => kv.Key).ToArray()))
+            .OrderBy(o => o.Item2)];
     }
 
     private static ImmutableArray<Obligation> Obligations(SortedDictionary<long, AppendedEvent> rows, HashSet<long> removed, Dictionary<long, RowFateKind> reasons, HashSet<long> lost)
