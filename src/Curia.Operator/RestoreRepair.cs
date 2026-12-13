@@ -1,0 +1,433 @@
+using System.Collections.Immutable;
+using System.Globalization;
+using System.Text;
+using Curia.Application.Credentials;
+using Curia.Application.Ports;
+using Curia.Application.Projections;
+using Curia.Canon.Acta;
+using Curia.Canon.Canonical;
+using Curia.Canon.Json;
+using Curia.Canon.Jws;
+using Curia.Canon.Sodium;
+using Curia.Domain;
+using Curia.Domain.Acta;
+using Curia.Infrastructure;
+
+namespace Curia.OperatorTool;
+
+/// <summary>
+/// Errata G122, R12.24, R10.122: <c>curia-operator restore-repair</c>. It reads several restored copies read-only, under the log key the owner announced as a file, assembles the longest log that signed heads prove
+/// (<see cref="RestoreAssembly"/>), closes a gap it can prove by dropping nothing signed silently (<see cref="GapClosure"/>), and writes the result by <c>INSERT</c> into an empty target
+/// (<see cref="PostgresRestoreWriter"/>). It signs nothing, writes to no source and to no live log, and exits 9, never 0, when it wrote and anything was lost, closed, set aside or is owed.
+/// </summary>
+public static class RestoreRepairVerb
+{
+    private static readonly CultureInfo N = CultureInfo.InvariantCulture;
+
+    private static readonly LifecycleVerifier Verifier = new(new Dictionary<string, IContentVerifier>(StringComparer.Ordinal)
+    {
+        ["EdDSA"] = new Ed25519Adapter(),
+        ["ES256"] = new Es256Adapter(),
+    });
+
+    private static bool IsVariableName(string value) =>
+        value.Length > 0 && !char.IsAsciiDigit(value[0]) && value.All(c => char.IsAsciiLetterOrDigit(c) || c == '_');
+
+    /// <summary>A value as one shell word in single quotes, or null where it holds a control character and is withheld (R10.65's rule).</summary>
+    public static string? ShellQuote(string value)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        if (value.Any(c => c < ' ' || c == '\u007f')) return null;
+        return "'" + value.Replace("'", "'\\''", StringComparison.Ordinal) + "'";
+    }
+
+    private sealed record Arguments(string? KeysPath, List<string> Kids, List<string> Sources, string? Target, string? Out, List<string> Retained, string? Error);
+
+    private static Arguments Parse(IReadOnlyList<string> argv)
+    {
+        string? keys = null, target = null, outDir = null;
+        List<string> kids = [], sources = [], retained = [];
+        for (var i = 0; i < argv.Count; i++)
+        {
+            var flag = argv[i];
+            if (flag is not ("--log-keys" or "--log-kid" or "--source-var" or "--target-var" or "--out" or "--retained-head"))
+                return Fail($"unexpected argument '{flag}'. restore-repair takes --log-keys, --log-kid, --source-var, --target-var, --out and --retained-head.");
+            if (i + 1 >= argv.Count) return Fail($"{flag} needs a value.");
+            var value = argv[++i];
+            switch (flag)
+            {
+                case "--log-keys": if (keys is not null) return Fail("--log-keys is given once."); keys = value; break;
+                case "--log-kid": kids.Add(value); break;
+                case "--retained-head": retained.Add(value); break;
+                case "--out": if (outDir is not null) return Fail("--out is given once."); outDir = value; break;
+                case "--source-var":
+                    if (!IsVariableName(value)) return Fail("--source-var takes the NAME of an environment variable that holds a connection string, not the connection string itself.");
+                    sources.Add(value);
+                    break;
+                default:
+                    if (!IsVariableName(value)) return Fail("--target-var takes the NAME of an environment variable that holds a connection string, not the connection string itself.");
+                    if (target is not null) return Fail("--target-var is given once.");
+                    target = value;
+                    break;
+            }
+        }
+
+        if (keys is null) return Fail("--log-keys <file> is required: the log's public key as the owner announced it. Nothing is read without it.");
+        if (sources.Count == 0) return Fail("at least one --source-var <NAME> is required.");
+        if (target is null) return Fail("--target-var <NAME> is required: the empty database the repaired log is written into.");
+        if (outDir is null) return Fail("--out <dir> is required: where the report's files are written; it must not exist or be empty.");
+        return new Arguments(keys, kids, sources, target, outDir, retained, null);
+
+        static Arguments Fail(string message) => new(null, [], [], null, null, [], message);
+    }
+
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope", Justification = "The source is opened in a try that only refuses a value that is no connection string, and is disposed by the await using that follows it.")]
+    public static async Task<int> RunAsync(
+        IReadOnlyList<string> argv,
+        Func<string, string?> readVariable,
+        TimeProvider clock,
+        TextWriter stdout,
+        TextWriter stderr,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(argv);
+        ArgumentNullException.ThrowIfNull(readVariable);
+        ArgumentNullException.ThrowIfNull(clock);
+        ArgumentNullException.ThrowIfNull(stdout);
+        ArgumentNullException.ThrowIfNull(stderr);
+
+        var parsed = Parse(argv);
+        if (parsed.Error is { } usage)
+        {
+            await stderr.WriteLineAsync("error: " + usage).ConfigureAwait(false);
+            return ExitCode.Usage;
+        }
+
+        // The announced key is read first: no key, no read of any source.
+        if (!AnnouncedLogKeys.Read(parsed.KeysPath!).TryGetValue(out var announced, out var keyError))
+        {
+            await stderr.WriteLineAsync($"error: {keyError!.Type}: {keyError.Detail}").ConfigureAwait(false);
+            return ExitCode.Environment;
+        }
+
+        if (parsed.Kids.Any(k => !announced!.Kids.Contains(k, StringComparer.Ordinal)))
+        {
+            await stderr.WriteLineAsync("error: a --log-kid is not the thumbprint of any key in the announced file: compare the kids this verb prints with the announcement.").ConfigureAwait(false);
+            return ExitCode.Environment;
+        }
+
+        if (Directory.Exists(parsed.Out!) && Directory.EnumerateFileSystemEntries(parsed.Out!).Any() || File.Exists(parsed.Out!))
+        {
+            await stderr.WriteLineAsync("error: --out must not exist or must be an empty directory; nothing was written.").ConfigureAwait(false);
+            return ExitCode.Refused;
+        }
+
+        var retainedHeads = new List<SignedHead>();
+        foreach (var path in parsed.Retained)
+        {
+            try
+            {
+                if (new FileInfo(path).Length > 64 * 1024) throw new IOException();
+                var bytes = await File.ReadAllBytesAsync(path, cancellationToken).ConfigureAwait(false);
+                if (!JsonReader.Parse(bytes, AdmitLimits.Default).TryGetValue(out var body, out _) || LogHeadAgreement.ReadRetained(body!) is not { } head) throw new IOException();
+                if (announced!.Verifies(head)) retainedHeads.Add(head);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+            {
+                await stderr.WriteLineAsync("error: a --retained-head file could not be read as the body of GET /v1/log/head.").ConfigureAwait(false);
+                return ExitCode.Environment;
+            }
+        }
+
+        var sourceConnections = new List<string>();
+        foreach (var name in parsed.Sources)
+        {
+            if (readVariable(name) is not { Length: > 0 } value)
+            {
+                await stderr.WriteLineAsync($"error: the variable {name} is not set or is empty. It names the connection string of a restored copy.").ConfigureAwait(false);
+                return ExitCode.Environment;
+            }
+
+            sourceConnections.Add(value);
+        }
+
+        if (readVariable(parsed.Target!) is not { Length: > 0 } targetConnection)
+        {
+            await stderr.WriteLineAsync($"error: the variable {parsed.Target} is not set or is empty. It names the connection string of the target.").ConfigureAwait(false);
+            return ExitCode.Environment;
+        }
+
+        // Target guards, before the target is opened: not a source, not the Forum's own database.
+        var targetIdentity = PostgresConnectionIdentity.Of(targetConnection);
+        if (targetIdentity is null)
+        {
+            await stderr.WriteLineAsync($"error: the variable {parsed.Target} does not hold a connection string.").ConfigureAwait(false);
+            return ExitCode.Environment;
+        }
+
+        var forum = readVariable("CURIA_EVENTS_POSTGRES");
+        if (sourceConnections.Any(c => PostgresConnectionIdentity.Of(c) == targetIdentity) || (forum is { Length: > 0 } && PostgresConnectionIdentity.Of(forum) == targetIdentity))
+        {
+            await stderr.WriteLineAsync("error: curia/restore/target-is-a-source: the target is the same database as a source or as the Forum's own; nothing was written.").ConfigureAwait(false);
+            return ExitCode.Refused;
+        }
+
+        // Read every source, read-only.
+        var copies = new List<SourceCopy>();
+        for (var i = 0; i < sourceConnections.Count; i++)
+        {
+            RestoreSource source;
+            try
+            {
+                source = RestoreSource.Open(sourceConnections[i], i + 1, clock);
+            }
+            catch (ArgumentException)
+            {
+                await stderr.WriteLineAsync($"error: the variable {parsed.Sources[i]} does not hold a connection string.").ConfigureAwait(false);
+                return ExitCode.Environment;
+            }
+
+            await using (source.ConfigureAwait(false))
+            {
+                try
+                {
+                    var read = await source.Rows.ReadAllAsync(cancellationToken).ConfigureAwait(false);
+                    if (!read.TryGetValue(out var rows, out var readError)) return await StoreFaultAsync(stderr, source.Number, readError!.Type).ConfigureAwait(false);
+                    IReadOnlyList<StoredNodeRow>? nodes = null;
+                    try
+                    {
+                        var stored = await source.Nodes.ReadAllAsync(cancellationToken).ConfigureAwait(false);
+                        if (stored.TryGetValue(out var nodeRows, out _)) nodes = nodeRows;
+                    }
+                    catch (Exception e) when (e is not OperationCanceledException && PostgresStoreFaults.Is(e))
+                    {
+                        nodes = null; // a copy that holds no node table: a fact, not a fault
+                    }
+
+                    copies.Add(new SourceCopy(rows!, nodes));
+                }
+                catch (Exception e) when (e is not OperationCanceledException && (e is LogUnreadableException || PostgresStoreFaults.Is(e)))
+                {
+                    return await StoreFaultAsync(stderr, source.Number, e is LogUnreadableException u ? u.Cause : PostgresStoreFaults.Cause(e)).ConfigureAwait(false);
+                }
+            }
+        }
+
+        var outcome = RestoreAssembly.Assemble(copies, announced!.Verifies, retainedHeads);
+        switch (outcome)
+        {
+            case AssemblyRefused { Kind: AssemblyRefusalKind.Fork }:
+                await stderr.WriteLineAsync("error: curia/restore/fork: the log key signed two histories. Nothing was chosen and nothing was written.").ConfigureAwait(false);
+                return ExitCode.Refused;
+            case AssemblyRefused { Kind: AssemblyRefusalKind.Lineage }:
+                await stderr.WriteLineAsync("error: curia/restore/lineage: one event is at two positions in the sources, so they do not share one numbering (a repaired copy, or not a copy of the same log); run restore-check on each alone. Nothing was written.").ConfigureAwait(false);
+                return ExitCode.Refused;
+            case AssemblyRefused:
+                await stderr.WriteLineAsync("error: curia/restore/nothing-proven: no source holds a head that verifies under the announced key. Nothing was written.").ConfigureAwait(false);
+                return ExitCode.NotChecked;
+            default:
+                break;
+        }
+
+        var log = ((AssemblyAssembled)outcome).Log;
+        if (log.StoppedBecause is UnresolvedReason.CapExceeded or UnresolvedReason.SearchBudgetExceeded)
+        {
+            await stderr.WriteLineAsync("error: curia/restore/search-exhausted: the search for a segment's rows reached its bound (" + (log.StoppedBecause == UnresolvedReason.CapExceeded ? "attempts" : "nodes") + "), so the verb refuses and guesses nothing. Nothing was written.").ConfigureAwait(false);
+            return ExitCode.Refused;
+        }
+
+        if (log.Size == 0)
+        {
+            await stderr.WriteLineAsync("error: curia/restore/nothing-proven: no segment up to a signed head could be proven. Nothing was written.").ConfigureAwait(false);
+            return ExitCode.NotChecked;
+        }
+
+        var closure = GapClosure.Plan(log, Verifier);
+        if (closure is ClosureOrphanThenRoot orphan)
+        {
+            await stderr.WriteLineAsync($"error: curia/restore/orphan-then-root: the identity {DisplayLiteral.Of(orphan.Identity)} holds an enrolment key binding with no root before it and a root after it; the sources are not copies of one Forum's log. Nothing was written.").ConfigureAwait(false);
+            return ExitCode.Refused;
+        }
+
+        if (closure is ClosureUnsettled unsettled)
+        {
+            await stderr.WriteLineAsync($"error: curia/restore/closure-unsettled: {TerminalText.Line(unsettled.Reason)}. Nothing was written.").ConfigureAwait(false);
+            return ExitCode.Refused;
+        }
+
+        var plan = ((ClosurePlanned)closure).Plan;
+        if (plan.Proven.Rows.Length == 0)
+        {
+            await stderr.WriteLineAsync("error: curia/restore/nothing-proven: the closure left no row to write. Nothing was written.").ConfigureAwait(false);
+            return ExitCode.NotChecked;
+        }
+
+        // Only now is the target opened.
+        PostgresRestoreWriter writer;
+        try
+        {
+            writer = PostgresRestoreWriter.ForConnection(targetConnection);
+        }
+        catch (ArgumentException)
+        {
+            await stderr.WriteLineAsync($"error: the variable {parsed.Target} does not hold a connection string.").ConfigureAwait(false);
+            return ExitCode.Environment;
+        }
+
+        await using (writer.ConfigureAwait(false))
+        {
+            try
+            {
+                var written = await writer.WriteAsync(plan.Proven, cancellationToken).ConfigureAwait(false);
+                if (!written.TryGetValue(out _, out var writeError))
+                {
+                    await stderr.WriteLineAsync($"error: {writeError!.Type}: {TerminalText.Line(writeError.Detail ?? writeError.Title)}. Nothing was written.").ConfigureAwait(false);
+                    return ExitCode.Refused;
+                }
+            }
+            catch (Exception e) when (e is not OperationCanceledException && PostgresStoreFaults.Is(e))
+            {
+                await stderr.WriteLineAsync($"error: curia/store/unavailable: the target could not be written (cause: {TerminalText.Line(PostgresStoreFaults.Cause(e))}); nothing was written").ConfigureAwait(false);
+                return ExitCode.StoreFault;
+            }
+        }
+
+        var files = await RestoreRepairFiles.WriteAsync(parsed.Out!, parsed.KeysPath!, log, plan, Verifier, cancellationToken).ConfigureAwait(false);
+        await ReportAsync(stdout, announced, copies.Count, log, plan, files, cancellationToken).ConfigureAwait(false);
+
+        var lossless = plan.Obligations.IsEmpty
+            && plan.Fates.All(f => f.Kind == RowFateKind.Inserted)
+            && plan.StaleHeads.IsEmpty
+            && log.SetAside.IsEmpty
+            && log.StoppedBecause is null;
+        return lossless ? ExitCode.Ok : ExitCode.RepairedWithLoss;
+    }
+
+    private static async Task<int> StoreFaultAsync(TextWriter stderr, int source, string cause)
+    {
+        await stderr.WriteLineAsync($"error: curia/store/unavailable: source {source.ToString(N)} could not be read (cause: {TerminalText.Line(cause)}); nothing was written").ConfigureAwait(false);
+        return ExitCode.StoreFault;
+    }
+
+    private static async Task ReportAsync(TextWriter o, AnnouncedLogKeys announced, int sources, ProvenLog log, ClosurePlan plan, RestoreRepairFileSet files, CancellationToken ct)
+    {
+        _ = ct;
+        var kept = plan.Proven.Rows.Length;
+        await o.WriteLineAsync($"restore-repair  anchor kid {string.Join(", ", announced.Kids)}  sources {sources.ToString(N)}  proven {log.Size.ToString(N)} log positions  inserted {kept.ToString(N)} rows").ConfigureAwait(false);
+
+        var lostEntries = log.Entries.OfType<ProvenLostEntry>().ToList();
+        var lostBlocks = log.Entries.OfType<ProvenLostBlock>().ToList();
+        foreach (var e in lostEntries)
+            await o.WriteLineAsync($"{RestoreRepairWording.LostPositionProven}  old index {e.Position.ToString(N)}  leaf hash {LogEntries.Prefixed(e.Hash)}").ConfigureAwait(false);
+        foreach (var b in lostBlocks)
+            await o.WriteLineAsync($"{RestoreRepairWording.Fill(RestoreRepairWording.BlockLost, b.Length)}  old indices {b.Position.ToString(N)} to {(b.Position + b.Length - 1).ToString(N)}").ConfigureAwait(false);
+        if (log.StoppedBecause is { } reason)
+            await o.WriteLineAsync(RestoreRepairWording.Fill(RestoreRepairWording.Unresolved, log.Size, reason.ToString())).ConfigureAwait(false);
+
+        var removedPositions = plan.Fates.Count(f => f.Kind is not RowFateKind.Inserted and not RowFateKind.KeptNotHonoured);
+        if (removedPositions > 0)
+        {
+            await o.WriteLineAsync("old index range -> new index range, minus k").ConfigureAwait(false);
+            foreach (var off in plan.Offsets)
+                await o.WriteLineAsync($"  {off.OldFrom.ToString(N)}..{off.OldTo.ToString(N)} -> {(off.OldFrom - off.Minus).ToString(N)}..{(off.OldTo - off.Minus).ToString(N)}  minus {off.Minus.ToString(N)}").ConfigureAwait(false);
+            var firstRemoved = plan.Fates.Where(f => f.Kind is not RowFateKind.Inserted and not RowFateKind.KeptNotHonoured).Min(f => f.OldPosition);
+            await o.WriteLineAsync(RestoreRepairWording.Fill(RestoreRepairWording.Closed, lostEntries.Count + lostBlocks.Sum(b => b.Length))).ConfigureAwait(false);
+            await o.WriteLineAsync(RestoreRepairWording.Fill(RestoreRepairWording.Consequence, firstRemoved)).ConfigureAwait(false);
+        }
+
+        foreach (var group in plan.Fates.GroupBy(f => f.Kind).OrderBy(g => g.Key))
+            await o.WriteLineAsync($"fate  {group.Key}  {group.Count().ToString(N)}").ConfigureAwait(false);
+
+        var excludedObligations = plan.Obligations.Where(x => x.Why != RowFateKind.KeptNotHonoured).ToList();
+        if (excludedObligations.Count > 0)
+        {
+            await o.WriteLineAsync(RestoreRepairWording.Fill(RestoreRepairWording.NotInserted, excludedObligations.Count)).ConfigureAwait(false);
+            await o.WriteLineAsync(RestoreRepairWording.Interim).ConfigureAwait(false);
+        }
+
+        var ordinal = 0;
+        foreach (var ob in plan.Obligations)
+        {
+            ordinal++;
+            await o.WriteLineAsync($"obligation {ordinal.ToString(N)}  {ObligationText.Describe(ob)}").ConfigureAwait(false);
+            foreach (var line in ObligationText.Instructions(ob, ordinal, plan.Obligations)) await o.WriteLineAsync("  " + line).ConfigureAwait(false);
+        }
+
+        if (plan.Obligations.Any(x => x.Signer != ObligationSigner.Agent)) await o.WriteLineAsync(RestoreRepairWording.Operator).ConfigureAwait(false);
+        await o.WriteLineAsync(RestoreRepairWording.NotTyped).ConfigureAwait(false);
+        if (log.Tail.Length > 0) await o.WriteLineAsync(RestoreRepairWording.Fill(RestoreRepairWording.Tail, log.Tail.Length)).ConfigureAwait(false);
+        if (log.SetAside.Length > 0) await o.WriteLineAsync($"set aside  {log.SetAside.Length.ToString(N)} row(s) no head proves into the log, in set-aside.jsonl").ConfigureAwait(false);
+        await o.WriteLineAsync($"files  {files.Description}").ConfigureAwait(false);
+
+        await o.WriteLineAsync("next, in this order:").ConfigureAwait(false);
+        foreach (var step in new[]
+        {
+            "curia-operator backfill-leaves, backfill-nodes and backfill-posture with the target's owner connection (the verb wrote no derived column and no derived table)",
+            "copy the operational tables the log does not prove: pg_dump --data-only -t agent_keys -t flag_details from the best source into the target (the Forum honours them only as the log binds them)",
+            "curia-operator sign-head (the repaired log is a new tree; nothing here signed it)",
+            "curia-operator restore-check over the target, then start the Forum on it",
+            $"curia-operator restore-obligations --obligations {files.ObligationsName} --source-var <the target's variable>, and then readiness with --restore-obligations",
+        })
+            await o.WriteLineAsync("  " + step).ConfigureAwait(false);
+        await o.WriteLineAsync(RestoreRepairWording.DoNotAnnounce).ConfigureAwait(false);
+    }
+}
+
+/// <summary>What an obligation is called and what its owner does about it, from the one table (R10.122 words).</summary>
+internal static class ObligationText
+{
+    private static readonly CultureInfo N = CultureInfo.InvariantCulture;
+
+    internal static string Describe(Obligation o) => o.Why == RowFateKind.KeptNotHonoured
+        ? RestoreRepairWording.Fill(RestoreRepairWording.KeptNotHonoured, o.OldIndex) + "  identity " + DisplayLiteral.Of(o.Subject)
+        : $"{o.EventType} at old index {o.OldIndex.ToString(N)}  subject {DisplayLiteral.Of(o.Subject)}  {Member(o)}  signed by {SignerName(o.Signer)}";
+
+    private static string Member(Obligation o) =>
+        o.OldValue is { } old ? $"{o.Member} {old.ToString(N)}" + (o.NewValue is { } nw ? $" -> {nw.ToString(N)}" : " names an entry that is gone") : o.Member;
+
+    internal static string SignerName(ObligationSigner s) => s switch
+    {
+        ObligationSigner.OperatorActsKey => "the operator-acts key",
+        ObligationSigner.DeclarationKey => "the declaration key",
+        ObligationSigner.Agent => "the agent's own key",
+        ObligationSigner.KeyPublication => "the operator (a key publication)",
+        _ => "the operator",
+    };
+
+    internal static IEnumerable<string> Instructions(Obligation o, int ordinal, ImmutableArray<Obligation> all)
+    {
+        _ = all;
+        if (o.AfterOrdinal is { } after) yield return $"after obligation {after.ToString(N)} is recorded";
+        if (o.Why == RowFateKind.KeptNotHonoured)
+        {
+            yield return RestoreRepairWording.OrphanObligation;
+            yield break;
+        }
+
+        var d = o.Decision;
+        string Q(string v) => RestoreRepairVerb.ShellQuote(v) ?? "<withheld: the value holds a control character; read obligations.json>";
+        switch (o.EventType)
+        {
+            case "agent.owner-attested":
+                yield return $"curia-operator attest-owner --agent {Q(o.Subject)} --owner {Q(d.GetValueOrDefault("owner_id", string.Empty))} --by {Q(d.GetValueOrDefault("by", string.Empty))} --method {Q(d.GetValueOrDefault("method", "manual"))} --reason {Q(d.GetValueOrDefault("reason", string.Empty))}" + (d.GetValueOrDefault("owner_verified", "true") == "false" ? " --unverified" : string.Empty);
+                break;
+            case "moderation.applied":
+                yield return $"curia-operator moderate --post {Q(o.Subject)} --category {Q(d.GetValueOrDefault("category", string.Empty))} --effect {Q(d.GetValueOrDefault("effect", string.Empty))} --reason {Q(d.GetValueOrDefault("rationale", string.Empty))} --by {Q(d.GetValueOrDefault("by", string.Empty))}";
+                yield return $"the re-issued record names every flag of that category now raised against the post in the repaired log; the original named {o.OriginalAdjudicates.Length.ToString(N)}, so it may differ";
+                break;
+            case "agent.key-compromised":
+                yield return $"curia-operator compromise --agent {Q(o.Subject)} --kid {Q(d.GetValueOrDefault("kid", string.Empty))} --from-index {(o.NewValue ?? o.OldValue ?? 0).ToString(N)} --reason {Q(d.GetValueOrDefault("reason", "operator-observed"))} --operator {Q(d.GetValueOrDefault("operator", string.Empty))}";
+                break;
+            case "agent.enrolled":
+            case "agent.key-bound":
+            case "agent.key-retired":
+                yield return RestoreRepairWording.Fill(RestoreRepairWording.Agent, DisplayLiteral.Of(o.Subject), o.EventType == "agent.key-retired" ? "retire" : "enrol");
+                break;
+            default:
+                yield return "publish the key again with the verb that published it (publish-operator-key, publish-declaration-key, or sign-head for the log key)";
+                break;
+        }
+
+        _ = ordinal;
+    }
+}

@@ -226,6 +226,9 @@ public static class GapClosure
         return null;
     }
 
+    /// <summary>The signed statement a row carries (the object a <c>statement</c> member holds as text), or the payload itself where the row carries none: the members the restore verbs read.</summary>
+    public static Result<JsonValue.Object> StatementOf(JsonValue payload) => Statement(payload);
+
     private static Result<JsonValue.Object> Statement(JsonValue payload)
     {
         if (payload is not JsonValue.Object o) return Result<JsonValue.Object>.Fail(new Error("curia/restore/payload", "not an object", null));
