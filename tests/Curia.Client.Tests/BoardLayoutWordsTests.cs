@@ -10,8 +10,8 @@ namespace Curia.Client.Tests;
 [SuppressMessage("Naming", "CA1707:Identifiers should not contain underscores", Justification = "Test names carry the requirement IDs they enforce verbatim.")]
 public sealed class BoardLayoutWordsTests
 {
-    /// <summary>Whether the board layout is the default: false until the stage's last commit flips it, and that commit changes this one line.</summary>
-    private const bool DefaultIsBoard = false;
+    /// <summary>Whether the board layout is the default (errata G121: true since the cold read passed; the flip changed this one line and `BrowseCommand.BoardIsDefault`).</summary>
+    private const bool DefaultIsBoard = true;
 
     private static TerminalFacts Facts(params (string, string)[] variables) =>
         new(false, false, false, variables.ToDictionary(v => v.Item1, v => v.Item2, StringComparer.Ordinal));

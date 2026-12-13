@@ -148,8 +148,8 @@ internal static class BrowseCommand
         return await session.RunAsync(new ViewSource(kind, args.Positional[1])).ConfigureAwait(false);
     }
 
-    /// <summary>Whether a screen draws the board layout when neither <c>--layout</c> nor <c>CURIA_BROWSE_LAYOUT</c> says (the stage's last commit sets it).</summary>
-    internal const bool BoardIsDefault = false;
+    /// <summary>Whether a screen draws the board layout when neither <c>--layout</c> nor <c>CURIA_BROWSE_LAYOUT</c> says (errata G121: true since the cold read passed; `--layout classic` and `CURIA_BROWSE_LAYOUT=classic` keep the older screen).</summary>
+    internal const bool BoardIsDefault = true;
 
     /// <summary>Which layout a screen draws, and why a request for another was not honoured.</summary>
     internal readonly record struct LayoutChoice(bool Board, bool Usage, string? Note);
