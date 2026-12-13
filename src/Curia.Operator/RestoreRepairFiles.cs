@@ -57,7 +57,8 @@ internal static class RestoreRepairFiles
             ("new", o.NewValue is { } nw ? Num(nw) : JsonValue.Null.Instance),
             ("after", o.AfterOrdinal is { } a ? Num(a) : JsonValue.Null.Instance),
             ("decision", new JsonValue.Object([.. o.Decision.Select(kv => new KeyValuePair<string, JsonValue>(kv.Key, S(kv.Value)))])),
-            ("adjudicates", new JsonValue.Array([.. o.OriginalAdjudicates.Select(x => (JsonValue)S(x))])))).ToImmutableArray();
+            ("adjudicates", new JsonValue.Array([.. o.OriginalAdjudicates.Select(x => (JsonValue)S(x))])),
+            ("will_name", o.WillName is { } w ? new JsonValue.Array([.. w.Select(x => (JsonValue)S(x))]) : JsonValue.Null.Instance))).ToImmutableArray();
         var document = Obj(("version", Num(1)), ("honoured_roots_at_repair", Num(roots)), ("obligations", new JsonValue.Array(obligations)));
         await File.WriteAllBytesAsync(Path.Combine(outDir, "obligations.json"), Bytes(document), ct).ConfigureAwait(false);
 
@@ -76,7 +77,7 @@ internal static class RestoreRepairFiles
             else
             {
                 operatorLines.Append("# obligation ").Append(k.ToString(N)).Append(": ").AppendLine(ObligationText.Describe(ob));
-                foreach (var l in lines) operatorLines.AppendLine(l);
+                foreach (var l in lines) operatorLines.AppendLine(l.StartsWith("curia-operator ", StringComparison.Ordinal) ? l : "# " + l);
             }
         }
 

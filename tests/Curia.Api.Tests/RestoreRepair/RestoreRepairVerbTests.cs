@@ -31,6 +31,20 @@ public sealed class RestoreRepairVerbTests
         return world;
     }
 
+    /// <summary>Thirteen rows proven by a third head: the key, five fillers, a head over six (index 6), three fillers, a head over ten (index 10), two fillers, a head over thirteen (index 13) and one filler.</summary>
+    private static async Task<RestoreWorld> ThreeHeadsAsync()
+    {
+        var world = await RestoreWorld.CreateAsync();
+        await world.FillAsync(5);
+        await world.SignAsync();
+        await world.FillAsync(3);
+        await world.SignAsync();
+        await world.FillAsync(2);
+        await world.SignAsync();
+        await world.FillAsync(1);
+        return world;
+    }
+
     /// <summary>A copy of the first rows of <paramref name="from"/> in an empty database: the six columns the append writes, in order, and the stored nodes.</summary>
     private static async Task<RestoreWorld> CopyOfAsync(RestoreWorld from, string rows = "true", bool nodes = true)
     {
@@ -106,8 +120,13 @@ public sealed class RestoreRepairVerbTests
         Assert.Contains("proven 10 log positions", run.Out, StringComparison.Ordinal);
         Assert.Contains("set aside  1 row(s)", run.Out, StringComparison.Ordinal);
         Assert.Contains("3 row(s) follow the last head any source proves: authored, not proven", run.Out, StringComparison.Ordinal);
+        Assert.Contains("do not announce this Forum", run.Out, StringComparison.Ordinal);
+        Assert.Contains("next, in this order:", run.Out, StringComparison.Ordinal);
         Assert.Equal(before, new[] { await latest.FingerprintAsync(), await older.FingerprintAsync() });
-        Assert.Equal(3, (await File.ReadAllLinesAsync(Path.Combine(run.Dir, "out", "unproven-tail.jsonl"), Ct)).Length);
+        var tail = await File.ReadAllLinesAsync(Path.Combine(run.Dir, "out", "unproven-tail.jsonl"), Ct);
+        Assert.Equal(3, tail.Length);
+        Assert.All(tail, line => Assert.Contains("authored, not proven", line, StringComparison.Ordinal));
+        Assert.All(tail, line => Assert.Contains("not checked by this verb", line, StringComparison.Ordinal));
     }
 
     /// <summary>A lost row (index 3) whose node is still stored: its position is proven, the gap is closed, every later index is one lower, the stale heads are not inserted, and the exit is 9.</summary>
@@ -127,6 +146,7 @@ public sealed class RestoreRepairVerbTests
         Assert.Contains("content lost, position proven  old index 3", run.Out, StringComparison.Ordinal);
         Assert.Contains("minus 1", run.Out, StringComparison.Ordinal);
         Assert.Contains("curia-operator sign-head", run.Out, StringComparison.Ordinal);
+        Assert.Contains("do not announce this Forum", run.Out, StringComparison.Ordinal);
         Assert.Contains("a gap was closed", run.Out, StringComparison.Ordinal);
         Assert.Equal(0, await target.ScalarAsync("SELECT count(*) FROM events WHERE event_type = 'log.head'"));
         Assert.True(Directory.GetFiles(Path.Combine(run.Dir, "out", "evidence"), "head-*.json").Length >= 1);
@@ -180,9 +200,9 @@ public sealed class RestoreRepairVerbTests
 
     /// <summary>RST18-lite (Task 7): the evidence bundle is in the bodies of the Forum's own routes and the independent verifier reads it unchanged, against the OLD head, for a row the repaired log does not hold.</summary>
     [Fact]
-    public async Task RRV6_TheEvidenceBundleIsReadUnchangedByCuriaTestisAgainstTheOldHead()
+    public async Task RRV6_TheEvidenceBundleIsReadUnchangedByCuriaTestisAgainstTheOldHeadThatCoversEachRow()
     {
-        await using var truth = await LogAsync();
+        await using var truth = await ThreeHeadsAsync();
         await using var damaged = await CopyOfAsync(truth);
         await damaged.DamageAsync("DELETE FROM events WHERE seq = (SELECT seq FROM events ORDER BY seq OFFSET 3 LIMIT 1)");
         await using var target = await RestoreWorld.CreateAsync(truth.Key, publish: false);
@@ -190,11 +210,15 @@ public sealed class RestoreRepairVerbTests
         Assert.Equal(9, run.Exit);
 
         var evidence = Path.Combine(run.Dir, "out", "evidence");
-        // The stale head row at old index 6 (it states size 6, which exceeds the first removed position 3) is a proven row the repair does not insert: its entry is proven against the head of size 10.
         var testis = Testis();
-        var verdict = await Process(testis, "log", "inclusion", "--entry", Path.Combine(evidence, "entry-6.json"), "--proof", Path.Combine(evidence, "proof-6.json"), "--head", Path.Combine(evidence, "head-10.json"), "--log-jwks", Path.Combine(evidence, "log-jwks.json"));
-        Assert.Equal(0, verdict.Exit);
-        Assert.Contains("tree_size: 10", verdict.Out, StringComparison.Ordinal);
+        // The head rows at old index 6 (size 6) and 10 (size 10) state sizes past the first removed position 3 and are proven rows the repair does not insert. Each is proven against the SMALLEST old head that covers it:
+        // index 6 by the head of size 10, index 10 by the head of size 13 (a larger head would also verify, and would be the wrong evidence for a reader holding the smaller one).
+        foreach (var (index, size) in new[] { (6, 10), (10, 13) })
+        {
+            var verdict = await Process(testis, "log", "inclusion", "--entry", Path.Combine(evidence, $"entry-{index}.json"), "--proof", Path.Combine(evidence, $"proof-{index}.json"), "--head", Path.Combine(evidence, $"head-{size}.json"), "--log-jwks", Path.Combine(evidence, "log-jwks.json"));
+            Assert.Equal(0, verdict.Exit);
+            Assert.Contains($"tree_size: {size}", verdict.Out, StringComparison.Ordinal);
+        }
     }
 
     private static string Testis()

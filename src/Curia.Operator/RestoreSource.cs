@@ -30,6 +30,9 @@ public sealed class RestoreSource : IAsyncDisposable
 
     public IPostureAuditStore Posture => _adapters.PostureAuditStore;
 
+    /// <summary>The private flag details the copy holds (read-only): the repair joins them with the log's flag rows to say which flags a re-issued moderation record will name.</summary>
+    public Task<Curia.Domain.Primitives.Result<IReadOnlyList<FlagDetail>>> ReadFlagDetailsAsync(CancellationToken cancellationToken) => _adapters.FlagDetails.ReadAllAsync(cancellationToken);
+
     /// <summary>Opens the source, or throws <see cref="ArgumentException"/> (a value that is not a connection string; the message quotes none of it).</summary>
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope", Justification = "The adapters are handed to the source, which disposes them.")]
     public static RestoreSource Open(string connectionString, int number, TimeProvider clock)

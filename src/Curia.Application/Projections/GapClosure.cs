@@ -66,7 +66,8 @@ public sealed record Obligation(
     RowFateKind Why,
     ImmutableDictionary<string, string> Decision,
     ImmutableArray<string> OriginalAdjudicates,
-    int? AfterOrdinal);
+    int? AfterOrdinal,
+    ImmutableArray<string>? WillName = null);
 
 /// <summary>Old range, new range, and how far every index in it moved down.</summary>
 public sealed record IndexOffset(long OldFrom, long OldTo, long Minus);

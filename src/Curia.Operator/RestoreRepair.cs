@@ -174,6 +174,7 @@ public static class RestoreRepairVerb
 
         // Read every source, read-only.
         var copies = new List<SourceCopy>();
+        IReadOnlyList<FlagDetail>? flagDetails = null;
         for (var i = 0; i < sourceConnections.Count; i++)
         {
             RestoreSource source;
@@ -205,6 +206,18 @@ public static class RestoreRepairVerb
                     }
 
                     copies.Add(new SourceCopy(rows!, nodes));
+                    if (flagDetails is null)
+                    {
+                        try
+                        {
+                            var details = await source.ReadFlagDetailsAsync(cancellationToken).ConfigureAwait(false);
+                            if (details.TryGetValue(out var held, out _)) flagDetails = held;
+                        }
+                        catch (Exception e) when (e is not OperationCanceledException && PostgresStoreFaults.Is(e))
+                        {
+                            flagDetails = null; // a copy with no flag-details table: said in the report, not a fault
+                        }
+                    }
                 }
                 catch (Exception e) when (e is not OperationCanceledException && (e is LogUnreadableException || PostgresStoreFaults.Is(e)))
                 {
@@ -256,6 +269,9 @@ public static class RestoreRepairVerb
         }
 
         var plan = ((ClosurePlanned)closure).Plan;
+        plan = plan with { Obligations = [.. plan.Obligations.Select(o => o.EventType == "moderation.applied" && flagDetails is not null
+            ? o with { WillName = ModerationAdjudication.WillName(plan.Proven.Rows, flagDetails, o.Subject, o.Decision.GetValueOrDefault("category", string.Empty)) }
+            : o)] };
         if (plan.Proven.Rows.Length == 0)
         {
             await stderr.WriteLineAsync("error: curia/restore/nothing-proven: the closure left no row to write. Nothing was written.").ConfigureAwait(false);
@@ -374,18 +390,24 @@ public static class RestoreRepairVerb
 }
 
 /// <summary>What an obligation is called and what its owner does about it, from the one table (R10.122 words).</summary>
-internal static class ObligationText
+public static class ObligationText
 {
     private static readonly CultureInfo N = CultureInfo.InvariantCulture;
 
-    internal static string Describe(Obligation o) => o.Why == RowFateKind.KeptNotHonoured
+    public static string Describe(Obligation o) => ArgumentNullGuard(o).Why == RowFateKind.KeptNotHonoured
         ? RestoreRepairWording.Fill(RestoreRepairWording.KeptNotHonoured, o.OldIndex) + "  identity " + DisplayLiteral.Of(o.Subject)
         : $"{o.EventType} at old index {o.OldIndex.ToString(N)}  subject {DisplayLiteral.Of(o.Subject)}  {Member(o)}  signed by {SignerName(o.Signer)}";
 
     private static string Member(Obligation o) =>
         o.OldValue is { } old ? $"{o.Member} {old.ToString(N)}" + (o.NewValue is { } nw ? $" -> {nw.ToString(N)}" : " names an entry that is gone") : o.Member;
 
-    internal static string SignerName(ObligationSigner s) => s switch
+    private static Obligation ArgumentNullGuard(Obligation o)
+    {
+        ArgumentNullException.ThrowIfNull(o);
+        return o;
+    }
+
+    public static string SignerName(ObligationSigner s) => s switch
     {
         ObligationSigner.OperatorActsKey => "the operator-acts key",
         ObligationSigner.DeclarationKey => "the declaration key",
@@ -394,9 +416,25 @@ internal static class ObligationText
         _ => "the operator",
     };
 
-    internal static IEnumerable<string> Instructions(Obligation o, int ordinal, ImmutableArray<Obligation> all)
+    /// <summary>Which flags the re-issued record will name beside the original set, and whether they differ (R10.60: derived by the verb, never typed).</summary>
+    public static string AdjudicatesLine(Obligation o)
+    {
+        ArgumentNullException.ThrowIfNull(o);
+        var original = o.OriginalAdjudicates;
+        if (o.WillName is not { } now)
+            return $"the re-issued record names every flag of that category raised against the post once the flag details are copied into the repaired database; the original named {original.Length.ToString(N)}; no source held flag details, so what it will name cannot be said here";
+        var added = now.Except(original, StringComparer.Ordinal).ToArray();
+        var gone = original.Except(now, StringComparer.Ordinal).ToArray();
+        var list = $"will name {now.Length.ToString(N)} flag(s) [{string.Join(", ", now.Select(DisplayLiteral.Of))}]; the original named {original.Length.ToString(N)} [{string.Join(", ", original.Select(DisplayLiteral.Of))}]";
+        return added.Length == 0 && gone.Length == 0
+            ? "the re-issued record " + list + ": the same set"
+            : "the re-issued record " + list + $": it DIFFERS ({added.Length.ToString(N)} named now that the original did not, {gone.Length.ToString(N)} the original named that it will not)";
+    }
+
+    public static IEnumerable<string> Instructions(Obligation o, int ordinal, ImmutableArray<Obligation> all)
     {
         _ = all;
+        ArgumentNullException.ThrowIfNull(o);
         if (o.AfterOrdinal is { } after) yield return $"after obligation {after.ToString(N)} is recorded";
         if (o.Why == RowFateKind.KeptNotHonoured)
         {
@@ -413,7 +451,7 @@ internal static class ObligationText
                 break;
             case "moderation.applied":
                 yield return $"curia-operator moderate --post {Q(o.Subject)} --category {Q(d.GetValueOrDefault("category", string.Empty))} --effect {Q(d.GetValueOrDefault("effect", string.Empty))} --reason {Q(d.GetValueOrDefault("rationale", string.Empty))} --by {Q(d.GetValueOrDefault("by", string.Empty))}";
-                yield return $"the re-issued record names every flag of that category now raised against the post in the repaired log; the original named {o.OriginalAdjudicates.Length.ToString(N)}, so it may differ";
+                yield return AdjudicatesLine(o);
                 break;
             case "agent.key-compromised":
                 yield return $"curia-operator compromise --agent {Q(o.Subject)} --kid {Q(d.GetValueOrDefault("kid", string.Empty))} --from-index {(o.NewValue ?? o.OldValue ?? 0).ToString(N)} --reason {Q(d.GetValueOrDefault("reason", "operator-observed"))} --operator {Q(d.GetValueOrDefault("operator", string.Empty))}";
