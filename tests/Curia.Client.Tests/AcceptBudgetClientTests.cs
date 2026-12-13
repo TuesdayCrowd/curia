@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Text.RegularExpressions;
 using Curia.Client.Cli;
@@ -150,6 +151,24 @@ public sealed partial class AcceptBudgetClientTests
     private const string Credential = "Uid=curia;Pwd=EXAMPLE-NOT-A-REAL-SECRET";
 
     /// <summary>
+    /// The recorder's <c>POST /v1/posts</c> lines, once <paramref name="expected"/> of them are there or <see cref="PostLineBound"/> has passed (item 449): the count is read
+    /// from the recorder and not from the command's having returned, and a count that stays short names its own reason (the caller prints the command's exit and stderr).
+    /// </summary>
+    private static async Task<int> PostLinesAsync(RecordingForum forum, int expected, CancellationToken ct)
+    {
+        var deadline = Stopwatch.StartNew();
+        while (true)
+        {
+            var count = forum.Lines.Count(l => l.StartsWith("POST /v1/posts", StringComparison.Ordinal));
+            if (count >= expected || deadline.Elapsed > PostLineBound) return count;
+            await Task.Delay(TimeSpan.FromMilliseconds(50), ct);
+        }
+    }
+
+    /// <summary>Longer than the command's own bounds (the board check's ten seconds, <see cref="BoardCheck.Bound"/>), so a recorder under load is waited for and not mistaken for a command that sent nothing.</summary>
+    private static readonly TimeSpan PostLineBound = BoardCheck.Bound + TimeSpan.FromSeconds(10);
+
+    /// <summary>
     /// TRW41. <c>curia ask --body-file</c> of the build log goes on to the Forum (the recorder answers it with a 404; what is asserted is that it was sent and
     /// that it was not refused as content, exit 3); of the credential exits 3, naming the category and an offset and never the value, and sends no post.
     /// </summary>
@@ -171,13 +190,13 @@ public sealed partial class AcceptBudgetClientTests
                 ["ask", "--agent", "alice", "--board", "b", "--title", "A build log", "--body-file", file, "--forum", forum.Address.ToString()];
 
             var (logExit, _, logErr) = await CuriaCli.RunAsync(home, ct, Ask(log));
-            var sentForLog = forum.Lines.Count(l => l.StartsWith("POST /v1/posts", StringComparison.Ordinal));
+            var sentForLog = await PostLinesAsync(forum, expected: 1, ct);
             var (credExit, _, credErr) = await CuriaCli.RunAsync(home, ct, Ask(secret));
             var sentForCredential = forum.Lines.Count(l => l.StartsWith("POST /v1/posts", StringComparison.Ordinal)) - sentForLog;
 
             var problems = new List<string>();
             Need(problems, logExit != ExitCode.Rejected, $"the build log was refused as content (exit {logExit}): {logErr}");
-            Need(problems, sentForLog == 1, $"the build log was not sent ({sentForLog} posts)");
+            Need(problems, sentForLog == 1, $"the build log was not sent ({sentForLog} posts; the command exited {logExit} and said: {logErr})");
             Need(problems, credExit == ExitCode.Rejected, $"the credential did not exit 3 (exit {credExit})");
             Need(problems, Regex.IsMatch(credErr, "ConnectionStringPassword\\D{0,3}\\d+"), $"the refusal does not name the category and an offset: {credErr}");
             Need(problems, !credErr.Contains("EXAMPLE-NOT-A-REAL-SECRET", StringComparison.Ordinal) && !credErr.Contains("Pwd=", StringComparison.OrdinalIgnoreCase), "the refusal prints the value or its prefix");

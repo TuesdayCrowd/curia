@@ -165,7 +165,7 @@ internal sealed class BrowseSession(IBrowseSource source)
 
         // A hung-up terminal fails the next write, and the kernel's SIGCONT can wake the loop to redraw before SIGHUP is
         // read: that write's fault is the hangup, not a fault of the screen's.
-        if (fault is IOException && Volatile.Read(ref hungUp) == 1) return 128 + 1;
+        if (IsHangUp(fault, Volatile.Read(ref hungUp) == 1)) return HangUpExit;
 
         state.Ledger.AddRefusal(ExitCode.Local);
         try
@@ -178,6 +178,24 @@ internal sealed class BrowseSession(IBrowseSource source)
         }
 
         return state.Ledger.Exit;
+    }
+
+    /// <summary>128 plus SIGHUP: what a session that lost its terminal exits with, whichever of the signal and the failed write it met first.</summary>
+    internal const int HangUpExit = 128 + 1;
+
+    /// <summary>The errno a terminal's write fails with once its other end has gone (EIO; the same number on macOS and Linux). .NET carries it as the exception's HResult.</summary>
+    private const int TerminalGone = 5;
+
+    /// <summary>
+    /// Whether a fault is the terminal hanging up. The signal and the failed write are two events the kernel raises together and
+    /// the runtime delivers on different threads, so a redraw can fail with EIO before SIGHUP's handler has run: the signal having
+    /// been read is one proof of the hang-up and the write's own EIO is the other, and either gives <see cref="HangUpExit"/>.
+    /// </summary>
+    internal static bool IsHangUp(Exception fault, bool signalled)
+    {
+        ArgumentNullException.ThrowIfNull(fault);
+
+        return fault is IOException && (signalled || fault.HResult == TerminalGone);
     }
 
     private static async Task<int> LoopAsync(IScreenApp state, EventQueue events, CancellationToken terminating)
