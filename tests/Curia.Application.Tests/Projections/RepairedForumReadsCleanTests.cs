@@ -54,7 +54,6 @@ public sealed class RepairedForumReadsCleanTests
 
     [Theory]
     [InlineData("act-signature-invalid")]
-    [InlineData("act-key-unpublished")]
     [InlineData("act-unknown-kind")]
     [InlineData("act-typ-mismatch")]
     [InlineData("lifecycle-typ-mismatch")]
@@ -64,6 +63,19 @@ public sealed class RepairedForumReadsCleanTests
 
         Assert.Empty(r.Superseded);
         Assert.Single(r.Remaining);
+    }
+
+    [Fact]
+    public void SSU9_AnActKeyUnpublishedRowIsSupersededOnlyByAnObligationThatWaitsOnTheLostKeyPublication()
+    {
+        var row = Row(16, "moderation.applied", "p1", "act-key-unpublished");
+
+        var waits = AuditReconciliation.Reconcile([row], [new ReconcilableObligation("2", "moderation.applied", "p1", "ActNotInForce", false, true, WaitsOnKey: true)]);
+        var plain = AuditReconciliation.Reconcile([row], [Ob("2", "moderation.applied", "p1")]);
+
+        Assert.Single(waits.Superseded);
+        Assert.Empty(plain.Superseded);
+        Assert.Single(plain.Remaining);
     }
 
     [Fact]

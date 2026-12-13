@@ -656,8 +656,8 @@ def p5_loss_sql(off, on):
 
 
 def p6_loss_sql(off, on):
-    """P6's loss: the enrolment root of the second drill agent. Its key binding is kept and the Forum skips it for good (the owner must enrol again under a new identifier), and the moderation record, which sits after the root, names an index the closing changed, so the operator owes it again."""
-    return off + "DELETE FROM events WHERE event_type = 'agent.enrolled' AND aggregate_id = (SELECT aggregate_id FROM events WHERE event_type = 'agent.enrolled' ORDER BY seq OFFSET 1 LIMIT 1)" + on
+    """P6's loss: the enrolment root of the first drill agent (P2's loss, run to the end). Its key binding is kept and the Forum skips it for good (the owner must enrol again under a new identifier), and the moderation record of its post, which sits after the root, names an index the closing changed, so the operator owes it again."""
+    return off + "DELETE FROM events WHERE event_type = 'agent.enrolled' AND aggregate_id = (SELECT aggregate_id FROM events WHERE event_type = 'agent.enrolled' ORDER BY seq LIMIT 1)" + on
 
 
 ACT_TYPES = ("moderation.applied", "agent.owner-attested")
@@ -755,7 +755,8 @@ def reissue_row(report, row, loss_sql, mode, admin_url, restored, args, work, re
             want = sum(1 for o in json.load(open(obligations, encoding="utf-8"))["obligations"] if o["type"] in ACT_TYPES)
             got = sum(1 for line in named.stdout.splitlines() if line.startswith("superseded  "))
             ok = ok and base_audit.returncode == 7 and named.returncode == 0 and got == want > 0 and r10_with[0] == PASS and not r10_with[1].startswith(readiness.WARNING) and r10_without[0] == FAIL
-            extra += f"lifecycle-audit exit {base_audit.returncode} without the file (expected 7) and {named.returncode} with it (expected 0), {got} of {want} act(s) superseded; R10 {r10_with[0]} with the file and {r10_without[0]} without (expected PASS and FAIL); "
+            extra += (f"lifecycle-audit exit {base_audit.returncode} without the file (expected 7) and {named.returncode} with it (expected 0), {got} of {want} act(s) superseded; R10 {r10_with[0]} with the file and {r10_without[0]} without (expected PASS and FAIL); "
+                      + ("" if ok else "the audit with the file began: " + " | ".join(named.stdout.splitlines()[:4])[:300] + "; "))
         else:
             orphaned = sum(1 for line in named.stdout.splitlines() if line.startswith("orphaned  "))
             ok = (ran > 0 and not failures and verb.returncode == 9 and r18row[0] == PASS and r18row[1].startswith(readiness.WARNING) and named.returncode == 0 and orphaned >= 1

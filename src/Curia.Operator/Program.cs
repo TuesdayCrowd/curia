@@ -990,7 +990,8 @@ public static class OperatorCommands
                     {
                         var (done, _) = ObligationsFileReader.Decide(item, honouredRows, obligationFiles[f].RootsAtRepair, log!);
                         var label = obligationFiles.Count == 1 ? item.Ordinal.ToString(CultureInfo.InvariantCulture) : $"{item.Ordinal.ToString(CultureInfo.InvariantCulture)} of file {(f + 1).ToString(CultureInfo.InvariantCulture)}";
-                        known.Add(new ReconcilableObligation(label, item.Type, item.Subject, item.Why, item.Moot, done));
+                        var waitsOnKey = item.After is { } after && obligationFiles[f].Items.Any(x => x.Ordinal == after && x.Type is LogEntries.OperatorKeyType or LogEntries.DeclarationKeyType);
+                        known.Add(new ReconcilableObligation(label, item.Type, item.Subject, item.Why, item.Moot, done, waitsOnKey));
                     }
 
                 reconciled = AuditReconciliation.Reconcile(skipped, known);
