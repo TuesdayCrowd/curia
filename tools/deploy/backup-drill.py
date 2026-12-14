@@ -771,7 +771,7 @@ def reissue_row(report, row, loss_sql, mode, admin_url, restored, args, work, re
 
 
 def abandon_row(report, args, readiness, admin_url, target, obligations, env, work):
-    """P8: the P6 world, then the operator lets the lost agent go by a signed statement (a stage after errata G126). The statement is a file; the log is not written, and removing or editing the statement brings the warning back."""
+    """P8: the P6 world, then the operator lets the lost agent go by a signed statement (errata G128). The statement is a file; the log is not written, and removing or editing the statement brings the warning back."""
     doc = json.load(open(obligations, encoding="utf-8"))
     lost = next((o for o in doc["obligations"] if o["type"] == "agent.enrolled" and not o.get("moot")), None)
     if lost is None:

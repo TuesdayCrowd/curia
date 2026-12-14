@@ -26,7 +26,7 @@ public static class AbandonmentRefusals
 }
 
 /// <summary>
-/// The operator's abandonment of a lost agent's obligation (a stage after errata G126): one closed statement <c>curia.abandon/1</c> kept as a file beside a repair's obligations file, a detached ES256 JWS over its
+/// The operator's abandonment of a lost agent's obligation (errata G128): one closed statement <c>curia.abandon/1</c> kept as a file beside a repair's obligations file, a detached ES256 JWS over its
 /// canonical bytes under its own header <c>typ</c> (never the act's), signed by the first operator key the log publishes. It is never a log row, and nothing the Forum serves or folds reads it. Written from the
 /// statement's own text and not from <see cref="OperatorActFold"/>: it shares the key list and the primitive and nothing else.
 /// </summary>

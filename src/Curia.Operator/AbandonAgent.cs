@@ -8,7 +8,7 @@ using Curia.Infrastructure;
 namespace Curia.OperatorTool;
 
 /// <summary>
-/// <c>curia-operator abandon-agent</c> (a stage after errata G126): signs the operator's statement that a lost agent's open, agent-owed obligation is let go, and writes it to a file. It appends nothing to the log, opens
+/// <c>curia-operator abandon-agent</c> (errata G128): signs the operator's statement that a lost agent's open, agent-owed obligation is let go, and writes it to a file. It appends nothing to the log, opens
 /// the database read-only as <c>restore-obligations</c> does, and is handed the operator-acts key and no other (R12.18). It refuses before it signs an obligation that is not open, not owed by an agent, or has no
 /// published first operator key to sign under.
 /// </summary>

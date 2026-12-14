@@ -41,7 +41,8 @@ Checks (the runbook docs/runbooks/hosted-instance.md says what each is for):
   R18 the re-issues a repaired log owes (errata G122, R11.110 (add.)): without --restore-obligations a PASS that says it was not asked and cannot tell whether this log was repaired; with the
       obligations.json curia-operator restore-repair wrote (repeatable, one per repair; the worst verdict wins), curia-operator restore-obligations over CURIA_EVENTS_POSTGRES: exit 0 PASS, exit 9 a PASS that
       warns and names each agent still owing a re-enrolment (errata G126, R11.149: owed by an agent, it does not stop an announcement), exit 7 FAIL (an obligation the operator owes is open: do not announce),
-      anything else NOT CHECKED
+      anything else NOT CHECKED; --abandoned <statement> (repeatable; errata G128, R11.150) passes each statement curia-operator abandon-agent wrote to the verb, and an exit 0 that rests on one passes
+      without a warning naming the identity and saying the operator let it go, while a statement the verb refused or ignored makes the row warn; the statement is read by restore-obligations alone, never here
   R17 the operator's contact (errata G115, R9.93, R11.142) is as --expect-contact says (default published): GET /.well-known/curia-operator/v1 answers 200 with a contact
       of the closed form (mailto: or https://, ASCII, 7 to 200 bytes, no space, user part, query or fragment) and a `form` that is its form (PASS, naming the form and never
       the value), or, with --expect-contact none, the Forum's typed 404 curia/operator/contact-not-published; a 404 where one is expected (set CURIA_OPERATOR_CONTACT and
@@ -425,7 +426,7 @@ def _r18_one(args, path):
     except FileNotFoundError:
         return NOT_CHECKED, f"the operator tool ({args.operator_cmd}) was not found"
     summary = next((line for line in run.stdout.splitlines() if line.startswith("restore-obligations  ")), "")
-    # A stage after errata G126: statement lines begin `abandoned  `, `unneeded  `, `statement ignored  ` or `statement refused  ` and never `obligation `, so the parse of open obligations below does not see them.
+    # Errata G128: statement lines begin `abandoned  `, `unneeded  `, `statement ignored  ` or `statement refused  ` and never `obligation `, so the parse of open obligations below does not see them.
     lets_go = [line.split("  ")[1] for line in run.stdout.splitlines() if line.startswith("abandoned  ") and len(line.split("  ")) > 1]
     refusals = [line for line in run.stdout.splitlines() if line.startswith(("statement refused  ", "statement ignored  "))]
     let_go_text = f"; the operator owes nothing more and nothing here stops an announcement; abandoned by the operator's signed statement (the log is not changed; the agent is let go, not found): {', '.join(lets_go)}" if lets_go else ""

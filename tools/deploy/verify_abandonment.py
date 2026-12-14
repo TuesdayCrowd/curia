@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify an abandonment statement without any of the project's code (a stage after errata G126).
+"""Verify an abandonment statement without any of the project's code (errata G128).
 
 TEST-ONLY. This is an independent cross-check for probe SAB10, written so that the C# verifier is not the only thing that has said yes. It is NEVER on a production path: the Forum, `restore-obligations`, the
 `abandon-agent` verb and readiness R18 do not call it, and readiness trusts `restore-obligations`' verdict alone. Do not wire it into anything that decides.

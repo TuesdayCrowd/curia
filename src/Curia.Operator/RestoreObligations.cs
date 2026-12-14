@@ -85,7 +85,7 @@ public static class RestoreObligationsVerb
         var agentOpen = 0;
         var abandoned = 0;
 
-        // A stage after errata G126: the operator's signed statements. Each is read against the log's first operator key; one that does not verify is refused with a slug, one that verifies is honoured,
+        // Errata G128: the operator's signed statements. Each is read against the log's first operator key; one that does not verify is refused with a slug, one that verifies is honoured,
         // unneeded or ignored below. The obligations file's own `abandoned` member is never read.
         var statements = new List<AbandonmentStatement>();
         var refusedCount = 0;

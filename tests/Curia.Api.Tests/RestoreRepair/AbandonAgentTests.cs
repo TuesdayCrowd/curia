@@ -15,7 +15,7 @@ using Xunit;
 namespace Curia.Api.Tests.RestoreRepair;
 
 /// <summary>
-/// A stage after errata G126 (SAB1 to SAB13): <c>curia-operator abandon-agent</c> signs the operator's statement that a lost agent is let go, and <c>restore-obligations --abandoned</c> and readiness R18 read it. Real
+/// Errata G128 (SAB1 to SAB13): <c>curia-operator abandon-agent</c> signs the operator's statement that a lost agent is let go, and <c>restore-obligations --abandoned</c> and readiness R18 read it. Real
 /// databases, the verbs as the operator runs them (the verb through <see cref="OperatorCommands.RunAsync"/>, readiness through the real operator tool). The statement is a file; nothing is appended to the log.
 /// </summary>
 [SuppressMessage("Naming", "CA1707:Identifiers should not contain underscores", Justification = "Test names carry the probe IDs they name verbatim.")]
@@ -416,6 +416,38 @@ public sealed class AbandonAgentTests
         await ReadinessAsync(forum, file, statement);
 
         Assert.Equal(before, await VerifiedStopSupport.CountAsync(forum, Ct));
+    }
+
+    // ---- SAB9: the words are spans of the errata
+
+    /// <summary>
+    /// SAB9 (errata G128, R10.124 words): every sentence of <see cref="Curia.Application.Projections.AbandonmentWording"/> is a span of the errata's <c>**R10.124 words.**</c> paragraph, and the paragraph holds no span
+    /// the class lacks: a sentence added without a span is red, not quiet.
+    /// </summary>
+    [Fact]
+    public void SAB9_EverySentenceOfTheAbandonmentWordingIsASpanOfTheErrataAndTheOtherWayRound()
+    {
+        var text = File.ReadAllText(Path.Combine(Repo(), "curia-whitepaper-ERRATA-AND-ADDENDUM.md"));
+        var at = text.IndexOf("**R10.124 words.**", StringComparison.Ordinal);
+        Assert.True(at >= 0, "the errata holds no R10.124 words paragraph");
+        var paragraph = text[at..text.IndexOf("\n\n", at, StringComparison.Ordinal)];
+        var spans = System.Text.RegularExpressions.Regex.Matches(paragraph, @"\*([\w -]+):\* `([^`]*)`").ToDictionary(m => m.Groups[1].Value, m => m.Groups[2].Value, StringComparer.Ordinal);
+        var names = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["Abandoned"] = "Abandoned", ["AbandonedWith"] = "Abandoned with", ["Unneeded"] = "Unneeded", ["Ignored"] = "Ignored", ["Refused"] = "Refused", ["AllAbandoned"] = "All abandoned",
+        };
+
+        var words = typeof(Curia.Application.Projections.AbandonmentWording).GetFields(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static)
+            .Where(f => f.IsLiteral && f.FieldType == typeof(string))
+            .ToDictionary(f => f.Name, f => (string)f.GetRawConstantValue()!, StringComparer.Ordinal);
+        foreach (var (name, sentence) in words)
+        {
+            Assert.True(names.TryGetValue(name, out var label), $"the constant {name} has no span name in this probe: add its span to the errata's R10.124 words paragraph and its name here");
+            Assert.True(spans.ContainsKey(label!), $"the constant {name} has no span *{label}:* in the errata's R10.124 words paragraph");
+            Assert.Equal(sentence, spans[label!]);
+        }
+
+        Assert.Equal(names.Count, spans.Count);
     }
 
     // ---- SAB10: a second implementation

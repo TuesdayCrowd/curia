@@ -4,7 +4,7 @@ using Xunit;
 namespace Curia.Architecture.Tests;
 
 /// <summary>
-/// A stage after errata G126, SAB7's fence: an abandonment statement changes nothing the Forum serves or folds, so only <c>restore-obligations</c> and <c>abandon-agent</c> (and the statement's own file) may name the
+/// Errata G128, SAB7's fence: an abandonment statement changes nothing the Forum serves or folds, so only <c>restore-obligations</c> and <c>abandon-agent</c> (and the statement's own file) may name the
 /// statement reader or its header <c>typ</c>. A route, a fold or a projector that read it would make a file a person holds into something the Forum decides by.
 /// </summary>
 [SuppressMessage("Naming", "CA1707:Identifiers should not contain underscores", Justification = "Test names carry the probe IDs they name verbatim.")]
