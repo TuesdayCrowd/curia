@@ -88,6 +88,14 @@ internal sealed class ReadersLastWordsScene(ForumFixture forum) : IDisposable
     {
         Assert.True(SubmissionBuilder.Build(agent.Agent, draft, forum.Now).TryGetValue(out var signed, out var error), error?.Detail);
         var posted = await agent.Session.SubmitAsync(signed!, MarkingMode.None, Ct);
+
+        // A revision whose parent is not the revised post is refused at ingest (X15-1); the readers' lines for one that is stored anyway are asked of a stored post, the shape of a log written before the rule.
+        if (!posted.TryGetValue(out _, out var first) && first?.Error.Type == "curia/ingest/revision-parent-not-original")
+        {
+            var (id, digest) = await forum.AppendStoredPostAsync(signed!.Wire.ToArray(), Ct);
+            return new RlwPost(id, digest);
+        }
+
         Assert.True(posted.TryGetValue(out var receipt, out var refusal), refusal?.Summary);
         return new RlwPost(receipt!.PostId, receipt.Digest);
     }
