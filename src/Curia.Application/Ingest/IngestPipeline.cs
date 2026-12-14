@@ -141,6 +141,8 @@ public sealed class IngestPipeline : IIngestPipeline
         // between VERIFY and PERSIST must not retroactively invalidate a signature the Forum
         // already accepted, and a key that becomes valid in that window must not retroactively
         // rescue one it rejected.
+        // This is the instant R6.31 judges by. The row's own server_ts is the store's read, taken after SCREEN and a few milliseconds later (errata X15-3): the receipt carries the row's, and a key
+        // whose own validity ends inside that gap is accepted here and would be rejected by a verifier that evaluates at the row's instant. The stream-version guard (R6.56) covers a key row that moved, not one whose end time passed.
         var serverTs = ServerTimestamp.At(_clock.GetUtcNow());
 
         // The author equals the principal, ordinally (checked above), so the principal is the author.
@@ -185,7 +187,7 @@ public sealed class IngestPipeline : IIngestPipeline
         if (!prepared.TryGetValue(out var p, out var error)) return Result<PostAccepted>.Fail(error!);
 
         var appended = await _events.AppendAsync(p!.Aggregate, AggregateVersion.New, [p.Event], p.Condition, cancellationToken).ConfigureAwait(false);
-        return appended.Map(events => new PostAccepted(p.PostId, p.ServerTs, p.Digest, events[0].Seq.Value));
+        return appended.Map(events => new PostAccepted(p.PostId, events[0].ServerTimestamp, p.Digest, events[0].Seq.Value));
     }
 
     /// <inheritdoc/>
@@ -200,11 +202,11 @@ public sealed class IngestPipeline : IIngestPipeline
         if (!prepared.TryGetValue(out var p, out var error)) return Result<PostAccepted>.Fail(error!);
 
         var appended = await _events.AppendAsync(p!.Aggregate, AggregateVersion.New, [p.Event], p.Condition, guard, cancellationToken).ConfigureAwait(false);
-        return appended.Map(events => new PostAccepted(p.PostId, p.ServerTs, p.Digest, events[0].Seq.Value));
+        return appended.Map(events => new PostAccepted(p.PostId, events[0].ServerTimestamp, p.Digest, events[0].Seq.Value));
     }
 
     /// <summary>What both PERSIST overloads append: the event, its aggregate, the stream condition and the receipt's members (errata G57: one body, two appends).</summary>
-    private sealed record PreparedAppend(string PostId, string Digest, ServerTimestamp ServerTs, AggregateId Aggregate, DomainEvent Event, StreamCondition Condition);
+    private sealed record PreparedAppend(string PostId, string Digest, AggregateId Aggregate, DomainEvent Event, StreamCondition Condition);
 
     private Result<PreparedAppend> Prepare(ScreenedSubmission screened)
     {
@@ -216,7 +218,6 @@ public sealed class IngestPipeline : IIngestPipeline
 
         var postId = ulid.ToString();
         var digest = Digests.Sha256(screened.Canonical);
-        var serverTs = ServerTimestamp.At(_clock.GetUtcNow());
 
         // The canonical bytes go in verbatim (R6.12). They are carried as an opaque string here --
         // the exact UTF-8 the signature was verified over, decoded without transformation -- so
@@ -252,8 +253,7 @@ public sealed class IngestPipeline : IIngestPipeline
             new("prev", screened.Inner.Envelope.Prev is { } previous
                 ? new JsonValue.String(previous)
                 : new JsonValue.Null()),
-            new("server_ts", new JsonValue.String(
-                serverTs.Value.ToUniversalTime().ToString("o", CultureInfo.InvariantCulture))),
+            // No server_ts member (errata X15-3): the store stamps the row, the receipt carries the row's value, and a second instant in the payload would be one nothing stored.
             new("risk_flags", RiskFlagsPayload(screened.Annotations)),
             .. screened.Duplicate is { } duplicate
                 ? new KeyValuePair<string, JsonValue>[]
@@ -290,7 +290,7 @@ public sealed class IngestPipeline : IIngestPipeline
             return Result<PreparedAppend>.Fail(e4!);
 
         return Result<PreparedAppend>.Ok(new PreparedAppend(
-            postId, digest.ToPrefixed(), serverTs, aggId, domainEvent, new StreamCondition(authorAggregate, screened.Inner.AuthorStream)));
+            postId, digest.ToPrefixed(), aggId, domainEvent, new StreamCondition(authorAggregate, screened.Inner.AuthorStream)));
     }
 
     /// <summary>

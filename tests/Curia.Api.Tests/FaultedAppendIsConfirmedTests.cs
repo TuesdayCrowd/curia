@@ -520,7 +520,7 @@ public sealed class FaultedAppendIsConfirmedTests(ConfirmFixture forum) : IClass
                 if (response.Headers.Location?.ToString() != $"/v1/posts/{row.PostId}") problems.Add($"Location is {response.Headers.Location}");
                 var served = DateTimeOffset.Parse(Afc.Member(body, "server_ts") ?? "0001-01-01T00:00:00Z", CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind);
                 if (served != row.ColumnServerTs) problems.Add($"server_ts is {served:o}, not the stored column's {row.ColumnServerTs:o}");
-                if (served - row.PayloadServerTs != ConfirmFixture.StoreAhead) problems.Add($"server_ts differs from the pipeline's instant by {(served - row.PayloadServerTs).TotalMilliseconds} ms, not {ConfirmFixture.StoreAhead.TotalMilliseconds}");
+                if (served - row.PipelineServerTs != ConfirmFixture.StoreAhead) problems.Add($"server_ts differs from the pipeline's instant by {(served - row.PipelineServerTs).TotalMilliseconds} ms, not {ConfirmFixture.StoreAhead.TotalMilliseconds}");
                 var readout = await BudgetReadouts.GetAsync(forum, actor);
                 var entry = readout.Entry("posting");
                 var receipt = Afc.Member(body, "budget") ?? "{}";
@@ -653,7 +653,7 @@ public sealed class FaultedAppendIsConfirmedTests(ConfirmFixture forum) : IClass
     }
 
     /// <summary>
-    /// AFC30. The fixture sees the quantity (trap 90). The pipeline's instant (the payload's <c>server_ts</c>) is earlier than the store's column by at least 6 ms; the decorator's
+    /// AFC30. The fixture sees the quantity (trap 90). The pipeline's instant (the fixture's frozen clock) is earlier than the store's column by at least 6 ms; the decorator's
     /// <c>Committed</c> counter moves when it commits and the table agrees; the read gate holds a read (a search made after a fault is held and then served); the host has no
     /// catch-up loop. A fixture that fails any of these fails this fact by name.
     /// </summary>
@@ -667,7 +667,7 @@ public sealed class FaultedAppendIsConfirmedTests(ConfirmFixture forum) : IClass
         var sent = await Probe.SendViaAsync(forum, host.Client, actor, wire, token, Ct);
         var stored = await Afc.StoredAsync(forum, digest, Ct);
         var row = stored.Count > 0 ? stored[0] : null;
-        var gap = row is null ? TimeSpan.Zero : row.ColumnServerTs - row.PayloadServerTs;
+        var gap = row is null ? TimeSpan.Zero : row.ColumnServerTs - row.PipelineServerTs;
         var committedMoved = host.Store.Committed - committedBefore;
         var tableMoved = (await host.LogShapeAsync(Ct)).Count - tableBefore;
 

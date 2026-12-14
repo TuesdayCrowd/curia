@@ -565,7 +565,7 @@ public sealed class BudgetReadoutEndpointTests(ForumFixture forum) : IClassFixtu
 
     /// <summary>
     /// SEB54. The instant is the stored column's: the clock is set to sub-microsecond ticks (1 to 9 past a microsecond; 20 route posts by a T2 agent); the
-    /// control in the same fact: at least one receipt's <c>server_ts</c> differs from the events table's column (so the fixture can see the truncation); then
+    /// receipt's <c>server_ts</c> of every one equals the events table's column (it differed by the cut microseconds before errata X15-3); then
     /// the readout's <c>next_slot_at</c> and a refusal's equal the column plus 86,400 s by SQL, and the policy admits an act at that instant and refuses it one
     /// tick before.
     /// </summary>
@@ -588,7 +588,7 @@ public sealed class BudgetReadoutEndpointTests(ForumFixture forum) : IClassFixtu
         // The T2 agent's earlier posts are outside the window and precede these twenty: the columns of the receipts are the last twenty.
         var columns = (await BudgetReadouts.InstantsAsync(forum, "posting", actor.Agent.AgentId))[^receipts.Count..];
         var differing = receipts.Where((r, i) => r.ServerTs != BudgetReadouts.Form(columns[i])).Count();
-        Assert.True(differing >= 1, "control: Expected: at least one receipt server_ts to differ from the stored column Actual: none (the fixture cannot see the truncation)");
+        Assert.True(differing == 0, $"Expected: every receipt server_ts equal to the stored column (the receipt carries the row's instant, errata X15-3) Actual: {differing} of {receipts.Count} differ");
 
         forum.Clock.Advance(TimeSpan.FromSeconds(1));
         await BudgetBursts.SeedPostsAsync(forum, actor.Agent, board, limit - receipts.Count, Ct);

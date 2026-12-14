@@ -56,7 +56,7 @@ public sealed class ConfirmKestrelFixture : ConfirmFixture
 }
 
 /// <summary>One stored <c>post.accepted</c> as the events table holds it: the oracle of every probe (read by SQL on the fixture's own connection string, by digest, never through the Forum).</summary>
-internal sealed record StoredPost(long Seq, string PostId, string Kind, string Author, DateTimeOffset PayloadServerTs, DateTimeOffset ColumnServerTs);
+internal sealed record StoredPost(long Seq, string PostId, string Kind, string Author, DateTimeOffset PipelineServerTs, DateTimeOffset ColumnServerTs);
 
 internal static partial class Afc
 {
@@ -69,7 +69,7 @@ internal static partial class Afc
         await using var admin = new NpgsqlConnection(forum.ConnectionString);
         await admin.OpenAsync(ct).ConfigureAwait(false);
         await using var command = new NpgsqlCommand(
-            "SELECT seq, payload->>'post_id', payload->>'kind', payload->>'author', payload->>'server_ts', server_ts FROM events " +
+            "SELECT seq, payload->>'post_id', payload->>'kind', payload->>'author', server_ts FROM events " +
             "WHERE event_type = 'post.accepted' AND payload->>'digest' = @digest ORDER BY seq;", admin);
         command.Parameters.AddWithValue("digest", digest);
         var rows = new List<StoredPost>();
@@ -78,8 +78,9 @@ internal static partial class Afc
         {
             rows.Add(new StoredPost(
                 reader.GetInt64(0), reader.GetString(1), reader.GetString(2), reader.GetString(3),
-                DateTimeOffset.Parse(reader.GetString(4), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind),
-                new DateTimeOffset(reader.GetDateTime(5).ToUniversalTime())));
+                // The pipeline's instant is its clock's read: the fixture's clock is frozen, so it is the fixture's Now (the payload no longer holds a copy, errata X15-3).
+                forum.Now,
+                new DateTimeOffset(reader.GetDateTime(4).ToUniversalTime())));
         }
 
         return rows;
