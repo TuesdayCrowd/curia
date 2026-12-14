@@ -15,6 +15,8 @@ public sealed partial class RestoreCheckFenceTests
     private static readonly string[] Types =
     [
         "Curia.OperatorTool.RestoreCheckVerb",
+        "Curia.OperatorTool.AbandonAgentVerb",
+        "Curia.Application.Credentials.AbandonmentStatements",
         "Curia.OperatorTool.RestoreSource",
         "Curia.OperatorTool.AnnouncedLogKeys",
         "Curia.Application.Projections.LogHeadAgreement",
@@ -25,6 +27,8 @@ public sealed partial class RestoreCheckFenceTests
     private static readonly string[] Files =
     [
         "src/Curia.Operator/RestoreCheck.cs",
+        "src/Curia.Operator/AbandonAgent.cs",
+        "src/Curia.Application/Credentials/AbandonmentStatements.cs",
         "src/Curia.Operator/RestoreSource.cs",
         "src/Curia.Operator/AnnouncedLogKeys.cs",
         "src/Curia.Application/Projections/LogHeadAgreement.cs",

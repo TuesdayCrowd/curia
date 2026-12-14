@@ -44,6 +44,8 @@ public sealed partial class WholeLogReadFenceTests
         ("src/Curia.Application/Credentials/LifecycleVerifier.cs", "?", 1, W, "the verifier's own whole-log constructor"),
         ("src/Curia.Application/Credentials/LifecycleVerifier.cs", "ExtendTo", 1, W, "the whole-log extension (G71): no route calls it since the near-duplicate half of a submission reads a plan (errata G87, sixth part)"),
         ("src/Curia.Application/Credentials/KeyClassGuard.cs", "For", 1, NotTheLog, "the class guard of a key publisher (errata G104, R6.76) reads the delta its append hands it, at most 2,000 rows, and no log"),
+        ("src/Curia.Application/Credentials/AbandonmentStatements.cs", "IsFirstOperatorKey", 1, W, "abandon-agent's check that its key is the first the log publishes, read from the rows the operator tool holds; no route"),
+        ("src/Curia.Application/Credentials/AbandonmentStatements.cs", "Read", 1, W, "restore-obligations' check of a statement against the operator keys of the rows the operator tool holds; no route"),
         ("src/Curia.Application/Credentials/OperatorActStatements.cs", "IsFirstOperatorKey", 1, W, "the operator verbs' check that the key is the first published"),
         ("src/Curia.Application/Credentials/PublishDeclarationKey.cs", "PublishAsync", 3, W, "the operator's out-of-band verb (R6.62)"),
         ("src/Curia.Application/Credentials/PublishOperatorKey.cs", "PublishAsync", 3, W, "the operator's out-of-band verb (R6.66)"),
