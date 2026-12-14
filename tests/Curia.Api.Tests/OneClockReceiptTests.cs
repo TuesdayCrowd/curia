@@ -11,7 +11,7 @@ using Xunit;
 namespace Curia.Api.Tests;
 
 /// <summary>
-/// The post's <c>server_ts</c> is one value for every reader (errata X15-3): the receipt, the served post, the <c>events</c> row and the leaf entry agree to the microsecond, and
+/// The post's <c>server_ts</c> is one value for every reader (errata G129): the receipt, the served post, the <c>events</c> row and the leaf entry agree to the microsecond, and
 /// the stored payload holds no second copy of it. The host is <see cref="ConfirmFixture"/>, whose store reads a clock 7 ms after the pipeline's, so the two application clock reads
 /// differ by construction and no timing is involved; red on a receipt taken from the pipeline's own read and on a payload that still carries <c>server_ts</c>.
 /// </summary>

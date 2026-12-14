@@ -60,7 +60,7 @@ public sealed class PostgresEventStoreClockTests
         Assert.Equal(ServerTimestamp.At(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero)), firstBatch[0].ServerTimestamp);
     }
 
-    /// <summary>X15-3 OCR3, the same literal <c>InMemoryEventStoreTests</c> asserts: a clock reading a seventh fractional digit gives the instant cut to microseconds, returned and stored alike.</summary>
+    /// <summary>G129 OCR3, the same literal <c>InMemoryEventStoreTests</c> asserts: a clock reading a seventh fractional digit gives the instant cut to microseconds, returned and stored alike.</summary>
     [Fact]
     [SuppressMessage("Naming", "CA1707:Identifiers should not contain underscores", Justification = "Test names carry the requirement IDs they enforce verbatim.")]
     public async Task X15_3_OCR3_ASubMicrosecondClockIsCutToMicroseconds()

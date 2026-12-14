@@ -60,7 +60,7 @@ public sealed class InMemoryEventStoreTests : EventStorePortContractTests
     }
 
     /// <summary>
-    /// X15-3 OCR3. A clock that reads a seventh fractional digit gives the instant cut to microseconds, as the Postgres adapter's column holds it (R6.69), so the two stores answer one value for
+    /// G129 OCR3. A clock that reads a seventh fractional digit gives the instant cut to microseconds, as the Postgres adapter's column holds it (R6.69), so the two stores answer one value for
     /// one clock and a probe on this fake cannot pass where Postgres would not. <c>PostgresEventStoreClockTests</c> asserts the same literal.
     /// </summary>
     [Fact]

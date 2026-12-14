@@ -181,7 +181,7 @@ internal sealed class InMemoryEventStore : IEventStore
 
             // R11.3/CS-9: one clock read for the whole batch, mirroring the single transaction
             // timestamp a batched Postgres INSERT would see for every row it writes.
-            // R6.69: cut to microseconds, as the Postgres adapter's column holds it, so the two stores answer one value for one clock (errata X15-3).
+            // R6.69: cut to microseconds, as the Postgres adapter's column holds it, so the two stores answer one value for one clock (errata G129).
             var now = _clock.GetUtcNow();
             var serverTimestamp = ServerTimestamp.At(new DateTimeOffset(now.Ticks - (now.Ticks % 10), now.Offset));
 

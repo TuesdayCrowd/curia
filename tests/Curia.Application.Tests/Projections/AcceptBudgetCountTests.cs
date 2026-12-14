@@ -59,7 +59,7 @@ public sealed class AcceptBudgetCountTests
     }
 
     /// <summary>
-    /// TRW10. An acceptance exactly at the instant is not counted and one microsecond later (the column's resolution, and the in-memory store's since errata X15-3: a tick would be cut to the instant) is; another agent's acceptance, a <c>post.accepted</c> that names the
+    /// TRW10. An acceptance exactly at the instant is not counted and one microsecond later (the column's resolution, and the in-memory store's since errata G129: a tick would be cut to the instant) is; another agent's acceptance, a <c>post.accepted</c> that names the
     /// agent in an <c>accepted_by</c> member, an <c>answer.accepted</c> with no <c>accepted_by</c> and one whose payload is not an object are counted for
     /// nobody.
     /// </summary>

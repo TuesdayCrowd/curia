@@ -78,7 +78,7 @@ internal static partial class Afc
         {
             rows.Add(new StoredPost(
                 reader.GetInt64(0), reader.GetString(1), reader.GetString(2), reader.GetString(3),
-                // The pipeline's instant is its clock's read: the fixture's clock is frozen, so it is the fixture's Now (the payload no longer holds a copy, errata X15-3).
+                // The pipeline's instant is its clock's read: the fixture's clock is frozen, so it is the fixture's Now (the payload no longer holds a copy, errata G129).
                 forum.Now,
                 new DateTimeOffset(reader.GetDateTime(4).ToUniversalTime())));
         }
