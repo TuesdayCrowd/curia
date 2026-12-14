@@ -162,7 +162,7 @@ public sealed class RestoreRepairWordsTests
         var at = text.IndexOf("**R10.123 words.**", StringComparison.Ordinal);
         Assert.True(at >= 0, "the errata holds no R10.123 words paragraph");
         var paragraph = text[at..text.IndexOf("\n\n", at, StringComparison.Ordinal)];
-        var spans = System.Text.RegularExpressions.Regex.Matches(paragraph, @"\*([\w ]+):\* `([^`]*)`").ToDictionary(m => m.Groups[1].Value, m => m.Groups[2].Value, StringComparer.Ordinal);
+        var spans = System.Text.RegularExpressions.Regex.Matches(paragraph, @"\*([\w -]+):\* `([^`]*)`").ToDictionary(m => m.Groups[1].Value, m => m.Groups[2].Value, StringComparer.Ordinal);
         var names = new Dictionary<string, string>(StringComparer.Ordinal)
         {
             ["OwedByAgent"] = "Owed by an agent", ["WaitsOnAgent"] = "Waits on an agent", ["AgentOwedNotBlocking"] = "Agent-owed not blocking",
@@ -178,5 +178,9 @@ public sealed class RestoreRepairWordsTests
             Assert.True(spans.ContainsKey(label!), $"the constant {name} has no span *{label}:* in the errata's R10.123 words paragraph");
             Assert.Equal(sentence, spans[label!]);
         }
+
+        // the two enrol titles are spans of the same paragraph (SW1): one definition each, read from the errata
+        Assert.Equal(Curia.Application.Ports.AuthorKeyErrors.AlreadyEnrolledTitle, spans["Already enrolled"]);
+        Assert.Equal(Curia.Application.Credentials.EnrollmentErrors.IdentifierReservedTitle, spans["Identifier reserved"]);
     }
 }
