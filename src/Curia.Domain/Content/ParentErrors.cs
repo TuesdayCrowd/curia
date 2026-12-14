@@ -55,6 +55,14 @@ public static class ParentErrors
     /// <summary>R8.87: names the post a revision's <c>prev</c> names, and no board.</summary>
     public static Error BoardNotOriginal(string postId) => new(BoardNotParentsType, BoardNotParentsTitle, "original=" + Echo(postId));
 
+    /// <summary>A revision's <c>parent</c> is not the post it revises (its <c>prev</c> names that post's digest).</summary>
+    public const string RevisionParentNotOriginalType = "curia/ingest/revision-parent-not-original";
+
+    public const string RevisionParentNotOriginalTitle = "A revision names the post it revises as its parent";
+
+    /// <summary>Names the revised post and echoes no parent text, so it is the same for a served and a withheld original.</summary>
+    public static Error RevisionParentNotOriginal(string postId) => new(RevisionParentNotOriginalType, RevisionParentNotOriginalTitle, "original=" + Echo(postId));
+
     private static string Echo(string? parent) =>
         PostId.Parse(parent).TryGetValue(out var id, out _) ? id!.Value : NotAPostId;
 }

@@ -360,7 +360,7 @@ public sealed class LateCommitEndToEndTests : IClassFixture<LateCommitForumFixtu
 
         var p4 = await AskAsync(author, board);
         var held4 = LatePost(author.Agent.SignRevision(board, "Held " + RevisionProbe.Unrelated(), p4.PostId, p4.Digest, now));
-        var chained = await SendBehindAsync(author, author.Agent.SignRevision(board, "Of the revision " + RevisionProbe.Unrelated(), p.PostId, first.Digest, now), holder => InsertAsync(holder, held4));
+        var chained = await SendBehindAsync(author, author.Agent.SignRevision(board, "Of the revision " + RevisionProbe.Unrelated(), first.PostId!, first.Digest, now), holder => InsertAsync(holder, held4));
         expected.Add("control, a revision of a revision (another prev): 201");
         said.Add($"control, a revision of a revision (another prev): {chained.Says}");
 

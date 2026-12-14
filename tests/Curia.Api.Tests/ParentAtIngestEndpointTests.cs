@@ -234,8 +234,8 @@ public sealed class ParentAtIngestEndpointTests(ForumFixture forum) : IClassFixt
     }
 
     /// <summary>
-    /// A revision's <c>parent</c> is not this rule's business (a recorded non-property that R9.48 relies on): a revision of the author's own post whose <c>parent</c> names
-    /// no post is <c>201</c>. The other row of this fact, an answer filed on another board than its question's, was <c>201</c> until errata G61 decided it (R8.87): it is
+    /// A revision's <c>parent</c> is not R8.70's business (R8.70 judges an answer's and a comment's): a revision of the author's own post whose <c>parent</c> names
+    /// no post is refused by the revision's own rule, <c>400</c> <c>curia/ingest/revision-parent-not-original</c> (X15-1, RPO2), and was <c>201</c> before it. The other row of this fact, an answer filed on another board than its question's, was <c>201</c> until errata G61 decided it (R8.87): it is
     /// <c>400</c> <c>curia/ingest/board-not-parents</c> naming the question, and the fact now pins that answer on purpose (RPB4 is the probe of the rule itself).
     /// </summary>
     [Theory]
@@ -255,7 +255,8 @@ public sealed class ParentAtIngestEndpointTests(ForumFixture forum) : IClassFixt
 
         if (invented)
         {
-            Assert.True(status == HttpStatusCode.Created, $"{which} answered {(int)status}: {body}");
+            Assert.True(status == HttpStatusCode.BadRequest, $"{which} answered {(int)status}: {body}");
+            Assert.Equal("curia/ingest/revision-parent-not-original", TypeOf(body));
             return;
         }
 

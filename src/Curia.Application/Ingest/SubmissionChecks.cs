@@ -66,6 +66,20 @@ public static class SubmissionChecks
     }
 
     /// <summary>
+    /// A revision's <paramref name="parent"/> is the post whose digest is <paramref name="prevDigest"/>, served or not (no <c>Servable</c> test, as for the board), or this is
+    /// <see langword="null"/> to go on. An original that cannot be found is <c>curia/ingest/revision-check-unavailable</c>: never a pass.
+    /// </summary>
+    public static Error? RevisionParentRefusal(LogFacts facts, string prevDigest, string? parent)
+    {
+        ArgumentNullException.ThrowIfNull(facts);
+
+        var original = facts.PostsWithDigest(prevDigest).FirstOrDefault();
+        return original is null
+            ? IngestErrors.RevisionCheckUnavailable()
+            : ParentPolicy.RevisionParent(parent, original.PostId);
+    }
+
+    /// <summary>
     /// The one definition of a standing successor (R8.77, trap 96): <c>already-revised</c>, naming the first post of <paramref name="posts"/> (in the order given) that
     /// <see cref="CorrectionIndex"/> says corrects <paramref name="original"/> and <paramref name="servable"/> says the Forum serves; <see langword="null"/> when none.
     /// The route asks it of the facts of its read; the append's guard asks it of the read's candidates (the posts whose <c>prev</c> is the original's digest, served or not)
