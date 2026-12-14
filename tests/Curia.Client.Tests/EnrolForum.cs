@@ -13,7 +13,7 @@ namespace Curia.Client.Tests;
 /// </summary>
 internal sealed class EnrolForum
 {
-    private readonly Queue<(int Status, string Type)> _script = new();
+    private readonly Queue<(int Status, string Type, string Title)> _script = new();
     private readonly HashSet<string> _current = new(StringComparer.Ordinal);
     private int _issued;
 
@@ -33,9 +33,9 @@ internal sealed class EnrolForum
     internal List<string?> Proofs { get; } = [];
 
     /// <summary>Answers the next <c>POST /v1/agents</c> as written, before any verification.</summary>
-    internal EnrolForum Refuse(int status, string type)
+    internal EnrolForum Refuse(int status, string type, string title = "A refusal")
     {
-        _script.Enqueue((status, type));
+        _script.Enqueue((status, type, title));
         return this;
     }
 
@@ -67,7 +67,7 @@ internal sealed class EnrolForum
             if (_script.TryDequeue(out var scripted))
             {
                 if (scripted.Type.EndsWith("proof-nonce-stale", StringComparison.Ordinal)) _current.Clear();
-                return ScriptedForum.Problem(scripted.Status, scripted.Type);
+                return ScriptedForum.Problem(scripted.Status, scripted.Type, scripted.Title);
             }
 
             var slug = Verifier.Verify(

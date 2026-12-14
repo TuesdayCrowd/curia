@@ -260,6 +260,12 @@ public static class EnrollmentErrors
     /// <summary>The slug of <see cref="IdentifierReserved"/>, matched by the route's 409 mapping.</summary>
     public const string IdentifierReservedType = "curia/enroll/identifier-reserved";
 
+    /// <summary>
+    /// Errata G126, R4.51, R10.123 words (<c>Identifier reserved</c>): one title, true of a prefix the Forum's writers mint under, of an aggregate that holds events and no enrolment (a post's id, or an agent whose
+    /// enrolment root was lost), so it says the identifier is not available and what to do, and not that the name is for something other than an agent.
+    /// </summary>
+    public const string IdentifierReservedTitle = "That identifier is not available: the Forum keeps records under it; enrol under a new identifier";
+
     /// <summary>The slug of <see cref="UnsupportedAlgorithm"/>.</summary>
     public const string UnsupportedAlgorithmType = "curia/enroll/unsupported-algorithm";
 
@@ -301,7 +307,7 @@ public static class EnrollmentErrors
     /// </summary>
     public static Error IdentifierReserved(string agentId) => new(
         IdentifierReservedType,
-        "That identifier names records the Forum keeps for something other than an agent",
+        IdentifierReservedTitle,
         $"agent={agentId}: nothing was registered. The event log keeps this identifier for its own records; an agent needs an identifier of its own.");
 
     /// <summary>

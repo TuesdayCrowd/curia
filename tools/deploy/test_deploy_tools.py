@@ -285,7 +285,7 @@ class BackupDrill(unittest.TestCase):
 
         report = drill.Report()
         drill.repair_rows(report, "postgresql://localhost/postgres", "x", Args(), tempfile.gettempdir(), None)
-        for check in ("P1", "P2", "P3", "P4", "P5"):
+        for check in ("P1", "P2", "P3", "P4", "P5", "P6", "P7"):
             self.assertEqual("NOT CHECKED", report.rows[check][0], check)
             self.assertIn("--log-keys-file", report.rows[check][1])
 
@@ -415,10 +415,10 @@ class RepairDrillDriver(unittest.TestCase):
 
     def test_RDL3_lrs6_is_as_expected_only_when_p1_to_p5_all_pass(self):
         live = load_module("live_rdl3", LIVE)
-        ok = {k: ("PASS", "") for k in ("P1", "P2", "P3", "P4", "P5")}
+        ok = {k: ("PASS", "") for k in ("P1", "P2", "P3", "P4", "P5", "P6", "P7")}
         self.assertTrue(live.lrs6_verdict(ok))
         for bad in ("NOT CHECKED", "FAIL"):
-            for which in ("P1", "P2", "P3", "P4", "P5"):
+            for which in ("P1", "P2", "P3", "P4", "P5", "P6", "P7"):
                 self.assertFalse(live.lrs6_verdict(dict(ok, **{which: (bad, "")})), (which, bad))
         self.assertFalse(live.lrs6_verdict({"P1": ("PASS", ""), "P2": ("PASS", "")}), "a missing row is not a pass")
 
@@ -427,7 +427,7 @@ class RepairDrillDriver(unittest.TestCase):
         argv = self.argv(announced=False)
         self.assertNotIn("--log-keys-file", argv)
         self.assertIn("--operator-acts-key-file", argv)
-        withheld = {k: ("NOT CHECKED", "not given: --log-keys-file") for k in ("P1", "P2", "P3", "P4", "P5")}
+        withheld = {k: ("NOT CHECKED", "not given: --log-keys-file") for k in ("P1", "P2", "P3", "P4", "P5", "P6", "P7")}
         self.assertFalse(live.lrs6_verdict(withheld))
 
     def test_RDL5_p3_loses_an_earlier_posts_root_by_sql_a_function_builds(self):
@@ -506,7 +506,7 @@ class RepairDrillDriver(unittest.TestCase):
         live = load_module("live_rdl6", LIVE)
         drill = load_module("drill_rdl6", DRILL)
         self.assertEqual(drill.CHECK_IDS, live.check_ids())
-        self.assertEqual(28, len(live.check_ids()))
+        self.assertEqual(30, len(live.check_ids()))
 
 
 def inspect_source(fn):

@@ -13,7 +13,7 @@ public sealed class VerbHelpTests
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private static readonly string[] NoArgumentVerbs = ["lifecycle-audit", "reindex-search", "search-audit", "backfill-nodes", "backfill-posture", "backfill-leaves"];
+    private static readonly string[] NoArgumentVerbs = ["reindex-search", "search-audit", "backfill-nodes", "backfill-posture", "backfill-leaves"];
 
     /// <summary>The overview's verb paragraphs, by verb: a heading is a line that begins two spaces and <c>curia-operator </c>; a paragraph runs to the next heading or the first unindented line.</summary>
     private static Dictionary<string, string> Paragraphs(string overview)
@@ -65,6 +65,19 @@ public sealed class VerbHelpTests
             actual.Add($"{verb} --bogus: exit {bogus.Exit}; {(bogus.Err.Contains($"{verb} takes no argument.", StringComparison.Ordinal) ? "takes no argument" : "other words: " + bogus.Err.Trim())}; {(bogus.Out.Length == 0 ? "nothing on stdout" : "stdout printed")}");
         }
 
+        // lifecycle-audit takes --obligations <file> (errata G126) and nothing else: its paragraph is the overview's own and any other argument is refused by name.
+        Assert.True(overview.ContainsKey("lifecycle-audit"), "the overview holds no paragraph for lifecycle-audit");
+        foreach (var flag in new[] { "--help", "-h" })
+        {
+            var run = await api.OperatorAsync(Ct, "lifecycle-audit", flag);
+            expected.Add($"lifecycle-audit {flag}: exit 0; its paragraph");
+            actual.Add($"lifecycle-audit {flag}: exit {run.Exit}; {(run.Out.Replace("\r\n", "\n", StringComparison.Ordinal).TrimEnd() == overview["lifecycle-audit"] ? "its paragraph" : "not its paragraph: " + run.Err.Trim())}");
+        }
+
+        var audit = await api.OperatorAsync(Ct, "lifecycle-audit", "--bogus");
+        expected.Add("lifecycle-audit --bogus: exit 1; takes only --obligations");
+        actual.Add($"lifecycle-audit --bogus: exit {audit.Exit}; {(audit.Err.Contains("lifecycle-audit takes --obligations <file>", StringComparison.Ordinal) ? "takes only --obligations" : "other words: " + audit.Err.Trim())}");
+
         WholeText.Same(string.Join('\n', expected), string.Join('\n', actual));
     }
 
@@ -76,7 +89,7 @@ public sealed class VerbHelpTests
         await using var _f = forum;
 
         var expected = new List<string> { "the overview lists the six" };
-        var actual = new List<string> { NoArgumentVerbs.All(overview.ContainsKey) && overview.Count >= 13 ? "the overview lists the six" : $"the overview lists {overview.Count}: {string.Join(", ", overview.Keys)}" };
+        var actual = new List<string> { NoArgumentVerbs.Append("lifecycle-audit").All(overview.ContainsKey) && overview.Count >= 13 ? "the overview lists the six" : $"the overview lists {overview.Count}: {string.Join(", ", overview.Keys)}" };
         foreach (var (verb, paragraph) in overview.OrderBy(p => p.Key, StringComparer.Ordinal))
         {
             var run = await api.OperatorAsync(Ct, verb, "--help");

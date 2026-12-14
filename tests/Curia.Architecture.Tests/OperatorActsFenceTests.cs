@@ -126,7 +126,7 @@ public sealed class OperatorActsFenceTests
         ("Curia.Application.Credentials.AttestOwner", "the writer appends an attestation"),
         ("Curia.OperatorTool.RestoreRepairVerb", "the repair names the moderation-record type once, to ask the flag details which flags a re-issued record will name (errata G122); it decides nothing by it"),
         ("Curia.OperatorTool.ObligationText", "the repair report names, per obligation, the operator's own verb that signs the act again (errata G122); it decides nothing by the type"),
-        ("Curia.OperatorTool.RestoreObligationsVerb", "restore-obligations decides an obligation done by the honoured rows' content (errata G122); the folds decide which rows are honoured"),
+        ("Curia.OperatorTool.ObligationsFileReader", "restore-obligations and lifecycle-audit --obligations decide an obligation done by the honoured rows' content (errata G122); the folds decide which rows are honoured"),
         ("Curia.Application.Projections.GapClosure", "the repair's closure (errata G122, R6.78) names the act rows it must not insert and the members a re-issue of each needs; it decides nothing by them (the folds decide, and the closure reads their verdicts)"),
         ("Curia.Application.Moderation.ApplyModeration", "the writer appends a moderation record"),
         ("Curia.Application.Ingest.LogFacts", "the delta trigger: a moderation row in an appended delta is what makes ServableAfter decide the delta's acts again"),
