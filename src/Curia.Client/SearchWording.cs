@@ -63,7 +63,7 @@ public static class SearchWording
 
     /// <summary>R10.109: what a default hit line carries and does not, and where the words are read. <c>curia search</c> prints it once, under a page's own statement, when the page lists hits without titles.</summary>
     public const string HitStatement =
-        "A hit line shows a post's id, its score, its verification level, whether it is accepted or superseded, what chose it and, for a question, its answer count, and not the post's words: read a post with curia read <post-id>.";
+        "A hit line shows a post's id, its score, its verification level, whether it is accepted or superseded, what chose it and, for a question, its answer count, and not the post's words: read a post with curia read <post-id>, or run the search again with --titles to see each post's title.";
 
     /// <summary>R10.118 words (errata G118): the word a default hit line says of a post an acceptance names (the titled index's longer statement is <see cref="Passage.AcceptedStatement"/>).</summary>
     public const string HitAccepted = "accepted";

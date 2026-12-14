@@ -49,6 +49,10 @@ public static class RevisionWording
     /// <summary>What to do about <c>revision-in-flight</c>: it may be retried, after reading the post.</summary>
     public const string InFlightRetry = "retry once you have read the post";
 
+    /// <summary>What a revision is for a writer (errata GPR2, the whole text): <c>curia revision --help</c> and <c>curia_revise</c>'s description both carry it, read from here.</summary>
+    public const string WriteWholeText =
+        "A revision is a complete replacement, not a patch: write the whole corrected text, because a revision carries only what you put in it; to add to a post, post a comment on it instead.";
+
     /// <summary>The sentence the description of <c>curia_revise</c> and the help of <c>curia revision</c> carry (R11.61).</summary>
     public const string SecondRevisionRefused = "The Forum refuses a second revision of a post that already has a served one";
 

@@ -568,7 +568,7 @@ internal sealed partial class ForumTools
         {
             number++;
             var row = new FrameBuilder();
-            TitledIndex.Write(row, number, passage, _marking, null, MineWording.StandingLine(page.Standing is { } map && map.TryGetValue(passage.Post.PostId, out var each) ? each : null));
+            TitledIndex.Write(row, number, passage, _marking, null, MineWording.StandingLine(page.Standing is { } map && map.TryGetValue(passage.Post.PostId, out var each) ? each : null, passage.Post, "curia_read"));
 
             // R10.56: the standing warning is each row's own, after the row's closing span or its no-title line and never inside a span.
             row.Line(Curia.Domain.Serving.Provenance.StandardWarning);
@@ -891,7 +891,7 @@ internal sealed partial class ForumTools
             .Append($"NOT SENT: {error.Title}{new OwnText(error.Detail is { Length: > 0 } detail ? ": " + DisplayLiteral.Of(detail) : string.Empty)}");
 
         return ClientErrors.IsCredentialMaterial(error)
-            ? text.Append($". Nothing left this host. Rotate the credential anyway if it is live: there is no redaction primitive in this system, so a submission carrying one could never be undone.{new OwnText(CredentialWording.SentenceFor(error) is { } sentence ? " " + sentence : string.Empty)}").ToString()
+            ? text.Append($". Nothing left this host. Rotate the credential anyway if it is live: there is no redaction primitive in this system, so a submission carrying one could never be undone. {new OwnText(CredentialWording.OffsetNote)}{new OwnText(CredentialWording.SentenceFor(error) is { } sentence ? " " + sentence : string.Empty)}").ToString()
             : text.Append($".").ToString();
     }
 

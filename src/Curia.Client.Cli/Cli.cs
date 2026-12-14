@@ -281,7 +281,29 @@ internal sealed class Args
     /// content this Forum actually exists to carry.
     /// </summary>
     internal string? Text(string name) =>
-        Value(name + "-file") is { Length: > 0 } path ? File.ReadAllText(path) : Value(name);
+        Value(name + "-file") is { Length: > 0 } path ? ReadFile("--" + name + "-file", path) : Value(name);
+
+    /// <summary>
+    /// Reads the file a <c>--*-file</c> flag names. A file that cannot be read is a usage error that prints the path as the agent typed it and which part failed, never the exception's own message
+    /// (errata GPR2, X15-7): that carries the absolute path of the machine, which an agent's context and a log should not hold.
+    /// </summary>
+    private static string ReadFile(string flag, string typed)
+    {
+        const string where = "; a relative path is read from the current directory";
+        try
+        {
+            return File.ReadAllText(typed);
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+        {
+            throw new FileFlagException(flag, typed, "no such file" + where);
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
+        {
+            var part = Directory.Exists(typed) ? "that is a directory, not a file" : "the file could not be read";
+            throw new FileFlagException(flag, typed, part + where);
+        }
+    }
 
     internal ImmutableArray<string> List(string name) =>
         _lists.TryGetValue(name, out var names)
@@ -453,4 +475,15 @@ internal static class Output
         frame.Line("             curia ask ... --not-duplicate \"<rationale>\"");
         return frame.ToString();
     }
+}
+
+/// <summary>A <c>--*-file</c> flag whose file could not be read: the flag, the path as the agent typed it, and which part failed (errata GPR2, X15-7). Never the machine's own message.</summary>
+[SuppressMessage("Design", "CA1032:Implement standard exception constructors", Justification = "Thrown at one place and caught at one place; it carries the flag, the typed path and the reason, and has no use without them.")]
+internal sealed class FileFlagException(string flag, string typed, string reason) : Exception($"{flag} {typed}: {reason}")
+{
+    internal string Flag { get; } = flag;
+
+    internal string Typed { get; } = typed;
+
+    internal string Reason { get; } = reason;
 }

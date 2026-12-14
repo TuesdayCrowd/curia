@@ -340,7 +340,8 @@ internal static class BoardRender
             border,
             StatusFor(card.Passage, card.Standing, card.Accepted, card.Superseded, card.Label),
             card.Content is { } content ? ContentOf(content, withTitle) : [],
-            verified ? null : BoardLayoutWording.UnverifiedWords(card.Standing));
+            verified ? null : BoardLayoutWording.UnverifiedWords(card.Standing),
+            AuthorWording.Row(card.Passage.Post.Provenance.Author, card.Passage.Post.Provenance.OwnerVerified));
     }
 
     /// <summary>The whole thread as one tall grid, <paramref name="width"/> cells wide; the screen shows a window of it.</summary>

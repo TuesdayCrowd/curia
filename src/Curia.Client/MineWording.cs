@@ -13,7 +13,7 @@ public static class MineWording
     /// <summary>R10.110 words, the statement: what the page lists and what it does not, said once.</summary>
     public const string Statement =
         "This lists the posts this identity wrote that the Forum serves, newest first, as of the log position shown. It lists questions, answers, comments and findings; a revision is listed only when the kind asked for is revision, and a revision named by \"superseded by\" is by the same author as the post it replaces. "
-        + "A post the Forum does not serve is not listed, so this is not every post you wrote. A count is the Forum's word as of this page and not a judgement of any answer; replies counts the comments the Forum serves directly on the post and is not a count of answers. "
+        + "A post the Forum does not serve is not listed, so this is not every post you wrote. A count is the Forum's word as of this page and not a judgement of any answer; comments on this post counts the comments the Forum serves directly on the post and is not a count of answers. "
         + "An acceptance names the answer it was made on and not any later revision of it.";
 
     /// <summary>R10.110 words, the empty page.</summary>
@@ -42,10 +42,26 @@ public static class MineWording
     /// The standing line of a row (R10.110 words): <c>replies &lt;n&gt;</c> and, for an answer an acceptance names, <c>accepted at &lt;instant&gt;</c>, joined with <c>; </c>; where the Forum served no standing, <c>replies NOT STATED (not 0)</c>.
     /// The instant is a value the Forum served: the caller writes it as a display literal.
     /// </summary>
-    public static OwnText StandingLine(MineStanding? standing) =>
-        new(StandingLead + (standing is null
-            ? "replies NOT STATED (not 0)"
-            : string.Create(CultureInfo.InvariantCulture, $"replies {standing.Replies}") + (standing.AcceptedAt is { } at ? "; accepted at " + DisplayLiteral.Of(at) : string.Empty)));
+    public static OwnText StandingLine(MineStanding? standing, ProvenancePost post, string readCommand)
+    {
+        ArgumentNullException.ThrowIfNull(post);
+        return new(StandingLead + (standing is null
+            ? "comments on this post NOT STATED (not 0)"
+            : string.Create(CultureInfo.InvariantCulture, $"comments on this post {standing.Replies}") + (standing.AcceptedAt is { } at ? "; accepted at " + DisplayLiteral.Of(at) : string.Empty))
+            + ThreadPointer(post.Kind, post.Parent, readCommand));
+    }
+
+    /// <summary>
+    /// The pointer an answer's row carries to the thread its question holds (errata GPR2, the thread pointer): the count above is of comments, so where the other answers are is said. A post of another kind carries none; an answer
+    /// whose parent the Forum served is pointed at that id, written as a display literal (the parent is the author's word, R9.48, and the thread read is the check).
+    /// </summary>
+    private static string ThreadPointer(string kind, string? parent, string readCommand) =>
+        string.Equals(kind, "answer", StringComparison.Ordinal) && parent is { Length: > 0 }
+            ? "; " + ThreadPointerWords.Replace("<command>", readCommand, StringComparison.Ordinal).Replace("<id>", DisplayLiteral.Of(parent), StringComparison.Ordinal)
+            : string.Empty;
+
+    /// <summary>The thread pointer's words (errata GPR2): the Forum's own sentence, with the reader's command and the question's id filled in.</summary>
+    public const string ThreadPointerWords = "others' answers are in the thread: <command> <id>";
 
     /// <summary>R10.109's position label with its statement, as the page's own line: where the page was decided from.</summary>
     public static string PositionLine(long corpusBound) => SearchWording.PositionLabel(corpusBound) + ". " + SearchWording.PositionStatement;
