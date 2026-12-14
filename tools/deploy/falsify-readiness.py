@@ -81,7 +81,7 @@ ROWS = [
     ("FRDY35", "R16", READINESS, ("            if mismatched or unaccounted or ahead:\n                return FAIL,", "            if False:\n                return FAIL,"), "ReadinessScriptTests.G94_RDY5"),
     ("FRDY36", "R16", READINESS, ("            if mismatched or rootless:\n                return FAIL,", "            if False:\n                return FAIL,"), "ReadinessScriptTests.G94_RDY5"),
     ("FRDY37", "R16", READINESS, ("warning = f\"{WARNING}one agent holds {f.get('max', '?')} moderated posts, above 25; each of its decisions checks one signature per post; \"", "warning = \"\""), "ReadinessScriptTests.G94_RDY7"),
-    ("FRDY39", "R16", READINESS, ('"R14", "R15", "R16"]', '"R14", "R15"]'), "ReadinessScriptTests.G94_RDY8"),
+    ("FRDY39", "R16", READINESS, ('"R16", "R17", "R18"]', '"R17", "R18"]'), "ReadinessScriptTests.G94_RDY8"),
     # errata G98: exit 9, the head route's exact count, and rows at seq <= 0
     ("FRDY43", "RDY1b|RDY1c", READINESS, ("        if any(s == PASS and r.startswith(WARNING) for _, s, r in self.rows):\n            return 9\n", ""), "python"),
     ("FRDY44", "RDY1b", READINESS, ("        if NOT_CHECKED in statuses:\n            return 8\n        if any(s == PASS and r.startswith(WARNING) for _, s, r in self.rows):\n            return 9\n", "        if any(s == PASS and r.startswith(WARNING) for _, s, r in self.rows):\n            return 9\n        if NOT_CHECKED in statuses:\n            return 8\n"), "python"),

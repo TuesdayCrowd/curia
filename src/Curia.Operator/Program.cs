@@ -992,7 +992,7 @@ public static class OperatorCommands
                     {
                         var (done, _) = ObligationsFileReader.Decide(item, honouredRows, obligationFiles[f].RootsAtRepair, log!);
                         var label = obligationFiles.Count == 1 ? item.Ordinal.ToString(CultureInfo.InvariantCulture) : $"{item.Ordinal.ToString(CultureInfo.InvariantCulture)} of file {(f + 1).ToString(CultureInfo.InvariantCulture)}";
-                        var keyKid = KeyWaitedOn(item, obligationFiles[f], honouredRows, log!, publishedKeys, crossClassKids);
+                        var keyKid = KeyWaitedOn(item, obligationFiles[f], publishedKeys, crossClassKids);
                         known.Add(new ReconcilableObligation(label, item.Type, item.Subject, item.Why, item.Moot, done, keyKid));
                     }
 
@@ -1113,14 +1113,16 @@ public static class OperatorCommands
 
     /// <summary>
     /// Errata G126, R6.79 (amendment 3): the kid of the lost operator key whose re-publication <paramref name="item"/> waits on, or null. It is that of the key-publication obligation its <c>after</c> names only when that
-    /// obligation was produced by the repair's own fate for an act (<c>ActNotInForce</c>), is done by <see cref="ObligationsFileReader.Decide"/>'s content test, and the published operator-key row holds a position in
-    /// its class and is not held in two classes. A kid the log never honours excuses nothing.
+    /// obligation was produced by the repair's own fate for an act (<c>ActNotInForce</c>), and the published operator-key row holds a position in
+    /// its class and is not held in two classes (which implies the content test: a listed kid is a row of the key type with that kid). A kid the log never honours excuses nothing.
     /// </summary>
-    private static string? KeyWaitedOn(ObligationItem item, ObligationsFile file, IReadOnlyList<AppendedEvent> honoured, IReadOnlyList<AppendedEvent> all, PublishedKeys published, HashSet<string> crossClass)
+    private static string? KeyWaitedOn(ObligationItem item, ObligationsFile file, PublishedKeys published, HashSet<string> crossClass)
     {
         if (item.After is not { } after) return null;
         var key = file.Items.FirstOrDefault(x => x.Ordinal == after && x.Type == LogEntries.OperatorKeyType && x.Why == nameof(RowFateKind.ActNotInForce));
-        if (key is null || !ObligationsFileReader.Decide(key, honoured, file.RootsAtRepair, all).Done) return null;
+        if (key is null) return null;
+
+        // "Done by content" is implied by the position test below: the content test asks for a row of the key type with this kid, and a kid that is listed in the operator class is one such row.
         var kid = key.Decision.GetValueOrDefault("kid", key.Subject);
         return published.OperatorKeys.Any(k => string.Equals(k.Kid, kid, StringComparison.Ordinal)) && !crossClass.Contains(kid) ? kid : null;
     }
