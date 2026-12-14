@@ -428,7 +428,7 @@ def _r18_one(args, path):
     # A stage after errata G126: statement lines begin `abandoned  `, `unneeded  `, `statement ignored  ` or `statement refused  ` and never `obligation `, so the parse of open obligations below does not see them.
     lets_go = [line.split("  ")[1] for line in run.stdout.splitlines() if line.startswith("abandoned  ") and len(line.split("  ")) > 1]
     refusals = [line for line in run.stdout.splitlines() if line.startswith(("statement refused  ", "statement ignored  "))]
-    let_go_text = f"; abandoned by the operator's signed statement (the log is not changed; the agent is let go, not found): {', '.join(lets_go)}" if lets_go else ""
+    let_go_text = f"; the operator owes nothing more and nothing here stops an announcement; abandoned by the operator's signed statement (the log is not changed; the agent is let go, not found): {', '.join(lets_go)}" if lets_go else ""
     refusal_text = f"; {len(refusals)} statement(s) refused or ignored, so each obligation they name stays as the log says (read them with curia-operator restore-obligations ... --abandoned <file>)" if refusals else ""
     if run.returncode == 0:
         return PASS, (f"{WARNING}" if refusals else "") + f"restore-obligations exit 0: {summary}{let_go_text}{refusal_text}"

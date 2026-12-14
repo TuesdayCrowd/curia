@@ -21,6 +21,7 @@ public static class AbandonmentWording
     /// <summary>A statement that does not verify; the slug says which check failed.</summary>
     public const string Refused = "statement refused: {0}; the obligation stays open";
 
-    /// <summary>Said when every obligation still open is abandoned: an exit 0 must not read as "no agent was lost".</summary>
-    public const string AllAbandoned = "every obligation still open is abandoned by the operator's statement above: the agents are let go, not found, and nothing the Forum serves changed";
+    /// <summary>Said when every obligation still open is abandoned: it keeps the base's own words first (the operator owes nothing more, nothing stops an announcement), then says the agents are let go and not found, so that an exit 0 reads neither as "no agent was lost" nor as a bar.</summary>
+    public const string AllAbandoned =
+        "the operator owes nothing more and nothing here stops an announcement; every obligation still open is abandoned by the operator's statement above: the agents are let go, not found, the log is not changed, and removing a statement brings its obligation back";
 }

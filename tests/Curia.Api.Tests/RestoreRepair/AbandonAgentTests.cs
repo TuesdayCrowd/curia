@@ -208,6 +208,7 @@ public sealed class AbandonAgentTests
         Assert.Contains("obligation 1  abandoned  agent.enrolled", with.Text, StringComparison.Ordinal);
         Assert.Contains("open 0  done 0  open operator 0  open agent 0  abandoned 1", with.Text, StringComparison.Ordinal);
         Assert.Contains("the agents are let go, not found", with.Text, StringComparison.Ordinal);
+        Assert.Contains("the operator owes nothing more and nothing here stops an announcement", with.Text, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -225,6 +226,7 @@ public sealed class AbandonAgentTests
         Assert.DoesNotContain("warning: ", row, StringComparison.Ordinal);
         Assert.Contains(LostAgent, row, StringComparison.Ordinal);
         Assert.Contains("abandoned by the operator", row, StringComparison.Ordinal);
+        Assert.Contains("nothing here stops an announcement", row, StringComparison.Ordinal);
         Assert.Contains("warning: ", plain, StringComparison.Ordinal);
     }
 
