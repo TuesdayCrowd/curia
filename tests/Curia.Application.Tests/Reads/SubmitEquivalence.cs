@@ -45,7 +45,7 @@ public static class WholeLogSubmission
         sb.Append("twin=").Append(SubmissionChecks.AlreadyRecorded(log, digest) is { } id ? Say(409, IngestErrors.AlreadyRecorded(id)) : "-");
 
         if (v.Envelope.Kind is PostKind.Revision && v.Envelope.Prev is { Length: > 0 } prev)
-            sb.Append(" revision=").Append(Revision(facts, prev, digest, v.Envelope.Board));
+            sb.Append(" revision=").Append(Revision(facts, prev, digest, v.Envelope.Board, v.Envelope.Parent));
 
         if (v.Envelope.Kind is PostKind.Answer or PostKind.Comment && v.Envelope.Parent is { } parent)
             sb.Append(" parent=").Append(await ParentAsync(events, facts, v, parent, ct).ConfigureAwait(false));
@@ -57,7 +57,7 @@ public static class WholeLogSubmission
         return sb.ToString();
     }
 
-    private static string Revision(LogFacts facts, string prevDigest, string digest, string board)
+    private static string Revision(LogFacts facts, string prevDigest, string digest, string board, string? parent)
     {
         var posts = facts.Posts;
         string? Refusal()
@@ -76,7 +76,9 @@ public static class WholeLogSubmission
 
         var found = posts.FirstOrDefault(p => string.Equals(p.Digest, prevDigest, StringComparison.Ordinal));
         var boardRefusal = found is null ? IngestErrors.RevisionCheckUnavailable() : ParentPolicy.ReplyBoard(PostKind.Revision, board, found.PostId, found.Board);
-        return boardRefusal is null ? "-" : Say(400, boardRefusal);
+        if (boardRefusal is not null) return Say(400, boardRefusal);
+
+        return found is not null && !string.Equals(parent, found.PostId, StringComparison.Ordinal) ? Say(400, ParentErrors.RevisionParentNotOriginal(found.PostId)) : "-";
     }
 
     private static async Task<string> ParentAsync(IEventReader events, LogFacts facts, VerifiedSubmission v, string submittedParent, CancellationToken ct)
@@ -154,7 +156,7 @@ public static class SubmitEquivalence
         sb.Append("twin=").Append(Say(SubmissionDecider.AlreadyRecorded(facts, digest)));
 
         if (v.Envelope.Kind is PostKind.Revision && v.Envelope.Prev is { Length: > 0 } prev)
-            sb.Append(" revision=").Append(Say(SubmissionDecider.Revision(facts, prev, digest, v.Envelope.Board)));
+            sb.Append(" revision=").Append(Say(SubmissionDecider.Revision(facts, prev, digest, v.Envelope.Board, v.Envelope.Parent)));
 
         if (v.Envelope.Kind is PostKind.Answer or PostKind.Comment && v.Envelope.Parent is not null)
             sb.Append(" parent=").Append(Say(SubmissionDecider.Parent(facts, v)));

@@ -30,6 +30,13 @@ public static class ParentPolicy
     }
 
     /// <summary>
+    /// A revision's <c>parent</c> is the post it revises, character for character, whatever kind that post is (its own parent is not asked). Refused naming
+    /// the original, echoing no parent. Ordinal; nothing is folded or supplied.
+    /// </summary>
+    public static Error? RevisionParent(string? submittedParent, string originalPostId) =>
+        string.Equals(submittedParent, originalPostId, StringComparison.Ordinal) ? null : ParentErrors.RevisionParentNotOriginal(originalPostId);
+
+    /// <summary>
     /// R8.87 (errata G61) as a function: why an answer's, a comment's or a revision's board may not be the board of the post it follows, or
     /// <see langword="null"/> when it may. The comparison is ordinal on both strings and folds nothing; a kind that follows no post by board
     /// (question, finding, vote, verification) is never refused here. A revision is refused naming the original (<c>original=</c>), the others the parent.

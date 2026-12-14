@@ -54,8 +54,15 @@ public sealed class ChainThreadEndpointTests(ForumFixture forum) : IClassFixture
     private async Task<string[]> MembersAsync(string root) => [.. (await ThreadAsync(root)).Select(m => m.Id)];
 
     /// <summary>A revision of <paramref name="original"/> by <paramref name="actor"/>, as <c>curia revision</c> writes one but with the <c>parent</c> the fact chooses.</summary>
-    private Task<Posted> ReviseAsync(Scene scene, SceneActor actor, Posted original, string parent, string? body = null) =>
-        Scene.PostAsync(forum, actor, actor.Agent.SignRevision(scene.Board, body ?? $"A corrected text about {scene.Term} {Suffix()}.", parent, original.Digest, forum.Now), Ct);
+    private async Task<Posted> ReviseAsync(Scene scene, SceneActor actor, Posted original, string parent, string? body = null)
+    {
+        var wire = actor.Agent.SignRevision(scene.Board, body ?? $"A corrected text about {scene.Term} {Suffix()}.", parent, original.Digest, forum.Now);
+
+        // The route refuses a revision whose parent is not the post it revises (X15-1), so a lying one is seeded as a stored post, the shape of a log written before the rule.
+        if (parent == original.PostId) return await Scene.PostAsync(forum, actor, wire, Ct);
+        var (id, digest) = await forum.AppendStoredPostAsync(wire, Ct);
+        return new Posted(id, digest);
+    }
 
     private async Task<Reply> TryPostAsync(SceneActor actor, byte[] wire)
     {

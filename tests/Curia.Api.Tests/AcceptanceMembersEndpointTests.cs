@@ -225,7 +225,7 @@ public sealed class AcceptanceMembersEndpointTests(ForumFixture forum) : IClassF
         var early = await Scene.PostAsync(forum, answerer, answerer.Agent.SignAnswer(board, "An answer before the revision.", question.PostId, forum.Now), ct);
         var r1 = await Scene.PostAsync(forum, asker, asker.Agent.SignRevision(board, "The question, revised once.", question.PostId, question.Digest, forum.Now), ct);
         var between = await Scene.PostAsync(forum, answerer, answerer.Agent.SignAnswer(board, "An answer between the revisions.", question.PostId, forum.Now), ct);
-        await Scene.PostAsync(forum, asker, asker.Agent.SignRevision(board, "The question, revised twice.", question.PostId, r1.Digest, forum.Now), ct);
+        await Scene.PostAsync(forum, asker, asker.Agent.SignRevision(board, "The question, revised twice.", r1.PostId, r1.Digest, forum.Now), ct);
         var late = await Scene.PostAsync(forum, answerer, answerer.Agent.SignAnswer(board, "An answer after both.", question.PostId, forum.Now), ct);
 
         foreach (var (post, expected) in new[] { (early, "before"), (between, "after"), (late, "after") })

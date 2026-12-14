@@ -477,17 +477,56 @@ public sealed class RevisionOnceEndpointTests : IClassFixture<RevisionOnceForumF
     // ---------------------------------------------------------------- RVO11
 
     /// <summary>
-    /// RVO11. The `parent` is the author's word, not the gate's key: two concurrent revisions of one `prev`, each naming a different `parent` (a post and an
-    /// id no post bears), 50 repetitions; exactly one is stored in each.
+    /// RVO11a. Two honest racers (the same `parent`, the revised post) of one `prev`, 50 repetitions: exactly one is stored in each, so the gate is keyed by `prev` and the
+    /// author's `parent` is not what keeps the second out.
     /// </summary>
     [Fact]
-    public async Task R8_77_RVO11_TheGateIsKeyedByPrevAndNotByTheAuthorsParent()
+    public async Task R8_77_RVO11a_TwoHonestRacersStoreExactlyOneRevision()
     {
-        var rounds = await RaceAsync(Board(), 2, 50, (question, i) => i == 0 ? question.PostId : "01NOPOST" + Guid.NewGuid().ToString("N")[..16].ToUpperInvariant());
+        var rounds = await RaceAsync(Board(), 2, 50);
 
         Said(
             "50 repetitions of 50 stored exactly one revision (largest stored for one prev: 1)",
             $"{rounds.Count(r => r.Stored == 1)} repetitions of {rounds.Count} stored exactly one revision (largest stored for one prev: {rounds.Max(r => r.Stored)})");
+    }
+
+    /// <summary>
+    /// RVO11b (X15-1). A lying racer against an honest one: the `parent` that is not the revised post is refused (a refusal may hold the gate while it is judged, so the honest
+    /// racer may be told `revision-in-flight` and store nothing), so a repetition stores at most one; and once both have settled an honest resend stores exactly one in all:
+    /// `201` where none was stored, `409 already-revised` where one was, never `revision-in-flight` (a refused revision leaves no hold and no residue that blocks the resend).
+    /// 30 repetitions.
+    /// </summary>
+    [Fact]
+    public async Task R8_77_RVO11b_ALyingRacerStoresAtMostOneAndAnHonestResendThenStoresExactlyOne()
+    {
+        var board = Board();
+        var author = await NewAsync("lie");
+        var problems = new List<string>();
+        for (var rep = 0; rep < 30; rep++)
+        {
+            var question = await AskAsync(author, board);
+            var token = await author.Dpop.GetTokenAsync(_forum.Client, TokenEndpoint, _forum.Now, Ct);
+            var lying = "01NOPOST" + Guid.NewGuid().ToString("N")[..16].ToUpperInvariant();
+            var sends = new[] { question.PostId, lying }.Select(parent =>
+            {
+                var wire = author.Agent.SignRevision(board, $"Correction {parent[..8]} " + Unrelated(), parent, question.Digest, _forum.Now);
+                return (Func<Task<Sent>>)(() => SendAsync(_forum, author, wire, token, Ct));
+            });
+            var results = await TogetherAsync(sends);
+            var stored = await RevisionsOfAsync(question);
+            if (stored > 1) problems.Add($"rep {rep}: {stored} stored");
+            if (results[1].Status == 201) problems.Add($"rep {rep}: the lying racer was accepted");
+
+            var resend = await ReviseAsync(author, board, question, "Resend " + Unrelated(), token);
+            var wanted = stored == 0 ? "201" : $"409 {IngestErrors.AlreadyRevisedType}";
+            var said = resend.Status == 201 ? "201" : $"{resend.Status} {resend.Type}";
+            if (said != wanted) problems.Add($"rep {rep}: stored {stored}, the honest resend answered {said}, expected {wanted}");
+            var after = await RevisionsOfAsync(question);
+            if (after != 1) problems.Add($"rep {rep}: {after} stored after the resend");
+            _forum.Clock.Advance(TimeSpan.FromHours(25));
+        }
+
+        Said("no problems", problems.Count == 0 ? "no problems" : string.Join("; ", problems.Take(5)));
     }
 
     // ---------------------------------------------------------------- RVO12
@@ -555,7 +594,7 @@ public sealed class RevisionOnceEndpointTests : IClassFixture<RevisionOnceForumF
 
     /// <summary>
     /// RVO14. The refusals' shape: both 409s are <c>application/problem+json</c> with type, title, status and exactly the factory's detail; a sentinel the author
-    /// wrote into the revision's body, title and `parent` appears nowhere in either response; <c>revision-in-flight</c> names no post and no digest.
+    /// wrote into the revision's body and title appears nowhere (its `parent` is the revised post's id: any other is refused by X15-1's rule, whose own echo RPO2 holds) in either response; <c>revision-in-flight</c> names no post and no digest.
     /// </summary>
     [Fact]
     public async Task R8_77_RVO14_TheTwoRefusalsAreProblemDocumentsThatEchoNothingAnAuthorWrote()
@@ -564,7 +603,7 @@ public sealed class RevisionOnceEndpointTests : IClassFixture<RevisionOnceForumF
         var author = await T1Async(board);
         var post = await AskAsync(author, board);
         var sentinel = "ZQSENTINEL" + Suffix();
-        byte[] Wire(string body) => author.Agent.Sign(PostKind.Revision, board, $"{body} {sentinel} " + Unrelated(), sentinel + " title", sentinel + "-parent", _forum.Now, prev: post.Digest);
+        byte[] Wire(string body) => author.Agent.Sign(PostKind.Revision, board, $"{body} {sentinel} " + Unrelated(), sentinel + " title", post.PostId, _forum.Now, prev: post.Digest);
 
         _forum.Store.ParkRevisionAppends();
         var sendA = Task.Run(() => SendAsync(_forum, author, Wire("A"), cancellationToken: Ct), Ct);

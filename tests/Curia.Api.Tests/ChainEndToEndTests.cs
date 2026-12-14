@@ -119,6 +119,11 @@ public sealed partial class ChainEndToEndTests(KestrelForumFixture forum) : ICla
         var draft = new PostDraft { Kind = PostKind.Revision, Board = scene.Board, Parent = parent, Prev = prevDigest, Body = body };
         Assert.True(SubmissionBuilder.Build(scene.Helper, draft, forum.Now).TryGetValue(out var signed, out var error), error?.Detail);
         var posted = await scene.Session.SubmitAsync(signed!, MarkingMode.None, Ct);
+
+        // A revision whose parent is not the revised post is refused at ingest (X15-1); the readers' lines for one that is stored anyway are asked of a stored post, the shape of a log written before the rule.
+        if (!posted.TryGetValue(out _, out var first) && first?.Error.Type == "curia/ingest/revision-parent-not-original")
+            return (await forum.AppendStoredPostAsync(signed!.Wire.ToArray(), Ct)).PostId;
+
         Assert.True(posted.TryGetValue(out var receipt, out var refusal), refusal?.Summary);
         return receipt!.PostId;
     }

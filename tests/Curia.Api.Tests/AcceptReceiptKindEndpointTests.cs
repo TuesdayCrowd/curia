@@ -44,8 +44,17 @@ public sealed class AcceptReceiptKindEndpointTests(ForumFixture forum) : IClassF
         return new Reply(response.StatusCode, raw, raw.StartsWith('{') ? JsonDocument.Parse(raw).RootElement.Clone() : default);
     }
 
-    private Task<Posted> ReviseAsync(Scene scene, Posted revised, string body, string? parent = null) =>
-        Scene.PostAsync(forum, scene.Answerer, scene.Answerer.Agent.SignRevision(scene.Board, body, parent ?? revised.PostId, revised.Digest, forum.Now), Ct);
+    private async Task<Posted> ReviseAsync(Scene scene, Posted revised, string body, string? parent = null)
+    {
+        // A revision whose parent is not the revised post is refused at ingest (X15-1), so a lying one is seeded as a stored post, the shape of a log written before the rule.
+        if (parent is not null)
+        {
+            var (id, digest) = await forum.AppendStoredPostAsync(scene.Answerer.Agent.SignRevision(scene.Board, body, parent, revised.Digest, forum.Now), Ct);
+            return new Posted(id, digest);
+        }
+
+        return await Scene.PostAsync(forum, scene.Answerer, scene.Answerer.Agent.SignRevision(scene.Board, body, revised.PostId, revised.Digest, forum.Now), Ct);
+    }
 
     /// <summary>The post's kind and its chain root, from the events table by this helper's own walk over <c>prev</c> (never over <c>parent</c>).</summary>
     private async Task<(string Kind, string TextOf)> ExpectedAsync(string postId)

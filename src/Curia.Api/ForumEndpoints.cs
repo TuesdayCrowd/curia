@@ -1282,7 +1282,7 @@ public static class ForumEndpoints
             // A failed read throws LogUnreadableException, which is the outermost middleware's own 503 (R11.71): an unreadable log is never "no successor", and an original absent from the read is answered 503 by the revision
             // check; the guard built from the same facts in PersistSubmissionAsync therefore always has its original (SubmissionGuard.ForRevision, ruling 49(c)).
             var fresh = await SubmitRead.ReadAsync(events, VerifierOf(http), v, cancellationToken).ConfigureAwait(false);
-            if (SubmissionDecider.Revision(fresh.Facts, prevDigest, digest, v.Envelope.Board) is { } refusal)
+            if (SubmissionDecider.Revision(fresh.Facts, prevDigest, digest, v.Envelope.Board, v.Envelope.Parent) is { } refusal)
                 return Problem(refusal.Status, refusal.Error);
 
             return await PersistSubmissionAsync(v, fresh, pipeline, pdp, events, indexer, dedupe, http, clock, admission.BudgetAfter!, cancellationToken).ConfigureAwait(false);

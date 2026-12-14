@@ -35,7 +35,7 @@ public static class SubmissionDecider
     /// <summary>
     /// R8.77, R8.78, R8.87: what a revision is refused with on <paramref name="facts"/>, in the order the route makes them: the recorded bytes and the standing successor (<c>503</c> when the original cannot be found), then the board.
     /// </summary>
-    public static SubmissionRefusal? Revision(LogFacts facts, string prevDigest, string digest, string board)
+    public static SubmissionRefusal? Revision(LogFacts facts, string prevDigest, string digest, string board, string? parent)
     {
         ArgumentNullException.ThrowIfNull(facts);
 
@@ -46,7 +46,10 @@ public static class SubmissionDecider
                 refusal);
         }
 
-        return SubmissionChecks.RevisionBoardRefusal(facts, prevDigest, board) is { } boardRefusal ? new SubmissionRefusal(BadRequest, boardRefusal) : null;
+        if (SubmissionChecks.RevisionBoardRefusal(facts, prevDigest, board) is { } boardRefusal)
+            return new SubmissionRefusal(BadRequest, boardRefusal);
+
+        return SubmissionChecks.RevisionParentRefusal(facts, prevDigest, parent) is { } parentRefusal ? new SubmissionRefusal(BadRequest, parentRefusal) : null;
     }
 
     /// <summary>

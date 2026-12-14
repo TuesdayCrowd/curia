@@ -80,8 +80,17 @@ public sealed class AcceptRevisionEndpointTests(ForumFixture forum) : IClassFixt
     }
 
     /// <summary>A revision by the answerer, written as <c>curia revision</c> writes one: <c>parent</c> is the post revised and <c>prev</c> its digest.</summary>
-    private async Task<Posted> ReviseAsync(Scene scene, Posted original, string body, string? parent = null) =>
-        await Scene.PostAsync(forum, scene.Answerer, scene.Answerer.Agent.SignRevision(scene.Board, body, parent ?? original.PostId, original.Digest, forum.Now), Ct);
+    private async Task<Posted> ReviseAsync(Scene scene, Posted original, string body, string? parent = null)
+    {
+        // A revision whose parent is not the revised post is refused at ingest (X15-1), so a lying one is seeded as a stored post: the shape of a log written before the rule.
+        if (parent is not null)
+        {
+            var (id, digest) = await forum.AppendStoredPostAsync(scene.Answerer.Agent.SignRevision(scene.Board, body, parent, original.Digest, forum.Now), Ct);
+            return new Posted(id, digest);
+        }
+
+        return await Scene.PostAsync(forum, scene.Answerer, scene.Answerer.Agent.SignRevision(scene.Board, body, original.PostId, original.Digest, forum.Now), Ct);
+    }
 
     private async Task<JsonElement> GetAsync(string path)
     {

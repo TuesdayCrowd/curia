@@ -423,9 +423,9 @@ public sealed class ReplyBoardEndToEndTests(ForumFixture forum) : IClassFixture<
     // ---- RPB13 ----------------------------------------------------------------------------------
 
     /// <summary>
-    /// RPB13. A revision is compared with the post its <c>prev</c> names, and its <c>parent</c> is not read: an invented <c>parent</c> with the right board is <c>201</c> (the
-    /// accepting row, written first); a real <c>parent</c> on the revision's board with a <c>prev</c> of another board's post is refused naming <c>original=</c> that post, and
-    /// with that post's board is <c>201</c>. Predicted red: the second row is <c>201</c>.
+    /// RPB13. A revision is compared with the post its <c>prev</c> names: an invented <c>parent</c> with the right board is refused by the revision's own rule (X15-1, RPO2),
+    /// so the accepting row names the original as <c>parent</c>; a <c>prev</c> of another board's post, whose <c>parent</c> is that post, is refused naming <c>original=</c> that
+    /// post, and with that post's board is <c>201</c>. Predicted red: the second row is <c>201</c>.
     /// </summary>
     [Fact]
     public async Task R8_87_RPB13_ARevisionIsComparedWithItsPrevAndItsParentIsNotRead()
@@ -436,15 +436,17 @@ public sealed class ReplyBoardEndToEndTests(ForumFixture forum) : IClassFixture<
 
         var first = await AskAsync(forum, author, scene.Board, Ct);
         var invented = "01" + Guid.NewGuid().ToString("N")[..24].ToUpperInvariant();
-        await AcceptedAsync("revision with an invented parent", author, author.Agent.SignRevision(scene.Board, "Corrected " + Unrelated(), invented, first.Digest, forum.Now), problems);
+        var refusedInvented = await SendAsync(author, author.Agent.SignRevision(scene.Board, "Corrected " + Unrelated(), invented, first.Digest, forum.Now));
+        if (refusedInvented.Says != "400 curia/ingest/revision-parent-not-original") problems.Add($"revision with an invented parent: Expected: 400 curia/ingest/revision-parent-not-original Actual: {refusedInvented.Says}");
+        await AcceptedAsync("revision with the original as parent", author, author.Agent.SignRevision(scene.Board, "Corrected " + Unrelated(), first.PostId, first.Digest, forum.Now), problems);
 
         var onBoardA = await AskAsync(forum, author, scene.Board, Ct);
         var elsewhere = "z-" + Suffix();
         var onBoardB = await AskAsync(forum, author, elsewhere, Ct);
         problems.AddRange(await RefusedAsync(
-            "revision on A, parent A, prev a post on B", author, author.Agent.SignRevision(scene.Board, "Corrected " + Unrelated(), onBoardA.PostId, onBoardB.Digest, forum.Now),
+            "revision on A, parent and prev a post on B", author, author.Agent.SignRevision(scene.Board, "Corrected " + Unrelated(), onBoardB.PostId, onBoardB.Digest, forum.Now),
             Keys().Original, onBoardB.PostId, scene.Board, elsewhere));
-        await AcceptedAsync("revision on B, parent A, prev a post on B", author, author.Agent.SignRevision(elsewhere, "Corrected " + Unrelated(), onBoardA.PostId, onBoardB.Digest, forum.Now), problems);
+        await AcceptedAsync("revision on B, parent and prev a post on B", author, author.Agent.SignRevision(elsewhere, "Corrected " + Unrelated(), onBoardB.PostId, onBoardB.Digest, forum.Now), problems);
 
         None(problems, "201 for an invented parent with the right board; original=<the prev's post> for a prev on another board; 201 once the board is the prev's");
     }
