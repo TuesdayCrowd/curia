@@ -95,7 +95,7 @@ public sealed partial class OperatorFirstContactTests
     {
         var problems = new List<string>();
         // Errata G120 and G122, R11.139's rule: restore-check, restore-repair and restore-obligations open other databases by variable name and reads no CURIA_EVENTS_POSTGRES, so it has no such refusal to keep (RST14 holds its own: usage, exit 1).
-        foreach (var verb in (await VerbsAsync()).Where(v => v is not ("restore-check" or "restore-repair" or "restore-obligations")))
+        foreach (var verb in (await VerbsAsync()).Where(v => v is not ("restore-check" or "restore-repair" or "restore-obligations" or "abandon-agent")))
             foreach (var args in new[] { new[] { verb }, new[] { verb, "--bogus" } })
             {
                 var run = await OperatorAsync(args).ConfigureAwait(true);

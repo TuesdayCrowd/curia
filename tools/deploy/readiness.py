@@ -410,19 +410,33 @@ def check_r10(args):
     return FAIL, f"lifecycle-audit exit {run.returncode}"
 
 
+def abandoned_files(args):
+    """The statements given with --abandoned (repeatable): the operator's signed word that a lost agent is let go (curia-operator abandon-agent), as a list."""
+    given = getattr(args, "abandoned", None)
+    if not given:
+        return []
+    return [given] if isinstance(given, str) else list(given)
+
+
 def _r18_one(args, path):
+    statement_args = [a for f in abandoned_files(args) for a in ("--abandoned", f)]
     try:
-        run = subprocess.run(shlex.split(args.operator_cmd) + ["restore-obligations", "--obligations", path, "--source-var", "CURIA_EVENTS_POSTGRES"], capture_output=True, text=True, timeout=300, check=False)
+        run = subprocess.run(shlex.split(args.operator_cmd) + ["restore-obligations", "--obligations", path, "--source-var", "CURIA_EVENTS_POSTGRES"] + statement_args, capture_output=True, text=True, timeout=300, check=False)
     except FileNotFoundError:
         return NOT_CHECKED, f"the operator tool ({args.operator_cmd}) was not found"
     summary = next((line for line in run.stdout.splitlines() if line.startswith("restore-obligations  ")), "")
+    # A stage after errata G126: statement lines begin `abandoned  `, `unneeded  `, `statement ignored  ` or `statement refused  ` and never `obligation `, so the parse of open obligations below does not see them.
+    lets_go = [line.split("  ")[1] for line in run.stdout.splitlines() if line.startswith("abandoned  ") and len(line.split("  ")) > 1]
+    refusals = [line for line in run.stdout.splitlines() if line.startswith(("statement refused  ", "statement ignored  "))]
+    let_go_text = f"; abandoned by the operator's signed statement (the log is not changed; the agent is let go, not found): {', '.join(lets_go)}" if lets_go else ""
+    refusal_text = f"; {len(refusals)} statement(s) refused or ignored, so each obligation they name stays as the log says (read them with curia-operator restore-obligations ... --abandoned <file>)" if refusals else ""
     if run.returncode == 0:
-        return PASS, f"restore-obligations exit 0: {summary}"
+        return PASS, (f"{WARNING}" if refusals else "") + f"restore-obligations exit 0: {summary}{let_go_text}{refusal_text}"
     if run.returncode == 9:
         # Errata G126, R11.149: only an agent owes what is open. The identity is named so the person announcing can tell its owner; the obligation line names it as `subject "<id>"`.
         agents = [line.split("subject ", 1)[1].split("  ", 1)[0] for line in run.stdout.splitlines() if line.startswith("obligation ") and "  open  " in line and "subject " in line]
         return PASS, (f"{WARNING}restore-obligations exit 9: {summary}; owed by an agent, not by the operator, and no bar to announcing: {', '.join(agents) or 'an agent'} must enrol again under a new identifier "
-                      "(curia-operator restore-obligations --obligations <file> --source-var CURIA_EVENTS_POSTGRES names each)")
+                      f"(curia-operator restore-obligations --obligations <file> --source-var CURIA_EVENTS_POSTGRES names each){let_go_text}{refusal_text}")
     if run.returncode == 7:
         return FAIL, f"restore-obligations exit 7: {summary}; do not announce this Forum until curia-operator restore-obligations --obligations <file> --source-var CURIA_EVENTS_POSTGRES shows none open that the operator owes"
     return NOT_CHECKED, f"restore-obligations exit {run.returncode}: the obligations could not be read or the database could not be reached"
@@ -743,6 +757,7 @@ def parse(argv):
     p.add_argument("--expect-enrolment", choices=("closed", "open"), default="closed", help="R13: closed (the default, edge refuses) or open (the Forum's own refusal of a proofless body)")
     p.add_argument("--expect-contact", choices=("published", "none"), default="published", help="R17: published (the default; a hosted Forum names how to reach its operator) or none (the Forum's typed 404)")
     p.add_argument("--max-head-age", type=int, default=7200)
+    p.add_argument("--abandoned", action="append", help="R18: a statement curia-operator abandon-agent wrote (repeat it, once per agent let go); read by restore-obligations, never by the Forum")
     p.add_argument("--restore-obligations", action="append", help="R18: the obligations.json restore-repair wrote (repeat it, once per repair); without it R18 is a PASS that says it was not asked")
     p.add_argument("--operator-cmd", default="curia-operator", help="R10 only: no operator verb counts events, so R12 does not use it")
     p.add_argument("--only", help="comma list of check ids; every other check reports NOT CHECKED; a partial run never exits 9: every check not selected is NOT CHECKED, and 8 outranks 9")

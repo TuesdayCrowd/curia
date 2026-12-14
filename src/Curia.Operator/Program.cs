@@ -123,7 +123,7 @@ public static class Program
             return await OperatorCommands.HelpAsync(args, Console.Out).ConfigureAwait(false);
 
         // Errata G120, R11.139's rule for a verb that opens other databases: restore-check takes its sources by variable name and does not read CURIA_EVENTS_POSTGRES.
-        var opensItsOwnSources = args.Length > 0 && args[0] is "restore-check" or "restore-repair" or "restore-obligations";
+        var opensItsOwnSources = args.Length > 0 && args[0] is "restore-check" or "restore-repair" or "restore-obligations" or "abandon-agent";
         var connectionString = System.Environment.GetEnvironmentVariable("CURIA_EVENTS_POSTGRES");
         if (!opensItsOwnSources && string.IsNullOrWhiteSpace(connectionString))
         {
@@ -278,12 +278,23 @@ public static class OperatorCommands
               one numbering, a target that is not empty or is a source, a search past its bound, an orphan followed by a root); 8: nothing could be proven; 1 usage; 3 environment; 5 a store fault. Do not
               announce the Forum until restore-obligations shows no open obligation.
 
-          curia-operator restore-obligations --obligations <file> --source-var <NAME>
+          curia-operator restore-obligations --obligations <file> --source-var <NAME> [--abandoned <file> ...]
 
               Errata G122: reads the obligations.json restore-repair wrote and a database read-only, and says per obligation whether it is done, decided by what the log's honoured rows say and never by an index.
               Exit 0 only when every obligation is done; 7 when one the operator owes is open (do not announce the Forum); 9 when the operator owes nothing and only obligations owed by an agent are open (errata G126, R12.25:
               they are named and do not stop an announcement; an obligation of a type not classified as agent-owed is the operator's, and a declaration of compromise stays open while the lifecycle guard is on); 8 when the
               database could not be read; 2 for a file that is not an obligations file; 1 usage; 3 environment. An obligation only an agent can discharge is reported as found and never as satisfied. Readiness R18 runs this with --restore-obligations.
+              --abandoned <file> (repeatable) reads a statement abandon-agent wrote. Every statement is printed as honoured (an open agent-owed obligation, signed by the first operator key the log publishes), unneeded (the
+              obligation is done by the log), ignored (it names an obligation that is not agent-owed, is guard-owed or is not in the file) or refused (it does not verify: a slug names the check). An abandoned obligation is not
+              done and the log is not changed; an operator act waiting behind it is let go with it, a declaration of compromise is not. Exit 0 then reads "every open obligation is let go", never "no agent was lost". The
+              obligations file's own `abandoned` member is never read.
+
+          curia-operator abandon-agent --obligations <file> --obligation <ordinal> --reason <text> --out <file> --source-var <NAME>
+
+              Signs the operator's statement that a lost agent's open, agent-owed obligation is let go, with the operator-acts key (CURIA_OPERATOR_ACTS_SIGNING_KEY_PEM, never held with the log key or the declaration key),
+              and writes it to <file> (never overwritten). The statement is a closed form under its own header type, signed by the first operator key the log publishes; it is not a log row, nothing is appended, and nothing the
+              Forum serves or folds reads it. It refuses, signing nothing, an obligation that is done, operator-owed, a declaration of compromise or not in the file, and refuses while the log publishes no operator key or the key
+              is not the first. Pass the file to restore-obligations and to readiness.py with --abandoned; removing it brings the obligation back. Exit 0 written; 2 refused; 1 usage; 3 environment; 8 the database could not be read.
 
           curia-operator backfill-leaves
 
@@ -562,6 +573,9 @@ public static class OperatorCommands
                 .ConfigureAwait(false);
         if (args[0] == "restore-obligations")
             return await RestoreObligationsVerb.RunAsync(args.Skip(1).ToArray(), System.Environment.GetEnvironmentVariable, clock, stdout, stderr, cancellationToken)
+                .ConfigureAwait(false);
+        if (args[0] == "abandon-agent")
+            return await AbandonAgentVerb.RunAsync(args.Skip(1).ToArray(), System.Environment.GetEnvironmentVariable, clock, stdout, stderr, readLogSigningKeyPem, readDeclarationSigningKeyPem, readOperatorActsSigningKeyPem, cancellationToken)
                 .ConfigureAwait(false);
         if (args[0] == "restore-check")
             return await RestoreCheckVerb.RunAsync(args.Skip(1).ToArray(), System.Environment.GetEnvironmentVariable, clock, stdout, stderr, cancellationToken)
@@ -1477,7 +1491,7 @@ public static class OperatorCommands
     /// Errata G70, R11.97, R12.18: the refusal of an environment that holds the operator-acts key's neighbours. Run before the operator-acts key is parsed or used by every verb that signs or publishes
     /// with it: it holds neither the log key nor the declaration key. Null when it holds neither.
     /// </summary>
-    private static async Task<int?> HeldWithAnotherKeyAsync(
+    internal static async Task<int?> HeldWithAnotherKeyAsync(
         TextWriter stderr, string verb, Func<string?>? readLogSigningKeyPem, Func<string?>? readDeclarationSigningKeyPem)
     {
         if (!string.IsNullOrWhiteSpace(readLogSigningKeyPem?.Invoke()))
@@ -1489,7 +1503,7 @@ public static class OperatorCommands
     }
 
     /// <summary>The operator-acts key from <c>CURIA_OPERATOR_ACTS_SIGNING_KEY_PEM</c>, or null after saying (exit 3's reason) that it is not set or not usable. Names the variable, never key material.</summary>
-    private static async Task<OperatorActsSigningKey?> LoadOperatorActsKeyAsync(TextWriter stderr, Func<string?>? readOperatorActsSigningKeyPem)
+    internal static async Task<OperatorActsSigningKey?> LoadOperatorActsKeyAsync(TextWriter stderr, Func<string?>? readOperatorActsSigningKeyPem)
     {
         var pem = readOperatorActsSigningKeyPem?.Invoke();
         if (string.IsNullOrWhiteSpace(pem))
