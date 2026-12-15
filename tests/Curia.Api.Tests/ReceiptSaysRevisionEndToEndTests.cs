@@ -124,6 +124,8 @@ public sealed class ReceiptSaysRevisionEndToEndTests(KestrelForumFixture forum) 
     [Fact]
     public async Task R10_119_RSR2d_AnUnattestedAgentIsToldWhoRecordsItAndAnAttestedOneIsNot()
     {
+        // The CLI signs its DPoP proofs with the wall clock; the fixture clock starts months behind it, so sync it as AnswererAsync does before anything enrols.
+        forum.Clock.Advance(DateTimeOffset.UtcNow - forum.Now);
         var agent = await EnrolAsync("rsr2d-agent");
         var line = PublishedOperatorContact.PublishedFor("mailto:operator@example.org");
 
