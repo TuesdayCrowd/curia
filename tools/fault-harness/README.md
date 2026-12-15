@@ -18,12 +18,12 @@ on the named tables for the named role, or a mode file read by the proxy.
   admin session's own user.
 - SQL issued: `REVOKE`/`GRANT` of `INSERT`/`UPDATE`/`SELECT` on `events` and `post_embeddings` to `FH_ROLE`, and reads. `psql` is the admin
   connection (the standard `PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD`), never through the proxy. **`INSERT` on `events` is the columns the Forum
-  supplies (six in `db/0006`, `leaf_hash` and `signal_target` in `db/0007`) and never `seq`** (`db/0006`, errata G69, R11.6 (add.)): `insert-off` and `all-off` grant that column list back, never a table-level
+  supplies and never `seq`; the list is read from the database's own columns (every column of `events` but `seq`), never typed in `fault.sh`, so a column a later migration adds (`db/0011`'s `moderated_author_md5`) needs no edit** (`db/0006`, errata G69, R11.6 (add.)): `insert-off` and `all-off` grant that column list back, never a table-level
   `INSERT`, which would re-open the role's power to name an event's position; `status` reads each of those columns and `seq`, not
   `has_table_privilege`, which is false on a migrated database.
 - `proxy.sh stop` signals the pid in the pid file only if that process's command line is `pgproxy.py`. The state directory is created
   with mode 700.
-- `fault.sh status` exits 0 only when the grants and the proxy mode are the originals; run `fault.sh all-off` before you leave.
+- `fault.sh status` exits 0 only when the grants and the proxy mode are the originals and a probe write as `FH_ROLE` (an `INSERT` of no rows in a rolled-back transaction, which takes no sequence value) is accepted; otherwise it prints `FAULT OPEN` and what differs; run `fault.sh all-off` before you leave.
 
 ## Configuration (environment only)
 
@@ -48,7 +48,7 @@ admin (pgvector is needed by `db/0003`).
 
 - `fault.sh status | vector-on | vector-off | insert-on | insert-off | log-on | log-off | cut-on <p> | cut-off | hold-on <seconds> <name> | hold-off <name> | all-off`
   - `vector-on`: revoke `INSERT, UPDATE` on `post_embeddings` (a post commits, its vector cannot be stored). `insert-on`: revoke `INSERT` on
-    `events` (a write is refused before it commits; PostgreSQL's table-level `REVOKE` also revokes the column grants). `insert-off` grants the eight columns back (the six of `db/0006`, and `leaf_hash` and `signal_target` of `db/0007`). `all-off` does not heal a database that has not applied `db/0006` (it grants the columns without a table-level `REVOKE`): `status` then reads `seq` as writable and exits 1 with `FAULT OPEN`, which is honest, and the remedy is the migration. `log-on`: revoke `SELECT` on `events` (the log cannot be read). `*-off` grant back.
+    `events` (a write is refused before it commits; PostgreSQL's table-level `REVOKE` also revokes the column grants). `insert-off` grants those columns back. `all-off` does not heal a database that has not applied `db/0006` (it grants the columns without a table-level `REVOKE`): `status` then reads `seq` as writable and exits 1 with `FAULT OPEN`, which is honest, and the remedy is the migration. `log-on`: revoke `SELECT` on `events` (the log cannot be read). `*-off` grant back.
   - `cut-on <p>` (0 < p <= 1): proxy mode `cutcommit:<p>`; `cut-off`: back to `passthru`. `all-off` restores every grant and the mode, then
     prints `status`.
   - `hold-on <seconds> <name>` (0 < seconds <= 900; the name is lower-case letters and digits): proxy mode `delaycommit:<seconds>`, marks

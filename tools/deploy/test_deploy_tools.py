@@ -677,6 +677,134 @@ class RestoredSideMatrix(unittest.TestCase):
 
 
 
+class MootVerdict(unittest.TestCase):
+    """RDL10 (F-B3): P4 counts moderations from the log. The corpus the drill ran on held three; the row assumed one and failed on the two others' printed `moderate`."""
+
+    @staticmethod
+    def doc(moot, owed):
+        return {"obligations": [{"type": "moderation.applied", "subject": s, "moot": True} for s in moot] + [{"type": "moderation.applied", "subject": s, "moot": False} for s in owed] + [{"type": "agent.enrolled", "subject": "urn:a", "moot": False}]}
+
+    @staticmethod
+    def printed(*subjects):
+        return [f"curia-operator moderate --post {s} --category spam --effect dismiss --reason 'r' --by drill" for s in subjects] + ["curia-operator publish-operator-key --by drill"]
+
+    def verdict(self, moot, owed, printed, lost):
+        return load_module("drill_rdl10", DRILL).moot_verdict(self.doc(moot, owed), printed, set(lost))
+
+    def test_RDL10a_three_moderations_one_lost_is_right_when_the_two_others_are_owed_and_printed(self):
+        self.assertTrue(self.verdict(["A"], ["B", "C"], self.printed("B", "C"), ["A"])[0])
+
+    def test_RDL10b_one_moderation_one_lost_is_still_right(self):
+        self.assertTrue(self.verdict(["A"], [], self.printed(), ["A"])[0])
+
+    def test_RDL10c_a_command_printed_for_the_lost_subject_is_wrong(self):
+        self.assertFalse(self.verdict(["A"], ["B"], self.printed("A", "B"), ["A"])[0])
+
+    def test_RDL10d_a_lost_subject_not_named_moot_is_wrong(self):
+        self.assertFalse(self.verdict([], ["A", "B"], self.printed("A", "B"), ["A"])[0], "owed and printed, so only the log says it is moot")
+
+    def test_RDL10e_an_owed_moderation_with_no_printed_command_is_wrong(self):
+        self.assertFalse(self.verdict(["A"], ["B", "C"], self.printed("B"), ["A"])[0])
+
+    def test_RDL10f_a_loss_that_removed_no_moderated_root_proves_nothing(self):
+        self.assertFalse(self.verdict([], ["B"], self.printed("B"), [])[0])
+
+    def test_RDL10g_the_log_query_names_exactly_the_moderated_posts_whose_root_is_gone(self):
+        drill = load_module("drill_rdl10g", DRILL)
+        throwaway = load_module("throwaway_rdl10g", THROWAWAY)
+        admin = admin_url_from_env()
+        world = throwaway.World(admin, "drill").create()
+        try:
+            rows = [("post.accepted", "P1"), ("post.accepted", "P3"), ("moderation.applied", "P1"), ("moderation.applied", "P2"), ("moderation.applied", "P2"), ("moderation.applied", "P3")]
+            values = ", ".join(f"('e{i}', '{t}', '{a}', '{{}}'::jsonb, now())" for i, (t, a) in enumerate(rows))
+            rc, _, err = throwaway.psql(admin, world.name, f"ALTER TABLE events DISABLE TRIGGER USER; INSERT INTO events (event_id, event_type, aggregate_id, payload, server_ts) VALUES {values}")
+            self.assertEqual(0, rc, err)
+            self.assertEqual("P2", throwaway.psql(admin, world.name, drill.MODERATED_WITHOUT_ROOT_SQL)[1])
+        finally:
+            world.close()
+
+
+FAULT = os.path.join(os.path.dirname(HERE), "fault-harness", "fault.sh")
+
+
+class FaultHarnessHonesty(unittest.TestCase):
+    """FH1 to FH3 (F-B1): `fault.sh status` says "original" only when the role's writes succeed, and `insert-off` heals into the columns the schema has. Each runs on a database with every db/*.sql applied."""
+
+    @classmethod
+    def setUpClass(cls):
+        import urllib.parse
+        cls.throwaway = load_module("throwaway_fh", THROWAWAY)
+        cls.admin = admin_url_from_env()
+        if shutil.which("psql") is None:
+            raise AssertionError("psql was not found on PATH: the harness probes need it (they fail, never skip)")
+        cls.world = cls.throwaway.World(cls.admin, "drill").create()
+        cls.state = tempfile.mkdtemp()
+        u = urllib.parse.urlparse(cls.admin)
+        cls.env = dict(os.environ, FH_DB=cls.world.name, FH_ROLE=cls.world.role, FH_DIR=os.path.join(cls.state, "fh"), PGHOST=u.hostname or "localhost", PGPORT=str(u.port or 5432), PGDATABASE="postgres")
+        if u.username:
+            cls.env["PGUSER"] = u.username
+        if u.password:
+            cls.env["PGPASSWORD"] = u.password
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.world.close()
+        shutil.rmtree(cls.state, ignore_errors=True)
+
+    def fault(self, *args):
+        run = subprocess.run(["bash", FAULT, *args], capture_output=True, text=True, env=self.env, timeout=120, check=False)
+        return run.returncode, run.stdout + run.stderr
+
+    def sql(self, text):
+        rc, out, err = self.throwaway.psql(self.admin, self.world.name, text)
+        self.assertEqual(0, rc, err)
+        return out
+
+    def heal(self):
+        self.assertEqual(0, self.fault("all-off")[0])
+
+    def role_appends(self):
+        """The role's own append of a full row (every column but seq), rolled back; the answer is whether the database allowed it."""
+        cols = self.sql("select column_name from information_schema.columns where table_name = 'events' and column_name <> 'seq' order by ordinal_position").split("\n")
+        value = {"payload": "'{}'::jsonb", "server_ts": "now()", "event_id": "'x'", "event_type": "'x'", "aggregate_id": "'x'"}
+        rc, _, err = self.throwaway.psql(self.admin, self.world.name, f'begin; set local role "{self.world.role}"; insert into events ({", ".join(cols)}) values ({", ".join(value.get(c, "null") for c in cols)}); rollback')
+        return rc == 0, err
+
+    def test_FH1_after_insert_on_and_insert_off_status_is_original_and_the_role_really_appends(self):
+        self.heal()
+        self.assertEqual(0, self.fault("insert-on")[0])
+        self.assertFalse(self.role_appends()[0], "insert-on must stop the role's writes")
+        self.assertEqual(0, self.fault("insert-off")[0])
+        rc, said = self.fault("status")
+        self.assertEqual(0, rc, said)
+        appended, err = self.role_appends()
+        self.assertTrue(appended, "status says original: every write must work. " + err)
+
+    def test_FH2_a_database_whose_writes_fail_is_never_called_original(self):
+        """The F-B1 state: INSERT held on every column but one of the schema's (what a grant list from before db/0011 leaves)."""
+        self.heal()
+        self.sql("revoke insert on events from " + self.world.role + "; grant insert (event_id, event_type, aggregate_id, actor_id, payload, server_ts, leaf_hash, signal_target) on events to " + self.world.role)
+        self.assertFalse(self.role_appends()[0], "the fixture: a write by the role fails")
+        rc, said = self.fault("status")
+        self.assertNotEqual(0, rc, said)
+        self.assertIn("FAULT OPEN", said)
+        self.assertNotIn("original:", said)
+        self.heal()
+        self.assertEqual(0, self.fault("status")[0])
+
+    def test_FH3_a_role_holding_every_column_grant_that_cannot_write_reads_open_by_the_probe_alone(self):
+        """The probe is the proof, not the grant reads: a role denied USAGE on the schema holds every column privilege and cannot write."""
+        self.heal()
+        self.sql("revoke usage on schema public from public, " + self.world.role)
+        try:
+            rc, said = self.fault("status")
+            self.assertNotEqual(0, rc, said)
+            self.assertIn("write-probe", said)
+        finally:
+            self.sql("grant usage on schema public to public, " + self.world.role)
+        self.assertEqual(0, self.fault("status")[0])
+
+
 
 if __name__ == "__main__":
     unittest.main()

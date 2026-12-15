@@ -65,10 +65,13 @@ def build(admin, model_dir, workdir, identities, binaries, port):
     half = max(identities // 2, 2)
     posts = grow(0, half)
     # one flag and one moderation record, so flag_details, the moderation key column and the operator-acts key all hold rows
-    flagged = throwaway.cli(binaries, home, ["flag", posts[1], "--agent", "c1", "--kind", "spam", "--rationale", "a throwaway flag for the drill"], base)
+    # three moderations, as a real corpus holds them (F-B3: P4 assumed one): the first is the one P4 loses the post of, the others are owed
+    targets = posts[1:4]
+    flagged = [throwaway.cli(binaries, home, ["flag", post, "--agent", "c1", "--kind", "spam", "--rationale", "a throwaway flag for the drill"], base) for post in targets]
     op = throwaway.operator(world, ["publish-operator-key", "--by", "drill"], binaries, "CURIA_OPERATOR_ACTS_SIGNING_KEY_PEM", keys["operator"])
-    if op.returncode == 0 and flagged.returncode == 0:
-        throwaway.operator(world, ["moderate", "--post", posts[1], "--category", "spam", "--effect", "dismiss", "--reason", "the drill's record", "--by", "drill"], binaries, "CURIA_OPERATOR_ACTS_SIGNING_KEY_PEM", keys["operator"])
+    if op.returncode == 0 and all(f.returncode == 0 for f in flagged):
+        for post in targets:
+            throwaway.operator(world, ["moderate", "--post", post, "--category", "spam", "--effect", "dismiss", "--reason", "the drill's record", "--by", "drill"], binaries, "CURIA_OPERATOR_ACTS_SIGNING_KEY_PEM", keys["operator"])
     sign()
     older = os.path.join(workdir, "older.dump")
     subprocess.run(["pg_dump", "-Fc", "--no-owner", "-f", older, throwaway.url_for(admin, world.name)], check=True)
