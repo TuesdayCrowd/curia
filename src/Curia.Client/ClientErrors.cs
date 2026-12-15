@@ -47,7 +47,7 @@ public static class ClientErrors
     /// </summary>
     public static Error CredentialMaterial(string detail, bool includesConnectionStringPassword = false) => new(
         includesConnectionStringPassword ? ConnectionStringCredentialMaterialType : CredentialMaterialType,
-        "Credential material detected in the content; nothing was sent. Rotate it",
+        "Credential material detected in the content; nothing was sent. " + CredentialWording.TitleInstruction,
         detail);
 
     private const string CredentialMaterialType = "curia/client/credential-material";

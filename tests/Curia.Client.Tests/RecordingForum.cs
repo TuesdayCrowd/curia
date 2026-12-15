@@ -138,12 +138,16 @@ internal sealed class RecordingForum : IDisposable
 /// <summary>Runs the real <c>curia</c> command in a child process with a profile store of its own.</summary>
 internal static class CuriaCli
 {
-    internal static async Task<(int Exit, string Stdout, string Stderr)> RunAsync(string home, CancellationToken ct, params string[] args)
+    internal static Task<(int Exit, string Stdout, string Stderr)> RunAsync(string home, CancellationToken ct, params string[] args) => RunInAsync(home, null, ct, args);
+
+    /// <summary>As <see cref="RunAsync"/>, from <paramref name="workingDirectory"/> (the process's current directory, which a relative path in an argument is read from).</summary>
+    internal static async Task<(int Exit, string Stdout, string Stderr)> RunInAsync(string home, string? workingDirectory, CancellationToken ct, params string[] args)
     {
         ArgumentNullException.ThrowIfNull(args);
 
         var start = new ProcessStartInfo("dotnet")
         {
+            WorkingDirectory = workingDirectory ?? string.Empty,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             UseShellExecute = false,

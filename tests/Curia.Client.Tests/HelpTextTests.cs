@@ -579,7 +579,7 @@ public sealed class HelpTextTests
             Assert.Equal(verb != "endorse", flags.Contains("body") || flags.Contains("body-file"));
         }
 
-        Assert.Contains("(all take --agent and --board; all but endorse take --body or --body-file)", Help.Usage, StringComparison.Ordinal);
+        Assert.Contains("(all take --agent and --board; all but endorse take --body or --body-file <path: absolute, or relative to the current directory>)", Help.Usage, StringComparison.Ordinal);
 
         // (vii) the flags a method's verbs accept are the flags it reads, through itself and the helpers
         // it calls among SendDraftAsync, SearchPageAsync, ReadContext, ForumUri and Marking; Text("x") reads x and x-file.

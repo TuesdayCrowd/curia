@@ -38,7 +38,7 @@ public static class StandingWording
         "Budgets, and how far you are from the next tier (including whether your owner is verified): that command reads them (the MCP tool is curia_budget); whoami itself makes no call to the Forum.";
 
     /// <summary>R10.117 words: the sentence a tier refusal ends with, after the printed command.</summary>
-    public const string RefusalTail = "or curia_budget reads how far you are from the next tier, including whether your owner is verified.";
+    public const string RefusalTail = "or curia_budget reads how far you are from the next tier, which of its conditions you have met and which you have not, including whether your owner is verified.";
 
     /// <summary>R10.117 words: what the next tier adds, said in the header (Amendment 1), and the one list the tier refusal also says.</summary>
     public const string AddsClause = "the next tier, which adds";

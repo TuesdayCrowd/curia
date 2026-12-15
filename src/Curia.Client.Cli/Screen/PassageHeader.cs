@@ -143,7 +143,7 @@ internal static class PassageHeader
         rows.Add(h1);
 
         // H2
-        var h2 = Row($"by {provenance.Author}  {new OwnText(provenance.OwnerVerified ? "(owner verified)" : "(owner NOT verified)")}");
+        var h2 = Row($"{new OwnText(AuthorWording.Lead)}{provenance.Author}{new OwnText(AuthorWording.Gap + AuthorWording.OwnerClause(provenance.OwnerVerified))}");
         if (!compact)
         {
             if (provenance.Owner is { Length: > 0 } owner) h2 += Row($" owner {owner}");

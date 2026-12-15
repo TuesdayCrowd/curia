@@ -36,7 +36,8 @@ internal sealed record CardSpec(
     Tone Border,
     ImmutableArray<StatusRow> Status,
     ImmutableArray<ContentLine> Content,
-    string? Failure);
+    string? Failure,
+    string? Author = null);
 
 /// <summary>
 /// Cards as R10.72 draws a screen's passage (errata G121): the card's top edge, then its status pinned with its content, then the
@@ -62,6 +63,8 @@ internal static class BoardCards
         var inner = Math.Max(10, cardWidth - 6);
         var status = spec.Status.Select(s => (Row: s, Lines: BoardRender.WordWrap(ContentLayout.Escape(s.Text), Math.Max(4, inner - 2)))).ToImmutableArray();
         var failure = spec.Failure is null ? [] : BoardRender.WordWrap(spec.Failure, inner);
+        // The author row (errata G130): the card's own row of who the post claims to be by, in no status form (no mark, no outcome tone) and outside the gutter.
+        var author = spec.Author is null ? [] : BoardRender.WordWrap(ContentLayout.Escape(spec.Author), Math.Max(4, inner));
 
         var digits = Math.Max(MinimumGutterDigits, spec.Content.Length.ToString(CultureInfo.InvariantCulture).Length);
         var textWidth = Math.Max(4, inner - digits - 2);
@@ -73,13 +76,16 @@ internal static class BoardCards
         }
 
         // The header is the top edge, the status rows and the failure sentence; a card with no content has only that and its bottom edge.
-        var headerRows = 1 + status.Sum(s => s.Lines.Length) + failure.Length;
+        var headerRows = 1 + author.Length + status.Sum(s => s.Lines.Length) + failure.Length;
         var height = headerRows + content.Count + 1;
 
         void Draw(CellGrid grid, int y)
         {
             grid.Box(indent, y, cardWidth, height, spec.Border, ownTitle: spec.Title, ownRight: spec.Note.Length == 0 ? null : spec.Note, rightTone: spec.NoteTone, titleTone: spec.TitleTone);
             var at = y + 1;
+            foreach (var line in author)
+                grid.PutUntrusted(indent + 2, at++, line, CellStyle.Of(Tone.Plain), Math.Max(1, cardWidth - 4));
+
             foreach (var (row, lines) in status)
             {
                 grid.PutOwn(indent + 2, at, row.Mark, CellStyle.Of(row.MarkTone));

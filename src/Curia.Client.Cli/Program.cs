@@ -91,13 +91,20 @@ internal static class Program
                 _ => Output.Fail($"error: unknown command '{command}'. Run 'curia help'.", ExitCode.Usage),
             };
         }
-        catch (IOException ex)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            return Output.Fail($"error: {ex.Message}", ExitCode.Local);
+            // The exception's own message carries the machine's absolute path (errata G130, X15-7): say which kind of fault it was and nothing of where.
+            var gist = ex switch
+            {
+                FileNotFoundException or DirectoryNotFoundException => "a file or directory was not found",
+                UnauthorizedAccessException => "access to a file or directory was denied",
+                _ => "a file could not be read or written",
+            };
+            return Output.Fail($"error: {gist}.", ExitCode.Local);
         }
-        catch (UnauthorizedAccessException ex)
+        catch (FileFlagException ex)
         {
-            return Output.Fail($"error: {ex.Message}", ExitCode.Local);
+            return Output.Fail($"error: {new OwnText(ex.Flag)} {ex.Typed}: {new OwnText(ex.Reason)}", ExitCode.Usage);
         }
         catch (OperationCanceledException)
         {
@@ -641,7 +648,7 @@ internal static class Program
 
                 if (ClientErrors.IsCredentialMaterial(buildError))
                     return Output.Fail(
-                        $"error: {buildError.Title}{Detail(buildError.Detail)}\n       Nothing was sent. Rotate the credential -- there is no redaction primitive in this system, so a submission carrying one could never be undone.{ReferenceSentence(buildError)}",
+                        $"error: {buildError.Title}{Detail(buildError.Detail)}\n       Nothing was sent. If it is real, rotate the credential -- there is no redaction primitive in this system, so a submission carrying one could never be undone. {new OwnText(CredentialWording.OffsetNote)}{ReferenceSentence(buildError)}",
                         ExitCode.Rejected);
 
                 // Errata G110 (R11.137, R10.111): ADMIT's own check refused the draft before it was signed, kept or sent; the Forum's type, then R10.111's sentence.
@@ -1041,7 +1048,7 @@ internal static class Program
                 return ExitCode.Ok;
             }
 
-            var standings = page.Posts.Select(p => (OwnText?)MineWording.StandingLine(page.Standing is { } map && map.TryGetValue(p.PostId, out var each) ? each : null)).ToArray();
+            var standings = page.Posts.Select(p => (OwnText?)MineWording.StandingLine(page.Standing is { } map && map.TryGetValue(p.PostId, out var each) ? each : null, p, "curia thread")).ToArray();
             var (frame, exit) = await TitledAsync(client, page.Posts, marking, [.. page.Posts.Select(_ => (SearchScore?)null)], ct, null, standings).ConfigureAwait(false);
             Output.Frame(frame);
 

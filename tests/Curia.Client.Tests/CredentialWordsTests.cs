@@ -109,15 +109,18 @@ public sealed partial class CredentialWordsTests : IDisposable
         Assert.True(exit == 3, $"exit {exit}; stdout: {stdout}; stderr: {stderr}");
         Assert.Empty(stdout);
         Assert.Empty(_forum.Lines);
-        var rotate = folded.IndexOf("Rotate it", StringComparison.Ordinal);
-        Assert.True(rotate >= 0, $"expected the title ending 'Rotate it', stderr: {stderr}");
+        var instruction = Fold(PublishedPr2Words.CredentialTitleInstruction());
+        var rotate = folded.IndexOf(instruction, StringComparison.Ordinal);
+        Assert.True(rotate >= 0, $"expected the title to end with the published instruction (errata G130), stderr: {stderr}");
+        Assert.EndsWith("rotate it", instruction, StringComparison.Ordinal);
         var at = folded.IndexOf(sentence, StringComparison.Ordinal);
         Assert.True(at >= 0, $"expected R11.84's sentence after the instruction to rotate, found none; stderr: {stderr}");
         Assert.True(at > rotate, "expected the sentence after the instruction to rotate, found it before");
         Assert.Equal(1, Count(folded, sentence));
         // The CLI's own clause, and the sentence as the whole of what follows it: nothing may be appended (a detail, a value, a draft body).
-        const string clause = "Nothing was sent. Rotate the credential -- there is no redaction primitive in this system, so a submission carrying one could never be undone.";
-        Assert.True(folded.EndsWith(clause + " " + sentence, StringComparison.Ordinal), $"expected the CLI's instruction to rotate and then R11.84's sentence as the end of stderr; stderr: {stderr}");
+        const string clause = "Nothing was sent. If it is real, rotate the credential -- there is no redaction primitive in this system, so a submission carrying one could never be undone.";
+        var offsetNote = Fold(PublishedPr2Words.CredentialOffsetNote());
+        Assert.True(folded.EndsWith(clause + " " + offsetNote + " " + sentence, StringComparison.Ordinal), $"expected the CLI's instruction to rotate and then R11.84's sentence as the end of stderr; stderr: {stderr}");
         Assert.DoesNotContain("EXAMPLE-NOT-A-REAL-SECRET", stderr, StringComparison.Ordinal);
     }
 
@@ -131,7 +134,7 @@ public sealed partial class CredentialWordsTests : IDisposable
         var folded = Fold(stderr);
 
         Assert.True(exit == 3, $"exit {exit}; stderr: {stderr}");
-        Assert.Contains("Rotate it", folded, StringComparison.Ordinal);
+        Assert.Contains(Fold(PublishedPr2Words.CredentialTitleInstruction()), folded, StringComparison.Ordinal);
         Assert.DoesNotContain("reference to a secret", folded, StringComparison.Ordinal);
         Assert.DoesNotContain(Fold(PublishedReferenceWords.RefusalSentence()), folded, StringComparison.Ordinal);
     }
@@ -179,7 +182,7 @@ public sealed partial class CredentialWordsTests : IDisposable
             var (exit, _, stderr) = await AskAsync(body);
             var folded = Fold(stderr);
             if (exit != 3) failures.Add($"{name}: expected exit 3, was {exit}");
-            if (!folded.Contains("Rotate", StringComparison.Ordinal)) failures.Add($"{name}: expected 'Rotate', found none");
+            if (!folded.Contains(Fold(PublishedPr2Words.CredentialTitleInstruction()), StringComparison.Ordinal)) failures.Add($"{name}: expected the published instruction to rotate, found none");
             var count = Count(folded, sentence);
             if (count != (expected ? 1 : 0)) failures.Add($"{name}: expected the sentence for ConnectionStringPassword {(expected ? "once" : "not at all")}, found {count}");
         }

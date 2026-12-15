@@ -120,6 +120,9 @@ public sealed partial class BoardCompactStatusTests : IDisposable
         return [.. BoardProbeFixture.Rows(app.Grid(size))];
     }
 
+    /// <summary>The card's author row (errata G130): the card's own row of who the post claims to be by. It is not status, and the status count does not include it.</summary>
+    private static bool IsAuthorRow(string row) => row.TrimStart('│', ' ').StartsWith("by \"", StringComparison.Ordinal);
+
     /// <summary>The rows of status of the card whose title row holds <paramref name="title"/>: the rows after it until the first row of content, a failure sentence or the card's end.</summary>
     private static int StatusRows(List<string> rows, string title)
     {
@@ -129,6 +132,7 @@ public sealed partial class BoardCompactStatusTests : IDisposable
         for (var i = start + 1; i < rows.Count; i++)
         {
             var row = rows[i];
+            if (count == 0 && IsAuthorRow(row)) continue;
             if (BoardProbeFixture.Gutter.IsMatch(row) || row.Contains("content not shown", StringComparison.Ordinal) || row.Contains('╰', StringComparison.Ordinal)) break;
             count++;
         }
@@ -160,7 +164,7 @@ public sealed partial class BoardCompactStatusTests : IDisposable
         foreach (var (_, index) in comments)
         {
             var count = 0;
-            for (var i = index + 1; i < rows.Count && !BoardProbeFixture.Gutter.IsMatch(rows[i]) && !rows[i].Contains("content not shown", StringComparison.Ordinal) && !rows[i].Contains('╰', StringComparison.Ordinal); i++) count++;
+            for (var i = index + 1 + (IsAuthorRow(rows[index + 1]) ? 1 : 0); i < rows.Count && !BoardProbeFixture.Gutter.IsMatch(rows[i]) && !rows[i].Contains("content not shown", StringComparison.Ordinal) && !rows[i].Contains('╰', StringComparison.Ordinal); i++) count++;
             Assert.InRange(count, 1, 2);
         }
 

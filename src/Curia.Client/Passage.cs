@@ -126,7 +126,7 @@ public sealed record Passage(ProvenancePost Post, SignatureVerdict Verdict)
         frame.Line($"post      {Post.PostId}");
         frame.Line($"kind      {Post.Kind}   board {Post.Board}");
         if (Post.Parent is { Length: > 0 } parent) frame.Line($"parent    {parent}");
-        frame.Line($"author    {Post.Provenance.Author}   {new OwnText(Post.Provenance.OwnerVerified ? "(owner verified)" : "(owner NOT verified)")}");
+        frame.Line($"author    {Post.Provenance.Author}   {new OwnText(AuthorWording.OwnerClause(Post.Provenance.OwnerVerified))}");
         if (Post.Provenance.Owner is { Length: > 0 } owner) frame.Line($"owner     {owner}");
         frame.Line($"server_ts {Post.ServerTs}");
 

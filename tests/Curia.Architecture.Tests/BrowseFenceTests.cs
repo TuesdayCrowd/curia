@@ -38,6 +38,7 @@ public sealed class BrowseFenceTests
     {
         ["ExitCode"] = "the exit codes every verb shares; the screen reads them and defines none",
         ["Args"] = "the command line's parser, shared by every verb",
+        ["FileFlagException"] = "a --*-file flag whose file could not be read: the flag, the path as typed and the part that failed (errata G130); thrown by Args and printed by Program, no screen",
         ["Output"] = "the line form's writer and the one reader and drawer of the terminal; the fence names who may call it",
         ["Program"] = "the verbs' composition root; it chooses the screen or the line form and holds the profile store",
         ["Hints"] = "the equivalent-command sentences, constants and quoting the screen and the line form share",
