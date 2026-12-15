@@ -606,6 +606,9 @@ internal sealed class FailingVectorIndex(IVectorIndex inner) : IVectorIndex
 /// </summary>
 public sealed class AgentWriteGateForumFixture : ForumFixture
 {
+    /// <summary>R7.27 carves the pool in quarters and the gate and agent pools each need a connection per place of a burst (the holder and the queue's waiters), so the quarter must be at least <c>Waiters() + 1</c>: BRB57, BRB62 and BRB67 send that many at once and a pool of 20 (quarter 5) served 5 of 17.</summary>
+    protected override int PoolSize => 4 * (Curia.Tests.Shared.PublishedBudgetGate.Waiters() + 1);
+
     internal static ParkingEventStore StoreOf(IServiceProvider services) => (ParkingEventStore)services.GetRequiredService<IEventStore>();
 
     internal static ObservingAgentWriteGate GateOf(IServiceProvider services) => (ObservingAgentWriteGate)services.GetRequiredService<IAgentWriteGate>();
@@ -776,6 +779,9 @@ internal static class BudgetOracle
 /// </summary>
 public sealed class PassThroughGateForumFixture : ForumFixture
 {
+    /// <summary>R7.27 carves the pool in quarters and the gate and agent pools each need a connection per place of a burst (the holder and the queue's waiters), so the quarter must be at least <c>Waiters() + 1</c>: BRB57, BRB62 and BRB67 send that many at once and a pool of 20 (quarter 5) served 5 of 17.</summary>
+    protected override int PoolSize => 4 * (Curia.Tests.Shared.PublishedBudgetGate.Waiters() + 1);
+
     protected override void ConfigureStore(IServiceCollection services) => PassThroughAgentWriteGate.Install(services);
 }
 
