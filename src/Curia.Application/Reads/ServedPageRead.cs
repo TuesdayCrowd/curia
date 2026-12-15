@@ -217,10 +217,12 @@ public sealed class ServedPageRead
         // serves, R9.69), so its seed holds the answers to a candidate question as well: their own streams and their authors' lifecycles are read. Every other route is made for every post
         // the first stage read.
         var questions = new HashSet<string>(StringComparer.Ordinal);
+        // The caller's own window states, for each answer in it, how many answers the question has (errata G133): the question of every window answer, whose served answers stage 2 reads and stage 3 decides.
+        var siblingParents = new HashSet<string>(StringComparer.Ordinal);
         Func<PostView, bool>? secondSeed = candidates is null ? null : p => candidates.Contains(p.PostId);
         // The caller's own window (errata G108): the posts that name a candidate as parent are read whole, of any candidate kind and not of a question alone, because a reply is a comment on the post.
         Func<PostView, bool>? thirdSeed = candidates is null ? null : ownWindow is not null
-            ? p => candidates.Contains(p.PostId) || (p.Parent is not null && candidates.Contains(p.Parent))
+            ? p => candidates.Contains(p.PostId) || (p.Parent is not null && (candidates.Contains(p.Parent) || siblingParents.Contains(p.Parent)))
             : p => candidates.Contains(p.PostId) || (p.Parent is not null && questions.Contains(p.Parent));
         IReadOnlyList<ReadClause> SecondStage(IReadOnlyList<AppendedEvent> rows)
         {
@@ -229,7 +231,8 @@ public sealed class ServedPageRead
                 foreach (var r in rows.Where(r => r.Event.Type.Value == PostProjector.PostAcceptedType)) ownWindow.Add((r.AggregateId.Value, r.Seq.Value));
                 var window = PostsOf(rows);
                 candidates!.UnionWith(window.Select(p => p.PostId));
-                return [.. Second(rows, streamed, secondSeed), ReadClause.ChildrenOf(window.Where(p => !IsKind(p, PostKind.Question)).Select(p => p.PostId))];
+                siblingParents.UnionWith(window.Where(p => IsKind(p, PostKind.Answer) && p.Parent is not null).Select(p => p.Parent!));
+                return [.. Second(rows, streamed, secondSeed), ReadClause.ChildrenOf(window.Where(p => !IsKind(p, PostKind.Question)).Select(p => p.PostId).Concat(siblingParents))];
             }
 
             if (candidates is not null)
