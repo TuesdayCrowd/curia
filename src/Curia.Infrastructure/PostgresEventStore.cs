@@ -194,7 +194,7 @@ public sealed class PostgresEventStore : IEventStore
         if (LifecycleAppendGuard.Check(_gate, expectedVersion, events) is { } refused)
             return Result<IReadOnlyList<AppendedEvent>>.Fail(refused);
 
-        await using var connection = await _dataSource.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using var connection = await _dataSource.OpenWithWaitAsync(cancellationToken).ConfigureAwait(false);
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
 
         await using (var lockCommand = new NpgsqlCommand(
@@ -434,7 +434,7 @@ public sealed class PostgresEventStore : IEventStore
     {
         try
         {
-            await using var connection = await _dataSource.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+            await using var connection = await _dataSource.OpenWithWaitAsync(cancellationToken).ConfigureAwait(false);
             await using var command = new NpgsqlCommand(
                 $"SELECT {SelectColumns} FROM {_qualifiedTable} WHERE aggregate_id = @agg AND {InTheLog} ORDER BY seq;", connection);
             command.Parameters.Add(new NpgsqlParameter("agg", NpgsqlDbType.Text) { Value = aggregateId.Value });
@@ -466,7 +466,7 @@ public sealed class PostgresEventStore : IEventStore
     {
         try
         {
-            await using var connection = await _dataSource.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+            await using var connection = await _dataSource.OpenWithWaitAsync(cancellationToken).ConfigureAwait(false);
             await using var command = new NpgsqlCommand(
                 // "LIMIT @limit" with a NULL @limit is "LIMIT ALL" per Postgres semantics -- no
                 // limit -- so maxCount: null needs no separate SQL text/branch.

@@ -22,7 +22,7 @@ public sealed class PostgresPostureAuditStore(NpgsqlDataSource dataSource, strin
     {
         try
         {
-            await using var connection = await dataSource.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+            await using var connection = await dataSource.OpenWithWaitAsync(cancellationToken).ConfigureAwait(false);
             await using var transaction = await connection.BeginTransactionAsync(IsolationLevel.RepeatableRead, cancellationToken).ConfigureAwait(false);
 
             var rows = new List<PostureRow>();

@@ -83,7 +83,7 @@ public sealed class PostgresAggregateSummaryProjection
             "constructor from QuoteIdentifier(schema) -- never caller-supplied per call.")]
     public async Task DropAsync(CancellationToken cancellationToken = default)
     {
-        await using var connection = await _dataSource.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using var connection = await _dataSource.OpenWithWaitAsync(cancellationToken).ConfigureAwait(false);
         await using var command = new NpgsqlCommand($"DROP TABLE IF EXISTS {_qualifiedTable};", connection);
         await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
     }
@@ -107,7 +107,7 @@ public sealed class PostgresAggregateSummaryProjection
             "as part of the command text), so there is no interpolation into CommandText at all.")]
     public async Task<bool> ExistsAsync(CancellationToken cancellationToken = default)
     {
-        await using var connection = await _dataSource.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using var connection = await _dataSource.OpenWithWaitAsync(cancellationToken).ConfigureAwait(false);
         await using var command = new NpgsqlCommand("SELECT to_regclass(@qualified) IS NOT NULL;", connection);
         command.Parameters.Add(new NpgsqlParameter("qualified", NpgsqlDbType.Text) { Value = _qualifiedTable });
         return (bool)(await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false))!;
@@ -140,7 +140,7 @@ public sealed class PostgresAggregateSummaryProjection
 
         await DropAsync(cancellationToken).ConfigureAwait(false);
 
-        await using var connection = await _dataSource.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using var connection = await _dataSource.OpenWithWaitAsync(cancellationToken).ConfigureAwait(false);
         await CreateTableAsync(connection, cancellationToken).ConfigureAwait(false);
 
         if (summaries.Count > 0)
@@ -172,7 +172,7 @@ public sealed class PostgresAggregateSummaryProjection
             "constructor from QuoteIdentifier(schema) -- never caller-supplied per call.")]
     public async Task<IReadOnlyDictionary<AggregateId, AggregateSummary>> ReadAllAsync(CancellationToken cancellationToken = default)
     {
-        await using var connection = await _dataSource.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using var connection = await _dataSource.OpenWithWaitAsync(cancellationToken).ConfigureAwait(false);
         await using var command = new NpgsqlCommand($"SELECT {SelectColumns} FROM {_qualifiedTable};", connection);
 
         var result = new Dictionary<AggregateId, AggregateSummary>();

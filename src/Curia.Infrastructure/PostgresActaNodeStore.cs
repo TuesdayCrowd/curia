@@ -122,7 +122,7 @@ public sealed class PostgresActaNodeBackfill : IAsyncDisposable
             for (var at = 0; at < absent.Count; at += BatchSize)
             {
                 var batch = absent.Skip(at).Take(BatchSize).ToArray();
-                await using var connection = await _dataSource.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+                await using var connection = await _dataSource.OpenWithWaitAsync(cancellationToken).ConfigureAwait(false);
                 await using var transaction = await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
                 await using (var lockCommand = new NpgsqlCommand("SELECT pg_advisory_xact_lock(hashtextextended(@lockkey, 0));", connection, transaction))
                 {
@@ -142,7 +142,7 @@ public sealed class PostgresActaNodeBackfill : IAsyncDisposable
 
             // What the tree still lacks now: the log may have grown while this ran (an append that found the table not covering the log wrote no node).
             long logNow, nodesNow;
-            await using (var connection = await _dataSource.OpenConnectionAsync(cancellationToken).ConfigureAwait(false))
+            await using (var connection = await _dataSource.OpenWithWaitAsync(cancellationToken).ConfigureAwait(false))
             {
                 await using (var count = new NpgsqlCommand($"SELECT count(*) FROM {_events} WHERE seq > 0;", connection))
                     logNow = (long)(await count.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false))!;
@@ -164,7 +164,7 @@ public sealed class PostgresActaNodeBackfill : IAsyncDisposable
     private async Task<List<AppendedEvent>> ReadLogAsync(CancellationToken cancellationToken)
     {
         var log = new List<AppendedEvent>();
-        await using var connection = await _dataSource.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using var connection = await _dataSource.OpenWithWaitAsync(cancellationToken).ConfigureAwait(false);
         long after = 0;
         while (true)
         {

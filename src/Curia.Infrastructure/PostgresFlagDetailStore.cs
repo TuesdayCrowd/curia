@@ -39,7 +39,7 @@ public sealed class PostgresFlagDetailStore : IFlagDetailStore
 
         try
         {
-            await using var connection = await _dataSource.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+            await using var connection = await _dataSource.OpenWithWaitAsync(cancellationToken).ConfigureAwait(false);
             await using var command = new NpgsqlCommand(
                 $"INSERT INTO {_qualifiedTable} (event_id, post_id, raised_by, rationale, salt) " +
                 "VALUES (@event, @post, @raiser, @rationale, @salt);",
@@ -73,7 +73,7 @@ public sealed class PostgresFlagDetailStore : IFlagDetailStore
     {
         try
         {
-            await using var connection = await _dataSource.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+            await using var connection = await _dataSource.OpenWithWaitAsync(cancellationToken).ConfigureAwait(false);
             await using var command = new NpgsqlCommand(
                 $"SELECT event_id, post_id, raised_by, rationale, salt FROM {_qualifiedTable} ORDER BY event_id COLLATE \"C\";",
                 connection);

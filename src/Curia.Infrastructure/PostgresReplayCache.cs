@@ -123,7 +123,7 @@ public sealed class PostgresReplayCache : IReplayCache
         // for one purpose and expired for the other.
         var now = _clock.GetUtcNow();
 
-        await using var connection = await _dataSource.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using var connection = await _dataSource.OpenWithWaitAsync(cancellationToken).ConfigureAwait(false);
         await using var command = new NpgsqlCommand(_sql, connection);
 
         command.Parameters.Add(new NpgsqlParameter("jti", NpgsqlDbType.Text) { Value = jti.Value });

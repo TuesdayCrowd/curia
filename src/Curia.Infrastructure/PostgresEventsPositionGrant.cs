@@ -26,7 +26,7 @@ public sealed class PostgresEventsPositionGrant : IEventsPositionGrant
     {
         try
         {
-            await using var connection = await _dataSource.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+            await using var connection = await _dataSource.OpenWithWaitAsync(cancellationToken).ConfigureAwait(false);
             await using var command = new NpgsqlCommand("SELECT has_column_privilege(current_user, @table::regclass, 'seq', 'INSERT');", connection);
             command.Parameters.AddWithValue("table", _qualifiedTable);
             return Result<bool>.Ok((bool)(await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false))!);
@@ -48,7 +48,7 @@ public sealed class PostgresEventsPositionGrant : IEventsPositionGrant
     {
         try
         {
-            await using var connection = await _dataSource.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+            await using var connection = await _dataSource.OpenWithWaitAsync(cancellationToken).ConfigureAwait(false);
             // Each column is looked up first and its privilege asked only where it exists: has_column_privilege raises on a column that is not there, and "not there" is the answer.
             // Both columns db/0007 adds are written by every append (the leaf, and the signal target of a vote or verification, R11.6 (add.)). db/0011's key column is PostureStartCheck's (errata G99).
             await using var command = new NpgsqlCommand(
@@ -71,7 +71,7 @@ public sealed class PostgresEventsPositionGrant : IEventsPositionGrant
 
         try
         {
-            await using var connection = await _dataSource.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+            await using var connection = await _dataSource.OpenWithWaitAsync(cancellationToken).ConfigureAwait(false);
             await using var command = new NpgsqlCommand(
                 "SELECT n FROM unnest(@names) AS n WHERE to_regclass(@schema || '.' || quote_ident(n)) IS NULL ORDER BY n;", connection);
             command.Parameters.Add(new NpgsqlParameter("names", NpgsqlTypes.NpgsqlDbType.Array | NpgsqlTypes.NpgsqlDbType.Text) { Value = indexes.ToArray() });
@@ -95,7 +95,7 @@ public sealed class PostgresEventsPositionGrant : IEventsPositionGrant
     {
         try
         {
-            await using var connection = await _dataSource.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+            await using var connection = await _dataSource.OpenWithWaitAsync(cancellationToken).ConfigureAwait(false);
             await using var command = new NpgsqlCommand(
                 "SELECT to_regclass(@table) IS NOT NULL, " +
                 "COALESCE(has_table_privilege(current_user, to_regclass(@table), 'SELECT') AND has_table_privilege(current_user, to_regclass(@table), 'INSERT'), false), " +
@@ -124,7 +124,7 @@ public sealed class PostgresEventsPositionGrant : IEventsPositionGrant
     {
         try
         {
-            await using var connection = await _dataSource.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+            await using var connection = await _dataSource.OpenWithWaitAsync(cancellationToken).ConfigureAwait(false);
             await using var command = new NpgsqlCommand(
                 "SELECT to_regclass(@ledger) IS NOT NULL AND to_regclass(@cursor) IS NOT NULL, " +
                 "COALESCE(has_table_privilege(current_user, to_regclass(@ledger), 'SELECT') AND has_table_privilege(current_user, to_regclass(@ledger), 'INSERT') " +

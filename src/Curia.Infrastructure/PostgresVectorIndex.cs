@@ -59,7 +59,7 @@ public sealed class PostgresVectorIndex : IVectorIndex
 
         try
         {
-            await using var connection = await _dataSource.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+            await using var connection = await _dataSource.OpenWithWaitAsync(cancellationToken).ConfigureAwait(false);
             await using var command = new NpgsqlCommand(
                 $"""
                 INSERT INTO {_qualifiedTable} (digest, model, post_id, seq, embedding, indexed_at)
@@ -97,7 +97,7 @@ public sealed class PostgresVectorIndex : IVectorIndex
 
         try
         {
-            await using var connection = await _dataSource.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+            await using var connection = await _dataSource.OpenWithWaitAsync(cancellationToken).ConfigureAwait(false);
             await using var command = new NpgsqlCommand(
                 $"""
                 SELECT digest, post_id, seq, (embedding <=> @query::vector) AS distance
@@ -133,7 +133,7 @@ public sealed class PostgresVectorIndex : IVectorIndex
 
         try
         {
-            await using var connection = await _dataSource.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+            await using var connection = await _dataSource.OpenWithWaitAsync(cancellationToken).ConfigureAwait(false);
             await using var command = new NpgsqlCommand($"SELECT count(*) FROM {_qualifiedTable} WHERE model = @model;", connection);
             command.Parameters.Add(new NpgsqlParameter("model", NpgsqlDbType.Text) { Value = model.Id });
             var count = (long)(await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false))!;
@@ -155,7 +155,7 @@ public sealed class PostgresVectorIndex : IVectorIndex
 
         try
         {
-            await using var connection = await _dataSource.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+            await using var connection = await _dataSource.OpenWithWaitAsync(cancellationToken).ConfigureAwait(false);
             await using var command = new NpgsqlCommand($"SELECT digest FROM {_qualifiedTable} WHERE model = @model;", connection);
             command.Parameters.Add(new NpgsqlParameter("model", NpgsqlDbType.Text) { Value = model.Id });
 

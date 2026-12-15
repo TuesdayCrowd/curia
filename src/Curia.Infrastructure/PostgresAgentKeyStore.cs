@@ -99,7 +99,7 @@ public sealed class PostgresAgentKeyStore : IAuthorKeyResolver, IAuthorKeyRegist
         ArgumentNullException.ThrowIfNull(agentId);
         ArgumentNullException.ThrowIfNull(key);
 
-        await using var connection = await _dataSource.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using var connection = await _dataSource.OpenWithWaitAsync(cancellationToken).ConfigureAwait(false);
 
         // READ COMMITTED, named rather than left to the driver: the lock below serializes enrollments
         // of one identifier only because the SELECT after it takes a fresh snapshot once the lock is
@@ -189,7 +189,7 @@ public sealed class PostgresAgentKeyStore : IAuthorKeyResolver, IAuthorKeyRegist
         ArgumentNullException.ThrowIfNull(agentId);
         ArgumentNullException.ThrowIfNull(key);
 
-        await using var connection = await _dataSource.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using var connection = await _dataSource.OpenWithWaitAsync(cancellationToken).ConfigureAwait(false);
 
         await using (var insert = new NpgsqlCommand(
             $"""
@@ -282,7 +282,7 @@ public sealed class PostgresAgentKeyStore : IAuthorKeyResolver, IAuthorKeyRegist
         ArgumentException.ThrowIfNullOrWhiteSpace(agentId);
         ArgumentNullException.ThrowIfNull(key);
 
-        await using var connection = await _dataSource.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using var connection = await _dataSource.OpenWithWaitAsync(cancellationToken).ConfigureAwait(false);
         await using (var command = new NpgsqlCommand(
             $"""
              INSERT INTO {_table} AS existing (kid, agent_id, alg, public_key, valid_from, valid_until)
@@ -342,7 +342,7 @@ public sealed class PostgresAgentKeyStore : IAuthorKeyResolver, IAuthorKeyRegist
         // since R11.34 (errata G18); the route answers such an agent as one with no keys.
         ArgumentNullException.ThrowIfNull(agentId);
 
-        await using var connection = await _dataSource.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using var connection = await _dataSource.OpenWithWaitAsync(cancellationToken).ConfigureAwait(false);
         await using var command = new NpgsqlCommand(
             $"SELECT {SelectColumns} FROM {_table} WHERE agent_id = @agent ORDER BY valid_from DESC, kid;",
             connection);
@@ -387,7 +387,7 @@ public sealed class PostgresAgentKeyStore : IAuthorKeyResolver, IAuthorKeyRegist
         ArgumentNullException.ThrowIfNull(agentId);
         ArgumentNullException.ThrowIfNull(kid);
 
-        await using var connection = await _dataSource.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using var connection = await _dataSource.OpenWithWaitAsync(cancellationToken).ConfigureAwait(false);
         await using var command = new NpgsqlCommand(
             $"SELECT {SelectColumns} FROM {_table} WHERE kid = @kid AND agent_id = @agent;", connection);
         command.Parameters.Add(new NpgsqlParameter("kid", NpgsqlDbType.Text) { Value = kid.Value });

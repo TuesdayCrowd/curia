@@ -58,7 +58,7 @@ public sealed class PostgresSearchIndex : ISearchIndex, IAsyncDisposable
     {
         try
         {
-            await using var connection = await _dataSource.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+            await using var connection = await _dataSource.OpenWithWaitAsync(cancellationToken).ConfigureAwait(false);
 
             async Task<bool> ExistsAsync(string name)
             {
@@ -106,7 +106,7 @@ public sealed class PostgresSearchIndex : ISearchIndex, IAsyncDisposable
     {
         try
         {
-            await using var connection = await _dataSource.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+            await using var connection = await _dataSource.OpenWithWaitAsync(cancellationToken).ConfigureAwait(false);
             await using var command = new NpgsqlCommand($"SELECT tokenizer_digest, fold_digest FROM {Name("search_index_versions")} WHERE index_version = @v;", connection);
             command.Parameters.Add(new NpgsqlParameter("v", NpgsqlDbType.Smallint) { Value = version });
             await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
@@ -125,7 +125,7 @@ public sealed class PostgresSearchIndex : ISearchIndex, IAsyncDisposable
     {
         try
         {
-            await using var connection = await _dataSource.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+            await using var connection = await _dataSource.OpenWithWaitAsync(cancellationToken).ConfigureAwait(false);
             await using var command = new NpgsqlCommand(
                 $"INSERT INTO {Name("search_index_versions")} (index_version, tokenizer_digest, fold_digest) VALUES (@v, @t, @f) ON CONFLICT DO NOTHING;", connection);
             command.Parameters.Add(new NpgsqlParameter("v", NpgsqlDbType.Smallint) { Value = version });
@@ -145,7 +145,7 @@ public sealed class PostgresSearchIndex : ISearchIndex, IAsyncDisposable
     {
         try
         {
-            await using var connection = await _dataSource.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+            await using var connection = await _dataSource.OpenWithWaitAsync(cancellationToken).ConfigureAwait(false);
             await using var command = new NpgsqlCommand($"SELECT seq FROM {Name("search_docs")} WHERE index_version = @v;", connection);
             command.Parameters.Add(new NpgsqlParameter("v", NpgsqlDbType.Smallint) { Value = version });
             await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
@@ -166,7 +166,7 @@ public sealed class PostgresSearchIndex : ISearchIndex, IAsyncDisposable
 
         try
         {
-            await using var connection = await _dataSource.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+            await using var connection = await _dataSource.OpenWithWaitAsync(cancellationToken).ConfigureAwait(false);
             await using var transaction = await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
             long written = 0;
             foreach (var post in posts)
@@ -183,56 +183,57 @@ public sealed class PostgresSearchIndex : ISearchIndex, IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// One statement on one connection (errata F-B2): a document's row (kind 0) and then its terms (kind 1), by ascending <c>seq</c>. Two readers need two connections, and at the smallest pool the
+    /// constructor accepts the Forum's share is two, so a caller that reads the log while this stream is open would wait out the pool timeout.
+    /// </summary>
     [SuppressMessage("Security", "CA2100:Review SQL queries for security vulnerabilities", Justification = "The only interpolated text is the quoted schema name built once in the constructor; every value is a bound parameter.")]
-    [SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope", Justification = "Both commands are assigned inside the try that opens the readers and disposed in the finally below; the analyzer cannot follow an iterator's finally.")]
+    [SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope", Justification = "The command is assigned inside the try that opens the reader and disposed in the finally below; the analyzer cannot follow an iterator's finally.")]
     public async IAsyncEnumerable<StoredIndexEntry> ReadAllAsync(short version, [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
-        NpgsqlConnection? docsConnection = null, termsConnection = null;
-        NpgsqlDataReader? docs = null, terms = null;
-        NpgsqlCommand? docsCommand = null, termsCommand = null;
+        NpgsqlConnection? connection = null;
+        NpgsqlDataReader? reader = null;
+        NpgsqlCommand? command = null;
         try
         {
             try
             {
-                docsConnection = await _dataSource.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
-                termsConnection = await _dataSource.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
-                docsCommand = new NpgsqlCommand(
-                    $"SELECT seq, post_id, digest, board, kind, author, tags_folded, terms_truncated FROM {Name("search_docs")} WHERE index_version = @v ORDER BY seq;", docsConnection);
-                docsCommand.Parameters.Add(new NpgsqlParameter("v", NpgsqlDbType.Smallint) { Value = version });
-                docs = await docsCommand.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
-                termsCommand = new NpgsqlCommand(
-                    $"SELECT seq, term, title_tf, tag_tf, body_tf FROM {Name("search_terms")} WHERE index_version = @v ORDER BY seq;", termsConnection);
-                termsCommand.Parameters.Add(new NpgsqlParameter("v", NpgsqlDbType.Smallint) { Value = version });
-                terms = await termsCommand.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+                connection = await _dataSource.OpenWithWaitAsync(cancellationToken).ConfigureAwait(false);
+                command = new NpgsqlCommand(
+                    "SELECT 0::int AS k, seq, post_id, digest, board, kind, author, tags_folded, terms_truncated, NULL::text AS term, NULL::int AS title_tf, NULL::int AS tag_tf, NULL::int AS body_tf " +
+                    $"FROM {Name("search_docs")} WHERE index_version = @v " +
+                    "UNION ALL " +
+                    "SELECT 1, seq, NULL::text, NULL::text, NULL::text, NULL::text, NULL::text, NULL::text[], NULL::boolean, term, title_tf, tag_tf, body_tf " +
+                    $"FROM {Name("search_terms")} WHERE index_version = @v ORDER BY seq, k;", connection);
+                command.Parameters.Add(new NpgsqlParameter("v", NpgsqlDbType.Smallint) { Value = version });
+                reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
             }
             catch (Exception e) when (PostgresStoreFaults.IsStoreFault(e, cancellationToken))
             {
                 throw PostgresStoreFaults.Unreadable(e);
             }
 
-            var hasDoc = await NextAsync(docs, cancellationToken).ConfigureAwait(false);
-            var hasTerm = await NextAsync(terms, cancellationToken).ConfigureAwait(false);
-            while (hasDoc || hasTerm)
+            var has = await NextAsync(reader, cancellationToken).ConfigureAwait(false);
+            while (has)
             {
-                var seq = hasDoc && hasTerm ? Math.Min(docs.GetInt64(0), terms.GetInt64(0)) : hasDoc ? docs.GetInt64(0) : terms.GetInt64(0);
-
+                var seq = reader.GetInt64(1);
                 string postId = string.Empty, digest = string.Empty, board = string.Empty, kind = string.Empty, author = string.Empty;
                 string[] tags = [];
                 var truncated = false;
-                var hasDocument = hasDoc && docs.GetInt64(0) == seq;
+                var hasDocument = reader.GetInt32(0) == 0;
                 if (hasDocument)
                 {
-                    (postId, digest, board, kind, author) = (docs.GetString(1), docs.GetString(2), docs.GetString(3), docs.GetString(4), docs.GetString(5));
-                    tags = (string[])docs.GetValue(6);
-                    truncated = docs.GetBoolean(7);
-                    hasDoc = await NextAsync(docs, cancellationToken).ConfigureAwait(false);
+                    (postId, digest, board, kind, author) = (reader.GetString(2), reader.GetString(3), reader.GetString(4), reader.GetString(5), reader.GetString(6));
+                    tags = (string[])reader.GetValue(7);
+                    truncated = reader.GetBoolean(8);
+                    has = await NextAsync(reader, cancellationToken).ConfigureAwait(false);
                 }
 
                 var rows = ImmutableArray.CreateBuilder<IndexedTerm>();
-                while (hasTerm && terms.GetInt64(0) == seq)
+                while (has && reader.GetInt64(1) == seq)
                 {
-                    rows.Add(new IndexedTerm(terms.GetString(1), terms.GetInt32(2), terms.GetInt32(3), terms.GetInt32(4)));
-                    hasTerm = await NextAsync(terms, cancellationToken).ConfigureAwait(false);
+                    rows.Add(new IndexedTerm(reader.GetString(9), reader.GetInt32(10), reader.GetInt32(11), reader.GetInt32(12)));
+                    has = await NextAsync(reader, cancellationToken).ConfigureAwait(false);
                 }
 
                 yield return new StoredIndexEntry(seq, hasDocument, new IndexedPost(seq, postId, digest, board, kind, author, [.. tags], truncated, rows.ToImmutable()));
@@ -240,12 +241,9 @@ public sealed class PostgresSearchIndex : ISearchIndex, IAsyncDisposable
         }
         finally
         {
-            if (docs is not null) await docs.DisposeAsync().ConfigureAwait(false);
-            if (terms is not null) await terms.DisposeAsync().ConfigureAwait(false);
-            if (docsCommand is not null) await docsCommand.DisposeAsync().ConfigureAwait(false);
-            if (termsCommand is not null) await termsCommand.DisposeAsync().ConfigureAwait(false);
-            if (docsConnection is not null) await docsConnection.DisposeAsync().ConfigureAwait(false);
-            if (termsConnection is not null) await termsConnection.DisposeAsync().ConfigureAwait(false);
+            if (reader is not null) await reader.DisposeAsync().ConfigureAwait(false);
+            if (command is not null) await command.DisposeAsync().ConfigureAwait(false);
+            if (connection is not null) await connection.DisposeAsync().ConfigureAwait(false);
         }
     }
 

@@ -91,7 +91,7 @@ public sealed class PostgresAgentWriteGate : IAgentWriteGate
         {
             // The open is bounded by the store's own limits (the pool's connection timeout), not by what is left of the queue's wait: a store that fails is
             // gate-unavailable, and the wait running out is never mistaken for it.
-            connection = await _dataSource.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+            connection = await _dataSource.OpenWithWaitAsync(cancellationToken).ConfigureAwait(false);
             transaction = await connection.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken).ConfigureAwait(false);
 
             using var deadline = new CancellationTokenSource(turn.Remaining, _clock);
