@@ -951,12 +951,16 @@ internal static class Program
             // R10.106: the listing's own statement of what an authors clause counts, where a row carries one.
             if (AnswerStanding.ListingLine(inbox.Results) is { } authors) Output.Line($"{authors}");
 
+            // X15-10: the rows the page marks as revised, counted from the rows themselves.
+            if (InboxWording.RevisedHeader(inbox) is { } revisedHeader) Output.Line($"{revisedHeader}");
+
             Output.Blank();
 
             var titledExit = ExitCode.Ok;
             if (titled)
             {
-                var (frame, exit) = await TitledAsync(client, inbox.Results, marking, [.. inbox.Results.Select(_ => (SearchScore?)null)], ct).ConfigureAwait(false);
+                var (frame, exit) = await TitledAsync(client, inbox.Results, marking, [.. inbox.Results.Select(_ => (SearchScore?)null)], ct,
+                    standings: [.. inbox.Results.Select(p => InboxWording.RevisedRow(p, id => Hints.Read(id).Text))]).ConfigureAwait(false);
                 Output.Frame(frame);
                 titledExit = exit;
             }
@@ -970,6 +974,8 @@ internal static class Program
                         Output.Line($"{post.PostId}   {post.Provenance.Author}   {count}");
                     else
                         Output.Line($"{post.PostId}   {post.Provenance.Author}");
+
+                    if (InboxWording.RevisedRow(post, id => Hints.Read(id).Text) is { } revised) Output.Line($"   {revised}");
                 }
             }
 

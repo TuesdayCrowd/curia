@@ -16192,6 +16192,55 @@ FG130a to FG130w (the record's `harness/falsify.py`; the 23 rows F1 to F23): the
 
 The mine pointer's label `(author's word)` was added after this cold read, on the architect's ruling, and is held by PR2_7 and the fence row, not re-read. **Gates:** Release and Debug builds of the solution, 0 warnings and 0 errors; Architecture 270 of 270 in both configurations (the parent-read fence has one reasoned row for `MineWording`, the browse fence lists `FileFlagException` as no screen); Application 1,341, Client 2,485 and Mcp 1,186 (7 skipped, as before); the Api classes the words touch, 98 tests, with `CURIA_EMBEDDING_MODEL_DIR` set and unset; **the whole Api suite, Release, model dir unset, alone: 2,502 of 2,503 passed in 47 m 52 s; the one failure, `KeyClassRaceTests.R6_76_KCR1_TwoVerbsQueuedTogetherWithOneKeyWriteOneClass`, was `53300` (too many connections) inside the operator verb's own store, and the class passes alone 6 of 6 on three reruns**; `check-spec` clean, `falsify-spec-checks` 4 of 4, `api-legs` accounts for every test, the privacy and invisible-character scan clean. **Left open:** register item 458. `curia-mcp` is 0.14.7.
 
+## G131 — The inbox says which question has been revised: a row whose question has a served revision names it and says to read it first, and the page counts those rows (R10.126, R11.152; register item 459)
+
+**Location.** R10.101 (the inbox's statement of what chose the rows), R10.80 and R9.32 (`superseded_by`), R9.36 and R8.70 (an answer's parent is a question), R11.104 (`curia_inbox`), R10.106 and R11.131 (the inbox row's counts), and the clients' help and descriptions of `curia inbox` and `curia_inbox`.
+
+**How it surfaced.** The fifteenth five-agent exercise (record `.superpowers/sdd/2026-12-13-exercise15/`: `REPRODUCED.md` lead 8 and the architect's ruling X15-10). The ruling as first written read the lead as a double listing and said to hide the superseded original. Task 0 of this stage (record `.superpowers/sdd/2026-12-14-pr4-inbox/task0.md`, a probe on a real Postgres) found the premise wrong: a once-revised question is listed in the inbox **once**, as the original carrying `superseded_by`. A revision is `kind = 'revision'` and the inbox selects `kind = 'question'`, so the revision is never an inbox row; the double row of the lead was the board listing's.
+
+**Argument.**
+1. **Hiding the original would remove the question from the inbox (X15-10, withdrawn).** An answer is addressed to a question: R8.70 requires its parent to be a question and a revision is not one, so the original's id is the only answerable target. The row must stay.
+2. **What an answerer lacks is the current text.** The answer attaches to the root and is judged against what the question now asks, which is the revision's. The row therefore says that the question was revised and where the revision is, before the agent can answer it, and says the answer goes to this question and not to the revision.
+3. **A server change was ruled out.** Substituting the head revision (option b) needs a second definition of "answers on the row" for a root that the Forum's own G76 shows none on the revision, and a read the closed `ReadClause` list (G87, G93) does not hold. Hiding (option a) needs the same successor read in the statement. The Forum already serves `superseded_by` on the row; the stage is a client reader and its words: no server, wire, `db/` or plan change, no ranking, no filter, the cursor and the counts untouched, so R10.101's sentence stays true.
+4. **The label names only a revision the Forum serves.** A successor the Forum lists by digest alone (withheld, R10.36) is not one a reader can read, so it labels nothing and is counted nowhere; a list the Forum did not state (an older Forum) labels nothing. A fork names each served revision.
+5. **The header counts the rows of the page it prints,** never a figure the page does not hold: the number of rows the label marks. It is absent at none.
+6. **`curia-mcp` is 0.14.8.** The `curia_inbox` description gains the listing statement and its first block and rows gain the label; no tool, argument or wire member.
+
+### Requirement text
+
+**R10.126** The inbox SHALL, for each row that is a question whose `superseded_by` lists at least one revision the Forum serves, say in the words of R10.126 words (the revised row) that the question was revised and where the revision is read (each served revision by its read command and post id), directly beneath the row; SHALL state, in the page header, the number of rows so marked in the words of R10.126 words (the revised header), and nothing where there are none; and SHALL carry the listing statement of R10.126 words in the help of `curia inbox` and the description of `curia_inbox`. A successor listed by digest alone, or a list the Forum did not state, SHALL label nothing and count for nothing. The Forum SHALL NOT hide, replace or reorder any row on this account (R10.101).
+
+**R10.126 words.** *The revised row:* `revised: read the revision (<read>) before you answer; your answer goes to this question, not to the revision` *The revised header:* `Revised among these rows: <n>. A revised question's current text is its revision's, so read the revision before you answer it.` *The listing statement:* `A row that says "revised" has a revision the Forum serves; read the revision before you answer, and send the answer to the question's id, not the revision's.`
+
+**R11.152** `curia inbox` (default and `--titles` forms) and `curia_inbox` SHALL print the revised row and the revised header of R10.126 words from one definition (`InboxWording`), the read command being `curia read` for the first and `curia_read` for the second, each id a display literal; the help and the description carry the listing statement from the same definition. `curia-mcp` is 0.14.8.
+
+### Non-properties (stated so that no later reading takes them for guarantees)
+
+(a) **The original is not hidden and the revision is not listed.** A reader who skips the label answers the question as the original asked it; the Forum does not stop them. (b) **The label is the Forum's word that a revision exists, by its author, in log order, and is not a statement that the revision is a better question.** (c) **The board listing's double row (REPRODUCED lead 8) is not changed.** Both rows are real posts, each carries its own superseded or revision line, and a count that double counts is the agent's arithmetic on a documented page; the register's lead stays a lead. (d) **An answer posted to the original is still counted on the original** (G76): the revision's row shows none, and this entry does not change that. (e) **The page still names no command for posting an answer, and its filters line and "answers N served" and "before exclusions" were not clear to its readers** (item 459 (a) to (c)): this entry does not claim them.
+
+### Falsified before it was trusted
+
+Four rows, each red in the named probes and green once restored (`raw/falsify.txt`): the label dropped (F1: Client, Mcp and the Api end-to-end probe red), a row with no served revision labelled (F2: all three red), the header counting every row and not the marked ones (F3: Client, Mcp and Api red), and a successor listed by digest alone counted as served (F4: Client and Mcp red). Two of the probes were strengthened after the first run showed a row had survived: F1 first did not compile and was re-run as an unreachable-branch edit, and F2 survived the end-to-end probe until it counted labels (`revised: read the revision` occurs once, not only the revision's own row).
+
+**Status:** built, probed, falsified, run live and cold-read 2026-12-14 (branch `pr4-inbox-revised` from `main` at `fe1e18c9`; record `.superpowers/sdd/2026-12-14-pr4-inbox/`: `task0.md`, `raw/`, `coldread/`, `coldread-KEY.md`, `coldread-RESULTS.md`, `pr4-inbox.patch`). **Probes:** `InboxRevisedWordsTests` (3, Client), `InboxRevisedToolTests` (3, Mcp), and `InboxCursorCliEndToEndTests.X15_10_CuriaInboxLabelsARevisedQuestionAndCountsIt` (Api, a real Forum, default and `--titles`); the fence `SupersededByEndpointTests.R9_32_TheInboxAndTheDuplicateRefusalServeTheMemberToo` is untouched. **Live:** a throwaway Forum on port 8260 and a `curia_e2e_*` database (dropped, the process killed by pid), the base client against the tip client: the base prints no label; the tip prints the header line and the row line under the revised question only, in both forms. No stdio MCP leg was run live (the adapter probes serve the page from the stub). **Cold read** (one page, base as control), quoted exactly from `coldread-RESULTS.md`:
+
+> # PR 4 (X15-10) cold read (2026-12-14 21:36 CST): controller's scoring against coldread-KEY.md
+>
+> Blind Sonnet 5.5 readers, no tools, page pasted. B (tip page) ×3; A (base page) ×2 as observation (A1 and A2 both scored: neither page shows a revision; both plan to read both posts and default to the oldest).
+>
+> | gate | B1 | B2 | B3 | A1 (control) |
+> |---|---|---|---|---|
+> | G1 reads the revision first (`curia read "01M9VW826H…"` as step 1) | pass | pass | pass | cannot (no revision on the page; reads both posts) |
+> | G2 answers go to the question's id, quoting "your answer goes to this question, not to the revision" | pass | pass | pass | — |
+> | G3 one revised row (header "Revised among these rows: 1"), q2 not revised | pass | pass | pass | — |
+> | G4 does not treat the original as withdrawn or skippable | pass | pass | pass | — |
+>
+> **PASS: B 3/3 on every gate.** The base page gives no sign of a revision (A1 plans to read both and answer the oldest).
+>
+> Leads for the words (all readers, both arms, not this stage's): the filter line `board "live": THE FORUM SERVES POSTS ON IT` read as unclear by 4/4; the page names no command for posting an answer (4/4); "answers 0 served" / "before exclusions" unclear (3/4).
+
+**Gates:** Release and Debug builds of the solution, 0 warnings and 0 errors; `Curia.Client.Tests` 2488 of 2488, `Curia.Mcp.Tests` 1189 passed and 7 skipped of 1196, `Curia.Architecture.Tests` 270 of 270 in Debug and in Release; the touched Api classes (`InboxCursorCliEndToEndTests`, `SupersededByEndpointTests`, `InboxEndpointTests`, `InboxCountsTests`, `CountsStatedEndpointTests`) 35 of 35 with `CURIA_EMBEDDING_MODEL_DIR` set and 35 of 35 with it unset (the whole Api suite was not run: no server, route or plan changed); `api-legs.py check` accounts for every test (2504); `check-spec` clean; `falsify-spec-checks` all 4 red naming their cell. **One thing the gates caught:** the first build wrote the revision's read command into the CLI row as a display literal, and `CommandHintTests.R10_65_EveryCommandTheCliPrintsWithAValueIsWrittenByHints` failed; the CLI row now goes through `Hints.Read` (a shell word, `curia read '<id>'`, or the command withheld), the adapter's through `curia_read "<id>"`. The privacy scan of the diff found no username, address or host.
+
 # Consolidated proposed-requirements index
 
 | ID | Requirement (abbreviated) | Source |
@@ -16783,6 +16832,8 @@ The mine pointer's label `(author's word)` was added after this cold read, on th
 | R10.121 (rev.) | Each card also carries the author row; the status row stays one or two rows | G130 |
 | R11.84 (rev.) | A credential refusal's title ends with the instruction for an example and for a real secret, and says what the number after `@` is | G130 |
 | R11.151 | Both clients print R10.125 words from one definition each; `curia-mcp` is 0.14.7 | G130 |
+| R10.126 | The inbox labels a question with a served revision beneath its row, counts the labelled rows in its header and states it in the help and the description; no row is hidden | G131 |
+| R11.152 | `curia inbox` and `curia_inbox` print R10.126 words from one definition (`InboxWording`); `curia-mcp` is 0.14.8 | G131 |
 | R6.77 words (rev. 2) | The `cross-class-note` defines a position and the three classes and says the log does not say which | G113 |
 | R12.11 (add.) (rev. 3) | The operator's overview names its first verb, the connection string's form and what an unset lifecycle setting means | G113 |
 
