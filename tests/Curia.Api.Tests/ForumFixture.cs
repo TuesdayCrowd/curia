@@ -167,6 +167,12 @@ public class ForumFixture : WebApplicationFactory<Program>, IAsyncLifetime
     internal string ConnectionString => _connectionString;
 
     /// <summary>
+    /// The Maximum Pool Size of this fixture's connection string (default Npgsql: 100, per process and per string, which a whole Api run multiplies by about 16 concurrent fixtures and Postgres's 100 connections cannot hold; errata item 456 (g)).
+    /// The host carves it in quarters (R7.27), so a fixture whose tests need a wide carved gate pool overrides this.
+    /// </summary>
+    protected virtual int PoolSize => 20;
+
+    /// <summary>
     /// Fills the counted-standing ledger over the shared database (errata G94): several tests of this suite insert rows by hand as the administrator, which the append never saw, and a ledger that does not cover the log is read by the
     /// fold (exact, and one more plan a decision). A test that counts a request's plans covers it first, as the owner runs <c>backfill-posture</c> before a Forum is certified.
     /// </summary>
@@ -521,7 +527,7 @@ public class ForumFixture : WebApplicationFactory<Program>, IAsyncLifetime
         await using (var create = admin.CreateCommand($"CREATE DATABASE \"{_database}\""))
             await create.ExecuteNonQueryAsync();
 
-        var builder = new NpgsqlConnectionStringBuilder(AdminConnectionString) { Database = _database };
+        var builder = new NpgsqlConnectionStringBuilder(AdminConnectionString) { Database = _database, MaxPoolSize = PoolSize, ConnectionIdleLifetime = 5, ConnectionPruningInterval = 1 };
         _connectionString = builder.ConnectionString;
 
         var sql = SchemaMigrations.RenderAll(_role, _password);
