@@ -47,9 +47,24 @@ public static class MineWording
         ArgumentNullException.ThrowIfNull(post);
         return new(StandingLead + (standing is null
             ? "comments on this post NOT STATED (not 0)"
-            : string.Create(CultureInfo.InvariantCulture, $"comments on this post {standing.Replies}") + (standing.AcceptedAt is { } at ? "; accepted at " + DisplayLiteral.Of(at) : string.Empty))
+            : string.Create(CultureInfo.InvariantCulture, $"comments on this post {standing.Replies}") + AnswersOnQuestion(standing, post.Kind) + (standing.AcceptedAt is { } at ? "; accepted at " + DisplayLiteral.Of(at) : string.Empty))
             + ThreadPointer(post.Kind, post.Parent, readCommand));
     }
+
+    /// <summary>
+    /// The count an answer's row carries of the answers its question has (errata G133): <see cref="AnswersOnQuestionWords"/> with the number, this answer included, so that a rival exists where it is 2 or more; where the Forum served none
+    /// (an older Forum) it says <see cref="AnswersOnQuestionNotStated"/> and never 0. A post of another kind carries none. Where the Forum served no standing at all the line says <c>comments on this post NOT STATED (not 0)</c> alone.
+    /// </summary>
+    private static string AnswersOnQuestion(MineStanding standing, string kind) =>
+        !string.Equals(kind, "answer", StringComparison.Ordinal)
+            ? string.Empty
+            : "; " + (standing.AnswersOnQuestion is { } n ? AnswersOnQuestionWords.Replace("<n>", n.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal) : AnswersOnQuestionNotStated);
+
+    /// <summary>The count's words (errata G133): the Forum's own sentence, with the number filled in; the count is of the answers the Forum serves to the question, this one included.</summary>
+    public const string AnswersOnQuestionWords = "answers on the question <n> (this one included)";
+
+    /// <summary>Where the Forum served no count for an answer (errata G133): said, never read as 0.</summary>
+    public const string AnswersOnQuestionNotStated = "answers on the question NOT STATED (not 0)";
 
     /// <summary>
     /// The pointer an answer's row carries to the thread its question holds (errata G130, the thread pointer): the count above is of comments, so where the other answers are is said. A post of another kind carries none; an answer

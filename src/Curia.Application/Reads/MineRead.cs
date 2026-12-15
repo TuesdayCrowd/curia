@@ -14,7 +14,8 @@ namespace Curia.Application.Reads;
 /// <param name="Replies">The comments the Forum serves directly on the post (R9.92).</param>
 /// <param name="AcceptedAt">The instant of the acceptance that names this post as the accepted answer, as the receipt wrote it; null when none does.</param>
 /// <param name="Seq">The <c>seq</c> of the post's own event: what the cursor continues before.</param>
-public sealed record MineItem(PostView View, ServedPageRead Window, int Replies, string? AcceptedAt, long Seq);
+/// <param name="AnswersOnQuestion">For an answer, how many answers the Forum serves to its question as of this window's read, this one included (<see cref="MineRead.ServedAnswersOnQuestion"/>); null for any other post.</param>
+public sealed record MineItem(PostView View, ServedPageRead Window, int Replies, string? AcceptedAt, long Seq, int? AnswersOnQuestion = null);
 
 /// <summary>
 /// The posts the caller wrote and the Forum serves, each with what became of it (errata G108, R9.92): read a window at a time, each window one plan of three stages in one snapshot
@@ -66,6 +67,20 @@ public sealed class MineRead
         ArgumentNullException.ThrowIfNull(post);
 
         return context.Posts.Count(p => string.Equals(p.Parent, post.PostId, StringComparison.Ordinal) && PostKinds.TryParse(p.Kind, out var kind) && kind is PostKind.Comment && context.Servable(p.PostId));
+    }
+
+    /// <summary>
+    /// Errata G133 (R9.92): for an answer, the number of answers the Forum serves to the question it is attached to, this answer included, from the folds of the window it was read in; null for a post that is no answer and for
+    /// an answer whose question the window does not hold. It is <see cref="AcceptedAnswerIndex.ServedAnswersTo"/>, the one function the inbox and a question's own <c>answers</c> count use, and no second definition.
+    /// </summary>
+    public static int? ServedAnswersOnQuestion(ServedContext context, PostView post)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(post);
+
+        if (!PostKinds.TryParse(post.Kind, out var kind) || kind is not PostKind.Answer || post.Parent is not { } parent) return null;
+        var question = context.Posts.FirstOrDefault(p => string.Equals(p.PostId, parent, StringComparison.Ordinal));
+        return question is null ? null : context.Accepted.ServedAnswersTo(question);
     }
 
     /// <summary>
@@ -121,7 +136,7 @@ public sealed class MineRead
                 if (!string.Equals(view.Author, subject.Value, StringComparison.Ordinal)) continue;
 
                 var context = page.Context;
-                served.Add(new MineItem(view, page, ServedRepliesTo(context, view), context.Accepted.AcceptedAtOf(view), seqOf[view.PostId]));
+                served.Add(new MineItem(view, page, ServedRepliesTo(context, view), context.Accepted.AcceptedAtOf(view), seqOf[view.PostId], ServedAnswersOnQuestion(context, view)));
             }
 
             // A window that came back short has reached the end of the caller's range; a full one continues before its lowest candidate, whether or not it served any.

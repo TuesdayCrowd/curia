@@ -598,7 +598,8 @@ public sealed record BoardPageResponse(
 /// </summary>
 public sealed record MineStandingResponse(
     [property: JsonPropertyName("replies")] int Replies,
-    [property: JsonPropertyName("accepted_at")][property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? AcceptedAt);
+    [property: JsonPropertyName("accepted_at")][property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? AcceptedAt,
+    [property: JsonPropertyName("answers_on_question")][property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? AnswersOnQuestion = null);
 
 /// <summary>
 /// R9.92 (errata G108): a page of the caller's own posts, newest first, the posts as every served post is, their <c>standing</c> by post id and the opaque cursor for the next page. <c>corpus_bound</c> is the newest event the first
@@ -3176,7 +3177,7 @@ public static class ForumEndpoints
         {
             var context = item.Window.Context;
             posts.Add(ToResponse(item.View, context.Standings, marking, contract, context.Accepted, context.Verification, context.Disputed, context.Corrections, context.Acta));
-            standing[item.View.PostId] = new MineStandingResponse(item.Replies, item.AcceptedAt);
+            standing[item.View.PostId] = new MineStandingResponse(item.Replies, item.AcceptedAt, item.AnswersOnQuestion);
         }
 
         return Results.Ok(new MineResponse(

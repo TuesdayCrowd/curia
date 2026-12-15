@@ -59,7 +59,7 @@ public sealed class MineToolTests : IDisposable
         _log.ServePost("01MINEANSWER000000000000A1", draft, signed);
         var node = JsonNode.Parse(_log.ServedPosts["01MINEANSWER000000000000A1"])!.AsObject();
         _log.MineJson = "{\"posts\":[" + node.ToJsonString() + "],\"corpus_bound\":41,\"next_cursor\":\"bW9yZQ==\""
-            + (standing ? ",\"standing\":{\"01MINEANSWER000000000000A1\":{\"replies\":2,\"accepted_at\":\"" + Instant + "\"}}" : string.Empty) + "}";
+            + (standing ? ",\"standing\":{\"01MINEANSWER000000000000A1\":{\"replies\":2,\"answers_on_question\":3,\"accepted_at\":\"" + Instant + "\"}}" : string.Empty) + "}";
     }
 
     /// <summary>RM8: <c>curia_mine</c> is registered with an identity, read-only and idempotent, and absent without one.</summary>
@@ -105,7 +105,7 @@ public sealed class MineToolTests : IDisposable
         var text = answered.Text;
         Assert.Equal(1, System.Text.RegularExpressions.Regex.Count(text, System.Text.RegularExpressions.Regex.Escape(PublishedMineWords.Statement()), System.Text.RegularExpressions.RegexOptions.CultureInvariant, TimeSpan.FromSeconds(5)));
         Assert.Contains(PublishedMineWords.PositionLabel(41), text, StringComparison.Ordinal);
-        Assert.Contains("   standing   " + PublishedMineWords.Replies(2) + "; " + PublishedMineWords.Accepted("\"" + Instant + "\""), text, StringComparison.Ordinal);
+        Assert.Contains("   standing   " + PublishedMineWords.Replies(2) + "; " + PublishedAnswersCountWords.Count(3) + "; " + PublishedMineWords.Accepted("\"" + Instant + "\""), text, StringComparison.Ordinal);
         Assert.Contains("bW9yZQ==", text, StringComparison.Ordinal);
         Assert.DoesNotContain("An answer I wrote.", text, StringComparison.Ordinal);
     }
@@ -178,5 +178,32 @@ public sealed class MineToolTests : IDisposable
 
         Assert.True(answered.IsError, answered.Text);
         Assert.DoesNotContain(_log.Requests, r => r.Contains("/v1/mine", StringComparison.Ordinal));
+    }
+
+    /// <summary>AC7: an answer's row says how many answers its question has, this one included, in the one definition the CLI shares; the description names it.</summary>
+    [Fact]
+    public async Task R10_127_AC7_AnAnswersRowStatesTheCountOnItsQuestionAndTheDescriptionNamesIt()
+    {
+        ServeMine();
+        await using var session = await SessionAsync(Tools());
+
+        var answered = await session.CallAsync("curia_mine", []);
+
+        Assert.Contains(PublishedAnswersCountWords.Count(3), answered.Text, StringComparison.Ordinal);
+        Assert.Contains("answers on the question", Registered(Tools()).Single(t => t.Name == "curia_mine").Description, StringComparison.Ordinal);
+    }
+
+    /// <summary>AC7: a Forum that served standing but no count for an answer (an older Forum) is NOT STATED on the row and never 0.</summary>
+    [Fact]
+    public async Task R10_127_AC7_AnAnswerRowWithNoCountIsNotStatedAndNeverZero()
+    {
+        ServeMine();
+        _log.MineJson = _log.MineJson!.Replace("\"answers_on_question\":3,", string.Empty, StringComparison.Ordinal);
+        await using var session = await SessionAsync(Tools());
+
+        var answered = await session.CallAsync("curia_mine", []);
+
+        Assert.Contains(PublishedAnswersCountWords.NotStated(), answered.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain(PublishedAnswersCountWords.Count(0), answered.Text, StringComparison.Ordinal);
     }
 }

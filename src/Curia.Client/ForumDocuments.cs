@@ -1694,9 +1694,17 @@ internal static class ForumDocuments
                 if (entry.Value is not JsonValue.Object each
                     || ClientJson.WholeNumber(each, "replies") is not { } replies || replies < 0 || replies > int.MaxValue
                     || (ClientJson.Member(each, "accepted_at") is { } at and not JsonValue.String { Value.Length: > 0 }))
-                    return Result<MinePage>.Fail(ClientErrors.ResponseMalformed($"{Malformed} has a standing entry that is not replies and, optionally, accepted_at"));
+                    return Result<MinePage>.Fail(ClientErrors.ResponseMalformed($"{Malformed} has a standing entry that is not replies and, optionally, accepted_at and answers_on_question"));
 
-                read[entry.Key] = new MineStanding((int)replies, ClientJson.String(each, "accepted_at"));
+                int? onQuestion = null;
+                if (ClientJson.Member(each, "answers_on_question") is { } counted)
+                {
+                    if (ClientJson.WholeNumber(each, "answers_on_question") is not { } n || n < 0 || n > int.MaxValue)
+                        return Result<MinePage>.Fail(ClientErrors.ResponseMalformed($"{Malformed} has an answers_on_question that is not a non-negative whole number"));
+                    onQuestion = (int)n;
+                }
+
+                read[entry.Key] = new MineStanding((int)replies, ClientJson.String(each, "accepted_at"), onQuestion);
             }
 
             if (posts.Any(p => !read.ContainsKey(p.PostId)))
@@ -1914,7 +1922,7 @@ public sealed record BoardListRow(string Board, int? Posts, int? Authors, string
 /// R9.92 (errata G108): what the Forum states of one of the caller's own posts beside the post: the comments it serves directly on it, and for an answer an acceptance names, the acceptance's own instant (the receipt's string,
 /// printed as served).
 /// </summary>
-public sealed record MineStanding(int Replies, string? AcceptedAt);
+public sealed record MineStanding(int Replies, string? AcceptedAt, int? AnswersOnQuestion = null);
 
 /// <summary>
 /// R9.92 (errata G108): a page of the caller's own posts, newest first. <see cref="Standing"/> is null where the Forum served no <c>standing</c> (an older Forum): the counts are NOT STATED and never 0.

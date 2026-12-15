@@ -219,4 +219,37 @@ public sealed class MineReadTests
         Assert.True(superseded > 0, "no listed post is superseded: the log does not reach the class");
         Assert.True(posts.Count(p => p.Kind == "revision" && p.Author != built.Prolific && items.Any(i => i.View.Digest == p.Prev)) > 100, "no flood of another identity's revisions names a listed post's digest");
     }
+    /// <summary>
+    /// AC1 (errata G133, R9.95): for every listed answer, <c>AnswersOnQuestion</c> is the hand count of served answer rows whose <c>parent</c> is the answer's own, itself included, read from the rows' payloads and the moderation records and never from
+    /// <see cref="AcceptedAnswerIndex"/>; every listed post that is no answer carries none; and the window's read covers the children of the answer's question (the plan read the siblings, the fold did not guess).
+    /// </summary>
+    [Fact]
+    public async Task R9_95_AC1_AnAnswersCountOnItsQuestionIsTheHandCountOfServedAnswersAndOnlyAnAnswerHasOne()
+    {
+        var store = NewStore();
+        var built = await ServedPageProlific.BuildAsync(store, 1, padding: 10, Ct);
+        var (posts, servable, _) = WholeLogMine(Require(await store.ReadAllAsync(Ct)));
+
+        var (items, _) = await WalkAsync(store, built.Prolific, MineRead.DefaultKinds, 7);
+
+        var answers = 0;
+        var rivals = 0;
+        foreach (var item in items)
+        {
+            if (item.View.Kind != "answer")
+            {
+                Assert.Null(item.AnswersOnQuestion);
+                continue;
+            }
+
+            var expected = posts.Count(p => p.Kind == "answer" && p.Parent == item.View.Parent && servable(p.PostId));
+            Assert.Equal(expected, item.AnswersOnQuestion);
+            Assert.True(item.Window.Slice.Scope.CoversChildrenOf(item.View.Parent!));
+            answers++;
+            if (expected >= 2) rivals++;
+        }
+
+        Assert.True(answers > 0, "no listed post is an answer: the log does not reach the class");
+        Assert.True(rivals > 0, "no listed answer has a rival: the count of others is never exercised");
+    }
 }

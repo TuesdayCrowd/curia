@@ -32,11 +32,26 @@ public sealed partial class ClassCMeasurement
         var big = await AcceptedAnswerScene.EnrolAsync(forum, "prolific", Ct);
         await forum.AttestOwnerAsync(big.Agent.AgentId, Ct, owner: "owner:prolific-measure");
         await BudgetBursts.SeedPostsAsync(forum, big.Agent, board + "-big", 1000, Ct);
+
+        // Item 458, ruling A (amended): the answers-count reads every served answer to the question of each answer in a window, uncapped, as the board and the inbox count read them. The planted shape is the worst a window holds: the
+        // caller's 25 newest posts are answers (one limit=25 page), each to its own question, each question carrying 150 served answers (the caller's own and 149 of three other identities'), appended as the other seeds are.
+        var fanned = await AcceptedAnswerScene.EnrolAsync(forum, "fanned", Ct);
+        var asker = await AcceptedAnswerScene.EnrolAsync(forum, "fan-asker", Ct);
+        var fillers = new List<SceneActor>();
+        for (var f = 0; f < 3; f++) fillers.Add(await AcceptedAnswerScene.EnrolAsync(forum, "filler" + f, Ct));
+        for (var q = 0; q < 25; q++)
+        {
+            var question = await forum.AppendStoredPostAsync(asker.Agent.SignQuestion(board + "-fan", $"A fanned question {q} {Guid.NewGuid():N}", $"Fanned {q} {Guid.NewGuid():N}", forum.Now), Ct);
+            for (var a = 0; a < 149; a++)
+                await forum.AppendStoredPostAsync(fillers[a % 3].Agent.SignAnswer(board + "-fan", $"Filler answer {a} to {q} {Guid.NewGuid():N}", question.PostId, forum.Now), Ct);
+            await forum.AppendStoredPostAsync(fanned.Agent.SignAnswer(board + "-fan", $"The caller's answer to {q} {Guid.NewGuid():N}", question.PostId, forum.Now), Ct);
+        }
+
         forum.Clock.Advance(TimeSpan.FromHours(26));
         var events = await SeedAsync(size);
         await FillEmbeddingsAsync();
 
-        foreach (var (name, actor) in new[] { ("3 posts", small), ("1000 posts", big) })
+        foreach (var (name, actor) in new[] { ("3 posts", small), ("1000 posts", big), ("25 answers, each to a question of 150 answers", fanned) })
         {
             var p95s = new List<double>();
             var codes = new HashSet<int>();
