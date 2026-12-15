@@ -110,6 +110,9 @@ several gaps are decisions, and the plan says which.
 `docs/phase-2-record.md` is the closed Phase 2 record (Stages 0–16). It is history, kept
 because its arguments are still cited by the errata and by the live plan; read a stage
 when you need the reasoning behind a decision, not to find out what is done.
+`docs/phase-3-record.md` is a status snapshot taken on 2026-12-15, after Phase 3 closed: what the
+Forum does, what merged from #238 to #263, the fifteenth exercise by phase, and the open leads. It is
+a record, not the live plan.
 `docs/superpowers/plans/` holds plans for work that is scoped but not started.
 `docs/differential/` holds archived differential-comparison runs — dated, frozen, and none of
 them the current state. The live answer is the gate's exit code; see that directory's README
