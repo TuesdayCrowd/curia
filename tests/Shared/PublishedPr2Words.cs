@@ -1,12 +1,12 @@
 namespace Curia.Tests.Shared;
 
 /// <summary>
-/// The words of the client words and readers stage after the fifteenth exercise (errata GPR2, RPR2 words), read at test time from the errata through <see cref="PublishedKeyPagesWords"/>'s paragraph
+/// The words of the client words and readers stage after the fifteenth exercise (errata G130, R10.125 words), read at test time from the errata through <see cref="PublishedKeyPagesWords"/>'s paragraph
 /// and span readers and never from the code a probe is about. Each span is found by its italic label, exactly one.
 /// </summary>
 internal static class PublishedPr2Words
 {
-    private static string Words() => PublishedKeyPagesWords.Paragraph("**RPR2 words.**");
+    private static string Words() => PublishedKeyPagesWords.Paragraph("**R10.125 words.**");
 
     internal static string Span(string label) => PublishedKeyPagesWords.Span(Words(), label);
 

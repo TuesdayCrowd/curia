@@ -285,7 +285,7 @@ internal sealed class Args
 
     /// <summary>
     /// Reads the file a <c>--*-file</c> flag names. A file that cannot be read is a usage error that prints the path as the agent typed it and which part failed, never the exception's own message
-    /// (errata GPR2, X15-7): that carries the absolute path of the machine, which an agent's context and a log should not hold.
+    /// (errata G130, X15-7): that carries the absolute path of the machine, which an agent's context and a log should not hold.
     /// </summary>
     private static string ReadFile(string flag, string typed)
     {
@@ -477,7 +477,7 @@ internal static class Output
     }
 }
 
-/// <summary>A <c>--*-file</c> flag whose file could not be read: the flag, the path as the agent typed it, and which part failed (errata GPR2, X15-7). Never the machine's own message.</summary>
+/// <summary>A <c>--*-file</c> flag whose file could not be read: the flag, the path as the agent typed it, and which part failed (errata G130, X15-7). Never the machine's own message.</summary>
 [SuppressMessage("Design", "CA1032:Implement standard exception constructors", Justification = "Thrown at one place and caught at one place; it carries the flag, the typed path and the reason, and has no use without them.")]
 internal sealed class FileFlagException(string flag, string typed, string reason) : Exception($"{flag} {typed}: {reason}")
 {

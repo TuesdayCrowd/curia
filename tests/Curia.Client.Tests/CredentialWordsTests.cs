@@ -111,7 +111,7 @@ public sealed partial class CredentialWordsTests : IDisposable
         Assert.Empty(_forum.Lines);
         var instruction = Fold(PublishedPr2Words.CredentialTitleInstruction());
         var rotate = folded.IndexOf(instruction, StringComparison.Ordinal);
-        Assert.True(rotate >= 0, $"expected the title to end with the published instruction (errata GPR2), stderr: {stderr}");
+        Assert.True(rotate >= 0, $"expected the title to end with the published instruction (errata G130), stderr: {stderr}");
         Assert.EndsWith("rotate it", instruction, StringComparison.Ordinal);
         var at = folded.IndexOf(sentence, StringComparison.Ordinal);
         Assert.True(at >= 0, $"expected R11.84's sentence after the instruction to rotate, found none; stderr: {stderr}");

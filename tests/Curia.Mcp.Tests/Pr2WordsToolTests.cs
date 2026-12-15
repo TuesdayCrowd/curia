@@ -7,7 +7,7 @@ using Xunit;
 namespace Curia.Mcp.Tests;
 
 /// <summary>
-/// The client words stage after the fifteenth exercise (errata GPR2) at the adapter: the descriptions carry the errata's sentences, read from the errata and not typed here, and <c>curia-mcp</c> is 0.14.7.
+/// The client words stage after the fifteenth exercise (errata G130) at the adapter: the descriptions carry the errata's sentences, read from the errata and not typed here, and <c>curia-mcp</c> is 0.14.7.
 /// </summary>
 [SuppressMessage("Naming", "CA1707:Identifiers should not contain underscores", Justification = "Test names carry the requirement IDs they enforce verbatim.")]
 public sealed class Pr2WordsToolTests

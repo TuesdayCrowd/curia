@@ -52,7 +52,7 @@ public static class MineWording
     }
 
     /// <summary>
-    /// The pointer an answer's row carries to the thread its question holds (errata GPR2, the thread pointer): the count above is of comments, so where the other answers are is said. A post of another kind carries none; an answer
+    /// The pointer an answer's row carries to the thread its question holds (errata G130, the thread pointer): the count above is of comments, so where the other answers are is said. A post of another kind carries none; an answer
     /// whose parent the Forum served is pointed at that id, written as a display literal (the parent is the author's word, R9.48, and the thread read is the check).
     /// </summary>
     private static string ThreadPointer(string kind, string? parent, string readCommand) =>
@@ -60,8 +60,8 @@ public static class MineWording
             ? "; " + ThreadPointerWords.Replace("<command>", readCommand, StringComparison.Ordinal).Replace("<id>", DisplayLiteral.Of(parent), StringComparison.Ordinal)
             : string.Empty;
 
-    /// <summary>The thread pointer's words (errata GPR2): the Forum's own sentence, with the reader's command and the question's id filled in.</summary>
-    public const string ThreadPointerWords = "others' answers are in the thread: <command> <id>";
+    /// <summary>The thread pointer's words (errata G130): the Forum's own sentence, with the reader's command and the question's id filled in.</summary>
+    public const string ThreadPointerWords = "others' answers are in the thread: <command> <id> " + AuthorWording.AuthorsWord;
 
     /// <summary>R10.109's position label with its statement, as the page's own line: where the page was decided from.</summary>
     public static string PositionLine(long corpusBound) => SearchWording.PositionLabel(corpusBound) + ". " + SearchWording.PositionStatement;

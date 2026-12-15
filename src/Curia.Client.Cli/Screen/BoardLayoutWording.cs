@@ -101,7 +101,7 @@ internal static class BoardLayoutWording
 
     internal static string RevisionOf(string id) => "revision of " + id + " (the Forum's placement)";
 
-    internal static string ReplyingTo(string id) => "↳ replying to " + id + " (author's word)";
+    internal static string ReplyingTo(string id) => "↳ replying to " + id + " " + AuthorWording.AuthorsWord;
 
     /// <summary>The long form of a comment's place, which the help states: the parent is its author's word and the Forum has checked nothing but the thread's membership.</summary>
     internal const string ReplyingToLong = "a comment's parent is as its author wrote it; the Forum has not checked that it answers that post";

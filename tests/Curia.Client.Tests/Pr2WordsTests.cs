@@ -9,7 +9,7 @@ using Xunit;
 namespace Curia.Client.Tests;
 
 /// <summary>
-/// The client words and readers stage after the fifteenth exercise (errata GPR2; X15-2, -4, -5, -6, -7, -8, -9, -11). <b>Oracles.</b> The errata's own spans (read by <see cref="PublishedPr2Words"/> and the
+/// The client words and readers stage after the fifteenth exercise (errata G130; X15-2, -4, -5, -6, -7, -8, -9, -11). <b>Oracles.</b> The errata's own spans (read by <see cref="PublishedPr2Words"/> and the
 /// readers beside it) and the secret each probe plants; nothing here holds a copy of a published sentence. Each probe was red on <c>main</c> by its own assertion before the code moved.
 /// </summary>
 [SuppressMessage("Naming", "CA1707:Identifiers should not contain underscores", Justification = "Test names carry the requirement IDs they enforce verbatim.")]
@@ -103,6 +103,9 @@ public sealed partial class Pr2WordsTests : IDisposable
     public void PR2_7_AnAnswersRowPointsToTheThreadOfItsQuestion_AndOnlyAnAnswersRowDoes(string command)
     {
         Assert.Equal(MineWording.ThreadPointerWords, PublishedPr2Words.ThreadPointer());
+        // The id is the answer's parent, its author's word (R9.48): the row says so in R10.121's own label, the one a comment's place carries.
+        Assert.EndsWith(AuthorWording.AuthorsWord, PublishedPr2Words.ThreadPointer(), StringComparison.Ordinal);
+        Assert.EndsWith(AuthorWording.AuthorsWord, PublishedBoardLayoutWords.Span("A comment's place:"), StringComparison.Ordinal);
         var standing = new MineStanding(0, null);
         var pointer = PublishedPr2Words.ThreadPointer().Replace("<command>", command, StringComparison.Ordinal).Replace("<id>", "\"01QUESTION\"", StringComparison.Ordinal);
 

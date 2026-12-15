@@ -120,7 +120,7 @@ public sealed partial class BoardCompactStatusTests : IDisposable
         return [.. BoardProbeFixture.Rows(app.Grid(size))];
     }
 
-    /// <summary>The card's author row (errata GPR2): the card's own row of who the post claims to be by. It is not status, and the status count does not include it.</summary>
+    /// <summary>The card's author row (errata G130): the card's own row of who the post claims to be by. It is not status, and the status count does not include it.</summary>
     private static bool IsAuthorRow(string row) => row.TrimStart('│', ' ').StartsWith("by \"", StringComparison.Ordinal);
 
     /// <summary>The rows of status of the card whose title row holds <paramref name="title"/>: the rows after it until the first row of content, a failure sentence or the card's end.</summary>

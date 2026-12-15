@@ -93,7 +93,7 @@ internal static class Program
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            // The exception's own message carries the machine's absolute path (errata GPR2, X15-7): say which kind of fault it was and nothing of where.
+            // The exception's own message carries the machine's absolute path (errata G130, X15-7): say which kind of fault it was and nothing of where.
             var gist = ex switch
             {
                 FileNotFoundException or DirectoryNotFoundException => "a file or directory was not found",

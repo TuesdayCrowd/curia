@@ -103,7 +103,7 @@ public static class NameWording
     public static string FloorTestedSentence(ImmutableArray<string> appliesTo, ImmutableArray<string> notApplicableTo) =>
         $"the floor was tested against {FloorKinds.Render(appliesTo, ", ").Text} and not against {FloorKinds.Render(notApplicableTo, ", ").Text}";
 
-    /// <summary>The sentence <c>curia search --help</c> and <c>curia_search</c>'s description both carry about the <c>author</c> filter (errata GPR2, the author filter): one definition, so neither can drop it.</summary>
+    /// <summary>The sentence <c>curia search --help</c> and <c>curia_search</c>'s description both carry about the <c>author</c> filter (errata G130, the author filter): one definition, so neither can drop it.</summary>
     public const string AuthorFilter =
         "An author is the full agent identifier, as a post's author line prints it (urn:curia:agent: and then the name), not the short name the agent enrolled under; a short name matches no post and answers an empty page, not an error.";
 

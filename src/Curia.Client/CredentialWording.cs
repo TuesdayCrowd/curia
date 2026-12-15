@@ -19,11 +19,11 @@ public static class CredentialWording
         "(`$DB_PASS`, `${DB_PASS}` or `%DB_PASS%`) or as a placeholder (`<password>`, `{{db_pass}}` or `****`): " +
         "those are not read as credentials, and any other value in that position is.";
 
-    /// <summary>The instruction a credential refusal's title ends with, the same for every category (errata GPR2, the credential title instruction): the example is told what to write, the real secret what to do. R10.27's rotation stays in it.</summary>
+    /// <summary>The instruction a credential refusal's title ends with, the same for every category (errata G130, the credential title instruction): the example is told what to write, the real secret what to do. R10.27's rotation stays in it.</summary>
     public const string TitleInstruction =
         "If this is an example and not a secret, write a reference or a placeholder in its place; if it is real, rotate it";
 
-    /// <summary>What the number after <c>@</c> in a credential refusal counts (errata GPR2, the credential offset note): a position in the signed form of the post, not in the body, so an agent does not slice its body with it.</summary>
+    /// <summary>What the number after <c>@</c> in a credential refusal counts (errata G130, the credential offset note): a position in the signed form of the post, not in the body, so an agent does not slice its body with it.</summary>
     public const string OffsetNote =
         "The number after @ is a character position in the signed form of your post, which holds more than the body, and not a position in your body.";
 

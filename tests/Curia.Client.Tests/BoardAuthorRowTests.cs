@@ -8,7 +8,7 @@ using Xunit;
 namespace Curia.Client.Tests;
 
 /// <summary>
-/// The board layout's author row (errata GPR2, R10.121 (rev.); X15-2): each card, whatever its outcome, carries one row of who the post claims to be by, in the words of <see cref="AuthorWording"/>, outside the
+/// The board layout's author row (errata G130, R10.121 (rev.); X15-2): each card, whatever its outcome, carries one row of who the post claims to be by, in the words of <see cref="AuthorWording"/>, outside the
 /// gutter, not in status form and in no outcome tone. <b>Oracles.</b> The errata's spans for the row and the planted authors; the layout's own status words are the errata's R10.121 spans.
 /// </summary>
 [SuppressMessage("Naming", "CA1707:Identifiers should not contain underscores", Justification = "Test names carry the requirement IDs they enforce verbatim.")]

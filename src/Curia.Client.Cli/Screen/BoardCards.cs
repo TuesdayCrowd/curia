@@ -63,7 +63,7 @@ internal static class BoardCards
         var inner = Math.Max(10, cardWidth - 6);
         var status = spec.Status.Select(s => (Row: s, Lines: BoardRender.WordWrap(ContentLayout.Escape(s.Text), Math.Max(4, inner - 2)))).ToImmutableArray();
         var failure = spec.Failure is null ? [] : BoardRender.WordWrap(spec.Failure, inner);
-        // The author row (errata GPR2): the card's own row of who the post claims to be by, in no status form (no mark, no outcome tone) and outside the gutter.
+        // The author row (errata G130): the card's own row of who the post claims to be by, in no status form (no mark, no outcome tone) and outside the gutter.
         var author = spec.Author is null ? [] : BoardRender.WordWrap(ContentLayout.Escape(spec.Author), Math.Max(4, inner));
 
         var digits = Math.Max(MinimumGutterDigits, spec.Content.Length.ToString(CultureInfo.InvariantCulture).Length);
