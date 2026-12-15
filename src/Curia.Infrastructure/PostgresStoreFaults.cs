@@ -50,6 +50,20 @@ public sealed class PostgresStoreFaults : IStoreFaultClassifier
             : found.GetType().Name;
     }
 
+    /// <summary>Errata F-B2: true where the fault is a wait for a connection that ran out, classified where the connection was opened (<see cref="ConnectionWaitException"/>), never by the driver's wording.</summary>
+    public static bool IsConnectionWait(Exception? exception)
+    {
+        for (var depth = 0; exception is not null && depth <= MaxDepth; depth++, exception = exception.InnerException)
+        {
+            if (exception is ConnectionWaitException) return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>Errata F-B2: the words a wait for a connection adds to a store fault's refusal, one definition for every operator verb. An open timeout is both causes, so the words are true of both.</summary>
+    public const string ConnectionWaitHint = "waiting for a database connection: the store's connections were all in use, or the server could not be reached in time; Maximum Pool Size in the connection string may be too small for this command";
+
     /// <summary>R11.71: the event store's throw for a fault of the store behind it, the driver's exception inside.</summary>
     internal static LogUnreadableException Unreadable(Exception exception) => new(Cause(exception), exception);
 

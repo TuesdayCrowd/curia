@@ -56,7 +56,7 @@ public sealed class PostgresPostureBackfill : IAsyncDisposable
         long replayed = 0, written = 0, cursor = 0;
         while (true)
         {
-            await using var connection = await _dataSource.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+            await using var connection = await _dataSource.OpenWithWaitAsync(cancellationToken).ConfigureAwait(false);
             await using var transaction = await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
             await using (var gate = new NpgsqlCommand("SELECT pg_advisory_xact_lock(hashtextextended(@lockkey, 0));", connection, transaction))
             {

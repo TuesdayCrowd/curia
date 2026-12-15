@@ -56,7 +56,7 @@ public sealed class PostgresRevisionGate : IRevisionGate
         NpgsqlTransaction? transaction = null;
         try
         {
-            connection = await _dataSource.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+            connection = await _dataSource.OpenWithWaitAsync(cancellationToken).ConfigureAwait(false);
             transaction = await connection.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken).ConfigureAwait(false);
 
             bool entered;

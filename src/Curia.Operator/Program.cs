@@ -507,15 +507,23 @@ public static class OperatorCommands
         catch (Exception e) when (e is not OperationCanceledException && !cancellationToken.IsCancellationRequested
                                   && (e is LogUnreadableException || PostgresStoreFaults.Is(e)))
         {
-            // The cause is the type name and, for a Postgres fault, its SQLSTATE (R11.71): never the driver's message, which can hold what it read. What the
-            // verb appended before the fault is not known, so the refusal is not "nothing was written" and has a code of its own.
-            var cause = e is LogUnreadableException unreadable ? unreadable.Cause : PostgresStoreFaults.Cause(e);
-            await stderr.WriteLineAsync(
-                $"error: {StoreUnavailableType}: the Forum's store could not complete this verb (cause: {TerminalText.Line(cause)}); " +
-                "what it appended, if anything, is not known: read the log before running it again")
-                .ConfigureAwait(false);
+            // What the verb appended before the fault is not known, so the refusal is not "nothing was written" and has a code of its own.
+            await stderr.WriteLineAsync(StoreUnavailableWords(e)).ConfigureAwait(false);
             return ExitCode.StoreFault;
         }
+    }
+
+    /// <summary>
+    /// The words a store fault is answered with (errata F-B2, one definition). The cause is the type name and, for a Postgres fault, its SQLSTATE (R11.71): never the driver's message, which can hold what it read.
+    /// A wait for a pooled connection adds the hint naming the pool.
+    /// </summary>
+    public static string StoreUnavailableWords(Exception e)
+    {
+        ArgumentNullException.ThrowIfNull(e);
+        var cause = e is LogUnreadableException unreadable ? unreadable.Cause : PostgresStoreFaults.Cause(e);
+        var hint = PostgresStoreFaults.IsConnectionWait(e) ? $" ({PostgresStoreFaults.ConnectionWaitHint})" : string.Empty;
+        return $"error: {StoreUnavailableType}: the Forum's store could not complete this verb (cause: {TerminalText.Line(cause)}){hint}; " +
+               "what it appended, if anything, is not known: read the log before running it again";
     }
 
     /// <summary>The refusal a store fault is answered with (R11.71's type, spelled as the Forum spells it).</summary>

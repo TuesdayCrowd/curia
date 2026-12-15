@@ -52,7 +52,7 @@ public sealed class PostgresLeafBackfill : IAsyncDisposable
     [SuppressMessage("Security", "CA2100:Review SQL queries for security vulnerabilities", Justification = "The only interpolated text is _qualifiedTable, built once from a quoted identifier; every value is a bound parameter.")]
     public async Task<Result<LeafBackfillReport>> RunAsync(CancellationToken cancellationToken = default)
     {
-        await using var connection = await _dataSource.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using var connection = await _dataSource.OpenWithWaitAsync(cancellationToken).ConfigureAwait(false);
 
         bool canUpdate;
         await using (var privilege = new NpgsqlCommand(

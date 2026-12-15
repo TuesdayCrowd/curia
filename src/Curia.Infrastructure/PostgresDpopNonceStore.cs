@@ -116,7 +116,7 @@ public sealed class PostgresDpopNonceStore : IDpopNonceStore
         var epoch = EpochOf(now);
         var expiresAt = ExpiryOf(epoch);
 
-        await using var connection = await _dataSource.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using var connection = await _dataSource.OpenWithWaitAsync(cancellationToken).ConfigureAwait(false);
 
         await using (var insert = new NpgsqlCommand(InsertSql, connection))
         {
@@ -173,7 +173,7 @@ public sealed class PostgresDpopNonceStore : IDpopNonceStore
 
         var epoch = EpochOf(_clock.GetUtcNow());
 
-        await using var connection = await _dataSource.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using var connection = await _dataSource.OpenWithWaitAsync(cancellationToken).ConfigureAwait(false);
         await using var command = new NpgsqlCommand(
             // The epoch bound, not expires_at, is what decides this. An expiry comparison would
             // reject the previous epoch's nonce by definition -- expiring is exactly what it did
