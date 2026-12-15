@@ -651,6 +651,24 @@ def p4_loss_sql(off, on):
     return off + "DELETE FROM events WHERE event_type = 'post.accepted' AND aggregate_id = (SELECT aggregate_id FROM events WHERE event_type = 'moderation.applied' ORDER BY seq LIMIT 1)" + on
 
 
+MODERATED_WITHOUT_ROOT_SQL = "SELECT coalesce(string_agg(DISTINCT m.aggregate_id, ','), '') FROM events m WHERE m.event_type = 'moderation.applied' AND NOT EXISTS (SELECT 1 FROM events r WHERE r.event_type = 'post.accepted' AND r.aggregate_id = m.aggregate_id)"
+
+
+def moot_verdict(doc, printed, lost_subjects):
+    """P4's verdict, from what the repair wrote and the log holds. `lost_subjects` are the moderated posts whose own root the copy lost (counted from the log, at least one). Each is named moot and none has a printed `moderate`; every other moderation obligation is owed and has its own printed `moderate`, and no printed `moderate` names anything else. Returns (ok, words)."""
+    moderations = [o for o in doc["obligations"] if o["type"] == "moderation.applied"]
+    moot = {o["subject"] for o in moderations if o.get("moot")}
+    owed = {o["subject"] for o in moderations if not o.get("moot")}
+    named = set()
+    for line in printed:
+        words = shlex.split(line)
+        if words[1:2] == ["moderate"] and "--post" in words:
+            named.add(words[words.index("--post") + 1])
+    ok = bool(lost_subjects) and moot == lost_subjects and named == owed
+    return ok, (f"{len(moot)} moderation(s) named moot against {len(lost_subjects)} moderated post(s) whose root the copy lost (counted from the log; expected equal and not 0), "
+                f"{len(named & lost_subjects)} printed for a lost subject (expected 0), {len(owed)} other moderation(s) owed and {len(named)} printed (expected equal, each its own)")
+
+
 def p5_loss_sql(off, on):
     """P5's loss: the operator key's own row (`log.operator-key`). Every operator act after it is skipped by the repaired log's fold, and the repair must owe them behind the key."""
     return off + "DELETE FROM events WHERE event_type = 'log.operator-key'" + on
@@ -737,9 +755,12 @@ def reissue_row(report, row, loss_sql, mode, admin_url, restored, args, work, re
     ok = ran > 0 and not failures and verb.returncode == 0 and r18row[0] == PASS
     extra = ""
     if mode == "moot":
-        moot = any(o.get("moot") for o in json.load(open(obligations, encoding="utf-8"))["obligations"])
-        ok = moot and not any("moderate" in line for line in printed) and not failures and verb.returncode == 0 and r18row[0] == PASS
-        extra = f"the moderation is {'named moot' if moot else 'not named moot'}, {len(printed)} command(s) printed (expected none for it); "
+        # Counted from the log, not assumed: a corpus holds as many moderations as it holds, and each one the copy lost the subject of is moot while every other is owed.
+        gone = psql(admin_url, lost, MODERATED_WITHOUT_ROOT_SQL)
+        lost_subjects = {s for s in gone[1].split(",") if s} if gone[0] == 0 else set()
+        verdict_ok, said = moot_verdict(json.load(open(obligations, encoding="utf-8")), printed, lost_subjects)
+        ok = gone[0] == 0 and verdict_ok and not failures and verb.returncode == 0 and r18row[0] == PASS
+        extra = said + "; "
     if mode in ("key", "superseded"):
         first_is_key = bool(printed) and shlex.split(printed[0])[1:2] == ["publish-operator-key"]
         ok = ran > 1 and first_is_key and not failures and before.returncode == 7 and before_row[0] == FAIL and verb.returncode == 0 and r18row[0] == PASS
