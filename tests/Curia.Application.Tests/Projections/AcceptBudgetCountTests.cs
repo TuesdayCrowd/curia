@@ -59,7 +59,7 @@ public sealed class AcceptBudgetCountTests
     }
 
     /// <summary>
-    /// TRW10. An acceptance exactly at the instant is not counted and one tick later is; another agent's acceptance, a <c>post.accepted</c> that names the
+    /// TRW10. An acceptance exactly at the instant is not counted and one microsecond later (the column's resolution, and the in-memory store's since errata G129: a tick would be cut to the instant) is; another agent's acceptance, a <c>post.accepted</c> that names the
     /// agent in an <c>accepted_by</c> member, an <c>answer.accepted</c> with no <c>accepted_by</c> and one whose payload is not an object are counted for
     /// nobody.
     /// </summary>
@@ -71,7 +71,7 @@ public sealed class AcceptBudgetCountTests
         var store = new InMemoryEventStore(clock, new PermissiveLifecycleAppendGate());
 
         await AppendAsync(store, clock, Since, "t1", AcceptanceProjector.AnswerAcceptedType, AgentA, Accepted("t1", "a1", AgentA), ct);
-        await AppendAsync(store, clock, Since + TimeSpan.FromTicks(1), "t2", AcceptanceProjector.AnswerAcceptedType, AgentA, Accepted("t2", "a2", AgentA), ct);
+        await AppendAsync(store, clock, Since + TimeSpan.FromTicks(10), "t2", AcceptanceProjector.AnswerAcceptedType, AgentA, Accepted("t2", "a2", AgentA), ct);
         await AppendAsync(store, clock, Since + TimeSpan.FromHours(1), "t3", AcceptanceProjector.AnswerAcceptedType, AgentB, Accepted("t3", "a3", AgentB), ct);
         await AppendAsync(
             store, clock, Since + TimeSpan.FromHours(1), "c1", PostProjector.PostAcceptedType, AgentA,

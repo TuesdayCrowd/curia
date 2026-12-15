@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using Curia.Application.Ports;
 using Curia.Application.Tests.InMemory;
 using Curia.Canon.Json;
@@ -56,6 +57,23 @@ public sealed class InMemoryEventStoreTests : EventStorePortContractTests
         // never caches or otherwise derives it from anything but the injected TimeProvider.
         Assert.Equal(ServerTimestamp.At(new DateTimeOffset(2026, 6, 15, 12, 30, 0, TimeSpan.Zero)), secondBatch[0].ServerTimestamp);
         Assert.Equal(ServerTimestamp.At(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero)), firstBatch[0].ServerTimestamp);
+    }
+
+    /// <summary>
+    /// G129 OCR3. A clock that reads a seventh fractional digit gives the instant cut to microseconds, as the Postgres adapter's column holds it (R6.69), so the two stores answer one value for
+    /// one clock and a probe on this fake cannot pass where Postgres would not. <c>PostgresEventStoreClockTests</c> asserts the same literal.
+    /// </summary>
+    [Fact]
+    [SuppressMessage("Naming", "CA1707:Identifiers should not contain underscores", Justification = "Test names carry the requirement IDs they enforce verbatim.")]
+    public async Task X15_3_OCR3_ASubMicrosecondClockIsCutToMicroseconds()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var instant = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero).AddTicks(1234567);
+        var store = new InMemoryEventStore(new ManualTimeProvider(instant), new PermissiveLifecycleAppendGate());
+
+        var appended = (await store.AppendAsync(Agg("agg-subus"), AggregateVersion.New, [NewEvent("e")], ct)).Match(v => v, e => throw new InvalidOperationException(e.Type));
+
+        Assert.Equal(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero).AddTicks(1234560), appended[0].ServerTimestamp.Value);
     }
 
     /// <summary>All events in one Append call share a single clock read (mirroring a batched

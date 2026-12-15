@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using Curia.Canon.Json;
 using Curia.Domain;
 using Curia.Domain.Primitives;
@@ -57,6 +58,26 @@ public sealed class PostgresEventStoreClockTests
 
         Assert.Equal(ServerTimestamp.At(new DateTimeOffset(2026, 6, 15, 12, 30, 0, TimeSpan.Zero)), secondBatch[0].ServerTimestamp);
         Assert.Equal(ServerTimestamp.At(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero)), firstBatch[0].ServerTimestamp);
+    }
+
+    /// <summary>G129 OCR3, the same literal <c>InMemoryEventStoreTests</c> asserts: a clock reading a seventh fractional digit gives the instant cut to microseconds, returned and stored alike.</summary>
+    [Fact]
+    [SuppressMessage("Naming", "CA1707:Identifiers should not contain underscores", Justification = "Test names carry the requirement IDs they enforce verbatim.")]
+    public async Task X15_3_OCR3_ASubMicrosecondClockIsCutToMicroseconds()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await _fixture.ResetEventsTableAsync(ct);
+
+        var clock = new ManualTimeProvider(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero).AddTicks(1234567));
+        var store = new PostgresEventStore(_fixture.AppRoleDataSource, clock, _fixture.PermissiveLifecycleGate());
+        var aggregateId = Agg("agg-subus");
+
+        var appended = (await store.AppendAsync(aggregateId, AggregateVersion.New, [NewEvent("e")], ct)).Match(v => v, e => throw new InvalidOperationException(e.Type));
+        var read = (await store.ReadByAggregateAsync(aggregateId, ct)).Match(v => v, e => throw new InvalidOperationException(e.Type));
+
+        var expected = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero).AddTicks(1234560);
+        Assert.Equal(expected, appended[0].ServerTimestamp.Value);
+        Assert.Equal(expected, read[0].ServerTimestamp.Value);
     }
 
     [Fact]
