@@ -298,6 +298,16 @@ public sealed class CompromiseDeclarationTests(ForumFixture forum) : IClassFixtu
                 $"{CheckOutcome.Verified}; {CheckOutcome.Verified}; {CheckOutcome.Verified}; {CheckOutcome.Disputed}; {CheckOutcome.Disputed}",
                 $"{result!.Signature.Outcome}; {result.Inclusion.Outcome}; {result.KeyBinding.Outcome}; {result.Lifecycle.Outcome}; {result.Overall}");
             Assert.Contains("\nDISPUTED. ", result.Render(), StringComparison.Ordinal);
+
+            // Errata G134, R11.155: curia-mcp leads a DISPUTED verify and a DISPUTED read with the outcome, and neither is an error (a verdict is an answer).
+            var tools = new Curia.Mcp.ForumTools(new ForumClient(client, client.BaseAddress!), MarkingMode.None, new HeadStore(home));
+            var verify = await tools.VerifyAsync(postId, cancellationToken: ct);
+            Assert.False(verify.IsError == true, "a DISPUTED verdict is an answer and isError stays false: " + ((ModelContextProtocol.Protocol.TextContentBlock)verify.Content[0]).Text);
+            Assert.Equal(Curia.Mcp.VerdictFirst.VerifyLine(CheckOutcome.Disputed), ((ModelContextProtocol.Protocol.TextContentBlock)verify.Content[0]).Text.Split('\n')[0]);
+
+            var read = await tools.ReadAsync(postId, ct);
+            Assert.False(read.IsError == true, "a DISPUTED read is an answer and isError stays false: " + ((ModelContextProtocol.Protocol.TextContentBlock)read.Content[0]).Text);
+            Assert.StartsWith("signature DISPUTED for post ", ((ModelContextProtocol.Protocol.TextContentBlock)read.Content[0]).Text.Split('\n')[0], StringComparison.Ordinal);
         }
         finally
         {

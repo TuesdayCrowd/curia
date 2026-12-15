@@ -214,7 +214,7 @@ public sealed partial class ChainEndToEndTests(KestrelForumFixture forum) : ICla
         if (lying.Blocks[0].Contains("thread root=", StringComparison.Ordinal)) problems.Add($"LP1: a thread is presented as the post's: {lying.Blocks[0]}");
         if (lying.Blocks.Count != 2) problems.Add($"LP1: {lying.Blocks.Count - 1} passage(s), not the post alone");
         if (!cut.Blocks[0].Contains("CUT", StringComparison.Ordinal)) problems.Add($"LP2: no CUT line: {cut.Blocks[0]}");
-        if (!whole.Blocks[0].StartsWith($"thread root={System.Text.Json.JsonSerializer.Serialize(scene.Q5)}", StringComparison.Ordinal) || whole.Blocks.Count - 1 != members.Length)
+        if (!VerdictLeadLines.After(whole.Blocks[0]).StartsWith($"thread root={System.Text.Json.JsonSerializer.Serialize(scene.Q5)}", StringComparison.Ordinal) || whole.Blocks.Count - 1 != members.Length)
             problems.Add($"the honest revision: expected thread root=Q5 with {members.Length} members; the first block is {whole.Blocks[0]} and {whole.Blocks.Count - 1} passage(s) follow");
         Assert.True(problems.Count == 0, string.Join("; ", problems));
     }

@@ -260,7 +260,7 @@ public sealed class AnswersCountToolTests : IDisposable
 
         var result = await Tools().ReadAsync(Revision, TestContext.Current.CancellationToken);
 
-        var lines = FirstBlock(result).Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n');
+        var lines = VerdictLeadLines.After(FirstBlock(result)).Split('\n');
         Assert.Equal($"thread root={DisplayLiteral.Of(Root)} posts=2", lines[0]);
         Assert.StartsWith("accepted NOT STATED", lines[1], StringComparison.Ordinal);
         Assert.Contains("SUPERSEDED", lines[2], StringComparison.Ordinal);

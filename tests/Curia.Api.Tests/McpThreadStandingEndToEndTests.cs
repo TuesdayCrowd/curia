@@ -226,7 +226,7 @@ public sealed partial class McpThreadStandingEndToEndTests(KestrelForumFixture f
 
         var before = await session.CallAsync("curia_read", new() { ["postId"] = thread.AnswerIds[0] });
         Assert.False(before.IsError, before.Text);
-        var beforeLines = before.Blocks[0].Split('\n');
+        var beforeLines = VerdictLeadLines.After(before.Blocks[0]).Split('\n');
         Assert.StartsWith("thread root=", beforeLines[0], StringComparison.Ordinal);
         Assert.True(beforeLines.Length > 1 && beforeLines[1].StartsWith("accepted none", StringComparison.Ordinal),
             $"before any acceptance, the first block does not say 'accepted none' on the line after the root line:\n{before.Blocks[0]}");
@@ -236,7 +236,7 @@ public sealed partial class McpThreadStandingEndToEndTests(KestrelForumFixture f
 
         var after = await session.CallAsync("curia_read", new() { ["postId"] = thread.AnswerIds[1] });
         Assert.False(after.IsError, after.Text);
-        var afterLines = after.Blocks[0].Split('\n');
+        var afterLines = VerdictLeadLines.After(after.Blocks[0]).Split('\n');
         Assert.True(afterLines.Length > 1 && afterLines[1].StartsWith("accepted answer=", StringComparison.Ordinal) && afterLines[1].Contains(JsonSerializer.Serialize(accepted), StringComparison.Ordinal),
             $"after the acceptance, the line after the root line does not name {accepted}:\n{after.Blocks[0]}");
         Assert.DoesNotContain(JsonSerializer.Serialize(thread.AnswerIds[1]), afterLines[1], StringComparison.Ordinal);

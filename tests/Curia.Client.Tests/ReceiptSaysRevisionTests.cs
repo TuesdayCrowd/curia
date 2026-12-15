@@ -10,7 +10,7 @@ namespace Curia.Client.Tests;
 
 /// <summary>
 /// RSR1, RSR3 (the banner), RSR4 and RSR5 (errata G119, R10.119, R11.146): the words of the answer receipt's empty question line, the inbox's first line and the closings of <c>curia verify</c> and of a
-/// <c>NOT ESTABLISHED</c> verification, each read from the errata at test time and never from the code a probe is about.
+/// <c>COULD NOT BE CHECKED</c> verification, each read from the errata at test time and never from the code a probe is about.
 /// </summary>
 [SuppressMessage("Naming", "CA1707:Identifiers should not contain underscores", Justification = "Test names carry the requirement IDs they enforce verbatim.")]
 [Collection("console")]

@@ -98,7 +98,7 @@ public sealed class ReceiptSaysRevisionToolTests : IDisposable
         var text = string.Join(' ', (await new ForumTools(_log.Client(), MarkingMode.None, new HeadStore(_home)).VerifyAsync(StubLog.PostId, null, TestContext.Current.CancellationToken))
             .Content.OfType<ModelContextProtocol.Protocol.TextContentBlock>().Select(b => b.Text).SelectMany(t => t.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)));
 
-        Assert.Contains("NOT ESTABLISHED", text, StringComparison.Ordinal);
+        Assert.Contains("COULD NOT BE CHECKED", text, StringComparison.Ordinal);
         Assert.EndsWith(string.Join(' ', PublishedReceipt.NotEstablishedNext().Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)), text, StringComparison.Ordinal);
     }
 }

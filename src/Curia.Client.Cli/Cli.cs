@@ -75,9 +75,15 @@ internal static class ExitCode
     {
         ArgumentNullException.ThrowIfNull(outcomes);
 
-        if (Array.IndexOf(outcomes, CheckOutcome.Failed) >= 0) return Unverified;
-        if (Array.IndexOf(outcomes, CheckOutcome.CouldNotCheck) >= 0) return ForumFault;
-        return Array.IndexOf(outcomes, CheckOutcome.Disputed) >= 0 ? Disputed : Ok;
+        // R10.74's rank is CheckOutcomes.Worst's, one definition that curia-mcp's leading word reads too (errata G134, R11.155).
+        return CheckOutcomes.Worst(outcomes) switch
+        {
+            CheckOutcome.Failed => Unverified,
+            CheckOutcome.CouldNotCheck => ForumFault,
+            CheckOutcome.Disputed => Disputed,
+            CheckOutcome.Verified => Ok,
+            _ => Unverified,
+        };
     }
 
     internal static int For(Refusal refusal) => refusal.Kind switch

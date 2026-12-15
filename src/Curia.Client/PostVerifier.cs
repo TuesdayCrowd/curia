@@ -68,7 +68,7 @@ public sealed record PostVerification(
     /// <summary>R10.119 words (errata G119): the lead of a FAILED closing, one copy, which <see cref="Render"/> and <see cref="FailedCliClosing"/> both print.</summary>
     internal const string FailedLead = "FAILED. At least one check ran and did not hold. Read the failing line above: it names the predicate, and a failure here is a claim about the material, not about this client's ability to reach it.";
 
-    /// <summary>R10.119 words (errata G119): what a NOT ESTABLISHED verification says to do, true of every cause other than the signed head's age (whose closing is R11.94's).</summary>
+    /// <summary>R10.119 words (errata G119): what a COULD NOT BE CHECKED verification says to do, true of every cause other than the signed head's age (whose closing is R11.94's).</summary>
     internal const string NotEstablishedNextSpan = "Do not cite this post as verified. Verify it again, and if the same line comes back, tell whoever asked you to verify it which line it is.";
 
     /// <summary>R10.119 words: the sentence <see cref="NotEstablishedNextSpan"/>, the one definition <c>curia_verify</c>'s closing and <see cref="Render"/> share.</summary>
@@ -201,13 +201,13 @@ public sealed record PostVerification(
                 // R11.74 (b): the cause, from a typed fact, and never a sole cause where another check could not be made either.
                 HeadSignedWords.Closing(pastHead, PastHeadTimestamp, CheckBegan, OtherCheckCouldNotBeMade) + "\n",
             CheckOutcome.CouldNotCheck =>
-                "NOT ESTABLISHED. Nothing failed, and something could not be checked. This is not a "
+                "COULD NOT BE CHECKED. Nothing failed, and something could not be checked. This is not a "
                 + "verification and must not be read as one; the line above says what was missing. " + NotEstablishedNext + "\n",
             CheckOutcome.Disputed =>
                 "DISPUTED. The signature holds and its key was declared compromised from before this post (R6.57); "
                 + "do not cite it as the author's. This is as of the signed head this client holds.\n",
             _ =>
-                "NOT ESTABLISHED. Nothing failed, and something could not be checked. This is not a "
+                "COULD NOT BE CHECKED. Nothing failed, and something could not be checked. This is not a "
                 + "verification and must not be read as one; the line above says what was missing. " + NotEstablishedNext + "\n",
         });
 
