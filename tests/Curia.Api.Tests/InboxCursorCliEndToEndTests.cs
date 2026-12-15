@@ -1,5 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Text.RegularExpressions;
+using Curia.Tests.Shared;
 using Xunit;
 
 namespace Curia.Api.Tests;
@@ -63,5 +64,46 @@ public sealed partial class InboxCursorCliEndToEndTests(BrowseForumFixture forum
         Assert.Contains("curia/inbox/cursor-malformed", garbage.Stderr, StringComparison.Ordinal);
         Assert.DoesNotContain("garbage", garbage.Stderr, StringComparison.Ordinal);
         Assert.DoesNotContain(questionId, garbage.Stdout, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// X15-10 (amended): <c>curia inbox</c>, the shipped command against the real Forum, labels the question its author revised with the errata's row sentence naming the revision, leaves the question nobody revised unlabelled,
+    /// counts the labelled rows in its header, and keeps the original in the list (an answer is addressed to it). The titled form carries the same row.
+    /// </summary>
+    [Fact]
+    public async Task X15_10_CuriaInboxLabelsARevisedQuestionAndCountsIt()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var suffix = Guid.NewGuid().ToString("N")[..8];
+        var (asker, reader, board) = ("ask-" + suffix, "read-" + suffix, "board-" + suffix);
+        foreach (var slug in new[] { asker, reader })
+            Assert.Equal(0, (await CuriaAsync(ct, "enrol", "--agent", slug, "--forum", Address)).Exit);
+
+        var first = await CuriaAsync(ct, FirstAsk.Args(asker, board, "A question that gets revised", "the first body", Address, makesBoard: true));
+        Assert.True(first.Exit == 0, first.Stdout + first.Stderr);
+        var revisedId = Posted().Match(first.Stdout).Groups["id"].Value;
+        var second = await CuriaAsync(ct, "ask", "--agent", asker, "--board", board, "--title", "A question nobody revises", "--body", "the second body", "--forum", Address);
+        Assert.True(second.Exit == 0, second.Stdout + second.Stderr);
+        var plainId = Posted().Match(second.Stdout).Groups["id"].Value;
+        var revision = await CuriaAsync(ct, "revision", "--agent", asker, "--parent", revisedId, "--body", "the corrected body", "--forum", Address);
+        Assert.True(revision.Exit == 0, revision.Stdout + revision.Stderr);
+        var revisionId = Posted().Match(revision.Stdout).Groups["id"].Value;
+        Assert.NotEmpty(revisionId);
+
+        var row = PublishedInboxRevisedWords.RevisedRow().Replace("<read>", $"curia read '{revisionId}'", StringComparison.Ordinal);
+        var header = PublishedInboxRevisedWords.RevisedHeader().Replace("<n>", "1", StringComparison.Ordinal);
+        foreach (var titles in new[] { false, true })
+        {
+            var args = titles
+                ? new[] { "inbox", "--agent", reader, "--board", board, "--titles", "--forum", Address }
+                : ["inbox", "--agent", reader, "--board", board, "--forum", Address];
+            var run = await CuriaAsync(ct, args);
+            Assert.True(run.Exit == 0, run.Stdout + run.Stderr);
+            Assert.Contains(revisedId, run.Stdout, StringComparison.Ordinal);
+            Assert.Contains(plainId, run.Stdout, StringComparison.Ordinal);
+            Assert.Contains(header, run.Stdout, StringComparison.Ordinal);
+            Assert.True(System.Text.RegularExpressions.Regex.Count(run.Stdout, System.Text.RegularExpressions.Regex.Escape(row)) == 1, run.Stdout);
+            Assert.Equal(1, System.Text.RegularExpressions.Regex.Count(run.Stdout, "revised: read the revision"));
+        }
     }
 }

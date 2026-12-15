@@ -495,6 +495,8 @@ internal sealed partial class ForumTools
 
         // R10.106, R11.131: what an authors clause on a row counts, once, where a row carries one (the rows themselves carry the short clause only).
         if (AnswerStanding.ListingLine(inbox.Results) is { } authors) first.Line($"authors   {authors}");
+        // X15-10: the rows the page marks as revised, counted from the rows themselves.
+        if (InboxWording.RevisedHeader(inbox) is { } revisedHeader) first.Line($"revised   {revisedHeader}");
         first.Line("rows      each question below is a block of its own: its title and where it stands, never its text. Read a question with curia_read before you answer it.");
 
         var passages = await PassagesAsync(inbox.Results, cancellationToken).ConfigureAwait(false);
@@ -504,7 +506,7 @@ internal sealed partial class ForumTools
         {
             number++;
             var row = new FrameBuilder();
-            TitledIndex.Write(row, number, passage, _marking, null);
+            TitledIndex.Write(row, number, passage, _marking, null, InboxWording.RevisedRow(passage.Post, InboxWording.ToolRead));
 
             // R10.56: the standing warning is each row's own, after the row's closing span or its no-title line and never inside a span; TitledIndex.Write is unchanged, so the CLI's page keeps its one header warning.
             row.Line(Curia.Domain.Serving.Provenance.StandardWarning);

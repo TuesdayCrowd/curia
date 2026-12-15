@@ -1,4 +1,7 @@
+using System.Collections.Immutable;
 using System.Globalization;
+using Curia.Canon.Json;
+using Curia.Domain.Serving;
 
 namespace Curia.Client;
 
@@ -71,6 +74,49 @@ public static class InboxWording
     {
         ArgumentNullException.ThrowIfNull(inbox);
         return inbox.OpenBeforeExclusions is 0;
+    }
+
+
+    /// <summary>X15-10 (R10.126 words): the row's sentence, <c>&lt;read&gt;</c> replaced by the read command and each served revision's id.</summary>
+    public const string RevisedRowTemplate = "revised: read the revision (<read>) before you answer; your answer goes to this question, not to the revision";
+
+    /// <summary>X15-10 (R10.126 words): the header's sentence, <c>&lt;n&gt;</c> replaced by the number of rows the page marks.</summary>
+    public const string RevisedHeaderTemplate = "Revised among these rows: <n>. A revised question's current text is its revision's, so read the revision before you answer it.";
+
+    /// <summary>X15-10 (R10.126 words): the sentence the help and <c>curia_inbox</c>'s description carry.</summary>
+    public const string RevisedListingStatement = "A row that says \"revised\" has a revision the Forum serves; read the revision before you answer, and send the answer to the question's id, not the revision's.";
+
+    /// <summary>The ids of the revisions of <paramref name="post"/> the Forum serves (a successor listed by digest alone is not one a reader can read).</summary>
+    public static ImmutableArray<string> ServedRevisions(ProvenancePost post)
+    {
+        ArgumentNullException.ThrowIfNull(post);
+        var list = post.Provenance.SupersededBy;
+        return list.IsDefaultOrEmpty ? [] : [.. list.Where(s => s.PostId is not null).Select(s => s.PostId!)];
+    }
+
+    /// <summary>
+    /// The row's label for a question with a served revision, from the Forum's <c>superseded_by</c>; null where there is none (a revision listed by digest alone or a list not stated labels nothing).
+    /// <paramref name="readCommand"/> writes the client's own read command for one revision id: the CLI's is <c>Hints.Read</c> (a shell word, or the command withheld: a value another agent chose never goes into a command as a display literal, R10.65)
+    /// and the adapter's is a tool call with the id as a display literal.
+    /// </summary>
+    public static OwnText? RevisedRow(ProvenancePost post, Func<string, string> readCommand)
+    {
+        ArgumentNullException.ThrowIfNull(readCommand);
+        var ids = ServedRevisions(post);
+        if (ids.IsEmpty) return null;
+        var read = string.Join(", ", ids.Select(readCommand));
+        return new OwnText(RevisedRowTemplate.Replace("<read>", read, StringComparison.Ordinal));
+    }
+
+    /// <summary>The adapter's read command for a revision id: the tool name and the id as a display literal.</summary>
+    public static string ToolRead(string postId) => $"curia_read {DisplayLiteral.Of(postId)}";
+
+    /// <summary>The header's count: the rows of the page <see cref="RevisedRow"/> marks, and a sentence only where it is above zero.</summary>
+    public static OwnText? RevisedHeader(InboxPage inbox)
+    {
+        ArgumentNullException.ThrowIfNull(inbox);
+        var n = inbox.Results.IsDefaultOrEmpty ? 0 : inbox.Results.Count(p => !ServedRevisions(p).IsEmpty);
+        return n == 0 ? null : new OwnText(RevisedHeaderTemplate.Replace("<n>", n.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal));
     }
 
     /// <summary>R9.30's rule for an account count: the number in the invariant culture, or <c>not stated</c>, never 0.</summary>
