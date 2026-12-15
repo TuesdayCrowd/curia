@@ -191,16 +191,26 @@ public sealed class SegmentSolverTests
         Assert.IsType<SegmentProven>(SegmentSolver.Solve(Problem(300, slots)));
     }
 
-    [Fact]
-    public void RSV9c_ASearchWithSeveralExtrasEndsInTheCapOrTheBudgetInBoundedTimeAndNeverGuesses()
+    [Fact(Timeout = 300_000)] // the timeout is a hang guard only; the assertion is the visited-node count, which no machine speed changes
+    public void RSV9c_ASearchWithSeveralExtrasEndsInTheCapOrTheBudgetInBoundedWorkAndNeverGuesses()
     {
         // Three extra rows inside a segment of 300: with no prune this visits millions of nodes with few complete assignments.
         var slots = Truthful(300).ToList();
         slots.InsertRange(100, [One(Other(1)), One(Other(2)), One(Other(3))]);
-        var watch = System.Diagnostics.Stopwatch.StartNew();
         var result = SegmentSolver.Solve(Problem(300, slots));
         Assert.True(result is SegmentProven or SegmentUnresolved { Reason: UnresolvedReason.CapExceeded or UnresolvedReason.SearchBudgetExceeded }, result.ToString());
-        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(20), $"took {watch.Elapsed}");
+        var visited = result switch { SegmentProven p => p.Visited, SegmentUnresolved u => u.Visited, _ => throw new InvalidOperationException(result.ToString()) };
+        // The count is deterministic (165,338 when written, ending in CapExceeded). The bound is 1/25 of NodeBudget: a lost cap reaches the budget, not this. The feasibility prune does not change this case's count (165,338 with it removed), so this test does not guard the prune.
+        Assert.InRange(visited, 1, 1_000_000);
+    }
+
+    [Fact]
+    public void RSV9d_AMissingRowIsRefusedAtOnceByTheFeasibilityPruneNotFoundByExhaustion()
+    {
+        // 40 positions, 39 slots, no hints: no assignment can ever be complete. The prune refuses before the first node; without it the search walks take/skip choices until the budget (a small one here) and answers SearchBudgetExceeded.
+        var result = Assert.IsType<SegmentUnresolved>(SegmentSolver.Solve(Problem(40, Truthful(40, except: 20)), nodeBudget: 10_000));
+        Assert.Equal(UnresolvedReason.NoSourceHoldsTheSegment, result.Reason);
+        Assert.Equal(0, result.Visited);
     }
 
     [Fact]
