@@ -10,7 +10,7 @@ namespace Curia.Client.Tests;
 
 /// <summary>
 /// WAF16, WAF17, WAF19 and WAF22 (errata G53, R11.74 (a) and (b)): the instant a retained head was stored, the three forms of the equal-head line and its
-/// <c>NOT STATED</c> form, the two meanings of "retained at", and the closing of a <c>NOT ESTABLISHED</c> over a leaf past the head. Every line, form and
+/// <c>NOT STATED</c> form, the two meanings of "retained at", and the closing of a <c>COULD NOT BE CHECKED</c> over a leaf past the head. Every line, form and
 /// fragment is read from the errata's <c>R11.74 words</c> (<see cref="PublishedClientWords"/>); the oracles of an instant are the instants the test moved its own
 /// clock to, never a line's statement of itself. The Forum is a stub (<see cref="StubLog"/>) and the clock a <see cref="TimerManualTimeProvider"/>, so no probe
 /// depends on wall-clock speed. The probes that need the real Forum and a real signed head are the Api suite's (<c>WordsAfterFaultKestrelTests</c>).
@@ -293,7 +293,7 @@ public sealed partial class RetainedHeadInstantTests : IDisposable
     /// WAF22. No sole cause is claimed over another (the plan's ruling 13). (a) A leaf past the served head, a head retained earlier that is smaller, and the
     /// consistency route refusing: the closing holds the published cause with the head's tree size and the published sentence that another check could not be made,
     /// and the cause is the typed fact the verification carries. (b) No head at all: no "newer than the latest signed head", the cause is not carried. (c) A post the
-    /// head covers with the key set unreachable: <c>NOT ESTABLISHED</c> with no past-head words. (d) A leaf past the served head, a head retained earlier that is
+    /// head covers with the key set unreachable: <c>COULD NOT BE CHECKED</c> with no past-head words. (d) A leaf past the served head, a head retained earlier that is
     /// smaller, and the consistency route serving a valid extension proof: the closing equals the published closing exactly (a whole-string comparison after the
     /// fold, never <c>Contains</c>), so a suffix appended to every closing is red here.
     /// </summary>
@@ -343,7 +343,7 @@ public sealed partial class RetainedHeadInstantTests : IDisposable
             log.NoSignedHead = true;
             var verification = await VerifyAsync(VerifierOn(log, new HeadStore(NewHome()), new TimerManualTimeProvider(T0)));
             var closing = ClosingOf(verification);
-            if (!closing.StartsWith("NOT ESTABLISHED", StringComparison.Ordinal)) problems.Add($"(b) closing is not NOT ESTABLISHED: \"{closing}\"");
+            if (!closing.StartsWith("COULD NOT BE CHECKED", StringComparison.Ordinal)) problems.Add($"(b) closing is not COULD NOT BE CHECKED: \"{closing}\"");
             if (closing.Contains(Newer, StringComparison.Ordinal)) problems.Add("(b) says the post is newer than the latest signed head where there is no head");
             if (verification.PastHeadTreeSize is not null) problems.Add("(b) carries a past-head tree size where there is no head");
         }
@@ -354,7 +354,7 @@ public sealed partial class RetainedHeadInstantTests : IDisposable
             log.JwksUnreachable = true;
             var verification = await VerifyAsync(VerifierOn(log, new HeadStore(NewHome()), new TimerManualTimeProvider(T0)));
             var closing = ClosingOf(verification);
-            if (!closing.StartsWith("NOT ESTABLISHED", StringComparison.Ordinal)) problems.Add($"(c) closing is not NOT ESTABLISHED: \"{closing}\"");
+            if (!closing.StartsWith("COULD NOT BE CHECKED", StringComparison.Ordinal)) problems.Add($"(c) closing is not COULD NOT BE CHECKED: \"{closing}\"");
             if (closing.Contains(Newer, StringComparison.Ordinal)) problems.Add("(c) says the post is newer than the latest signed head where the head covers it");
         }
 

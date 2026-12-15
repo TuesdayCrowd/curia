@@ -353,12 +353,12 @@ VERIFIED. This client checked the signature over bytes it re-canonicalized itsel
     [Fact]
     public async Task R11_42_ANoPinAndAHeldPinAreUnchanged()
     {
-        Assert.Equal(GoldenNoPin, MaskDigests(Flatten(await VerifyPinnedAsync(_log, null))));
+        Assert.Equal(VerdictFirst.VerifyLine(Curia.Client.CheckOutcome.Verified) + "\n" + GoldenNoPin, MaskDigests(Flatten(await VerifyPinnedAsync(_log, null))));
         var pin = Sha256Of(_log.Canonical);
         var held = Flatten(await VerifyPinnedAsync(_log, pin));
         Assert.Contains($"pinned      to the digest you supplied, \"{pin}\"", held, StringComparison.Ordinal);
         Assert.Contains($"digest     {pin}   (computed here", held, StringComparison.Ordinal);
-        Assert.Equal(GoldenHeldPin, MaskDigests(held));
+        Assert.Equal(VerdictFirst.VerifyLine(Curia.Client.CheckOutcome.Verified) + "\n" + GoldenHeldPin, MaskDigests(held));
     }
 
     /// <summary>
@@ -406,7 +406,7 @@ VERIFIED. This client checked the signature over bytes it re-canonicalized itsel
 
         var text = await ReadAsync(log);
 
-        var first = text.Split('\n')[0];
+        var first = VerdictLeadLines.After(text).Split('\n')[0];
         Assert.StartsWith("NOT LISTED", first, StringComparison.Ordinal);
         Assert.Contains("was read and does not list the post", first, StringComparison.Ordinal);
         Assert.DoesNotContain("could not be read", first, StringComparison.Ordinal);
@@ -421,7 +421,7 @@ VERIFIED. This client checked the signature over bytes it re-canonicalized itsel
         var (tools, agent) = Tools(log);
         using var owned = agent;
         var result = await tools.ReadAsync(StubLog.PostId, TestContext.Current.CancellationToken);
-        var first = Assert.IsType<TextContentBlock>(result.Content[0]).Text;
+        var first = VerdictLeadLines.After(Assert.IsType<TextContentBlock>(result.Content[0]).Text);
         return (first, Flatten(result));
     }
 

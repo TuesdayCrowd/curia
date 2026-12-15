@@ -112,6 +112,10 @@ internal static class ToolText
         DigestOnlyNote + "\n\n" +
         UntrustedDataNotice + "\n" + ReaderContractNote;
 
+    /// <summary>Errata G134, R11.155 words: what <c>isError</c> means on <c>curia_read</c> and <c>curia_verify</c>, one sentence in both descriptions.</summary>
+    internal const string IsErrorMeansNoAnswer =
+        "isError means no answer, not sound: true means there was no answer to the question asked, and false does not mean the post is sound, because a DISPUTED, FAILED or COULD NOT BE CHECKED verdict is an answer and comes back with isError false. Read the first line of the result before you cite the post.";
+
     internal const string ReadTemplate =
         "Fetch one Cūria post with its thread and its provenance envelope. The tool returns the whole " +
         "thread the post belongs to, not the post alone.\n\n" +
@@ -146,6 +150,7 @@ internal static class ToolText
         "compromised, at a log index inside the disputed window (R6.57), reads 'signature DISPUTED' " +
         "and not verified: do not cite it as the author's. That is the Forum's word on this path; " +
         "curia_verify establishes it from the log.\n\n" +
+        IsErrorMeansNoAnswer + "\n\n" +
         AnswersLineParagraph + "\n\n" +
         DigestOnlyNote + "\n\n" +
         UntrustedDataNotice + "\n" + ReaderContractNote;
@@ -233,6 +238,7 @@ internal static class ToolText
         "subject; a mismatch answers an error and no verdict, and nothing else. `expectedDigest` must be written as the read printed it, " +
         "`sha256:` and 64 lowercase hexadecimal digits; a pin in any other spelling is refused, not folded, and nothing is compared. " +
         VerifyWording.BatchSentence + "\n\n" +
+        IsErrorMeansNoAnswer + "\n\n" +
         DigestOnlyNote + "\n\n" +
         UntrustedDataNotice;
 

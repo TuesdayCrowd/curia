@@ -68,7 +68,7 @@ internal static class HeadSignedWords
     /// <c>Another check could not be made: read the lines above.</c> where <paramref name="anotherCheckCouldNotBeMade"/> and not otherwise.
     /// </summary>
     internal static string Closing(long treeSize, string? headTimestamp, DateTimeOffset checkBegan, bool anotherCheckCouldNotBeMade) =>
-        "NOT ESTABLISHED. Nothing failed: the post is newer than the latest signed head (tree size "
+        "COULD NOT BE CHECKED. Nothing failed: the post is newer than the latest signed head (tree size "
         + treeSize.ToString(CultureInfo.InvariantCulture)
         + ", " + Signed(headTimestamp, checkBegan)
         + "), so its inclusion could not be checked, and the key and lifecycle checks, which need it, were not run. " + VerifyAgain + " " + WaitFacts + " " + NotAFailure

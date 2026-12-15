@@ -206,7 +206,7 @@ public sealed class HeadSignedWordsTests
 
         var rendered = verification.Render();
 
-        Assert.Contains("NOT ESTABLISHED", rendered, StringComparison.Ordinal);
+        Assert.Contains("COULD NOT BE CHECKED", rendered, StringComparison.Ordinal);
         Assert.DoesNotContain("signed at", rendered, StringComparison.Ordinal);
     }
 }

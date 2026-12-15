@@ -697,7 +697,7 @@ public sealed class RetainedHeadOperatorTests(HeadWorld world) : IClassFixture<H
     }
 
     /// <summary>
-    /// CWK35. The verdicts: a bad retained head with a good post is exit 8 (and <c>curia_verify</c>'s verdict <c>NOT ESTABLISHED</c>), never 6; a fork is 6; the first read is the existing line (exit 0). Predicted red: <c>exit 6</c> for an edited
+    /// CWK35. The verdicts: a bad retained head with a good post is exit 8 (and <c>curia_verify</c>'s verdict <c>COULD NOT BE CHECKED</c>), never 6; a fork is 6; the first read is the existing line (exit 0). Predicted red: <c>exit 6</c> for an edited
     /// root, <c>exit 0</c> for a flipped signature.
     /// </summary>
     [Fact]
@@ -719,10 +719,10 @@ public sealed class RetainedHeadOperatorTests(HeadWorld world) : IClassFixture<H
             if (run.Exit != exit) problems.Add($"{name}: exit {run.Exit}, expected {exit}");
             if (exit == 8)
             {
-                // The verdict's closing text ("NOT ESTABLISHED") is the one curia_verify prints (PostVerification.Render); curia verify prints the checks and exits with the verdict's code.
+                // The verdict's closing text ("COULD NOT BE CHECKED") is the one curia_verify prints (PostVerification.Render); curia verify prints the checks and exits with the verdict's code.
                 var tools = new ForumTools(new ForumClient(world.A.Client, world.Origin), MarkingMode.None, new HeadStore(home));
                 var verdict = await tools.VerifyAsync(world.PostId, null, Ct);
-                if (!string.Join('\n', verdict.Content.OfType<TextContentBlock>().Select(b => b.Text)).Contains("NOT ESTABLISHED", StringComparison.Ordinal)) problems.Add($"{name}: no \"NOT ESTABLISHED\" in curia_verify's verdict");
+                if (!string.Join('\n', verdict.Content.OfType<TextContentBlock>().Select(b => b.Text)).Contains("COULD NOT BE CHECKED", StringComparison.Ordinal)) problems.Add($"{name}: no \"COULD NOT BE CHECKED\" in curia_verify's verdict");
             }
             Directory.Delete(home, recursive: true);
         }

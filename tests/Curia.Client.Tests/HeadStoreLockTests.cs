@@ -561,7 +561,7 @@ public sealed class HeadStoreLockTests : IDisposable
             Assert.Equal(Curia.Client.Cli.ExitCode.ForumFault, Curia.Client.Cli.ExitCode.ForOutcomes(second.Overall));
 
             var rendered = second.Render();
-            Assert.Contains("NOT ESTABLISHED.", rendered, StringComparison.Ordinal);
+            Assert.Contains("COULD NOT BE CHECKED.", rendered, StringComparison.Ordinal);
             Assert.DoesNotContain("\nVERIFIED.", rendered, StringComparison.Ordinal);
 
             if (row == "b-proof-refused")

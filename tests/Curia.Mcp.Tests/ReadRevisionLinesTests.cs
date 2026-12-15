@@ -66,7 +66,7 @@ public sealed class ReadRevisionLinesTests : IDisposable
         var client = _log.Client();
         var tools = new ForumTools(client, MarkingMode.None, new HeadStore(_home), new ForumWriter(agent!, new ForumSession(client, agent!, _log.Store, TimeProvider.System), TimeProvider.System));
         var result = await tools.ReadAsync(postId, TestContext.Current.CancellationToken);
-        return Assert.IsType<TextContentBlock>(result.Content[0]).Text.Replace("\r\n", "\n", StringComparison.Ordinal);
+        return VerdictLeadLines.After(Assert.IsType<TextContentBlock>(result.Content[0]).Text);
     }
 
     /// <summary>What the note R11.66 requires says, each as a problem where it is missing from <paramref name="block"/>: the placement by the correction chain, the verified post's signed <c>prev</c> as a display literal, and <c>curia_recheck</c>.</summary>

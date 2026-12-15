@@ -90,6 +90,7 @@
     <Compile Include="../Shared/ReceivedAct.cs" Link="Shared/ReceivedAct.cs" />
     <Compile Include="../Shared/ShortTimeoutHandler.cs" Link="Shared/ShortTimeoutHandler.cs" />
     <Compile Include="../Shared/NoCadence.cs" Link="Shared/NoCadence.cs" />
+    <Compile Include="../Shared/VerdictLeadLines.cs" Link="Shared/VerdictLeadLines.cs" />
   </ItemGroup>
 
 </Project>

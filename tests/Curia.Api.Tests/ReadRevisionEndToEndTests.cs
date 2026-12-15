@@ -24,7 +24,7 @@ public sealed class ReadRevisionEndToEndTests(KestrelForumFixture forum) : IClas
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private static string First(CallToolResult result) => Assert.IsType<TextContentBlock>(result.Content[0]).Text.Replace("\r\n", "\n", StringComparison.Ordinal);
+    private static string First(CallToolResult result) => VerdictLeadLines.After(Assert.IsType<TextContentBlock>(result.Content[0]).Text);
 
     private static string Id(string id) => DisplayLiteral.Of(id);
 
