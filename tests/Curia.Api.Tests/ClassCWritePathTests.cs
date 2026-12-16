@@ -21,12 +21,17 @@ public sealed class ClassCWritePathTests(PassThroughGateForumFixture forum) : IC
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
+    private string lastPlans = string.Empty;
+
     private async Task<(int Status, string Says, int Whole, int Plans)> ReadsOfAsync(Counter counter, HttpClient client, SceneActor actor, byte[] wire, string token)
     {
         counter.Count = 0;
         counter.Plans = 0;
         counter.Whole = 0;
+        counter.Names.Clear();
+        counter.Begin();
         var sent = await SendViaAsync(forum, client, actor, wire, token, Ct);
+        lastPlans = string.Join("; ", counter.Names);
         return (sent.Status, sent.Says, counter.Whole, counter.Plans);
     }
 
@@ -50,11 +55,13 @@ public sealed class ClassCWritePathTests(PassThroughGateForumFixture forum) : IC
         var token = await asker.Dpop.GetTokenAsync(client, TokenEndpoint, forum.Now, Ct);
         var otherToken = await other.Dpop.GetTokenAsync(client, TokenEndpoint, forum.Now, Ct);
         var seen = new List<string>();
+        var named = new List<string>();
 
         async Task<(int Status, string Says, int Whole, int Plans)> Row(string name, SceneActor actor, byte[] wire, string with)
         {
             var read = await ReadsOfAsync(counter, client, actor, wire, with);
             seen.Add($"{name}: {read.Says}, {read.Whole} whole, {read.Plans} plans");
+            named.Add($"{name}: {lastPlans}");
             return read;
         }
 
@@ -72,9 +79,9 @@ public sealed class ClassCWritePathTests(PassThroughGateForumFixture forum) : IC
 
         var whole = seen.Where(s => !s.Contains(", 0 whole,", StringComparison.Ordinal)).ToArray();
         Assert.True(whole.Length == 0, "a submission read the log whole: " + string.Join(" | ", whole) + " (every row: " + string.Join(" | ", seen) + ")");
-        Said(
-            ["question: 201, 0 whole, 6 plans", "answer: 201, 0 whole, 6 plans", "comment: 201, 0 whole, 6 plans", "revision: 201, 0 whole, 7 plans", "vote: 201, 0 whole, 4 plans", "verification: 201, 0 whole, 4 plans"],
-            seen.Take(6));
+        string[] expected = ["question: 201, 0 whole, 6 plans", "answer: 201, 0 whole, 6 plans", "comment: 201, 0 whole, 6 plans", "revision: 201, 0 whole, 7 plans", "vote: 201, 0 whole, 4 plans", "verification: 201, 0 whole, 4 plans"];
+        if (!expected.SequenceEqual(seen.Take(6)))
+            Assert.Fail($"Expected: {string.Join(" | ", expected)}{Environment.NewLine}Actual:   {string.Join(" | ", seen.Take(6))}{Environment.NewLine}The plans each row read, in order: {string.Join(" || ", named)}");
         Assert.StartsWith("a revision of a post already revised: 409 curia/ingest/already-revised, 0 whole,", seen[7], StringComparison.Ordinal);
         Assert.StartsWith("a vote for a target no post bears: 422", seen[8], StringComparison.Ordinal);
         Assert.StartsWith("an answer to a parent that is no post: 400", seen[9], StringComparison.Ordinal);
