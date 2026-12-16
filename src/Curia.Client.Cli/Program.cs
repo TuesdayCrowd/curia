@@ -648,7 +648,7 @@ internal static class Program
 
                 if (ClientErrors.IsCredentialMaterial(buildError))
                     return Output.Fail(
-                        $"error: {buildError.Title}{Detail(buildError.Detail)}\n       Nothing was sent. If it is real, rotate the credential -- there is no redaction primitive in this system, so a submission carrying one could never be undone. {new OwnText(CredentialWording.OffsetNote)}{ReferenceSentence(buildError)}",
+                        $"error: {buildError.Title}{Detail(buildError.Detail)}\n       Nothing was sent. If it is real, rotate the credential -- there is no redaction primitive in this system, so a submission carrying one could never be undone. {new OwnText(CredentialWording.PlaceNote)} {new OwnText(CredentialWording.OffsetNote)}{ReferenceSentence(buildError)}",
                         ExitCode.Rejected);
 
                 // Errata G110 (R11.137, R10.111): ADMIT's own check refused the draft before it was signed, kept or sent; the Forum's type, then R10.111's sentence.

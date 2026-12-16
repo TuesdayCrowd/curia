@@ -1,3 +1,4 @@
+using System.Globalization;
 using Curia.Domain.Primitives;
 
 namespace Curia.Client;
@@ -31,6 +32,27 @@ public static class CredentialWording
     public const string DescriptionSentence =
         "A reference to a secret is not a credential: write a variable in capitals as `$DB_PASS`, `${DB_PASS}` or `%DB_PASS%` " +
         "and a placeholder as `<password>`; the value itself is a credential, so never write it.";
+
+    /// <summary>The place of a hit as a refusal prints it inside the parentheses after the offset (errata G137).</summary>
+    public static string PlaceText(CredentialPlace? place) => place switch
+    {
+        null => PlaceNotStated,
+        { Line: { } line } => PlaceWithLine.Replace("{field}", place.Field, StringComparison.Ordinal).Replace("{n}", line.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal),
+        _ => PlaceTemplate.Replace("{field}", place.Field, StringComparison.Ordinal),
+    };
+
+    /// <summary>The place of a hit in a member of one line (errata G137, R10.130 words, the credential place).</summary>
+    public const string PlaceTemplate = "in {field}";
+
+    /// <summary>The place of a hit in a member of several lines (R10.130 words, the credential place with a line).</summary>
+    public const string PlaceWithLine = "in {field} at line {n}";
+
+    /// <summary>The place of a hit the map cannot place (R10.130 words, not stated).</summary>
+    public const string PlaceNotStated = "place NOT STATED";
+
+    /// <summary>What the places after each hit are, said once before <see cref="OffsetNote"/> (errata G137, R10.130 words, the credential place note).</summary>
+    public const string PlaceNote =
+        "Each hit is followed by where it is in your post: the member of the signed form it is in (a list item is counted from 0) and, in a member of several lines, the line, counted from 1; it says NOT STATED where it cannot tell.";
 
     /// <summary>The sentence a credential refusal carries after the instruction to rotate, or <see langword="null"/> where the refusal carries none.</summary>
     public static string? SentenceFor(Error error)
