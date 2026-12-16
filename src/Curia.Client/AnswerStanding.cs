@@ -178,5 +178,8 @@ public static class AnswerStanding
     /// writes them. The Forum's word, with no verdict in it.
     /// </summary>
     public static OwnText RevisionStatement(string named, ImmutableArray<Successor> list, string acceptWith = "curia resolve") =>
-        new($"SUPERSEDED by {Supersession.Revisions(list).Text}{(list.Length > 1 ? Supersession.ForkedSentence : string.Empty)} -- the acceptance names {named}, not its revision; read the revision before relying on it; the thread's asker can accept the revision with {acceptWith} <revision post id>");
+        new($"SUPERSEDED by {Supersession.Revisions(list).Text}{(list.Length > 1 ? Supersession.ForkedSentence : string.Empty)} -- the acceptance names {named}, not its revision; "
+            + (list.Any(s => s.PostId is not null)
+                ? $"read the revision before relying on it; the thread's asker can accept the revision with {acceptWith} <revision post id>"
+                : Supersession.RevisionNotServed));
 }

@@ -100,7 +100,11 @@ internal sealed class RawStubForum : IDisposable
         try
         {
             var stream = client.GetStream();
-            var (method, path, body) = await ReadRequestAsync(stream).ConfigureAwait(false);
+            var (method, rawPath, body) = await ReadRequestAsync(stream).ConfigureAwait(false);
+
+            // The route is the path without its query: a submission asks the serving boundary for its marking in the query (R10.51, R11.156), which the real Forum reads and this stub does not need.
+            var queryAt = rawPath.IndexOf('?', StringComparison.Ordinal);
+            var path = queryAt < 0 ? rawPath : rawPath[..queryAt];
             Requests.Enqueue($"{method} {path}");
 
             if (method == "POST" && path == "/oauth/token")

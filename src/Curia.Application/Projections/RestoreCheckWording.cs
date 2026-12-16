@@ -47,6 +47,13 @@ public static class RestoreCheckWording
     public const string RetainedClosing =
         "find a newer backup of the log that head belongs to and run restore-check again; do not start this Forum on this copy until then";
 
+    /// <summary>
+    /// R10.128 words (errata G135, the Phase D lead): the closing of a source that holds no signed head at all, as a log rebuilt by <c>restore-repair</c> does until it is signed (the repaired log is a new tree and
+    /// carries none). It names the missing step. Where a source holds heads and none verifies under the announced key, <see cref="NothingProvedClosing"/>'s key-file advice is the one given.
+    /// </summary>
+    public const string NoHeadClosing =
+        "this copy holds no signed head, so nothing in it was proven. If restore-repair made this copy, it carries none until you sign one: run curia-operator sign-head, then restore-check again. If restore-repair did not make it, do not sign it, because a head signed now would only vouch for the rows as they are: its heads are missing, so check another copy. Do not start this Forum on this copy until restore-check agrees";
+
     public const string NothingProvedClosing =
         "nothing in this copy was proven: check that the announced key file is the one this log was announced under, or check another copy; do not start this Forum on this copy until restore-check agrees";
 

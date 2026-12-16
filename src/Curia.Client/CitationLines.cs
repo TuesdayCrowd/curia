@@ -103,7 +103,7 @@ public static class CitationLines
 
             // A successor may be signed under another key, so the line still names what to read next.
             case "superseded" when item.Post?.Provenance.DisputedByLogIndex is not null:
-                return new CitationLine("disputed", Of($"disputed    {asked}  (superseded -> {Revisions(item)}{Forked(item)}) the signature may hold, but the key was declared compromised from before this post (the Forum's word, R6.57): do not cite it as the author's; re-read the successor before citing it{PostOf(item.Post)}"), false, false, true, false);
+                return new CitationLine("disputed", Of($"disputed    {asked}  (superseded -> {Revisions(item)}{Forked(item)}) the signature may hold, but the key was declared compromised from before this post (the Forum's word, R6.57): do not cite it as the author's; {(AnyServed(item) ? new OwnText("re-read the successor before citing it") : new OwnText(Supersession.NoneToRead))}{(AnyServed(item) ? new OwnText(string.Empty) : UnservedBranches(item))}{PostOf(item.Post)}"), false, false, true, false);
 
             case "current" when item.Post is null:
                 return new CitationLine("current", Of($"current     {asked}  the Forum named no post for this digest, so nothing was recomputed here; do not cite it on this word alone"), false, false, false, false);
@@ -112,7 +112,7 @@ public static class CitationLines
                 return new CitationLine("current", Of($"current     {asked}  {Supersession.CurrentStanding()}{ForkWords(item.Fork, stated: true)}{PostOf(item.Post)}"), false, false, false, false);
 
             case "superseded":
-                return new CitationLine("superseded", Of($"superseded  {asked}  -> {Revisions(item)}{Forked(item)}  the original is still served; read the revision(s) before citing this post{UnservedBranches(item)}{ForkWords(item.Fork, stated: false)}{PostOf(item.Post)}"), false, false, false, false);
+                return new CitationLine("superseded", Of($"superseded  {asked}  -> {Revisions(item)}{Forked(item)}  the original is still served; {(AnyServed(item) ? new OwnText("read the revision(s) before citing this post") : new OwnText(Supersession.NoneToRead))}{UnservedBranches(item)}{ForkWords(item.Fork, stated: false)}{PostOf(item.Post)}"), false, false, false, false);
 
             case "withheld":
                 return new CitationLine("withheld", Of($"withheld    {asked}  drop this citation; it is no longer served (withholding can be reversed -- re-check later)"), true, false, false, false);
@@ -234,6 +234,13 @@ public static class CitationLines
             .Select(digest => $"{DisplayLiteral.Of(digest)} is {Supersession.RecheckClauseWords}")
             .ToArray();
         return unserved.Length == 0 ? new OwnText(string.Empty) : new OwnText("; " + string.Join("; ", unserved));
+    }
+
+    /// <summary>Whether the Forum names a post id for at least one successor: the one a reader can be told to read (R10.128, errata G135).</summary>
+    private static bool AnyServed(CitationDocument item)
+    {
+        var served = item.Post?.Provenance.SupersededBy ?? default;
+        return !served.IsDefaultOrEmpty && item.Successors.Any(digest => served.Any(s => s.PostId is not null && string.Equals(s.Digest, digest, StringComparison.Ordinal)));
     }
 
     private static OwnText Forked(CitationDocument item) => item.Forked ? new OwnText(Supersession.ForkedSentence) : new OwnText(string.Empty);
