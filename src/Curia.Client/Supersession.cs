@@ -19,7 +19,27 @@ namespace Curia.Client;
 public static class Supersession
 {
     /// <summary>The basis every form states beside a supersession: whose word it is, what covers it, and what to do.</summary>
-    public const string Basis = "(the Forum's word: no signature covers this relation. The original is still served and its signature is checked above; read the revision before citing this post)";
+    public const string Basis = BasisLead + "read the revision before citing this post)";
+
+    private const string BasisLead = "(the Forum's word: no signature covers this relation. The original is still served and its signature is checked above; ";
+
+    /// <summary>
+    /// R10.128 words (errata G135): what is said in place of "read the revision" where the Forum lists a revision by its digest alone and serves none of them: no revision can be read from here, and <c>recheck</c> of the digest
+    /// says whether it is withheld. A page that told a reader to read a revision it had just said is not served gave an instruction that could not be followed. Not a verdict: the original is still served.
+    /// </summary>
+    public const string RevisionNotServed = NoneToRead + "; " + RecheckTail;
+
+    /// <summary>The clause without its pointer, for <c>recheck</c>'s own line, which names each digest and points at <c>recheck</c> of it once (R10.89, R10.91).</summary>
+    internal const string NoneToRead = "no revision of this post can be read from here";
+
+    private const string RecheckTail = "recheck of its digest says whether it is withheld";
+
+    /// <summary>
+    /// <see cref="Basis"/> for <paramref name="list"/>: byte for byte as it was where at least one revision is served (a post id the reader can read), and, where every revision is a digest the Forum lists and does not serve,
+    /// <see cref="RevisionNotServed"/> in place of the instruction to read one.
+    /// </summary>
+    internal static string BasisFor(ImmutableArray<Successor> list) =>
+        BasisLead + (list.IsDefaultOrEmpty || list.Any(s => s.PostId is not null) ? "read the revision before citing this post)" : RevisionNotServed + ")");
 
     /// <summary>The short form of the not-stated state, for the forms that are one row (the index, the screen's header).</summary>
     public const string NotStatedShort = "revision NOT STATED";
@@ -42,7 +62,7 @@ public static class Supersession
     /// prints such an entry, and every description and help that says <c>not served</c>, takes its words from here. A reader never says <c>withheld</c> itself:
     /// <c>recheck</c>, which asks the Forum, is the one that can say more.
     /// </summary>
-    public const string DigestOnlyWords = "not served; recheck of its digest says whether it is withheld";
+    public const string DigestOnlyWords = "not served; " + RecheckTail;
 
     /// <summary><see cref="DigestOnlyWords"/> in parentheses, the mark a form writes after a digest-only entry (R10.91).</summary>
     public const string DigestOnlyMark = "(" + DigestOnlyWords + ")";
@@ -73,7 +93,7 @@ public static class Supersession
     /// The statement of a populated list: how many revisions, which, the basis, and the fork sentence when there is more than one.
     /// </summary>
     public static OwnText Statement(ImmutableArray<Successor> list) =>
-        new($"SUPERSEDED by {list.Length} revision(s) of this post's author: {Revisions(list).Text} -- {Basis}{(list.Length > 1 ? ForkedSentence : string.Empty)}");
+        new($"SUPERSEDED by {list.Length} revision(s) of this post's author: {Revisions(list).Text} -- {BasisFor(list)}{(list.Length > 1 ? ForkedSentence : string.Empty)}");
 
     /// <summary>
     /// The one-row form (the titled index's row, the screen's H6), without a leading label: <c>superseded by ... basis</c>, or
@@ -83,7 +103,7 @@ public static class Supersession
     {
         if (list.IsDefault) return new OwnText(NotStatedShort);
         if (list.IsEmpty) return null;
-        return new OwnText($"superseded by {Revisions(list).Text} {Basis}{(list.Length > 1 ? ForkedSentence : string.Empty)}");
+        return new OwnText($"superseded by {Revisions(list).Text} {BasisFor(list)}{(list.Length > 1 ? ForkedSentence : string.Empty)}");
     }
 
     /// <summary>

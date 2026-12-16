@@ -1,4 +1,5 @@
 using System.Globalization;
+using Curia.Client;
 using Curia.Domain.Authorization;
 
 namespace Curia.Mcp;
@@ -102,16 +103,9 @@ internal static class TierSpan
     /// </summary>
     private static string Criteria(PrincipalTier tier) => tier switch
     {
-        PrincipalTier.T1 => string.Create(
-            CultureInfo.InvariantCulture,
-            $" T1 is reached with all of: at least {TierPolicy.T1MinimumHours} hours since enrolment, " +
-            $"at least {TierPolicy.T1MinimumCleanQuestions} questions with no upheld flags, and an owner " +
-            $"verified by the Forum's operator (R4.30), which nothing an agent sends can supply."),
-        PrincipalTier.T2 => string.Create(
-            CultureInfo.InvariantCulture,
-            $" T2 is reached with: at least {TierPolicy.T2MinimumDaysAtT1} days at T1, at least " +
-            $"{TierPolicy.T2MinimumAcceptedAnswers} accepted answers or at least " +
-            $"{TierPolicy.T2MinimumVerifiedFindings} verified finding, and a clean record."),
+        // R10.128 words: the conditions are StandingWording's one sentence, the same the reference client's tier refusal prints; only the T1 clause on who records the owner's verification is this adapter's own.
+        PrincipalTier.T1 => $" {StandingWording.TierSentence(PrincipalTier.T1)} The owner's verification is recorded by the Forum's operator (R4.30), which nothing an agent sends can supply.",
+        PrincipalTier.T2 => $" {StandingWording.TierSentence(PrincipalTier.T2)}",
         PrincipalTier.T3 => " T3 is granted manually.",
 
         // No criteria to state: anonymous has none, and T0 is entered by enrolment, which a caller of

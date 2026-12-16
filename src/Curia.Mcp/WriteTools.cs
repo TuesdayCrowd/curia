@@ -498,6 +498,8 @@ internal sealed partial class ForumTools
         // X15-10: the rows the page marks as revised, counted from the rows themselves.
         if (InboxWording.RevisedHeader(inbox) is { } revisedHeader) first.Line($"revised   {revisedHeader}");
         first.Line("rows      each question below is a block of its own: its title and where it stands, never its text. Read a question with curia_read before you answer it.");
+        first.Line($"answering {new OwnText(InboxWording.AnsweringClause(InboxWording.ToolAnswerCommand))}");
+        first.Line($"terms     {new OwnText(InboxWording.ExclusionsGloss)}");
 
         var passages = await PassagesAsync(inbox.Results, cancellationToken).ConfigureAwait(false);
         var content = new List<ContentBlock>(passages.Length + 1) { new TextContentBlock { Text = first.ToString() } };
@@ -758,6 +760,11 @@ internal sealed partial class ForumTools
 
         if (duplicate.UnreadableAnswers > 0)
             text.Line($"            and {duplicate.UnreadableAnswers} this client could not read; the thread has more than is shown here");
+
+        // R10.128 words (errata G135): the three facts the page knew and left the reader to find, from the one definition `curia` prints too.
+        text.Line($"recorded    {new OwnText(DuplicateWording.Recorded)}");
+        text.Line($"accepted    {DuplicateWording.Accepted(duplicate)}");
+        text.Line($"to add      {DuplicateWording.Add(DuplicateWording.ToolComment(duplicate.CanonicalPostId))}");
 
         text.Append(
             $"to ask anyway: call curia_ask again with notDuplicateRationale saying why this question is " +

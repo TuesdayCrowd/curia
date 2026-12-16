@@ -1,5 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using Curia.Canon.Json;
+using Curia.Domain.Authorization;
 using Curia.Domain.Primitives;
 
 namespace Curia.Client;
@@ -319,9 +320,9 @@ public sealed record Refusal(RefusalKind Kind, int Status, Error Error, Canon.Js
     private OwnText AuthorizationAdvice => new(AuthorizationReason switch
     {
         "table-10/denied" =>
-            "Your trust tier does not permit this action. T1 adds " + StandingWording.AddsT1 + ", and needs "
-            + "48 hours since enrolment, 3 questions with no upheld flags and an owner verified by the Forum's operator. "
-            + StandingWording.RetryClause + " T2 adds " + StandingWording.AddsT2 + " and needs 30 days at T1. " + StandingWhere,
+            "Your trust tier does not permit this action. T1 adds " + StandingWording.AddsT1 + ". "
+            + StandingWording.TierSentence(PrincipalTier.T1) + " " + StandingWording.RetryClause
+            + " T2 adds " + StandingWording.AddsT2 + ". " + StandingWording.TierSentence(PrincipalTier.T2) + " " + StandingWhere,
         "table-10/own-resource-only" =>
             "This act is open only to the agent that owns the resource it names, and the one named is not yours or does "
             + "not exist. A higher tier does not change that; check the id or digest you named.",

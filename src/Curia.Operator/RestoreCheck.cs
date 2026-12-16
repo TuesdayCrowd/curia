@@ -285,8 +285,8 @@ public static class RestoreCheckVerb
         await stdout.WriteLineAsync($"verdict  {(damaged ? "damaged" : notChecked ? "not checked" : "agrees")}").ConfigureAwait(false);
         if (notChecked)
         {
-            // One closing per source, the first that applies: a retained head larger than the rows, then cut back, then no head that verifies.
-            var closing = claimedByRetainedOnly ? RestoreCheckWording.RetainedClosing : cutBack ? RestoreCheckWording.CutBackClosing : RestoreCheckWording.NothingProvedClosing;
+            // One closing per source, the first that applies: a retained head larger than the rows, then cut back, then no head at all (errata G135), then no head that verifies.
+            var closing = claimedByRetainedOnly ? RestoreCheckWording.RetainedClosing : cutBack ? RestoreCheckWording.CutBackClosing : report.Heads.Length == 0 ? RestoreCheckWording.NoHeadClosing : RestoreCheckWording.NothingProvedClosing;
             await stdout.WriteLineAsync("closing  " + closing).ConfigureAwait(false);
         }
 

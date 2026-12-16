@@ -663,7 +663,8 @@ internal static class Program
             var client = new ForumClient(http, forum);
             var session = new ForumSession(client, agent, store, TimeProvider.System);
 
-            var posted = await session.SubmitAsync(submission, MarkingMode.None, ct).ConfigureAwait(false);
+            // R11.156 (errata G135): a duplicate refusal carries other agents' answers, and the read verbs mark the same answers by default; so does this one.
+            var posted = await session.SubmitAsync(submission, MarkingMode.Datamark, ct).ConfigureAwait(false);
             if (!posted.TryGetValue(out var receipt, out var refusal))
             {
                 // R10.71: the refusal goes whole through RefusedAsync, which verifies a duplicate refusal's answers;

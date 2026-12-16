@@ -187,6 +187,41 @@ public sealed class ExternalSignerContractTests : AgentSignerContract, IDisposab
     }
 
     /// <summary>
+    /// A signer that declines before it has read what it was asked to sign is reported with its own words and exit code. The content is larger than a pipe holds, so the write meets the closed end every time and not only
+    /// when the signer happens to exit first (the row above went red once that way: "Broken pipe", and the signer's reason was lost).
+    /// </summary>
+    [Fact]
+    public void R11_20_ASignerThatDeclinesBeforeReadingIsReportedInItsOwnWords()
+    {
+        _process.Refuse();
+
+        var jws = new DetachedJws(
+            new Dictionary<string, IContentSigner>(StringComparer.Ordinal) { ["ES256"] = new Es256Adapter() },
+            new Dictionary<string, IContentVerifier>(StringComparer.Ordinal));
+        var canonical = CanonicalJson.CanonicalizeWithNfc(new JsonValue.Object([new("a", new JsonValue.String(new string('b', 1 << 20)))]))
+            .TryGetValue(out var bytes, out _) ? bytes : throw new InvalidOperationException();
+
+        var signed = jws.Sign(canonical, _signer);
+
+        Assert.False(signed.TryGetValue(out _, out var error));
+        Assert.Equal("curia/jws/signer-refused", error!.Type);
+        Assert.Contains("exited 1", error.Detail, StringComparison.Ordinal);
+        Assert.Contains("configured to refuse", error.Detail, StringComparison.Ordinal);
+    }
+
+    /// <summary>A program that exits 0 without reading the input has signed nothing it was asked to sign: an error, and not its (empty) output taken as a signature.</summary>
+    [Fact]
+    public void R11_20_AProgramThatSucceedsWithoutReadingIsNotASigner()
+    {
+        File.Delete(_process.Command);
+        File.CreateSymbolicLink(_process.Command, "/usr/bin/true");
+
+        var thrown = Assert.ThrowsAny<Exception>(() => _signer.Sign(new byte[1 << 20]));
+
+        Assert.Contains("without reading", thrown.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
     /// The adapter holds nothing that could sign. Asserted over its fields, so a fallback — an
     /// <c>ECDsa</c> kept "just in case", a profile store to reload one from — cannot be added
     /// without this failing: the plan's falsification "let the external-signer adapter fall back to

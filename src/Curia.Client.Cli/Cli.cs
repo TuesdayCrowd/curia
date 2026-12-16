@@ -475,6 +475,11 @@ internal static class Output
             frame.Line($"answers      {duplicate.Served} served");
         if (duplicate.UnreadableAnswers > 0)
             frame.Line($"             and {duplicate.UnreadableAnswers} this client could not read -- the thread has more than is shown: {Hints.Thread(duplicate.CanonicalPostId)}");
+
+        // R10.128 words (errata G135): what the call recorded, which answer is accepted, and the verb that adds to the thread, from the one definition the adapter prints too.
+        frame.Line($"recorded     {new OwnText(DuplicateWording.Recorded)}");
+        frame.Line($"accepted     {DuplicateWording.Accepted(duplicate)}");
+        frame.Line($"to add       {DuplicateWording.Add(Hints.Comment(duplicate.CanonicalPostId).Text)}");
         foreach (var answer in verifiedAnswers)
             frame.Passage(answer);
         frame.Line($"override     {duplicate.Override}");

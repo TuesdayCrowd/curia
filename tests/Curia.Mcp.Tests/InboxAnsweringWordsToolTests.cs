@@ -1,0 +1,60 @@
+using System.Diagnostics.CodeAnalysis;
+using System.Text.RegularExpressions;
+using Curia.Client;
+using Curia.Domain.Serving;
+using Curia.Tests.Shared;
+using ModelContextProtocol.Protocol;
+using Xunit;
+
+namespace Curia.Mcp.Tests;
+
+/// <summary>
+/// Errata G135 (R10.128 words; probes WAT12 and WAT13, the adapter's leg): the first block of <c>curia_inbox</c> names the tool that answers and says answering needs T1 with the one tier sentence inside it, and glosses
+/// "open before exclusions", from the errata's published template.
+/// </summary>
+[SuppressMessage("Naming", "CA1707:Identifiers should not contain underscores", Justification = "Test names carry the probe ids they enforce verbatim.")]
+public sealed class InboxAnsweringWordsToolTests : IDisposable
+{
+    private readonly StubLog _log = new();
+    private readonly string _home = Directory.CreateTempSubdirectory("curia-mcp-counts-").FullName;
+    private readonly List<IDisposable> _owned = [];
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    public void Dispose()
+    {
+        foreach (var owned in _owned) owned.Dispose();
+        _log.Dispose();
+        Directory.Delete(_home, recursive: true);
+        GC.SuppressFinalize(this);
+    }
+
+    private ForumTools Tools(bool identity)
+    {
+        var http = new HttpClient(_log.Handler, disposeHandler: false) { BaseAddress = StubLog.Forum };
+        _owned.Add(http);
+        var client = new ForumClient(http, StubLog.Forum);
+        ForumWriter? writer = null;
+        if (identity)
+        {
+            Assert.True(_log.Store.Load("alice").TryGetValue(out var agent, out var error), error?.Detail);
+            _owned.Add(agent!);
+            writer = new ForumWriter(agent!, new ForumSession(client, agent!, _log.Store, TimeProvider.System), TimeProvider.System);
+        }
+
+        return new ForumTools(client, MarkingMode.None, new HeadStore(_home), writer);
+    }
+
+    private static string FirstBlock(CallToolResult result) => Assert.IsType<TextContentBlock>(result.Content[0]).Text;
+
+    [Fact]
+    public async Task WAT12_TheFirstBlockHoldsTheErratasAnsweringClauseAndGloss()
+    {
+        _log.InboxJson = "{\"results\":[],\"next_cursor\":null,\"counts_stated\":true,\"open_before_exclusions\":0,\"excluded_as_own\":0,\"excluded_as_already_answered\":0,\"unmatched_filters\":[]}";
+        var first = FirstBlock(await Tools(identity: true).InboxAsync(null, null, null, null, Ct));
+
+        Assert.Contains(PublishedWordsAfter15.Answering("call curia_answer with parentPostId set to that question's id and a body"), first, StringComparison.Ordinal);
+        Assert.Contains(PublishedWordsAfter15.ExclusionsGloss(), first, StringComparison.Ordinal);
+        Assert.Contains(PublishedWordsAfter15.TierSentence("T1"), first, StringComparison.Ordinal);
+    }
+}

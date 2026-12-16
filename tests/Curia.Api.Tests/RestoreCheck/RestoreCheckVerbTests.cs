@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using Curia.Application.Projections;
 using Curia.OperatorTool;
+using Curia.Tests.Shared;
 using Xunit;
 
 namespace Curia.Api.Tests.RestoreCheck;
@@ -616,6 +617,29 @@ public sealed class RestoreCheckVerbTests
         Assert.True(RestoreCheckWording.NothingProvedClosing.Length > 40, "the closing is a sentence");
         Assert.Equal(8, run.Exit);
         Assert.Equal(["closing  " + RestoreCheckWording.NothingProvedClosing], ClosingLines(run.Out));
+    }
+
+    /// <summary>
+    /// WAT15 (errata G135, R10.128 words): a source that holds no signed head at all (a repaired log before it is signed) ends with the no-head closing, which names <c>sign-head</c>; a source that holds a head no announced key
+    /// verifies (RDW8's world) keeps the key-file closing, and a signed copy that agrees prints no closing. Both closings are the errata's published spans.
+    /// </summary>
+    [Fact]
+    public async Task WAT15_ASourceWithNoSignedHeadIsToldToSignOneAndASourceWithAHeadNoKeyVerifiesIsNot()
+    {
+        await using var unsigned = await RestoreWorld.CreateAsync();
+        await unsigned.FillAsync(5);
+        await using var alternate = await RestoreWorld.CreateAsync();
+        await alternate.FillAsync(5);
+        await alternate.SignAsync();
+
+        var noHead = await VerbAsync(TempDir(), new() { ["SRC1"] = unsigned.Connection }, RestoreWorld.AnnouncedJson(unsigned.Key));
+        var wrongKey = await VerbAsync(TempDir(), new() { ["SRC1"] = alternate.Connection }, RestoreWorld.AnnouncedJson(unsigned.Key));
+
+        Assert.Equal(8, noHead.Exit);
+        Assert.Equal(["closing  " + PublishedWordsAfter15.NoHeadClosing()], ClosingLines(noHead.Out));
+        Assert.Contains("sign-head", PublishedWordsAfter15.NoHeadClosing(), StringComparison.Ordinal);
+        Assert.Equal(8, wrongKey.Exit);
+        Assert.Equal(["closing  " + RestoreCheckWording.NothingProvedClosing], ClosingLines(wrongKey.Out));
     }
 
     /// <summary>RDW9: a retained head larger than the rows prints the retained closing, once.</summary>

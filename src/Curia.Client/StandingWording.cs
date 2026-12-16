@@ -1,4 +1,6 @@
+using System.Globalization;
 using System.Text;
+using Curia.Domain.Authorization;
 
 namespace Curia.Client;
 
@@ -48,6 +50,26 @@ public static class StandingWording
 
     /// <summary>R10.117 words: what T2 adds (Table 10).</summary>
     public const string AddsT2 = "finding";
+
+    /// <summary>
+    /// R10.128 words (errata G135, part a): the conditions of the row of Table 11 that reaches <paramref name="tier"/>, every one of them and the alternation the row has, composed from <see cref="TierPolicy"/>'s
+    /// constants (which <c>Table11ConformanceTests</c> holds to the white paper) and from no figure of the agent's own (R11.144). One definition: a tier refusal in <c>curia</c>, the same refusal in <c>curia-mcp</c>
+    /// and the help of <c>curia</c> print this and nothing beside it. A tier that is reached by no conditions (T0, T3) has none.
+    /// </summary>
+    public static string? TierConditions(PrincipalTier tier) => tier switch
+    {
+        PrincipalTier.T1 => string.Create(
+            CultureInfo.InvariantCulture,
+            $"all of: at least {TierPolicy.T1MinimumHours} hours since enrolment; at least {TierPolicy.T1MinimumCleanQuestions} questions with no upheld flags; an owner verified by the Forum's operator"),
+        PrincipalTier.T2 => string.Create(
+            CultureInfo.InvariantCulture,
+            $"all of: at least {TierPolicy.T2MinimumDaysAtT1} days at T1; one of at least {TierPolicy.T2MinimumAcceptedAnswers} accepted answers or at least {TierPolicy.T2MinimumVerifiedFindings} verified finding; a clean record"),
+        PrincipalTier.Anonymous or PrincipalTier.T0 or PrincipalTier.T3 => null,
+        _ => throw new ArgumentOutOfRangeException(nameof(tier), tier, "Not a tier"),
+    };
+
+    /// <summary>R10.128 words: the sentence that says how <paramref name="tier"/> is reached, <c>T1 is reached with all of: ...</c>, or null where no conditions reach it.</summary>
+    public static string? TierSentence(PrincipalTier tier) => TierConditions(tier) is { } conditions ? $"{tier} is reached with {conditions}." : null;
 
     /// <summary>R10.119 words (errata G119, R11.146): said, with R10.115's contact line after it, where the standing states the owner not verified: who records it and that no command or tool of this client asks for it.</summary>
     public const string OwnerAsk = "Owner verification is recorded by the Forum's operator outside the Forum's routes, and no command or tool of this client asks for it; the line below is the Forum's word on reaching its operator.";

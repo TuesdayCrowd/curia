@@ -31,6 +31,9 @@ public sealed class SupersededLineWordsTests : IDisposable
 
     private readonly StubLog _log = new();
 
+    /// <summary>Set to make the scripted post one whose key was declared compromised (the <c>disputed</c> line).</summary>
+    private long? _disputedBy;
+
     public void Dispose()
     {
         _log.Dispose();
@@ -50,7 +53,7 @@ public sealed class SupersededLineWordsTests : IDisposable
         var digest = Sha(canonical);
         var list = successors.Select(s => new Successor(s.Digest, s.PostId)).ToImmutableArray();
         var item = StubLog.BatchItem(
-            digest, "superseded", successors.Select(s => s.Digest), successors.Length > 1, _log.BatchPostJson(OriginalId, canonical, digest, list));
+            digest, "superseded", successors.Select(s => s.Digest), successors.Length > 1, _log.BatchPostJson(OriginalId, canonical, digest, list, _disputedBy));
         _log.BatchAnswer = _ => [item];
         string[] sent = [digest];
         var result = _log.Client().BatchAsync(sent, MarkingMode.None, TestContext.Current.CancellationToken).GetAwaiter().GetResult();
@@ -101,6 +104,40 @@ public sealed class SupersededLineWordsTests : IDisposable
         Assert.True(missing.Length == 0, $"the line for a branch without a post id lacks {string.Join(", ", missing.Select(m => $"\"{m}\""))}: {line}");
         Assert.Contains(words, w => w == "not served");
         Assert.DoesNotContain("not served", allServed, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// WAT10c (errata G135, R10.128). Where none of the revisions is served, <c>recheck</c>'s line does not say to read one: it says none can be read from here, in the errata's words, and still points at <c>recheck</c> of each
+    /// digest. Where one is served, a fork's unserved branch included, the instruction to read stays (the control).
+    /// </summary>
+    [Fact]
+    public void R10_128_WAT10c_ALineWhoseRevisionsAreAllUnservedDoesNotSayToReadOne()
+    {
+        var nothingToRead = PublishedWordsAfter15.RevisionNotServed().Split("; ")[0];
+
+        foreach (var successors in new (string, string?)[][] { [(Sha("r1"), null)], [(Sha("r1"), null), (Sha("r2"), null)] })
+        {
+            var line = Assert.Single(Superseded(successors).Report.Lines).Text.Text;
+            Assert.DoesNotContain("read the revision", line, StringComparison.Ordinal);
+            Assert.Contains(nothingToRead, line, StringComparison.Ordinal);
+            Assert.All(successors, s => Assert.Contains(s.Item1, line, StringComparison.Ordinal));
+            Assert.Contains(PublishedChainWords.RecheckVerb(), line, StringComparison.Ordinal);
+        }
+
+        foreach (var (_, successors) in Shapes)
+        {
+            var line = Assert.Single(Superseded(successors).Report.Lines).Text.Text;
+            Assert.Contains("read the revision(s) before citing this post", line, StringComparison.Ordinal);
+            Assert.DoesNotContain(nothingToRead, line, StringComparison.Ordinal);
+        }
+
+        _disputedBy = 7;
+        var unserved = Assert.Single(Superseded((Sha("r1"), null)).Report.Lines).Text.Text;
+        Assert.StartsWith("disputed", unserved, StringComparison.Ordinal);
+        Assert.DoesNotContain("re-read the successor", unserved, StringComparison.Ordinal);
+        Assert.Contains(nothingToRead, unserved, StringComparison.Ordinal);
+        Assert.Contains(PublishedChainWords.RecheckVerb(), unserved, StringComparison.Ordinal);
+        Assert.Contains("re-read the successor before citing it", Assert.Single(Superseded((Sha("r1"), RevisionOne)).Report.Lines).Text.Text, StringComparison.Ordinal);
     }
 
     /// <summary>CHN41, the CLI's half. <c>curia recheck</c> prints the line R10.89 requires (the adapter's half is in <c>RecheckStandingToolTests</c>).</summary>

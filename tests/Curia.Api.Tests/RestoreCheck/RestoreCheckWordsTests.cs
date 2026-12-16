@@ -59,6 +59,11 @@ public sealed class RestoreCheckWordsTests
         Assert.Equal(RestoreCheckWording.NothingProvedClosing, Span(words, "Nothing proven closing"));
     }
 
+    /// <summary>WAT15b (errata G135): the no-head closing is a published span of R10.128 words, in a paragraph whose start differs from every earlier closing's.</summary>
+    [Fact]
+    public void WAT15b_TheNoHeadClosingEqualsItsSpanInTheErrata() =>
+        Assert.Equal(RestoreCheckWording.NoHeadClosing, Curia.Tests.Shared.PublishedWordsAfter15.NoHeadClosing());
+
     /// <summary>RDW6: the runbook holds the damaged closing verbatim, read from the file at test time, in the paragraph of the exit codes.</summary>
     [Fact]
     public void RDW6_TheRunbookQuotesTheDamagedClosing()
