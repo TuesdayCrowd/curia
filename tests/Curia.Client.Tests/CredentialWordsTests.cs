@@ -120,7 +120,7 @@ public sealed partial class CredentialWordsTests : IDisposable
         // The CLI's own clause, and the sentence as the whole of what follows it: nothing may be appended (a detail, a value, a draft body).
         const string clause = "Nothing was sent. If it is real, rotate the credential -- there is no redaction primitive in this system, so a submission carrying one could never be undone.";
         var offsetNote = Fold(PublishedPr2Words.CredentialOffsetNote());
-        Assert.True(folded.EndsWith(clause + " " + offsetNote + " " + sentence, StringComparison.Ordinal), $"expected the CLI's instruction to rotate and then R11.84's sentence as the end of stderr; stderr: {stderr}");
+        Assert.True(folded.EndsWith(clause + " " + Fold(PublishedCredentialPlaceWords.Note()) + " " + offsetNote + " " + sentence, StringComparison.Ordinal), $"expected the CLI's instruction to rotate and then R11.84's sentence as the end of stderr; stderr: {stderr}");
         Assert.DoesNotContain("EXAMPLE-NOT-A-REAL-SECRET", stderr, StringComparison.Ordinal);
     }
 

@@ -648,7 +648,7 @@ internal static class Program
 
                 if (ClientErrors.IsCredentialMaterial(buildError))
                     return Output.Fail(
-                        $"error: {buildError.Title}{Detail(buildError.Detail)}\n       Nothing was sent. If it is real, rotate the credential -- there is no redaction primitive in this system, so a submission carrying one could never be undone. {new OwnText(CredentialWording.OffsetNote)}{ReferenceSentence(buildError)}",
+                        $"error: {buildError.Title}{Detail(buildError.Detail)}\n       Nothing was sent. If it is real, rotate the credential -- there is no redaction primitive in this system, so a submission carrying one could never be undone. {new OwnText(CredentialWording.PlaceNote)} {new OwnText(CredentialWording.OffsetNote)}{ReferenceSentence(buildError)}",
                         ExitCode.Rejected);
 
                 // Errata G110 (R11.137, R10.111): ADMIT's own check refused the draft before it was signed, kept or sent; the Forum's type, then R10.111's sentence.
@@ -693,6 +693,8 @@ internal static class Program
 
         // R10.97: a question's and a finding's receipt says whether the board was new, in every state; no other kind carries the line.
         if (kind is "question" or "finding") Output.Line($"{new OwnText(NameWording.BoardNewLine(receipt.BoardNew, board))}");
+        // R10.129: the same kinds say what the near-duplicate check found, in every state, from one definition.
+        if (kind is "question" or "finding") Output.Line($"{new OwnText(NearWording.Line(receipt.NearDuplicate, kind, NearWording.CliRead))}");
 
         Output.Line($"digest    {digest}   (computed here)");
 

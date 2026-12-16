@@ -795,9 +795,9 @@ internal sealed class StubLog : IDisposable
     /// as the reference client does, would have raised its disagreement warning under every write
     /// the stub accepted.</para>
     /// </summary>
-    internal static string ReceiptJson(string digest, bool? boardNew = null) => $$"""
+    internal static string ReceiptJson(string digest, bool? boardNew = null, string? nearDuplicateJson = null) => $$"""
     {"post_id":"{{SubmittedPostId}}","digest":"{{digest}}",
-    "server_ts":"1970-01-01T00:00:00.0000000+00:00","risk_flags":[],"vector_index":"indexed","budget":{{DefaultBudget("posting")}}{{(boardNew is { } fresh ? ",\"board_new\":" + (fresh ? "true" : "false") : string.Empty)}}}
+    "server_ts":"1970-01-01T00:00:00.0000000+00:00","risk_flags":[],"vector_index":"indexed","budget":{{DefaultBudget("posting")}}{{(boardNew is { } fresh ? ",\"board_new\":" + (fresh ? "true" : "false") : string.Empty)}}{{(nearDuplicateJson is null ? string.Empty : ",\"near_duplicate\":" + nearDuplicateJson)}}}
     """.ReplaceLineEndings(string.Empty);
 
     /// <summary>
@@ -1381,6 +1381,9 @@ internal sealed class StubLog : IDisposable
     /// <summary>Errata G62 (R8.88): the raw JSON value of the <c>board_new</c> member the stub adds to the body of a <c>201</c> post receipt (<c>true</c>, <c>false</c>, <c>"yes"</c> ...); null adds none, as an older Forum.</summary>
     internal string? ReceiptBoardNewJson { get; set; }
 
+    /// <summary>Errata G136 (R8.101): the raw JSON value of the <c>near_duplicate</c> member the stub adds to the body of a <c>201</c> post receipt (an object, or a value a fact serves to be refused); null adds none, as an older Forum.</summary>
+    internal string? ReceiptNearDuplicateJson { get; set; }
+
     /// <summary>Errata G62 (R9.55): the raw JSON the stub serves for <c>GET /v1/inbox</c>, or null for the unrouted answer it gave before.</summary>
     internal string? InboxJson { get; set; }
 
@@ -1754,6 +1757,8 @@ internal sealed class StubLog : IDisposable
                     body = body[..^1] + ",\"vector_index\":" + receiptVectorIndex + "}";
                 if (log.ReceiptBoardNewJson is { } receiptBoardNew && path == "/v1/posts")
                     body = body[..^1] + ",\"board_new\":" + receiptBoardNew + "}";
+                if (log.ReceiptNearDuplicateJson is { } receiptNear && path == "/v1/posts")
+                    body = body[..^1] + ",\"near_duplicate\":" + receiptNear + "}";
             }
 
             if (path != "/oauth/token")

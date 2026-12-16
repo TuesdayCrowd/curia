@@ -71,7 +71,23 @@ public sealed record PostAcceptedResponse(
     [property: JsonPropertyName("budget")] BudgetReceiptResponse Budget,
     [property: JsonPropertyName("board_new")]
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    bool? BoardNew = null);
+    bool? BoardNew = null,
+    [property: JsonPropertyName("near_duplicate")]
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    NearDuplicateResponse? NearDuplicate = null);
+
+/// <summary>
+/// R8.101: what the near-duplicate check (R8.17, R8.18) decided for a question or a finding, on its <c>201</c>. <c>state</c> is <c>annotated</c> (the nearest servable post of the same kind on the same board crossed the annotate
+/// line: its id and digest, the cosine and the line in basis points, the model), <c>none</c> (the line and the model; nothing crossed it) or <c>not_run</c> (the model has no row, or the text has no features: the model only).
+/// Integers only (R6.33). It carries no text of any post and is stored nowhere: the stored annotation names the digest alone.
+/// </summary>
+public sealed record NearDuplicateResponse(
+    [property: JsonPropertyName("state")] string State,
+    [property: JsonPropertyName("model")] string Model,
+    [property: JsonPropertyName("post_id")][property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? PostId = null,
+    [property: JsonPropertyName("digest")][property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Digest = null,
+    [property: JsonPropertyName("cosine_bp")][property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? CosineBp = null,
+    [property: JsonPropertyName("annotate_cosine_bp")][property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? AnnotateCosineBp = null);
 
 /// <summary>
 /// R7.29, R9.50: a budget's standing after the act a receipt reports, computed inside the hold by <see cref="BudgetReadout.After"/>. It states no instant:
@@ -1328,6 +1344,7 @@ public static class ForumEndpoints
         // accepted and annotated, never refused (R8.60).
         PossibleDuplicate? annotation = null;
         bool? boardNew = null;
+        NearDuplicateResponse? nearDuplicate = null;
         if (PostKinds.IsDiscussion(v.Envelope.Kind))
         {
             // R9.65 (errata G71): the waits first, the log after them. The refusals above decided on the read this request began with (the write path does not authorise again after the wait);
@@ -1358,6 +1375,10 @@ public static class ForumEndpoints
 
             if (assessment.Verdict == DuplicateVerdict.Annotate && assessment.Nearest is { } nearest)
                 annotation = new PossibleDuplicate(nearest.Digest, PossibleDuplicate.Micro(assessment.Cosine), assessment.Model.Id);
+
+            // R8.101: a question and a finding are told the outcome, from the assessment the route holds (no read), in the same call as `board_new`.
+            if (v.Envelope.Kind is PostKind.Question or PostKind.Finding)
+                nearDuplicate = NearDuplicateOf(assessment);
         }
 
         // SCREEN.
@@ -1438,7 +1459,7 @@ public static class ForumEndpoints
                 accepted = Result<PostAccepted>.Ok(new PostAccepted(confirmed.PostId, confirmed.ServerTimestamp, confirmed.Digest, confirmed.Sequence.Value));
             }
 
-            return await ReceiptAsync(v, s!, accepted, indexer, budgetAfter, boardNew).ConfigureAwait(false);
+            return await ReceiptAsync(v, s!, accepted, indexer, budgetAfter, boardNew, nearDuplicate).ConfigureAwait(false);
         }
         finally
         {
@@ -1469,7 +1490,8 @@ public static class ForumEndpoints
         Result<PostAccepted> accepted,
         IndexStep indexer,
         Func<DateTimeOffset, BudgetEntry> budgetAfter,
-        bool? boardNew)
+        bool? boardNew,
+        NearDuplicateResponse? nearDuplicate)
     {
         if (!accepted.TryGetValue(out var post, out var persistError))
         {
@@ -1535,7 +1557,22 @@ public static class ForumEndpoints
             [.. s.Annotations.Flags.Select(f => f.Category.ToString())],
             vectorIndex,
             BudgetReceiptResponse.Of(budgetAfter(post.ServerTimestamp.Value)),
-            boardNew));
+            boardNew,
+            nearDuplicate));
+    }
+
+    /// <summary>
+    /// R8.101: the receipt's member for an assessment. <c>not_run</c> is the check that did not run (a model with no row, R11.102, or a text with no features); <c>annotated</c> names the post the stored annotation names,
+    /// with the cosine through <see cref="Bp"/>, the one function the refusal's <c>cosine_bp</c> uses; anything else is <c>none</c>.
+    /// </summary>
+    private static NearDuplicateResponse NearDuplicateOf(DuplicateAssessment assessment)
+    {
+        if (!assessment.Ran || assessment.Thresholds is not { } thresholds)
+            return new NearDuplicateResponse("not_run", assessment.Model.Id);
+
+        return assessment.Verdict == DuplicateVerdict.Annotate && assessment.Nearest is { } nearest
+            ? new NearDuplicateResponse("annotated", assessment.Model.Id, nearest.PostId, nearest.Digest, Bp(assessment.Cosine), Bp(thresholds.AnnotateCosine))
+            : new NearDuplicateResponse("none", assessment.Model.Id, AnnotateCosineBp: Bp(thresholds.AnnotateCosine));
     }
 
     /// <summary>The step after PERSIST and what it needs from the request: the indexer, the check's state and the clock (R8.83), a logger and the host's stopping token (R8.81).</summary>

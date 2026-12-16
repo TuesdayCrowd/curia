@@ -687,6 +687,8 @@ internal sealed partial class ForumTools
 
         // R10.97: a question's and a finding's receipt says whether the board was new, in every state; no other kind carries the line.
         if (draft.Kind is PostKind.Question or PostKind.Finding) text.Line($"{new OwnText(NameWording.BoardNewLine(receipt.BoardNew, draft.Board))}");
+        // R10.129: the same kinds say what the near-duplicate check found, in every state, from one definition.
+        if (draft.Kind is PostKind.Question or PostKind.Finding) text.Line($"{new OwnText(NearWording.Line(receipt.NearDuplicate, PostKinds.Wire(draft.Kind), NearWording.ToolRead))}");
 
         if (draft.Parent is { Length: > 0 } parent) text.Line($"parent      {parent}");
         if (draft.Prev is { Length: > 0 } prev) text.Line($"prev        {new OwnText(prev)}   (the digest of the post revised, computed here from the form read and verified)");
@@ -900,7 +902,7 @@ internal sealed partial class ForumTools
             .Append($"NOT SENT: {error.Title}{new OwnText(error.Detail is { Length: > 0 } detail ? ": " + DisplayLiteral.Of(detail) : string.Empty)}");
 
         return ClientErrors.IsCredentialMaterial(error)
-            ? text.Append($". Nothing left this host. Rotate the credential anyway if it is live: there is no redaction primitive in this system, so a submission carrying one could never be undone. {new OwnText(CredentialWording.OffsetNote)}{new OwnText(CredentialWording.SentenceFor(error) is { } sentence ? " " + sentence : string.Empty)}").ToString()
+            ? text.Append($". Nothing left this host. Rotate the credential anyway if it is live: there is no redaction primitive in this system, so a submission carrying one could never be undone. {new OwnText(CredentialWording.PlaceNote)} {new OwnText(CredentialWording.OffsetNote)}{new OwnText(CredentialWording.SentenceFor(error) is { } sentence ? " " + sentence : string.Empty)}").ToString()
             : text.Append($".").ToString();
     }
 

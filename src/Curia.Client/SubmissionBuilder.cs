@@ -244,13 +244,14 @@ public static class SubmissionBuilder
 
         if (screening!.Outcome is not ScreeningOutcome.Rejected) return null;
 
-        // Category and offset, never the value (R10.27, R10.28). A client that echoed what it
+        // Category, offset and place (errata G137, mapped from the bytes screened here), never the value (R10.27, R10.28). A client that echoed what it
         // matched, even to its own user's terminal, would be a credential aggregator with a
         // scrollback buffer.
+        var screened = canonical.ToArray();
         var located = string.Join(
             ", ",
             screening.Annotations.Rejecting.Select(f => string.Create(
-                CultureInfo.InvariantCulture, $"{f.Category}@{f.Offset}")));
+                CultureInfo.InvariantCulture, $"{f.Category}@{f.Offset} ({CredentialWording.PlaceText(CredentialPlaces.Of(screened, f.Offset))})")));
 
         return ClientErrors.CredentialMaterial(
             located,
