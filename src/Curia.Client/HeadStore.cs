@@ -65,7 +65,7 @@ public sealed class HeadStore
     /// <summary>The client's own root: <c>$CURIA_CLIENT_HOME</c>, or <c>~/.curia</c>.</summary>
     public string Root { get; }
 
-    public static HeadStore Default() => new(ProfileStore.DefaultRoot);
+    public static HeadStore Default() => new(ProfileStore.DefaultRoot());
 
     /// <summary>
     /// R6.53 (add.): the one exclusive lock every process retaining this Forum's head shares, held by
