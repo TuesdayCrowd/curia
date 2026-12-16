@@ -11,6 +11,7 @@ namespace Curia.Api.Tests;
 /// The route-level measurement of <c>GET /v1/mine</c> (errata G108), a gated test and not a probe, in <see cref="ClassCMeasurement"/>'s own harness and shape (b): it does nothing unless <c>CURIA_MEASURE_N</c> names a log size,
 /// then makes two callers (one with the three posts of a T1 agent, one with a thousand stored posts) before the seeded log grows around them, and times the first page (<c>limit=25</c>) of each, in process over a real Postgres.
 /// One JSON line per caller is appended to <c>CURIA_MEASURE_OUT</c>. The figure is the p95 over the same caller's p95 at the smallest log, which a separate run at the floor size supplies.
+/// <b>It measures growth with the log, in time, and not the shape of the answers count:</b> the shape is held by <see cref="MineShapeTests"/> in counted work (plans and rows read), never by time.
 /// </summary>
 [SuppressMessage("Naming", "CA1707:Identifiers should not contain underscores", Justification = "Test names carry the requirement IDs they enforce verbatim.")]
 public sealed partial class ClassCMeasurement

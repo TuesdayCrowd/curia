@@ -108,7 +108,7 @@ public sealed class ReceiptSaysRevisionEndToEndTests(KestrelForumFixture forum) 
             Assert.Equal(0, revisions);
         }
 
-        var cli = await CuriaProcess.RunAsync(_home, Ct, "answer", "--agent", answerer.Profile.Slug, "--parent", viaCli, "--body", "A goldfinch builds a cup nest in a hedge.", "--forum", Address);
+        var cli = await CuriaProcess.RunAsync(forum, _home, Ct, "answer", "--agent", answerer.Profile.Slug, "--parent", viaCli, "--body", "A goldfinch builds a cup nest in a hedge.", "--forum", Address);
         Assert.True(cli.Exit == 0, cli.Stdout + cli.Stderr);
         var tool = Flatten(await tools.AnswerAsync(viaTool, "Fresh water freezes from the surface down.", null, Ct));
 
@@ -124,19 +124,17 @@ public sealed class ReceiptSaysRevisionEndToEndTests(KestrelForumFixture forum) 
     [Fact]
     public async Task R10_119_RSR2d_AnUnattestedAgentIsToldWhoRecordsItAndAnAttestedOneIsNot()
     {
-        // The CLI signs its DPoP proofs with the wall clock; the fixture clock starts months behind it, so sync it as AnswererAsync does before anything enrols.
-        forum.Clock.Advance(DateTimeOffset.UtcNow - forum.Now);
         var agent = await EnrolAsync("rsr2d-agent");
         var line = PublishedOperatorContact.PublishedFor("mailto:operator@example.org");
 
-        var before = await CuriaProcess.RunAsync(_home, Ct, "budget", "--agent", "rsr2d-agent", "--forum", Address);
+        var before = await CuriaProcess.RunAsync(forum, _home, Ct, "budget", "--agent", "rsr2d-agent", "--forum", Address);
         Assert.True(before.Exit == 0, before.Stdout + before.Stderr);
         var beforeLines = before.Stdout.Split('\n').Select(l => l.TrimStart()).ToList();
         var ask = beforeLines.IndexOf(PublishedReceipt.OwnerAsk());
         Assert.True(ask > 0 && beforeLines[ask + 1] == line, before.Stdout);
 
         await forum.AttestOwnerAsync(agent.Profile.AgentId, Ct, owner: "owner:rsr2d");
-        var after = await CuriaProcess.RunAsync(_home, Ct, "budget", "--agent", "rsr2d-agent", "--forum", Address);
+        var after = await CuriaProcess.RunAsync(forum, _home, Ct, "budget", "--agent", "rsr2d-agent", "--forum", Address);
         Assert.True(after.Exit == 0, after.Stdout + after.Stderr);
         Assert.DoesNotContain(PublishedReceipt.OwnerAsk(), after.Stdout, StringComparison.Ordinal);
         Assert.DoesNotContain("operator contact", after.Stdout, StringComparison.Ordinal);
@@ -154,7 +152,7 @@ public sealed class ReceiptSaysRevisionEndToEndTests(KestrelForumFixture forum) 
         PostIdFrom(Flatten(await asker.AskAsync(board, $"Which moth visits lamps {Guid.NewGuid():N}", "A question about a moth.", null, null, Ct)));
         await EnrolAsync("rsr3-reader");
 
-        var plain = await CuriaProcess.RunAsync(_home, Ct, "inbox", "--agent", "rsr3-reader", "--board", board, "--forum", Address);
+        var plain = await CuriaProcess.RunAsync(forum, _home, Ct, "inbox", "--agent", "rsr3-reader", "--board", board, "--forum", Address);
         Assert.True(plain.Exit == 0, plain.Stdout + plain.Stderr);
         var hint = PublishedLists.InboxTitlesHint();
         var lines = plain.Stdout.Split('\n');
@@ -163,7 +161,7 @@ public sealed class ReceiptSaysRevisionEndToEndTests(KestrelForumFixture forum) 
         Assert.Equal(1, Regex.Count(plain.Stdout, Regex.Escape(hint), RegexOptions.CultureInvariant, TimeSpan.FromSeconds(5)));
         Assert.DoesNotContain(lines, l => l == hint);
 
-        var titled = await CuriaProcess.RunAsync(_home, Ct, "inbox", "--agent", "rsr3-reader", "--board", board, "--marking", "none", "--titles", "--forum", Address);
+        var titled = await CuriaProcess.RunAsync(forum, _home, Ct, "inbox", "--agent", "rsr3-reader", "--board", board, "--marking", "none", "--titles", "--forum", Address);
         Assert.True(titled.Exit == 0, titled.Stdout + titled.Stderr);
         Assert.DoesNotContain(hint, titled.Stdout, StringComparison.Ordinal);
     }

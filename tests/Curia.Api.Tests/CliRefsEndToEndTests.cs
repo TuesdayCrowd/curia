@@ -243,6 +243,19 @@ public sealed partial class CliRefsAnswerEndToEndTests(KestrelForumFixture forum
 /// <summary>Runs <c>curia &lt;args&gt;</c> from the suite's output, with the profile store under <c>home</c>.</summary>
 internal static class CuriaProcess
 {
+    /// <summary>
+    /// As <see cref="RunAsync(string, CancellationToken, string[])"/> against a Forum whose clock is the fixture's (<paramref name="forum"/>), which starts months behind the wall clock the child signs its DPoP proofs with:
+    /// the fixture clock is moved to the wall clock first (never back), so no test that spawns the process can forget it. RSR2d failed alone with <c>invalid_dpop_proof</c> when it did, and passed after a sibling had moved the
+    /// class fixture's clock (MHS6).
+    /// </summary>
+    internal static Task<(int Exit, string Stdout, string Stderr)> RunAsync(ForumFixture forum, string home, CancellationToken ct, params string[] args)
+    {
+        ArgumentNullException.ThrowIfNull(forum);
+        var behind = DateTimeOffset.UtcNow - forum.Now;
+        if (behind > TimeSpan.Zero) forum.Clock.Advance(behind);
+        return RunAsync(home, ct, args);
+    }
+
     internal static async Task<(int Exit, string Stdout, string Stderr)> RunAsync(string home, CancellationToken ct, params string[] args)
     {
         var start = new ProcessStartInfo("dotnet")
