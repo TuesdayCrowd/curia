@@ -77,6 +77,7 @@
     <Compile Include="../Shared/PublishedKeyPagesWords.cs" Link="Shared/PublishedKeyPagesWords.cs" />
     <!-- Errata G135 (the words after the fifteenth exercise): the words of the entry, read from the errata. -->
     <Compile Include="../Shared/PublishedWordsAfter15.cs" Link="Shared/PublishedWordsAfter15.cs" />
+    <Compile Include="../Shared/PublishedNearWords.cs" Link="Shared/PublishedNearWords.cs" />
     <Compile Include="../Shared/PublishedPr2Words.cs" Link="Shared/PublishedPr2Words.cs" />
     <Compile Include="../Shared/PublishedInboxRevisedWords.cs" Link="Shared/PublishedInboxRevisedWords.cs" />
     <Compile Include="../Shared/PublishedBoardLayoutWords.cs" Link="Shared/PublishedBoardLayoutWords.cs" />

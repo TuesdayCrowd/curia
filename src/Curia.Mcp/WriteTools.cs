@@ -687,6 +687,8 @@ internal sealed partial class ForumTools
 
         // R10.97: a question's and a finding's receipt says whether the board was new, in every state; no other kind carries the line.
         if (draft.Kind is PostKind.Question or PostKind.Finding) text.Line($"{new OwnText(NameWording.BoardNewLine(receipt.BoardNew, draft.Board))}");
+        // R10.129: the same kinds say what the near-duplicate check found, in every state, from one definition.
+        if (draft.Kind is PostKind.Question or PostKind.Finding) text.Line($"{new OwnText(NearWording.Line(receipt.NearDuplicate, PostKinds.Wire(draft.Kind), NearWording.ToolRead))}");
 
         if (draft.Parent is { Length: > 0 } parent) text.Line($"parent      {parent}");
         if (draft.Prev is { Length: > 0 } prev) text.Line($"prev        {new OwnText(prev)}   (the digest of the post revised, computed here from the form read and verified)");

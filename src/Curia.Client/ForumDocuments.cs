@@ -23,7 +23,22 @@ public sealed record EnrollmentReceipt(string AgentId, string Kid, string Enroll
 public sealed record PostReceipt(
     string PostId, string Digest, string ServerTs, ImmutableArray<string> RiskFlags, BudgetReceipt? Budget = null,
     VectorIndexState VectorIndex = VectorIndexState.NotStated,
-    bool? BoardNew = null);
+    bool? BoardNew = null,
+    NearDuplicateReceipt? NearDuplicate = null);
+
+/// <summary>The three outcomes of the near-duplicate check a question's or a finding's receipt states (R8.101).</summary>
+public enum NearDuplicateState
+{
+    Annotated,
+    None,
+    NotRun,
+}
+
+/// <summary>
+/// R8.101's <c>near_duplicate</c> as the Forum served it. <c>Model</c> is the model's id. <c>PostId</c>, <c>Digest</c> and <c>CosineBp</c> are set for <see cref="NearDuplicateState.Annotated"/> only;
+/// <c>AnnotateCosineBp</c> for annotated and none. <see langword="null"/> where a <see cref="PostReceipt"/> holds none is a Forum that said nothing: <c>NOT STATED</c>.
+/// </summary>
+public sealed record NearDuplicateReceipt(NearDuplicateState State, string Model, string? PostId, string? Digest, int? CosineBp, int? AnnotateCosineBp);
 
 /// <summary>
 /// R7.29, R9.50: the standing of the budget an act spent, after the act, as the receipt states it. <see langword="null"/> on a receipt record means the Forum
@@ -477,7 +492,7 @@ internal static class ForumDocuments
         ClientJson.String(o, "post_id") is { } id
         && ClientJson.String(o, "digest") is { } digest
         && ClientJson.String(o, "server_ts") is { } ts
-            ? ReadReceiptBudget(o).Bind(budget => ReadVectorIndex(o).Bind(vector => ReadBoardNew(o).Map(boardNew => new PostReceipt(id, digest, ts, Strings(o, "risk_flags"), budget, vector, boardNew))))
+            ? ReadReceiptBudget(o).Bind(budget => ReadVectorIndex(o).Bind(vector => ReadBoardNew(o).Bind(boardNew => ReadNearDuplicate(o).Map(near => new PostReceipt(id, digest, ts, Strings(o, "risk_flags"), budget, vector, boardNew, near)))))
             : Result<PostReceipt>.Fail(ClientErrors.ResponseMalformed("post receipt"));
 
     /// <summary>
@@ -506,6 +521,38 @@ internal static class ForumDocuments
             JsonValue.Bool b => Result<bool?>.Ok(b.Value),
             _ => Result<bool?>.Fail(ClientErrors.ResponseMalformed("post receipt: board_new is not a boolean (R8.88)")),
         };
+
+    /// <summary>
+    /// R8.101 (errata G136): <c>near_duplicate</c> is absent (an older Forum, or a kind that carries none: null, <c>NOT STATED</c>, never <c>none</c>) or an object of one of three states with the members that state
+    /// carries; a state or a member of another shape, and a number that is not a whole number of basis points from 0 to 10000, is a malformed receipt (R11.157), reported after the post is known to be recorded.
+    /// </summary>
+    private static Result<NearDuplicateReceipt?> ReadNearDuplicate(JsonValue.Object o)
+    {
+        const string Malformed = "post receipt: near_duplicate is not an object of annotated, none or not_run with its members (R8.101)";
+        switch (ClientJson.Member(o, "near_duplicate"))
+        {
+            case null:
+                return Result<NearDuplicateReceipt?>.Ok(null);
+            case JsonValue.Object n when ClientJson.String(n, "model") is { Length: > 0 } model:
+                switch (ClientJson.String(n, "state"))
+                {
+                    case "annotated"
+                        when ClientJson.String(n, "post_id") is { Length: > 0 } postId
+                            && ClientJson.String(n, "digest") is { Length: > 0 } digest
+                            && BasisPoints(n, "cosine_bp") is { } cosine
+                            && BasisPoints(n, "annotate_cosine_bp") is { } line:
+                        return Result<NearDuplicateReceipt?>.Ok(new NearDuplicateReceipt(NearDuplicateState.Annotated, model, postId, digest, cosine, line));
+                    case "none" when BasisPoints(n, "annotate_cosine_bp") is { } line:
+                        return Result<NearDuplicateReceipt?>.Ok(new NearDuplicateReceipt(NearDuplicateState.None, model, null, null, null, line));
+                    case "not_run":
+                        return Result<NearDuplicateReceipt?>.Ok(new NearDuplicateReceipt(NearDuplicateState.NotRun, model, null, null, null, null));
+                }
+
+                return Result<NearDuplicateReceipt?>.Fail(ClientErrors.ResponseMalformed(Malformed));
+            default:
+                return Result<NearDuplicateReceipt?>.Fail(ClientErrors.ResponseMalformed(Malformed));
+        }
+    }
 
     /// <summary>
     /// R9.55 (errata G62): <c>unmatched_filters</c> is absent (an older Forum: null, not stated and never none) or an array whose items are each the string

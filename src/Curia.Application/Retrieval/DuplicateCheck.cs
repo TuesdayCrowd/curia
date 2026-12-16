@@ -8,7 +8,10 @@ using Curia.Domain.Search;
 
 namespace Curia.Application.Retrieval;
 
-/// <summary>What the dedupe measured (R8.17): the nearest servable post of the same kind on the same board, and both measures against it.</summary>
+/// <summary>
+/// What the dedupe measured (R8.17): the nearest servable post of the same kind on the same board, and both measures against it. <paramref name="Ran"/> is false where nothing was compared because the model has no row
+/// (R11.102) or the text has no features: the verdict is then <c>none</c> and says nothing (R8.101's <c>not_run</c>).
+/// </summary>
 public sealed record DuplicateAssessment(
     DuplicateVerdict Verdict,
     SearchablePost? Nearest,
@@ -17,7 +20,8 @@ public sealed record DuplicateAssessment(
     DuplicateThresholds? Thresholds,
     EmbeddingModel Model,
     bool Overridden,
-    int CandidatesConsidered);
+    int CandidatesConsidered,
+    bool Ran = true);
 
 /// <summary>
 /// §8.5 before PERSIST: R8.17's near-duplicate search over hybrid retrieval's vector channel, and
@@ -92,7 +96,7 @@ public sealed class DuplicateCheck
 
         var none = new DuplicateAssessment(DuplicateVerdict.None, null, 0, 0, _thresholds, _embedder.Model, prepared.Overridden, 0);
         if (_thresholds is null || !prepared.Embedded)
-            return Result<DuplicateAssessment>.Ok(none);
+            return Result<DuplicateAssessment>.Ok(none with { Ran = false });
 
         // R9.47: two stored posts of one digest resolve to the first in log order; a repeat never throws.
         var candidates = new Dictionary<string, SearchablePost>(StringComparer.Ordinal);

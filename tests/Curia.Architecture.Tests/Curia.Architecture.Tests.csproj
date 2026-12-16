@@ -50,6 +50,7 @@
     <Compile Include="../Shared/PublishedKeyPagesWords.cs" Link="Shared/PublishedKeyPagesWords.cs" />
     <!-- Errata G135 (the words after the fifteenth exercise): the words of the entry, read from the errata. -->
     <Compile Include="../Shared/PublishedWordsAfter15.cs" Link="Shared/PublishedWordsAfter15.cs" />
+    <Compile Include="../Shared/PublishedNearWords.cs" Link="Shared/PublishedNearWords.cs" />
     <Compile Include="../Curia.Canon.Tests/Json/PublishedAdmitLimits.cs" Link="Shared/PublishedAdmitLimits.cs" />
     <Compile Include="../Shared/PublishedAdmitWords.cs" Link="Shared/PublishedAdmitWords.cs" />
     <Compile Include="../Shared/PublishedMisreadWords.cs" Link="Shared/PublishedMisreadWords.cs" />

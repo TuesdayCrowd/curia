@@ -295,7 +295,7 @@ public sealed class StubFidelityTests(ForumFixture forum) : IClassFixture<ForumF
         AssertSameMembers(
             "the submission receipt",
             Paths(JsonNode.Parse(receipt)!),
-            Paths(JsonNode.Parse(StubLog.ReceiptJson("sha256:" + new string('0', 64), boardNew: false))!));
+            Paths(JsonNode.Parse(StubLog.ReceiptJson("sha256:" + new string('0', 64), boardNew: false, nearDuplicateJson: """{"state":"none","model":"hashed-ngram@1","annotate_cosine_bp":8500}"""))!));
 
         var postId = JsonNode.Parse(receipt)!["post_id"]!.GetValue<string>();
         using var flagged = await dpop.PostAsync(

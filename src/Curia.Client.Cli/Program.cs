@@ -693,6 +693,8 @@ internal static class Program
 
         // R10.97: a question's and a finding's receipt says whether the board was new, in every state; no other kind carries the line.
         if (kind is "question" or "finding") Output.Line($"{new OwnText(NameWording.BoardNewLine(receipt.BoardNew, board))}");
+        // R10.129: the same kinds say what the near-duplicate check found, in every state, from one definition.
+        if (kind is "question" or "finding") Output.Line($"{new OwnText(NearWording.Line(receipt.NearDuplicate, kind, NearWording.CliRead))}");
 
         Output.Line($"digest    {digest}   (computed here)");
 

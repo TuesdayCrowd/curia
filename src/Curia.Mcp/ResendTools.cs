@@ -114,6 +114,8 @@ internal sealed partial class ForumTools
 
         // R10.97: the resend's receipt of a question or a finding carries the same line, from the same definition.
         if (kept.Header.Kind is "question" or "finding") text.Line($"{new OwnText(NameWording.BoardNewLine(receipt.BoardNew, kept.Header.Board))}");
+        // R10.129: the same kinds say what the near-duplicate check found, in every state, from one definition.
+        if (kept.Header.Kind is "question" or "finding") text.Line($"{new OwnText(NearWording.Line(receipt.NearDuplicate, kept.Header.Kind, NearWording.ToolRead))}");
 
         text.Line($"digest      {new OwnText(kept.Header.Digest)}   (the kept act's, recomputed here from the bytes kept)");
         if (!string.Equals(receipt.Digest, kept.Header.Digest, StringComparison.Ordinal))
