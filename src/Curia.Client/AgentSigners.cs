@@ -221,14 +221,28 @@ public sealed class ExternalSigner : IAgentSigner
 
         using (process)
         {
+            var unread = false;
             if (input is not null)
             {
-                process.StandardInput.Write(input);
-                process.StandardInput.Close();
+                // A signer that declines may exit without reading: the write then meets a closed pipe, and what the
+                // signer said is in its exit code and its stderr, read below, and not in this exception.
+                try
+                {
+                    process.StandardInput.Write(input);
+                    process.StandardInput.Close();
+                }
+                catch (IOException)
+                {
+                    unread = true;
+                }
             }
 
             var (stdout, stderr) = ProgramOutput.Read(process);
             process.WaitForExit();
+
+            // Success without having read the input is a signature over something else.
+            if (unread && process.ExitCode == 0)
+                return Result<string>.Fail(ClientErrors.SignerUnusable(command, $"{verb} exited 0 without reading what it was asked to sign"));
 
             return process.ExitCode == 0
                 ? Result<string>.Ok(stdout)
