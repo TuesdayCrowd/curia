@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using Curia.Application.Ports;
@@ -445,18 +446,23 @@ public sealed class IndexSweepTests
         rig.Sweep.Owe(exit);
         var began = exit + Tick;
         var backlogWhileCompletionWaits = -1;
-        HeldLock? hold = null;
+        var taken = new TaskCompletionSource<HeldLock>(TaskCreationOptions.RunContinuationsAsynchronously);
         var embedder = new HookedEmbedder(rig.Embedder, () =>
         {
-            hold = HeldLock.Take(rig.Sweep, () => backlogWhileCompletionWaits = rig.Backlog.Count);
-            hold.Held.Wait(TimeSpan.FromSeconds(30));
+            var lockOfTheSweep = HeldLock.Take(rig.Sweep, () => backlogWhileCompletionWaits = rig.Backlog.Count);
+            lockOfTheSweep.Held.Wait(TimeSpan.FromSeconds(30));
+            taken.SetResult(lockOfTheSweep);
         });
         var catchUp = new EmbeddingCatchUp(new EmbeddingIndexer(embedder, rig.Index), rig.Backlog, rig.Sweep, rig.Clock);
         rig.Log.Now = began;
 
         var tick = Task.Run(() => catchUp.RunOnceAsync(rig.Log, began, Ct), Ct);
-        await Task.Delay(TimeSpan.FromMilliseconds(750), Ct).ConfigureAwait(true);
-        await (hold ?? throw new Xunit.Sdk.XunitException("the scan never embedded the absent post")).ReleaseAsync().ConfigureAwait(true);
+        // The events are waited for and not a length of time (a fixed 750 ms was shorter than a loaded CI machine took to reach the embedder): the scan embeds the absent post, then the backlog takes it. A check that records
+        // its completion first waits on the held lock with the backlog empty, so the second wait runs out and the count below is 0.
+        var hold = await taken.Task.WaitAsync(TimeSpan.FromSeconds(30), Ct).ConfigureAwait(true);
+        for (var waited = Stopwatch.StartNew(); rig.Backlog.Count == 0 && waited.Elapsed < TimeSpan.FromSeconds(10);)
+            await Task.Delay(TimeSpan.FromMilliseconds(10), Ct).ConfigureAwait(true);
+        await hold.ReleaseAsync().ConfigureAwait(true);
         var result = await tick.ConfigureAwait(true);
 
         Said(

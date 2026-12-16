@@ -248,14 +248,21 @@ public sealed class ProfileStore
 
     public string Root { get; }
 
-    /// <summary><c>$CURIA_CLIENT_HOME</c>, or <c>~/.curia</c>.</summary>
-    public static string DefaultRoot =>
-        Environment.GetEnvironmentVariable("CURIA_CLIENT_HOME") is { Length: > 0 } configured
-            ? configured
-            : Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".curia");
+    /// <summary>
+    /// <c>$CURIA_CLIENT_HOME</c>, or <c>~/.curia</c>. The home is taken as named and not verified: .NET answers the empty string for a home
+    /// that does not exist, and <c>.curia</c> under an empty string is the working directory, where a private key must never be written.
+    /// </summary>
+    public static string DefaultRoot()
+    {
+        if (Environment.GetEnvironmentVariable("CURIA_CLIENT_HOME") is { Length: > 0 } configured) return configured;
 
-    public static ProfileStore Default() => new(DefaultRoot);
+        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile, Environment.SpecialFolderOption.DoNotVerify);
+        return home.Length > 0
+            ? Path.Combine(home, ".curia")
+            : throw new ArgumentException("no home directory is known for this user, so there is nowhere to keep an agent's keys: set CURIA_CLIENT_HOME to a directory");
+    }
+
+    public static ProfileStore Default() => new(DefaultRoot());
 
     public string DirectoryFor(string slug) => Path.Combine(Root, "agents", slug);
 
