@@ -227,20 +227,53 @@ public sealed class EnrolProofClientTests
         Assert.Contains("An agent by that name is already enrolled", again.Text, StringComparison.Ordinal);
     }
 
-    /// <summary>EPP20's control: a never-enrolled profile named with another <c>--agent-id</c> is refused as today ("An agent by that name is already enrolled", exit 2), and its keys are not touched.</summary>
+    /// <summary>
+    /// EPP20's control, moved by errata G139 (R11.107 (rev.)): a profile that records no completed enrolment, named with another <c>--agent-id</c>, is refused as <c>Different identifier</c> (the errata's span, exit 2), the earlier
+    /// title is absent, nothing is sent (the nonce route included), and the keys and the directory are as they were.
+    /// </summary>
     [Fact]
-    public async Task R11_107_EPP20_AProfileNamedWithAnotherIdentifierIsRefusedAsToday()
+    public async Task R11_107_EPP20_ANeverCompletedProfileNamedWithAnotherIdentifierIsRefusedAsDifferentIdentifier()
     {
         using var host = new AgentHost();
         host.OnOther = new EnrolForum().Refuse(400, "curia/enroll/proof-window").Handle;
         Assert.Equal(3, (await host.RunAsync(Enrol("epp20o"))).Exit);
         var keys = KeyBytes(host, "epp20o");
+        var listing = string.Join('\n', Directory.EnumerateFileSystemEntries(host.Store.DirectoryFor("epp20o"), "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal));
+        var identity = Identity(host, "epp20o");
+        Assert.True(host.Store.ReadProfile("epp20o").TryGetValue(out var profile, out _));
 
         var other = await host.RunAsync(Enrol("epp20o", agentId: IdOf("someone-else")));
 
+        var expected = PublishedEnrolmentWords.DifferentIdentifier
+            .Replace("<command>", $"curia enrol --agent 'epp20o' --agent-id '{IdOf("epp20o")}' --forum '{profile!.Forum}'", StringComparison.Ordinal)
+            .Replace("<directory>", DisplayLiteral.Of(host.Store.DirectoryFor("epp20o")), StringComparison.Ordinal)
+            .Replace("<agent_id>", DisplayLiteral.Of(IdOf("epp20o")), StringComparison.Ordinal)
+            .Replace("<kid>", DisplayLiteral.Of(profile.Kid), StringComparison.Ordinal)
+            .Replace("<forum>", DisplayLiteral.Of(profile.Forum.ToString()), StringComparison.Ordinal);
+        Assert.Equal(2, other.Exit);
+        Assert.Contains(expected, other.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain("An agent by that name is already enrolled", other.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain("keys are never overwritten", other.Text, StringComparison.Ordinal);
+        Assert.Empty(other.Requests);
+        Assert.Equal(keys, KeyBytes(host, "epp20o"));
+        Assert.Equal(identity, Identity(host, "epp20o"));
+        Assert.Equal(listing, string.Join('\n', Directory.EnumerateFileSystemEntries(host.Store.DirectoryFor("epp20o"), "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal)));
+    }
+
+    /// <summary>EPP20's control, the twin through the real CLI: a profile that completed its enrolment, named with another <c>--agent-id</c>, keeps the earlier refusal.</summary>
+    [Fact]
+    public async Task R11_107_EPP20_AProfileThatCompletedItsEnrolmentNamedWithAnotherIdentifierKeepsTheOldRefusal()
+    {
+        using var host = new AgentHost();
+        host.OnOther = new EnrolForum().Handle;
+        var first = await host.RunAsync(Enrol("epp20c"));
+        Assert.True(first.Exit == 0, first.Text);
+
+        var other = await host.RunAsync(Enrol("epp20c", agentId: IdOf("someone-else")));
+
         Assert.Equal(2, other.Exit);
         Assert.Contains("An agent by that name is already enrolled", other.Text, StringComparison.Ordinal);
-        Assert.Equal(keys, KeyBytes(host, "epp20o"));
+        Assert.DoesNotContain("records no completed enrolment", other.Text, StringComparison.Ordinal);
     }
 
     /// <summary>

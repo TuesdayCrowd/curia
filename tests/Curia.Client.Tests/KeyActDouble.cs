@@ -299,7 +299,12 @@ internal sealed class KeyActRig : IDisposable
         var home = System.IO.Directory.CreateTempSubdirectory("curia-keyact-").FullName;
         var store = new ProfileStore(home);
         var created = store.Create(slug, AgentId, kid, KeyActDouble.Forum);
-        Assert.True(created.TryGetValue(out var agent, out var error), error?.Title);
+        Assert.True(created.TryGetValue(out var first, out var error), error?.Title);
+
+        // Errata G139 (trap 348): the rig's identity is served a key set, so its profile records its enrolment as a completed `curia enrol` does; the agent is loaded back so memory and disk agree.
+        store.RecordEnrollment(first!.Profile, "2026-01-01T00:00:00Z");
+        first.Dispose();
+        Assert.True(store.Load(slug).TryGetValue(out var agent, out var loadError), loadError?.Title);
 
         var rig = new KeyActRig(home, new KeyActDouble(), agent!, store, clock ?? TimeProvider.System);
         rig.Double.KeySet = KeyActDouble.KeySetJson([new KeyActDouble.Key(kid, 1)], [0, 1]);

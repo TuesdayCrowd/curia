@@ -82,10 +82,17 @@ internal sealed class StubLog : IDisposable
         _root = Directory.CreateTempSubdirectory("curia-stub-log-").FullName;
 
         var store = new ProfileStore(_root);
-        _agent = store.Create("alice", Author, AgentKid, Forum)
-            .TryGetValue(out var agent, out _)
+        using (var created = store.Create("alice", Author, AgentKid, Forum).TryGetValue(out var first, out _)
+            ? first!
+            : throw new InvalidOperationException("the stub could not create an agent"))
+        {
+            // Errata G139 (trap 348): the stub's author is served as an enrolled agent, so its profile records its enrolment, as every profile `curia enrol` completes does; memory and disk agree because the agent is loaded back.
+            store.RecordEnrollment(created.Profile, "2026-01-01T00:00:00Z");
+        }
+
+        _agent = store.Load("alice").TryGetValue(out var agent, out _)
             ? agent!
-            : throw new InvalidOperationException("the stub could not create an agent");
+            : throw new InvalidOperationException("the stub could not load its agent");
 
         _logKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
 

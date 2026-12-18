@@ -405,6 +405,10 @@ internal sealed partial class ForumTools
     {
         var writer = Writer();
 
+        // Errata G139 (R10.132): no key set is read for a profile that records no completed enrolment; there is no answer, so the result is an error.
+        if (writer.Session.NeverCompletedProfile() is { } never)
+            return new CallToolResult { IsError = true, Content = [new TextContentBlock { Text = ProfileEnrolment.Footnote(ProfileSurface.Tool, never, null) }] };
+
         var read = await writer.Session.KeysAsync(cancellationToken).ConfigureAwait(false);
         if (!read.TryGetValue(out var reading, out var refusal))
             throw new McpException(refusal.Summary);

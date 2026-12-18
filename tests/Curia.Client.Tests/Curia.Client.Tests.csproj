@@ -93,6 +93,7 @@
     <Compile Include="../Shared/EnrollProofKit.cs" Link="Shared/EnrollProofKit.cs" />
     <Compile Include="../Shared/EnrollProofVerifier.cs" Link="Shared/EnrollProofVerifier.cs" />
     <Compile Include="../Shared/PublishedEnrolWords.cs" Link="Shared/PublishedEnrolWords.cs" />
+    <Compile Include="../Shared/PublishedEnrolmentWords.cs" Link="Shared/PublishedEnrolmentWords.cs" />
     <Compile Include="../Shared/PublishedConfirmWords.cs" Link="Shared/PublishedConfirmWords.cs" />
     <Compile Include="../Shared/PublishedResendWords.cs" Link="Shared/PublishedResendWords.cs" />
     <Compile Include="../Shared/KeptActFiles.cs" Link="Shared/KeptActFiles.cs" />
