@@ -154,6 +154,11 @@ internal static class Program
             created = store.Load(slug);
             if (created.IsOk) Output.Line(EnrolWording.Continuing);
         }
+        else if (store.Exists(slug) && store.ReadProfile(slug).TryGetValue(out var leftover, out _) && ProfileEnrolment.NeverCompleted(leftover!))
+        {
+            // Errata G139 (R11.107 (rev.)): a profile that records no completed enrolment is never replaced and never removed here, and nothing is generated or sent: the request names other values than the profile does.
+            return Output.Fail($"error: {new OwnText(ProfileEnrolment.DifferentIdentifier(leftover!, store.DirectoryFor(slug)))}", ExitCode.Local);
+        }
         else if (signerCommand is not null)
         {
             if (!ExternalSigner.Describe(signerCommand).TryGetValue(out var signer, out var signerError))
@@ -219,13 +224,10 @@ internal static class Program
     /// R11.107: whether <c>curia enrol</c> continues the profile of this name: it exists, records no enrollment, and names the same identifier, Forum, kid (when one is given) and signer
     /// (both or neither) as the request. Any other profile is refused as before, by <c>Create</c>.
     /// </summary>
-    private static bool ContinuableProfile(ProfileStore store, string slug, string agentId, Uri forum, string? kid, string? signerCommand) =>
+    internal static bool ContinuableProfile(ProfileStore store, string slug, string agentId, Uri forum, string? kid, string? signerCommand) =>
         store.Exists(slug)
         && store.ReadProfile(slug).TryGetValue(out var profile, out _)
-        && profile!.EnrolledAt is not { Length: > 0 }
-        && profile.Acts.IsEmpty
-        && profile.Retained.IsEmpty
-        && profile.Pending.IsEmpty
+        && ProfileEnrolment.NeverCompleted(profile!)
         && string.Equals(profile.AgentId, agentId, StringComparison.Ordinal)
         && profile.Forum == forum
         && (kid is null || string.Equals(profile.Kid, kid, StringComparison.Ordinal))
@@ -297,6 +299,11 @@ internal static class Program
                 var days = (int)(TimeProvider.System.GetUtcNow() - when).TotalDays;
                 Output.Line($"enrolled  {at}  ({days} day(s) ago)");
             }
+            else if (ProfileEnrolment.NeverCompleted(profile))
+            {
+                // Errata G139 (R10.132): the profile's own record, no call to the Forum.
+                Output.Line($"{new OwnText(ProfileEnrolment.WhoamiLine(profile))}");
+            }
 
             Output.Blank();
             Output.Line($"{new OwnText(Help.TierReminder(profile.Slug))}");
@@ -315,7 +322,15 @@ internal static class Program
             return ExitCode.Ok;
         }
 
-        foreach (var slug in slugs) Output.Line($"{slug}");
+        foreach (var slug in slugs)
+        {
+            // Errata G139 (R10.132): a profile that records no completed enrolment is marked; one that cannot be read is listed as it was.
+            if (store.ReadProfile(slug).TryGetValue(out var listed, out _) && ProfileEnrolment.NeverCompleted(listed!))
+                Output.Line($"{new OwnText(ProfileEnrolment.AgentsMarker(slug))}");
+            else
+                Output.Line($"{slug}");
+        }
+
         return ExitCode.Ok;
     }
 
@@ -2180,6 +2195,13 @@ internal static class Program
         ArgumentNullException.ThrowIfNull(profile);
         ArgumentNullException.ThrowIfNull(time);
 
+        // Errata G139 (R10.132): no key set is read for a profile that records no completed enrolment; no comparison could be made, which is exit 8.
+        if (ProfileEnrolment.NeverCompleted(profile))
+        {
+            Output.Error(new FrameBuilder().Line($"{new OwnText(ProfileEnrolment.Footnote(ProfileSurface.Command, profile, ProfileStore.Default().DirectoryFor(profile.Slug)))}"));
+            return ExitCode.ForumFault;
+        }
+
         var read = await KeysReport.ReadAsync(client, profile, time, ct).ConfigureAwait(false);
         if (!read.TryGetValue(out var reading, out var refusal)) return Output.Fail(refusal);
 
@@ -2217,6 +2239,13 @@ internal static class Program
         ForumClient client, AgentProfile profile, Refusal refusal, int code, CancellationToken ct)
     {
         if (!IsLifecycleTrigger(refusal)) return code;
+
+        // Errata G139 (R10.132, R11.160): a profile that records no completed enrolment reads no key set, so nothing about an identifier it may never have held is printed; the refusal's own exit stands.
+        if (ProfileEnrolment.NeverCompleted(profile))
+        {
+            Output.Error(new FrameBuilder().Line($"{new OwnText(ProfileEnrolment.Footnote(ProfileSurface.Command, profile, ProfileStore.Default().DirectoryFor(profile.Slug)))}"));
+            return code;
+        }
 
         var read = await client.GetKeySetAsync(profile.AgentId, ct).ConfigureAwait(false);
         if (!read.TryGetValue(out var keySet, out _)) return code;

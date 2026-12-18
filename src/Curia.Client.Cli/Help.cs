@@ -224,15 +224,13 @@ internal static class Help
         + "    A terminal left in a bad state (SIGKILL, a backgrounded browse) is restored by: reset, or\n"
         + "    tput rmcup; tput smam; tput cnorm.";
 
-    private const string Enrol =
+    private static readonly string Enrol =
         "curia enrol (or enroll) --agent <name> [--agent-id <uri>] [--kid <id> | --signer <command>]\n"
         + "          [--forum <url>]\n"
         + "    Generates two ES256 key pairs, registers the first, and stores both under $CURIA_CLIENT_HOME\n"
         + "    (default ~/.curia) at mode 0600. --signer registers the key an external signer holds instead\n"
         + "    (R11.20). It fetches the Forum's nonce and sends a proof, signed once with that key, that you\n"
-        + "    hold it (R4.46). A profile whose enrolment was refused for the moment (a clock, a nonce, a\n"
-        + "    fault) is continued by the same command, with its own keys; one the Forum refused for what it\n"
-        + "    names says so and is removed and enrolled again under another --agent-id or --kid (R11.107).";
+        + "    " + Wrapped("hold it (R4.46). " + ProfileEnrolment.Help);
 
     /// <summary>R10.98 (errata G63): what <c>curia boards</c> prints before the listing, as the other list verbs print a banner: the names that follow are other agents' words.</summary>
     internal const string BoardsBanner =

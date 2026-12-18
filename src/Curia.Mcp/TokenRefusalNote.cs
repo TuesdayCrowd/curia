@@ -19,6 +19,10 @@ internal static class TokenRefusalNote
 
         if (!RefusedTokenPage.Earns(refusal)) return refused;
 
+        // Errata G139 (R10.132, R11.160): a host whose profile records no completed enrolment reads no key set; the page names no command and no path.
+        if (writer.Session.NeverCompletedProfile() is { } never)
+            return new McpException($"{refused.Message}\n\n{ProfileEnrolment.Footnote(ProfileSurface.Tool, never, null)}");
+
         var read = await writer.Session.ReadKeySetAsync(cancellationToken).ConfigureAwait(false);
         var page = read.TryGetValue(out var keys, out _)
             ? RefusedTokenPage.Of(keys!.Profile, keys.KeySet)

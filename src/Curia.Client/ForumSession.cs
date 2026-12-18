@@ -66,6 +66,12 @@ public sealed class ForumSession
     }
 
     /// <summary>
+    /// Errata G139 (R10.132, R11.160): the profile as the store holds it now when it records no completed enrolment (<see cref="ProfileEnrolment.NeverCompleted"/>); null when it records one or cannot be read. Nothing is requested.
+    /// </summary>
+    public AgentProfile? NeverCompletedProfile() =>
+        _store.ReadProfile(_agent.Profile.Slug).TryGetValue(out var profile, out _) && ProfileEnrolment.NeverCompleted(profile!) ? profile : null;
+
+    /// <summary>
     /// Errata G114 (R11.141): this identity's key set and the profile it is judged against, read once for the page a refused token is followed by. The profile is read from the store at the call, as
     /// <see cref="KeysAsync"/> reads it. The key-set route is anonymous: no token is used, and nothing is written.
     /// </summary>
