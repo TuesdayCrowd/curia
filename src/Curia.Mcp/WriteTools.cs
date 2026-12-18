@@ -498,8 +498,10 @@ internal sealed partial class ForumTools
         // X15-10: the rows the page marks as revised, counted from the rows themselves.
         if (InboxWording.RevisedHeader(inbox) is { } revisedHeader) first.Line($"revised   {revisedHeader}");
         first.Line("rows      each question below is a block of its own: its title and where it stands, never its text. Read a question with curia_read before you answer it.");
-        first.Line($"answering {new OwnText(InboxWording.AnsweringClause(InboxWording.ToolAnswerCommand))}");
-        first.Line($"terms     {new OwnText(InboxWording.ExclusionsGloss)}");
+        // Errata G138 (R10.128 (rev.)): the two lines come from the one definition every form prints.
+        var answering = InboxWording.Answering(InboxForm.Tool);
+        first.Line($"answering {new OwnText(answering[0])}");
+        first.Line($"terms     {new OwnText(answering[1])}");
 
         var passages = await PassagesAsync(inbox.Results, cancellationToken).ConfigureAwait(false);
         var content = new List<ContentBlock>(passages.Length + 1) { new TextContentBlock { Text = first.ToString() } };

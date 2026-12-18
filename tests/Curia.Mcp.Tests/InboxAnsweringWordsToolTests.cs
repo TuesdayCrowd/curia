@@ -57,4 +57,17 @@ public sealed class InboxAnsweringWordsToolTests : IDisposable
         Assert.Contains(PublishedWordsAfter15.ExclusionsGloss(), first, StringComparison.Ordinal);
         Assert.Contains(PublishedWordsAfter15.TierSentence("T1"), first, StringComparison.Ordinal);
     }
+
+    /// <summary>ITW3 (errata G138): the first block prints its <c>answering</c> and <c>terms</c> lines from the one definition every form prints (<c>InboxWording.Answering(Tool)</c>), each once, and they are the errata's words.</summary>
+    [Fact]
+    public async Task ITW3_TheFirstBlockPrintsTheToolFormsTwoLinesOnce()
+    {
+        _log.InboxJson = "{\"results\":[],\"next_cursor\":null,\"counts_stated\":true,\"open_before_exclusions\":0,\"excluded_as_own\":0,\"excluded_as_already_answered\":0,\"unmatched_filters\":[]}";
+        var first = FirstBlock(await Tools(identity: true).InboxAsync(null, null, null, null, Ct));
+
+        var lines = InboxWording.Answering(InboxForm.Tool);
+        Assert.Equal([PublishedWordsAfter15.Answering("call curia_answer with parentPostId set to that question's id and a body"), PublishedWordsAfter15.ExclusionsGloss()], lines);
+        foreach (var line in lines)
+            Assert.Equal(1, System.Text.RegularExpressions.Regex.Count(first, System.Text.RegularExpressions.Regex.Escape(line), System.Text.RegularExpressions.RegexOptions.CultureInvariant, TimeSpan.FromSeconds(5)));
+    }
 }
