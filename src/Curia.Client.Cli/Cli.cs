@@ -86,6 +86,12 @@ internal static class ExitCode
         };
     }
 
+    /// <summary>
+    /// <paramref name="exit"/> after a check that could not be run (errata G138, R10.131): 8, unless the exit already outranks it or tells the agent to wait (6 and 10 stay). R10.74's rank puts 6 above 8 and 8 above 9, 4, 5 and 0, which is the order
+    /// <see cref="ForOutcomes"/> gives a failed, a not-checked and a disputed outcome.
+    /// </summary>
+    internal static int WithNotRun(int exit) => exit is Unverified or Limited ? exit : ForumFault;
+
     internal static int For(Refusal refusal) => refusal.Kind switch
     {
         RefusalKind.Local => Local,

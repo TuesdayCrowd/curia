@@ -476,6 +476,9 @@ internal sealed partial class ForumTools
         if (!read.TryGetValue(out var inbox, out var refusal))
             throw await RefusedAtAsync(writer, refusal!, ResourceKind.Thread, ActionKind.Search, cancellationToken).ConfigureAwait(false);
 
+        // Errata G138 (R11.159): the head of each branch of each labelled row's chain, resolved once before the first block, which counts them.
+        var revisions = await writer.Session.RevisionHeadsAsync(inbox!, _marking, cancellationToken).ConfigureAwait(false);
+
         var first = new FrameBuilder();
         first.Line($"account   {new OwnText(InboxWording.Summary(inbox!, cursor is not null))}");
 
@@ -496,10 +499,12 @@ internal sealed partial class ForumTools
         // R10.106, R11.131: what an authors clause on a row counts, once, where a row carries one (the rows themselves carry the short clause only).
         if (AnswerStanding.ListingLine(inbox.Results) is { } authors) first.Line($"authors   {authors}");
         // X15-10: the rows the page marks as revised, counted from the rows themselves.
-        if (InboxWording.RevisedHeader(inbox) is { } revisedHeader) first.Line($"revised   {revisedHeader}");
+        if (InboxWording.RevisedHeader(revisions) is { } revisedHeader) first.Line($"revised   {revisedHeader}");
         first.Line("rows      each question below is a block of its own: its title and where it stands, never its text. Read a question with curia_read before you answer it.");
-        first.Line($"answering {new OwnText(InboxWording.AnsweringClause(InboxWording.ToolAnswerCommand))}");
-        first.Line($"terms     {new OwnText(InboxWording.ExclusionsGloss)}");
+        // Errata G138 (R10.128 (rev.)): the two lines come from the one definition every form prints.
+        var answering = InboxWording.Answering(InboxForm.Tool);
+        first.Line($"answering {new OwnText(answering[0])}");
+        first.Line($"terms     {new OwnText(answering[1])}");
 
         var passages = await PassagesAsync(inbox.Results, cancellationToken).ConfigureAwait(false);
         var content = new List<ContentBlock>(passages.Length + 1) { new TextContentBlock { Text = first.ToString() } };
@@ -508,7 +513,7 @@ internal sealed partial class ForumTools
         {
             number++;
             var row = new FrameBuilder();
-            TitledIndex.Write(row, number, passage, _marking, null, InboxWording.RevisedRow(passage.Post, InboxWording.ToolRead));
+            TitledIndex.Write(row, number, passage, _marking, null, InboxWording.RowLine(revisions[number - 1], passage.Post.PostId, InboxWording.ToolRead));
 
             // R10.56: the standing warning is each row's own, after the row's closing span or its no-title line and never inside a span; TitledIndex.Write is unchanged, so the CLI's page keeps its one header warning.
             row.Line(Curia.Domain.Serving.Provenance.StandardWarning);

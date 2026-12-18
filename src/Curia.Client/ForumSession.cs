@@ -425,6 +425,13 @@ public sealed class ForumSession
         return await WithRemintAsync(() => InboxOnceAsync(request, marking, ct)).ConfigureAwait(false);
     }
 
+    /// <summary>Errata G138 (R11.159): the head of each branch of the chain behind each row of <paramref name="inbox"/>, read with the marking the caller already uses and sent as no request of the inbox itself.</summary>
+    public Task<ImmutableArray<RowRevision>> RevisionHeadsAsync(InboxPage inbox, MarkingMode marking, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(inbox);
+        return RevisionHeads.ResolveAsync(_client, inbox.Results, marking, ct);
+    }
+
     private async Task<ForumResult<InboxPage>> InboxOnceAsync(InboxRequest request, MarkingMode marking, CancellationToken ct)
     {
         var tokenResult = await AccessTokenAsync(ct).ConfigureAwait(false);

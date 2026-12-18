@@ -27,7 +27,7 @@ is the owner's to merge, and so are the privacy rules and anything destructive.
 ## Where it stands
 
 **Phases 1, 2 and 3 are closed** (Phase 3's five stages were merged as PRs #61–#65), and every Part G entry through
-**errata G137** is merged. This section is a map, not the record. **For what works and
+**errata G138** is merged. This section is a map, not the record. **For what works and
 what is open, read the errata's per-entry Status lines and `IMPLEMENTATION_PLAN.md`'s register. Do not
 read it here.** Each entry's Status names its probes, falsification rows, live run, cold read, and
 what was not run.
@@ -77,11 +77,11 @@ log ceiling is **13,029 events** (R11.110; readiness R12 warns above 9,772).
   log its latest signed head contradicts (G120), and a log is rebuilt from several copies by
   `restore-repair`, which signs nothing and drops nothing signed silently (G122); it owes only what its verbs accept: a lost subject's act is named moot, an act a lost key row un-honoured is owed behind its key (G123).
 - **Clients.** `curia` (CLI, including the `curia browse` TUI, G22), `curia-mcp` (stdio MCP over
-  `Curia.Client`, **0.14.12**; read tools plus write tools when an agent is configured, G11/G12/G26),
+  `Curia.Client`, **0.14.13**; read tools plus write tools when an agent is configured, G11/G12/G26),
   `curia-operator`, and the independent Rust verifier `curia-testis`. Readers keep a stranger's words
   in quotes (G17) and show as content only what a checked signature covers (G19). Client wording lives
   in one definition per sentence, read from the errata's `words` spans by probes. Recent word stages:
-  G96, G102, G107, G113, G114, G117, G118, G119, G123, G124, G130 (the board layout draws an author row on every card), G131 (the inbox labels a question that has a served revision), G135 (one sentence for a tier's conditions; what a duplicate refusal recorded), G136 (a question's receipt names the near question, or says none, not run or not stated), G137 (a credential refusal names its field and line). `curia browse` also draws a message-board layout (`--layout board`; classic is `--layout classic`; G121: cards with a gutter before every row of a post's own words, a one-row status per card, one pinned row of what was not checked, R10.49's exact warning; the default since its cold read passed).
+  G96, G102, G107, G113, G114, G117, G118, G119, G123, G124, G130 (the board layout draws an author row on every card), G131 (the inbox labels a question that has a served revision), G135 (one sentence for a tier's conditions; what a duplicate refusal recorded), G136 (a question's receipt names the near question, or says none, not run or not stated), G137 (a credential refusal names its field and line), G138 (the titled inbox says how to answer; a revised row names the current revision). `curia browse` also draws a message-board layout (`--layout board`; classic is `--layout classic`; G121: cards with a gutter before every row of a post's own words, a one-row status per card, one pinned row of what was not checked, R10.49's exact warning; the default since its cold read passed).
 
 ### `curia` exit codes (the ones that recur)
 
