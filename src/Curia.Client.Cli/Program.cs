@@ -947,6 +947,10 @@ internal static class Program
                 return ExitCode.Ok;
             }
 
+            // Errata G138 (R11.159): the head of each branch of each labelled row's chain, resolved once, before anything is printed (the header's count needs it).
+            var revisions = await session.RevisionHeadsAsync(inbox, marking, ct).ConfigureAwait(false);
+            var notChecked = revisions.Any(r => r.State is RevisionState.NotChecked);
+
             // Errata G118 (R11.145): --titles prints the titled index's rows (a title only where its signature verified), the default form's lines carry none and say so.
             var titled = args.Has("titles");
             Output.Line($"{new OwnText(titled ? InboxWording.BannerTitled : InboxWording.Banner)}");
@@ -955,7 +959,7 @@ internal static class Program
             if (AnswerStanding.ListingLine(inbox.Results) is { } authors) Output.Line($"{authors}");
 
             // X15-10: the rows the page marks as revised, counted from the rows themselves.
-            if (InboxWording.RevisedHeader(inbox) is { } revisedHeader) Output.Line($"{revisedHeader}");
+            if (InboxWording.RevisedHeader(revisions) is { } revisedHeader) Output.Line($"{revisedHeader}");
 
             Output.Blank();
 
@@ -963,7 +967,7 @@ internal static class Program
             if (titled)
             {
                 var (frame, exit) = await TitledAsync(client, inbox.Results, marking, [.. inbox.Results.Select(_ => (SearchScore?)null)], ct,
-                    standings: [.. inbox.Results.Select(p => InboxWording.RevisedRow(p, id => Hints.Read(id).Text))]).ConfigureAwait(false);
+                    standings: [.. inbox.Results.Select((p, i) => InboxWording.RowLine(revisions[i], p.PostId, id => Hints.Read(id).Text))]).ConfigureAwait(false);
                 Output.Frame(frame);
                 titledExit = exit;
             }
@@ -971,14 +975,15 @@ internal static class Program
             // R10.101: each row is the post id, its author and, on a question, the count of answers the Forum serves (R10.100's words, one definition with the adapter's rows).
             if (!titled)
             {
-                foreach (var post in inbox.Results)
+                for (var i = 0; i < inbox.Results.Length; i++)
                 {
+                    var post = inbox.Results[i];
                     if (AnswerStanding.CountRow(post.Kind, post.Provenance.Answers) is { } count)
                         Output.Line($"{post.PostId}   {post.Provenance.Author}   {count}");
                     else
                         Output.Line($"{post.PostId}   {post.Provenance.Author}");
 
-                    if (InboxWording.RevisedRow(post, id => Hints.Read(id).Text) is { } revised) Output.Line($"   {revised}");
+                    if (InboxWording.RowLine(revisions[i], post.PostId, id => Hints.Read(id).Text) is { } revised) Output.Line($"   {revised}");
                 }
             }
 
@@ -988,7 +993,8 @@ internal static class Program
             if (inbox.NextCursor is { Length: > 0 } next)
                 Output.Line($"more: {Hints.More("curia inbox ...", next)}");
 
-            return titledExit;
+            // Errata G138 (R10.131): a row whose current revision could not be looked up is a check that was not run, and the exit says so (8) unless something worse (6) already did.
+            return notChecked ? ExitCode.WithNotRun(titledExit) : titledExit;
         }
     }
 

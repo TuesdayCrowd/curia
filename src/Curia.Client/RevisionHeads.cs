@@ -1,0 +1,130 @@
+using System.Collections.Immutable;
+using Curia.Domain.Serving;
+
+namespace Curia.Client;
+
+/// <summary>What the walk settled for one inbox row (errata G138, R10.126 (rev.), R10.131).</summary>
+public enum RevisionState
+{
+    /// <summary>No revision of the question the Forum serves is current to name: unrevised, or every branch ends at a revision the Forum does not serve. No label, no count.</summary>
+    None = 0,
+
+    /// <summary>At least one branch's head is named. Labelled and counted.</summary>
+    Named,
+
+    /// <summary>A check that was not run (a read failed, a bound was reached, a list not stated, a cycle). Says so, names nothing, is not counted.</summary>
+    NotChecked,
+}
+
+/// <summary>One row's resolved chain: the heads, in the order the Forum lists the first hops, or nothing.</summary>
+public sealed record RowRevision(RevisionState State, ImmutableArray<string> HeadIds)
+{
+    /// <summary>The row has no label and no count.</summary>
+    public static RowRevision None { get; } = new(RevisionState.None, []);
+
+    /// <summary>The row says NOT CHECKED, names no revision and is not counted.</summary>
+    public static RowRevision NotChecked { get; } = new(RevisionState.NotChecked, []);
+}
+
+/// <summary>
+/// Errata G138, R11.159: the head of each branch of the chain behind each labelled inbox row, by the client's walk of <c>GET /v1/posts/{id}</c>, one read a hop, anonymous, with the marking the caller already uses.
+/// It is the Forum's word as of the walk and verifies nothing (non-property (d)): reading the revision named checks its signature. A row whose first hop lists no served successor causes no read.
+///
+/// <para>A branch ends in one of three ways: a head (a served post that lists none), nothing (a successor the Forum lists by digest alone, or answers <c>404</c>: a revision it does not serve) or
+/// not checked (any other failure, a bound reached, a list not stated, a revisit). A row is not checked if any of its branches is: a fork whose sibling could not be read must not name only the one that could.</para>
+/// </summary>
+public static class RevisionHeads
+{
+    /// <summary>R11.159's bound on a branch: at most this many hops are read after the question (the number <see cref="QuestionChain.WalkBound"/> already is for <c>curia read</c>).</summary>
+    public const int HopBound = QuestionChain.WalkBound;
+
+    /// <summary>R11.159's bound on a page: at most this many posts are read for all its rows.</summary>
+    public const int PageBound = 100;
+
+    /// <summary>R11.159's bound on concurrency: at most this many reads in flight.</summary>
+    public const int InFlightBound = 4;
+
+    private enum Ending
+    {
+        Head,
+        Unserved,
+        NotChecked,
+    }
+
+    private readonly record struct Branch(Ending Ending, string? HeadId);
+
+    private sealed class Page(ForumClient client, MarkingMode marking) : IDisposable
+    {
+        private readonly SemaphoreSlim _inFlight = new(InFlightBound);
+        private int _reads;
+
+        public void Dispose() => _inFlight.Dispose();
+
+        internal async Task<RowRevision> ResolveAsync(ProvenancePost row, CancellationToken ct)
+        {
+            var first = row.Provenance.SupersededBy;
+
+            // Absent (default) and empty are different things on a hop, and the same here: the row's own list is the inbox's, and both mean no walk.
+            if (first.IsDefaultOrEmpty) return RowRevision.None;
+
+            var branches = new List<Branch>();
+            foreach (var successor in first)
+            {
+                if (successor.PostId is not { } id) branches.Add(new Branch(Ending.Unserved, null));
+                else branches.AddRange(await WalkAsync(id, 1, new HashSet<string>(StringComparer.Ordinal) { row.PostId }, ct).ConfigureAwait(false));
+            }
+
+            if (branches.Any(b => b.Ending is Ending.NotChecked)) return RowRevision.NotChecked;
+            var heads = branches.Where(b => b.Ending is Ending.Head).Select(b => b.HeadId!).ToImmutableArray();
+            return heads.IsEmpty ? RowRevision.None : new RowRevision(RevisionState.Named, heads);
+        }
+
+        private async Task<IEnumerable<Branch>> WalkAsync(string id, int hop, HashSet<string> path, CancellationToken ct)
+        {
+            if (hop > HopBound || !path.Add(id)) return [new Branch(Ending.NotChecked, null)];
+            if (Interlocked.Increment(ref _reads) > PageBound) return [new Branch(Ending.NotChecked, null)];
+
+            ForumResult<ProvenancePost> read;
+            await _inFlight.WaitAsync(ct).ConfigureAwait(false);
+            try
+            {
+                read = await client.GetPostAsync(id, marking, ct).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is HttpRequestException or IOException or TimeoutException or TaskCanceledException && !ct.IsCancellationRequested)
+            {
+                return [new Branch(Ending.NotChecked, null)];
+            }
+            finally
+            {
+                _inFlight.Release();
+            }
+
+            if (!read.TryGetValue(out var post, out var refusal))
+                return [new Branch(refusal!.Kind is RefusalKind.NotFound && refusal.Status == 404 ? Ending.Unserved : Ending.NotChecked, null)];
+
+            var list = post!.Provenance.SupersededBy;
+            if (list.IsDefault) return [new Branch(Ending.NotChecked, null)];
+            if (list.IsEmpty) return [new Branch(Ending.Head, id)];
+
+            var branches = new List<Branch>();
+            foreach (var successor in list)
+            {
+                if (successor.PostId is not { } next) branches.Add(new Branch(Ending.Unserved, null));
+                else branches.AddRange(await WalkAsync(next, hop + 1, [.. path], ct).ConfigureAwait(false));
+            }
+
+            return branches;
+        }
+    }
+
+    /// <summary>Resolves each row of <paramref name="rows"/>, in order, at most <see cref="InFlightBound"/> reads at once.</summary>
+    public static async Task<ImmutableArray<RowRevision>> ResolveAsync(ForumClient client, ImmutableArray<ProvenancePost> rows, MarkingMode marking, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(client);
+        if (rows.IsDefaultOrEmpty) return [];
+
+        using var page = new Page(client, marking);
+        var resolved = await Task.WhenAll(rows.Select(row => page.ResolveAsync(row, ct))).ConfigureAwait(false);
+        return [.. resolved];
+    }
+}

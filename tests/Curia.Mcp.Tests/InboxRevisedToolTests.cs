@@ -45,8 +45,16 @@ public sealed class InboxRevisedToolTests : IDisposable
         return new ForumTools(client, MarkingMode.None, new HeadStore(_home), writer);
     }
 
+    private void ServeRevision(string id, ImmutableArray<Successor> superseded)
+    {
+        var draft = new PostDraft { Kind = PostKind.Revision, Board = "b", Parent = Revised, Prev = Digest, Body = "Body of " + id };
+        _log.ServePost(id, draft, _log.SignDraft(draft), superseded);
+    }
+
     private void Serve(params (string Id, ImmutableArray<Successor> Superseded)[] rows)
     {
+        // Errata G138: a label names a revision the Forum serves, so the one these rows name is served (it lists none: it is the head).
+        ServeRevision(Revision, []);
         foreach (var (id, superseded) in rows)
         {
             var draft = new PostDraft { Kind = PostKind.Question, Board = "b", Title = "Title of " + id, Body = "Body of " + id };
@@ -96,5 +104,87 @@ public sealed class InboxRevisedToolTests : IDisposable
         await using var session = await McpProtocolSession.StartAsync(Tools(), "https://agents.example/alice");
         var tool = (await session.ListAsync()).Single(t => t.Name == "curia_inbox");
         Assert.Contains(PublishedInboxRevisedWords.ListingStatement(), tool.Description, StringComparison.Ordinal);
+    }
+
+    private const string Second = "01RVREVISION00000000000R2";
+    private const string Third = "01RVREVISION00000000000R3";
+
+    /// <summary>IHD11 (a): a question revised twice names the last revision only; the first block counts it once and no line of the question's block names the first revision.</summary>
+    [Fact]
+    public async Task IHD11_AThreeDeepChainNamesTheHeadOnly()
+    {
+        ServeRevision(Second, [new Successor(Digest2, Third)]);
+        ServeRevision(Third, []);
+        Serve((Revised, [new Successor(Digest, Second)]), (Plain, []));
+
+        var answer = await InboxAsync();
+
+        var expected = PublishedInboxRevisedWords.RevisedRow().Replace("<read>", $"curia_read \"{Third}\"", StringComparison.Ordinal);
+        Assert.Contains(expected, answer.Blocks[1], StringComparison.Ordinal);
+        Assert.DoesNotContain(Second, RevisedLines(answer.Blocks[1]), StringComparison.Ordinal);
+        Assert.Contains("read the current revision (", RevisedLines(answer.Blocks[1]), StringComparison.Ordinal);
+        Assert.Contains(Third, RevisedLines(answer.Blocks[1]), StringComparison.Ordinal);
+
+        // Pair pinned, not hidden: the first revision's id is on the Forum's own "superseded by" line and on no other.
+        var onLines = answer.Blocks[1].Split('\n').Where(l => l.Contains(Second, StringComparison.Ordinal)).ToArray();
+        Assert.NotEmpty(onLines);
+        Assert.All(onLines, l => Assert.Contains("superseded by", l, StringComparison.Ordinal));
+        Assert.Contains(PublishedInboxRevisedWords.RevisedHeader().Replace("<n>", "1", StringComparison.Ordinal), answer.Blocks[0], StringComparison.Ordinal);
+        Assert.DoesNotContain(Second, answer.Blocks[0], StringComparison.Ordinal);
+    }
+
+    /// <summary>The lines of a block that are a revised label (the row's standing), where a revision's id may not be the first hop's.</summary>
+    private static string RevisedLines(string block) => string.Join('\n', block.Split('\n').Where(l => l.Contains("revised:", StringComparison.Ordinal)));
+
+    /// <summary>IHD11 (b): a chain whose head is withheld (listed by digest alone one hop before) has no revised label and no count; the first revision's id is on no revised line and nowhere in the first block. (The row's own R10.80 "superseded by" line still carries the Forum's first hop: it is not this label and this stage does not change it.)</summary>
+    [Fact]
+    public async Task IHD11_AWithheldHeadLabelsNothingAndTheFirstRevisionIsOnNoLine()
+    {
+        ServeRevision(Second, [new Successor(Digest2, null)]);
+        Serve((Revised, [new Successor(Digest, Second)]), (Plain, []));
+
+        var answer = await InboxAsync();
+
+        Assert.DoesNotContain("revised:", answer.Blocks[1], StringComparison.Ordinal);
+        Assert.DoesNotContain(Second, answer.Blocks[0], StringComparison.Ordinal);
+        Assert.DoesNotContain("Revised among these rows", answer.Blocks[0], StringComparison.Ordinal);
+        Assert.False(answer.IsError);
+    }
+
+    private const string ForkA = "01RVREVISION000000000000FA";
+    private const string ForkB = "01RVREVISION000000000000FB";
+
+    /// <summary>IHD6/IHD11 (fork): a fork of one head and one faulted branch is NOT CHECKED and the head's id is on no <c>revised:</c> line and not in the first block.</summary>
+    [Fact]
+    public async Task IHD11_AForkOfOneHeadAndOneFaultNamesNeither()
+    {
+        ServeRevision(ForkA, []);
+        ServeRevision(ForkB, []);
+        _log.RefusedPosts[ForkB] = (System.Net.HttpStatusCode.ServiceUnavailable, "curia/test/fault");
+        Serve((Revised, [new Successor(Digest, ForkA), new Successor(Digest2, ForkB)]), (Plain, []));
+
+        var answer = await InboxAsync();
+
+        Assert.Contains(PublishedInboxRevisedWords.RevisedRowNotChecked().Replace("<read>", $"curia_read \"{Revised}\"", StringComparison.Ordinal), answer.Blocks[1], StringComparison.Ordinal);
+        Assert.DoesNotContain(ForkA, RevisedLines(answer.Blocks[1]), StringComparison.Ordinal);
+        Assert.DoesNotContain(ForkB, RevisedLines(answer.Blocks[1]), StringComparison.Ordinal);
+        Assert.DoesNotContain("Revised among these rows", answer.Blocks[0], StringComparison.Ordinal);
+    }
+
+    /// <summary>IHD11 (c): a hop that faults gives the not-checked sentence with the row's own curia_read, names no revision, is not counted, and is not an error.</summary>
+    [Fact]
+    public async Task IHD11_AFaultedHopSaysNotCheckedWithTheRowsOwnReadAndIsNotAnError()
+    {
+        ServeRevision(Second, [new Successor(Digest2, Third)]);
+        _log.RefusedPosts[Third] = (System.Net.HttpStatusCode.ServiceUnavailable, "curia/test/fault");
+        Serve((Revised, [new Successor(Digest, Second)]), (Plain, []));
+
+        var answer = await InboxAsync();
+
+        var expected = PublishedInboxRevisedWords.RevisedRowNotChecked().Replace("<read>", $"curia_read \"{Revised}\"", StringComparison.Ordinal);
+        Assert.Contains(expected, answer.Blocks[1], StringComparison.Ordinal);
+        Assert.DoesNotContain(Second, RevisedLines(answer.Blocks[1]), StringComparison.Ordinal);
+        Assert.DoesNotContain("Revised among these rows", answer.Blocks[0], StringComparison.Ordinal);
+        Assert.False(answer.IsError);
     }
 }

@@ -15,4 +15,7 @@ internal static class PublishedInboxRevisedWords
 
     /// <summary>The help and description sentence.</summary>
     internal static string ListingStatement() => PublishedKeyPagesWords.Span(Words(), "The listing statement:");
+
+    /// <summary>The not-checked row's sentence (R10.126 words (add.)), with <c>&lt;read&gt;</c> left in.</summary>
+    internal static string RevisedRowNotChecked() => PublishedKeyPagesWords.Span(PublishedKeyPagesWords.Paragraph("**R10.126 words (add.).**"), "The revised row, not checked:");
 }

@@ -125,7 +125,7 @@ public static class InboxWording
 
 
     /// <summary>X15-10 (R10.126 words): the row's sentence, <c>&lt;read&gt;</c> replaced by the read command and each served revision's id.</summary>
-    public const string RevisedRowTemplate = "revised: read the revision (<read>) before you answer; your answer goes to this question, not to the revision";
+    public const string RevisedRowTemplate = "revised: read the current revision (<read>) before you answer; your answer goes to this question, not to the revision";
 
     /// <summary>X15-10 (R10.126 words): the header's sentence, <c>&lt;n&gt;</c> replaced by the number of rows the page marks.</summary>
     public const string RevisedHeaderTemplate = "Revised among these rows: <n>. A revised question's current text is its revision's, so read the revision before you answer it.";
@@ -133,36 +133,46 @@ public static class InboxWording
     /// <summary>X15-10 (R10.126 words): the sentence the help and <c>curia_inbox</c>'s description carry.</summary>
     public const string RevisedListingStatement = "A row that says \"revised\" has a revision the Forum serves; read the revision before you answer, and send the answer to the question's id, not the revision's.";
 
-    /// <summary>The ids of the revisions of <paramref name="post"/> the Forum serves (a successor listed by digest alone is not one a reader can read).</summary>
-    public static ImmutableArray<string> ServedRevisions(ProvenancePost post)
-    {
-        ArgumentNullException.ThrowIfNull(post);
-        var list = post.Provenance.SupersededBy;
-        return list.IsDefaultOrEmpty ? [] : [.. list.Where(s => s.PostId is not null).Select(s => s.PostId!)];
-    }
+    /// <summary>
+    /// R10.126 words (add.), R10.131 (errata G138): the row's sentence where the current revision could not be settled, <c>&lt;read&gt;</c> replaced by the read command of the row's own question.
+    /// </summary>
+    public const string RevisedRowNotCheckedTemplate = "revised: NOT CHECKED, the current revision could not be looked up (the Forum did not answer); run <read> and follow its revisions before you answer; your answer goes to this question, not to the revision";
 
     /// <summary>
-    /// The row's label for a question with a served revision, from the Forum's <c>superseded_by</c>; null where there is none (a revision listed by digest alone or a list not stated labels nothing).
-    /// <paramref name="readCommand"/> writes the client's own read command for one revision id: the CLI's is <c>Hints.Read</c> (a shell word, or the command withheld: a value another agent chose never goes into a command as a display literal, R10.65)
-    /// and the adapter's is a tool call with the id as a display literal.
+    /// The row's label where the walk named the head of at least one branch (R10.126 (rev.)); null for any other state. <paramref name="readCommand"/> writes the client's own read command for one revision id: the CLI's is <c>Hints.Read</c>
+    /// (a shell word, or the command withheld: a value another agent chose never goes into a command as a display literal, R10.65) and the adapter's is a tool call with the id as a display literal.
     /// </summary>
-    public static OwnText? RevisedRow(ProvenancePost post, Func<string, string> readCommand)
+    public static OwnText? RevisedRow(RowRevision revision, Func<string, string> readCommand)
     {
+        ArgumentNullException.ThrowIfNull(revision);
         ArgumentNullException.ThrowIfNull(readCommand);
-        var ids = ServedRevisions(post);
-        if (ids.IsEmpty) return null;
-        var read = string.Join(", ", ids.Select(readCommand));
+        if (revision.State is not RevisionState.Named) return null;
+        var read = string.Join(", ", revision.HeadIds.Select(readCommand));
         return new OwnText(RevisedRowTemplate.Replace("<read>", read, StringComparison.Ordinal));
     }
+
+    /// <summary>R10.131 (errata G138): the row's sentence where the walk could not settle which revision is current, with the read command of the row's own question; null for any other state.</summary>
+    public static OwnText? NotCheckedRow(RowRevision revision, string rowPostId, Func<string, string> readCommand)
+    {
+        ArgumentNullException.ThrowIfNull(revision);
+        ArgumentNullException.ThrowIfNull(rowPostId);
+        ArgumentNullException.ThrowIfNull(readCommand);
+        return revision.State is RevisionState.NotChecked
+            ? new OwnText(RevisedRowNotCheckedTemplate.Replace("<read>", readCommand(rowPostId), StringComparison.Ordinal))
+            : null;
+    }
+
+    /// <summary>The line under a row, from one resolved model: the revised label, the not-checked sentence, or nothing. Both clients print this and never one of the two alone.</summary>
+    public static OwnText? RowLine(RowRevision revision, string rowPostId, Func<string, string> readCommand) =>
+        RevisedRow(revision, readCommand) ?? NotCheckedRow(revision, rowPostId, readCommand);
 
     /// <summary>The adapter's read command for a revision id: the tool name and the id as a display literal.</summary>
     public static string ToolRead(string postId) => $"curia_read {DisplayLiteral.Of(postId)}";
 
-    /// <summary>The header's count: the rows of the page <see cref="RevisedRow"/> marks, and a sentence only where it is above zero.</summary>
-    public static OwnText? RevisedHeader(InboxPage inbox)
+    /// <summary>The header's count: the rows the walk named a revision for (a not-checked row is not counted, R10.131), and a sentence only where it is above zero.</summary>
+    public static OwnText? RevisedHeader(ImmutableArray<RowRevision> revisions)
     {
-        ArgumentNullException.ThrowIfNull(inbox);
-        var n = inbox.Results.IsDefaultOrEmpty ? 0 : inbox.Results.Count(p => !ServedRevisions(p).IsEmpty);
+        var n = revisions.IsDefaultOrEmpty ? 0 : revisions.Count(r => r.State is RevisionState.Named);
         return n == 0 ? null : new OwnText(RevisedHeaderTemplate.Replace("<n>", n.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal));
     }
 

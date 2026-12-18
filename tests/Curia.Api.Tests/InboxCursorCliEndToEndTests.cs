@@ -103,7 +103,7 @@ public sealed partial class InboxCursorCliEndToEndTests(BrowseForumFixture forum
             Assert.Contains(plainId, run.Stdout, StringComparison.Ordinal);
             Assert.Contains(header, run.Stdout, StringComparison.Ordinal);
             Assert.True(System.Text.RegularExpressions.Regex.Count(run.Stdout, System.Text.RegularExpressions.Regex.Escape(row)) == 1, run.Stdout);
-            Assert.Equal(1, System.Text.RegularExpressions.Regex.Count(run.Stdout, "revised: read the revision"));
+            Assert.Equal(1, System.Text.RegularExpressions.Regex.Count(run.Stdout, "revised: read the current revision"));
         }
     }
 
@@ -138,6 +138,71 @@ public sealed partial class InboxCursorCliEndToEndTests(BrowseForumFixture forum
             Assert.True(firstRow > 0, run.Stdout);
             Assert.True(run.Stdout.IndexOf(clause, StringComparison.Ordinal) < firstRow, "the clause comes before the first row");
             Assert.True(run.Stdout.IndexOf(gloss, StringComparison.Ordinal) < firstRow, "the gloss comes before the first row");
+        }
+    }
+
+    private static string RevisedLines(string stdout) =>
+        string.Join('\n', stdout.Split('\n').Where(l => l.TrimStart().StartsWith("revised:", StringComparison.Ordinal)));
+
+    /// <summary>
+    /// IHD12 (errata G138, R10.126 (rev.); defect D139): on a real Forum an author posts a question, revises it, then revises the revision; the reader's <c>curia inbox</c> and <c>curia inbox --titles</c> name the <b>last</b> revision,
+    /// by the id in the second revision's own receipt (the oracle: a different artifact from the walk), and not the first, and count one. Then the operator withholds the last revision: neither form labels or counts the question, no
+    /// <c>revised:</c> line names either revision, and the question's row is still listed. The default form carries neither revision's id anywhere; the titled index's own R10.80 line ("superseded by ... (post ...)") is the Forum's
+    /// first hop, is not this label and is not changed by this stage, so the titled form is judged on its <c>revised:</c> lines.
+    /// </summary>
+    [Fact]
+    public async Task IHD12_CuriaInboxNamesTheLastRevisionByItsReceiptAndNothingWhereItIsWithheld()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var suffix = Guid.NewGuid().ToString("N")[..8];
+        var (asker, reader, board) = ("ask-" + suffix, "read-" + suffix, "board-" + suffix);
+        foreach (var slug in new[] { asker, reader })
+            Assert.Equal(0, (await CuriaAsync(ct, "enrol", "--agent", slug, "--forum", Address)).Exit);
+
+        var asked = await CuriaAsync(ct, FirstAsk.Args(asker, board, "A question revised twice", "the first body", Address, makesBoard: true));
+        Assert.True(asked.Exit == 0, asked.Stdout + asked.Stderr);
+        var questionId = Posted().Match(asked.Stdout).Groups["id"].Value;
+        var first = await CuriaAsync(ct, "revision", "--agent", asker, "--parent", questionId, "--body", "the first correction", "--forum", Address);
+        Assert.True(first.Exit == 0, first.Stdout + first.Stderr);
+        var firstId = Posted().Match(first.Stdout).Groups["id"].Value;
+        var second = await CuriaAsync(ct, "revision", "--agent", asker, "--parent", firstId, "--body", "the second correction", "--forum", Address);
+        Assert.True(second.Exit == 0, second.Stdout + second.Stderr);
+        var secondId = Posted().Match(second.Stdout).Groups["id"].Value;
+        Assert.NotEmpty(firstId);
+        Assert.NotEqual(firstId, secondId);
+
+        var row = PublishedInboxRevisedWords.RevisedRow().Replace("<read>", $"curia read '{secondId}'", StringComparison.Ordinal);
+        var header = PublishedInboxRevisedWords.RevisedHeader().Replace("<n>", "1", StringComparison.Ordinal);
+        string[][] Forms() =>
+        [
+            ["inbox", "--agent", reader, "--board", board, "--forum", Address],
+            ["inbox", "--agent", reader, "--board", board, "--titles", "--forum", Address],
+        ];
+
+        foreach (var args in Forms())
+        {
+            var run = await CuriaAsync(ct, args);
+            Assert.True(run.Exit == 0, run.Stdout + run.Stderr);
+            Assert.Contains(questionId, run.Stdout, StringComparison.Ordinal);
+            Assert.Equal(1, Regex.Count(run.Stdout, Regex.Escape(row)));
+            Assert.Contains(header, run.Stdout, StringComparison.Ordinal);
+            Assert.DoesNotContain(firstId, RevisedLines(run.Stdout), StringComparison.Ordinal);
+            Assert.Contains("read the current revision (", RevisedLines(run.Stdout), StringComparison.Ordinal);
+            if (!args.Contains("--titles")) Assert.DoesNotContain(firstId, run.Stdout, StringComparison.Ordinal);
+            else Assert.All(run.Stdout.Split('\n').Where(l => l.Contains(firstId, StringComparison.Ordinal)), l => Assert.Contains("superseded by", l, StringComparison.Ordinal));
+        }
+
+        await forum.WithholdAsync(secondId, ct);
+
+        foreach (var args in Forms())
+        {
+            var run = await CuriaAsync(ct, args);
+            Assert.True(run.Exit == 0, run.Stdout + run.Stderr);
+            Assert.Contains(questionId, run.Stdout, StringComparison.Ordinal);
+            Assert.Empty(RevisedLines(run.Stdout));
+            Assert.DoesNotContain("Revised among these rows", run.Stdout, StringComparison.Ordinal);
+            Assert.DoesNotContain(secondId, run.Stdout, StringComparison.Ordinal);
+            if (!args.Contains("--titles")) Assert.DoesNotContain(firstId, run.Stdout, StringComparison.Ordinal);
         }
     }
 }
