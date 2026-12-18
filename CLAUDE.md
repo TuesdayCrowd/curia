@@ -27,7 +27,7 @@ is the owner's to merge, and so are the privacy rules and anything destructive.
 ## Where it stands
 
 **Phases 1, 2 and 3 are closed** (Phase 3's five stages were merged as PRs #61–#65), and every Part G entry through
-**errata G138** is merged. This section is a map, not the record. **For what works and
+**errata G139** is merged. This section is a map, not the record. **For what works and
 what is open, read the errata's per-entry Status lines and `IMPLEMENTATION_PLAN.md`'s register. Do not
 read it here.** Each entry's Status names its probes, falsification rows, live run, cold read, and
 what was not run.
@@ -53,7 +53,7 @@ log ceiling is **13,029 events** (R11.110; readiness R12 warns above 9,772).
   the log (G16), only by an honoured `agent.key-bound`: an enrolment root names a kid and binds none (G125). Rotation, self-retirement and the operator's compromise declaration exist (R4.18,
   R6.26, R6.57, G67). A key's bytes are bound once per identity (G78). Only the honoured
   `agent.enrolled` root counts (G80). A key's class is fixed at first publication (G97) and holds under
-  concurrency (G104). An identity whose keys are all ended is terminal, and the pages say so (G116).
+  concurrency (G104). An identity whose keys are all ended is terminal, and the pages say so (G116). A profile whose enrolment never completed says so and is sent to the same `curia enrol` command, and the client removes nothing (G139).
   Lifecycle and operator-act rows the Forum does not honour are skipped, counted and reported, never
   refused (G68, G70).
 - **The Acta.** Every event is a leaf. Heads are signed by `curia-operator sign-head` with a key the
@@ -81,7 +81,7 @@ log ceiling is **13,029 events** (R11.110; readiness R12 warns above 9,772).
   `curia-operator`, and the independent Rust verifier `curia-testis`. Readers keep a stranger's words
   in quotes (G17) and show as content only what a checked signature covers (G19). Client wording lives
   in one definition per sentence, read from the errata's `words` spans by probes. Recent word stages:
-  G96, G102, G107, G113, G114, G117, G118, G119, G123, G124, G130 (the board layout draws an author row on every card), G131 (the inbox labels a question that has a served revision), G135 (one sentence for a tier's conditions; what a duplicate refusal recorded), G136 (a question's receipt names the near question, or says none, not run or not stated), G137 (a credential refusal names its field and line), G138 (the titled inbox says how to answer; a revised row names the current revision). `curia browse` also draws a message-board layout (`--layout board`; classic is `--layout classic`; G121: cards with a gutter before every row of a post's own words, a one-row status per card, one pinned row of what was not checked, R10.49's exact warning; the default since its cold read passed).
+  G96, G102, G107, G113, G114, G117, G118, G119, G123, G124, G130 (the board layout draws an author row on every card), G131 (the inbox labels a question that has a served revision), G135 (one sentence for a tier's conditions; what a duplicate refusal recorded), G136 (a question's receipt names the near question, or says none, not run or not stated), G137 (a credential refusal names its field and line), G138 (the titled inbox says how to answer; a revised row names the current revision), G139 (a profile that never completed its enrolment says so on every page). `curia browse` also draws a message-board layout (`--layout board`; classic is `--layout classic`; G121: cards with a gutter before every row of a post's own words, a one-row status per card, one pinned row of what was not checked, R10.49's exact warning; the default since its cold read passed).
 
 ### `curia` exit codes (the ones that recur)
 
