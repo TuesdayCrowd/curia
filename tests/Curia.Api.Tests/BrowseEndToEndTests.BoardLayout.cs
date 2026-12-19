@@ -238,6 +238,30 @@ public sealed partial class BrowseEndToEndTests
     }
 
     [Fact]
+    public async Task R10_74_BoardLayout_ASessionThatOpensAPostWhoseKeySetNamesNoKeyExitsEightAndNeverSix()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var author = await EnrolAsync(ct);
+        var other = await EnrolAsync(ct);
+        var board = "board-" + Suffix();
+        await AskAsync(author.Slug, board, "Served under no key", "A body.", makesBoard: true, ct);
+        await ServeNoKeyForAsync(author.AgentId, other.AgentId, ct);
+
+        // Enter opens the thread, Backspace goes back, q quits.
+        var run = await BoardBrowseAsync(["--alive-ms", "300", "--send", "0d@0", "--send", "7f@500", "--send", "71@900"], ["board", board], ct, "100x40");
+
+        AssertScreenStaysUp(run);
+        Assert.True(run.Status == "exited", Describe(run));
+        Assert.Equal(CliExit.ForumFault, run.Exit);
+        Assert.NotEqual(CliExit.Unverified, run.Exit);
+        // BoardLayoutWording.NotCheckedWords (internal, Curia.Client.Cli/Screen/BoardLayoutWording.cs line 23), without its leading warning sign.
+        Assert.Contains("signature could not be checked: content not shown", Visible(run.Output), StringComparison.Ordinal);
+        Assert.DoesNotContain("signature failed", Visible(run.Output), StringComparison.Ordinal);
+        Assert.DoesNotContain("Served under no key", Visible(run.Output), StringComparison.Ordinal);
+        AssertEndsWithLeave(run.Output);
+    }
+
+    [Fact]
     public async Task R10_74_BoardLayout_ABetterLaterViewDoesNotReplaceTheDisputedOutcomeAnEarlierViewShowed_AndAReloadNeverRemovesOne()
     {
         var ct = TestContext.Current.CancellationToken;

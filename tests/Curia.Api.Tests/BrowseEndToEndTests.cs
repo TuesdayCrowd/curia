@@ -22,10 +22,12 @@ using CliProgram = Curia.Client.Cli.Program;
 namespace Curia.Api.Tests;
 
 /// <summary>
-/// The real Forum on a real socket, with one addition a test needs and a Forum does not offer: a key set that can be made to
-/// answer for another identity, so a served post's signature fails to verify under the keys the Forum publishes for its
-/// author. That is what a forged post, or a Forum lying about a key, looks like to a reader; the Forum's own honest fold
-/// cannot make one (it refuses a post under a compromised key).
+/// The real Forum on a real socket, with one addition a test needs and a Forum does not offer: a key set that answers for
+/// another identity's keys under the author's own <c>kid</c>, so a served post's signature fails to verify under a key the Forum
+/// names for its author. A set that names only the other identity's own kids names no key for the author and reads COULD NOT BE
+/// CHECKED, not failed (errata G140, R6.81); that state is <c>R10_74_..._MissingKey</c> below. That is what a forged post, or a
+/// Forum lying about a key, looks like to a reader; the Forum's own honest fold cannot make one (it refuses a post under a
+/// compromised key).
 /// </summary>
 public sealed class BrowseForumFixture : ForumFixture
 {
@@ -278,9 +280,54 @@ public sealed partial class BrowseEndToEndTests(BrowseForumFixture forum) : ICla
         return json.RootElement.GetProperty("keys")[0].GetProperty("kid").GetString()!;
     }
 
-    /// <summary>Makes the Forum answer for <paramref name="agentId"/> with another identity's keys: its posts then fail to verify.</summary>
-    private async Task ForgeAsync(string agentId, string asIfAgentId, CancellationToken ct) =>
-        forum.KeySetSwaps[agentId] = await forum.Client.GetStringAsync($"/v1/jwks?agent={Uri.EscapeDataString(asIfAgentId)}", ct);
+    /// <summary>
+    /// Makes the Forum answer for <paramref name="agentId"/> with a key set that names the author's own <c>kid</c> over
+    /// <paramref name="asIfAgentId"/>'s key material, so the author's posts fail to verify under a key the Forum names for them
+    /// (a FAILED post, errata G140 case d). A set that names only the other identity's own kids names no key for the author and
+    /// reads COULD NOT BE CHECKED, not failed (errata G140, R6.81): that state is <see cref="ServeNoKeyForAsync"/>'s. The key's
+    /// validity window is reset so the signature, and not a window, is why it fails. A forged post, or a Forum lying about a key.
+    /// </summary>
+    private async Task ForgeAsync(string agentId, string asIfAgentId, CancellationToken ct)
+    {
+        var honest = System.Text.Json.Nodes.JsonNode.Parse(await forum.Client.GetStringAsync($"/v1/jwks?agent={Uri.EscapeDataString(agentId)}", ct))!;
+        var authorKid = honest["keys"]![0]!["kid"]!.GetValue<string>();
+        var honestX = honest["keys"]![0]!["x"]!.GetValue<string>();
+        var honestY = honest["keys"]![0]!["y"]?.GetValue<string>();
+
+        var doc = System.Text.Json.Nodes.JsonNode.Parse(await forum.Client.GetStringAsync($"/v1/jwks?agent={Uri.EscapeDataString(asIfAgentId)}", ct))!;
+        var key = doc["keys"]![0]!.AsObject();
+        key["kid"] = authorKid;
+        key["curia_not_before"] = "1970-01-01T00:00:00.0000000+00:00";
+        key.Remove("curia_not_after");
+        var swapped = doc.ToJsonString();
+
+        // Set-up controls: the set names the author's kid (case d, not case b), and the key material is not the author's (the post cannot verify).
+        var served = System.Text.Json.Nodes.JsonNode.Parse(swapped)!["keys"]![0]!;
+        Assert.Equal(authorKid, served["kid"]!.GetValue<string>());
+        Assert.NotEqual(honestX, served["x"]!.GetValue<string>());
+        if (honestY is not null)
+        {
+            Assert.NotEqual(honestY, served["y"]?.GetValue<string>());
+        }
+
+        forum.KeySetSwaps[agentId] = swapped;
+    }
+
+    /// <summary>
+    /// Makes the Forum answer for <paramref name="agentId"/> with <paramref name="asIfAgentId"/>'s key set unmodified: it names no
+    /// key with the author's <c>kid</c>, which reads COULD NOT BE CHECKED, exit 8, and not failed (errata G140, R6.81).
+    /// </summary>
+    private async Task ServeNoKeyForAsync(string agentId, string asIfAgentId, CancellationToken ct)
+    {
+        var authorKid = await KidOfAsync(agentId, ct);
+        var body = await forum.Client.GetStringAsync($"/v1/jwks?agent={Uri.EscapeDataString(asIfAgentId)}", ct);
+
+        // Set-up control: the author's kid is not among the served kids.
+        var kids = System.Text.Json.Nodes.JsonNode.Parse(body)!["keys"]!.AsArray().Select(k => k!["kid"]!.GetValue<string>()).ToList();
+        Assert.DoesNotContain(authorKid, kids);
+
+        forum.KeySetSwaps[agentId] = body;
+    }
 
     // ---- the line form -----------------------------------------------------------------------
 
@@ -629,6 +676,28 @@ public sealed partial class BrowseEndToEndTests(BrowseForumFixture forum) : ICla
         Assert.True(run.Status == "exited", Describe(run));
         Assert.Equal(CliExit.Unverified, run.Exit);
         Assert.Contains("no content is shown", run.Output, StringComparison.Ordinal);
+        AssertEndsWithLeave(run.Output);
+    }
+
+    [Fact]
+    public async Task R10_74_ASessionThatOpensAPostWhoseKeySetNamesNoKeyExitsEightAndNeverSix()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var author = await EnrolAsync(ct);
+        var other = await EnrolAsync(ct);
+        var board = "board-" + Suffix();
+        await AskAsync(author.Slug, board, "Served under no key", "A body.", makesBoard: true, ct);
+        await ServeNoKeyForAsync(author.AgentId, other.AgentId, ct);
+
+        // Enter opens the post, Backspace goes back, q quits.
+        var run = await BrowseAsync(["--alive-ms", "300", "--send", "0d@0", "--send", "7f@500", "--send", "71@900"], ["board", board], ct, "80x30");
+
+        AssertScreenStaysUp(run);
+        Assert.True(run.Status == "exited", Describe(run));
+        Assert.Equal(CliExit.ForumFault, run.Exit);
+        Assert.NotEqual(CliExit.Unverified, run.Exit);
+        Assert.Contains("the signature could not be checked", Plain(run.Output), StringComparison.Ordinal);
+        Assert.DoesNotContain("the signature did not verify", Plain(run.Output), StringComparison.Ordinal);
         AssertEndsWithLeave(run.Output);
     }
 
