@@ -130,6 +130,8 @@ public static class TitledIndex
     {
         ArgumentNullException.ThrowIfNull(passage);
 
+        if (passage.SignatureOutcome == CheckOutcome.CouldNotCheck && passage.Verdict.KeyAbsent)
+            return new OwnText(MissingKeyWords.NoTitle);
         if (passage.SignatureOutcome == CheckOutcome.CouldNotCheck)
             return new OwnText("(no title: the signature could not be checked, so nothing it covers is shown, R10.71)");
         if (passage.SignatureOutcome == CheckOutcome.Disputed)

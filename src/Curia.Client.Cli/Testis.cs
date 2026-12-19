@@ -49,7 +49,7 @@ internal static class Testis
             : "curia-testis";
 
     internal static async Task<TestisResult> RunAsync(
-        ProvenancePost post, ReadOnlyMemory<byte> jwksBytes, CancellationToken ct)
+        ProvenancePost post, ReadOnlyMemory<byte> jwksBytes, bool clientFoundNoKey, CancellationToken ct)
     {
         var directory = Directory.CreateTempSubdirectory("curia-verify-");
         try
@@ -60,7 +60,7 @@ internal static class Testis
             await File.WriteAllTextAsync(envelopePath, Submission(post), ct).ConfigureAwait(false);
             await File.WriteAllBytesAsync(jwksPath, jwksBytes.ToArray(), ct).ConfigureAwait(false);
 
-            return await ExecuteAsync(envelopePath, jwksPath, ct).ConfigureAwait(false);
+            return await ExecuteAsync(envelopePath, jwksPath, clientFoundNoKey, ct).ConfigureAwait(false);
         }
         catch (IOException ex)
         {
@@ -98,7 +98,7 @@ internal static class Testis
     }
 
     private static async Task<TestisResult> ExecuteAsync(
-        string envelopePath, string jwksPath, CancellationToken ct)
+        string envelopePath, string jwksPath, bool clientFoundNoKey, CancellationToken ct)
     {
         var info = new ProcessStartInfo(Binary)
         {
@@ -137,22 +137,42 @@ internal static class Testis
             var (stdout, stderr) = await ProgramOutput.ReadAsync(process, ct).ConfigureAwait(false);
             await process.WaitForExitAsync(ct).ConfigureAwait(false);
 
-            return process.ExitCode switch
-            {
-                // The verifier's output is another program's words: quoted, as a served value is
-                // (R10.63, errata G17), after its lines are joined so none begins a line here.
-                0 => new TestisResult(
-                    CheckOutcome.Verified,
-                    Said($"independently verified. {Compact(stdout)}")),
-                1 => new TestisResult(
-                    CheckOutcome.Failed,
-                    Said($"INDEPENDENT VERIFICATION FAILED. {Compact(stderr)}")),
-                _ => new TestisResult(
-                    CheckOutcome.CouldNotCheck,
-                    Said($"no verdict from the verifier (exit {process.ExitCode}): {Compact(stderr)}")),
-            };
+            return Classify(process.ExitCode, stdout, stderr, clientFoundNoKey);
         }
     }
+
+    /// <summary>
+    /// The verifier's exit and output as an outcome, in one function (errata G140, R6.81, R10.133, R11.161). <paramref name="clientFoundNoKey"/> is whether this client's own check found no key with the signature's
+    /// <c>kid</c> in the key set it gave the verifier.
+    ///
+    /// <para>Exit 1 is a failed check, except one report: the verifier found no key (<c>key-not-found</c>), where this client found none either, is an absent key and not a failed signature. Only that: the
+    /// predicate is matched against the <b>raw first line</b> of stderr, at index 0, ordinal, and never a substring, a later line, a trimmed line or a line <see cref="Compact"/> made first (it drops empty lines),
+    /// because the <c>alg</c> of a signature's protected header is the author's own text and appears inside another predicate's message, so a match anywhere would let a forgery print the phrase that softens its verdict.
+    /// Where this client found the key and the verifier did not, it stays failed (two verifiers disagreeing about whether a key exists). Exit 0 where this client found no key is failed for the same reason (R6.81).</para>
+    /// </summary>
+    internal static TestisResult Classify(int exit, string stdout, string stderr, bool clientFoundNoKey)
+    {
+        ArgumentNullException.ThrowIfNull(stdout);
+        ArgumentNullException.ThrowIfNull(stderr);
+
+        // The verifier's output is another program's words: quoted, as a served value is (R10.63, errata G17), after its lines are joined so none begins a line here. The sentences before it are this client's own.
+        switch (exit)
+        {
+            case 0 when clientFoundNoKey:
+                return new TestisResult(CheckOutcome.Failed, Said($"{new OwnText(MissingKeyWords.VerifierDisagreement)} {Compact(stdout)}"));
+            case 0:
+                return new TestisResult(CheckOutcome.Verified, Said($"independently verified. {Compact(stdout)}"));
+            case 1 when clientFoundNoKey && stderr.StartsWith(KeyNotFoundPrefix, StringComparison.Ordinal):
+                return new TestisResult(CheckOutcome.CouldNotCheck, Said($"{new OwnText(MissingKeyWords.VerifierNoKey)} {Compact(stderr)}"));
+            case 1:
+                return new TestisResult(CheckOutcome.Failed, Said($"INDEPENDENT VERIFICATION FAILED. {Compact(stderr)}"));
+            default:
+                return new TestisResult(CheckOutcome.CouldNotCheck, Said($"no verdict from the verifier (exit {exit}): {Compact(stderr)}"));
+        }
+    }
+
+    /// <summary>The first thing <c>curia-testis verify</c> prints to stderr when no key in its key set has the signature's <c>kid</c> (<c>rust/curia-testis/src/jws.rs</c>), held by the real binary's probe.</summary>
+    private const string KeyNotFoundPrefix = "error: curia/jws/key-not-found:";
 
     private static string Said(FrameText text) => text.ToString();
 

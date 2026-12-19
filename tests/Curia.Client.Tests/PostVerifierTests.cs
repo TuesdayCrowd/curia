@@ -688,6 +688,10 @@ public sealed class PostVerifierTests : IDisposable
         Assert.Equal(CheckOutcome.Failed, result.KeyBinding.Outcome);
         Assert.Contains("served this post as written by \"https://agents.example/mallory\"", result.KeyBinding.Detail, StringComparison.Ordinal);
         Assert.Equal(CheckOutcome.Failed, result.Overall);
+
+        // Strengthened by errata G140 (R6.81, category C: this test's subject is an attribution mismatch): the signature line fails it too, before any key is looked up, and says why.
+        Assert.Equal(CheckOutcome.Failed, result.Signature.Outcome);
+        Assert.Contains("curia/client/author-mismatch", result.Signature.Detail, StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -926,6 +930,10 @@ public sealed class PostVerifierTests : IDisposable
         Assert.Equal(CheckOutcome.Failed, result.KeyBinding.Outcome);
         Assert.Contains("served this post with no author", result.KeyBinding.Detail, StringComparison.Ordinal);
         Assert.DoesNotContain("as 's", result.KeyBinding.Detail, StringComparison.Ordinal);
+
+        // Strengthened by errata G140 (category C: the subject is a served attribution the envelope contradicts): the signature line is Failed with the mismatch, not "names no author, could not be checked".
+        Assert.Equal(CheckOutcome.Failed, result.Signature.Outcome);
+        Assert.Contains("curia/client/author-mismatch", result.Signature.Detail, StringComparison.Ordinal);
     }
 
     /// <summary>

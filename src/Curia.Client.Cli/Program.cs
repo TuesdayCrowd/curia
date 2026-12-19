@@ -1801,7 +1801,7 @@ internal static class Program
         Output.Line($"forum     says signature_valid={new OwnText(value.Provenance.SignatureValid ? "true" : "false")} (its claim about itself)");
         Output.Line($"client    {new OwnText(local.Describe)}");
 
-        var independent = await Testis.RunAsync(value, jwksBytes, ct).ConfigureAwait(false);
+        var independent = await Testis.RunAsync(value, jwksBytes, local.KeyAbsent, ct).ConfigureAwait(false);
         Output.Line($"testis    {new OwnText(independent.Description)}");
 
         // R6.52's other two checks: the leaf recomputed from the log's own entry, and the log's
@@ -1849,6 +1849,14 @@ internal static class Program
                 || acta.KeyBinding.Outcome is CheckOutcome.Failed || acta.Lifecycle.Outcome is CheckOutcome.Failed;
             Output.Blank();
             Output.Line($"{new OwnText(PostVerification.FailedCliClosing(otherCheckFailed, acta.Consistency.Outcome is CheckOutcome.Failed))}");
+        }
+
+        // Errata G140 (R10.133, W5): where the signature could not be checked because the key set holds no key for it, and the verb exits 8, a closing says that asking again will not change it.
+        // Exit 8 is also a key set that could not be fetched and a head that does not yet cover the post, where asking again can; so the line is printed only for the absence.
+        if (exit == ExitCode.ForumFault && local.KeyAbsent)
+        {
+            Output.Blank();
+            Output.Line($"{new OwnText(MissingKeyWords.Closing)}");
         }
 
         return exit;

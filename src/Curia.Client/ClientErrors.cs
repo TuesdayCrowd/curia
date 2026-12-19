@@ -205,6 +205,12 @@ public static class ClientErrors
         "The key declares a validity window and the post carries no usable server_ts, so validity at that instant could not be evaluated",
         detail);
 
+    /// <summary>R6.81: the signed envelope names another author than the one the Forum served the post as. The detail carries both, and is quoted whole where it is described.</summary>
+    public static Error AuthorMismatch(string detail) => new(
+        "curia/client/author-mismatch",
+        "The signed envelope names a different author than the one the Forum served this post as",
+        detail);
+
     public static Error NoKeyForPost(string detail) => new(
         "curia/client/no-key-for-post",
         "The author's JWKS carries no key matching the post's kid",

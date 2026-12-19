@@ -14,18 +14,21 @@ internal static class VerdictFirst
     /// The first line of <c>curia_verify</c>. Never a bare VERIFIED: this client does not run curia-testis, which the CLI's verify ranks, so a CLI exit can be worse than this word and never better.
     /// The other three need no such clause, because a worse outcome is not improved by a check that was not run.
     /// </summary>
-    internal static string VerifyLine(CheckOutcome outcome) => outcome switch
+    internal static string VerifyLine(CheckOutcome outcome, bool signatureKeyAbsent = false) => outcome switch
     {
         CheckOutcome.Verified => "VERIFIED by this client's checks; the independent verifier (curia-testis) was not run here",
         CheckOutcome.Disputed => "DISPUTED: the signature holds and its key was declared compromised from before this post; do not cite it as its author's",
+        CheckOutcome.CouldNotCheck when signatureKeyAbsent => MissingKeyWords.VerifyFirstLine,
         CheckOutcome.CouldNotCheck => "COULD NOT BE CHECKED: nothing failed and nothing was verified; do not cite this post as verified",
         CheckOutcome.Failed => "FAILED: at least one check did not hold; do not cite this post as verified or as its author's",
         _ => "FAILED: at least one check did not hold; do not cite this post as verified or as its author's",
     };
 
     /// <summary>The first line of <c>curia_read</c>: the requested post's signature outcome, said to be the signature's alone.</summary>
-    internal static string ReadLine(CheckOutcome outcome, string postId) =>
-        outcome is CheckOutcome.Verified
+    internal static string ReadLine(CheckOutcome outcome, string postId, bool keyAbsent = false) =>
+        outcome is CheckOutcome.CouldNotCheck && keyAbsent
+            ? MissingKeyWords.ReadFirstLine.Replace("<id>", Check.Quote(postId), StringComparison.Ordinal)
+        : outcome is CheckOutcome.Verified
             ? $"signature {CheckOutcomes.Word(outcome)} for post {Check.Quote(postId)}: a read checks the signature and the Forum's disputed mark only, and curia_verify checks the rest"
             : $"signature {CheckOutcomes.Word(outcome)} for post {Check.Quote(postId)}: do not cite it as verified or as its author's; curia_verify checks the rest";
 

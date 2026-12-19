@@ -56,6 +56,15 @@ namespace Curia.Client;
 /// index in the disputed window (R6.57). The Forum's word, labelled so; <see cref="ReadOutcome"/> reports it, and
 /// <see cref="Outcome"/> does not, so <c>curia verify</c> derives disputed from the log alone.
 /// </param>
+/// <param name="KeyAbsent">
+/// Whether the key set this client held names no key with the signature's <c>kid</c> (R6.81): the cause of a could-not-be-checked
+/// outcome, set at the one branch of <see cref="SignatureCheck.Verify"/> that finds no key by <c>kid</c> and nowhere else, so that
+/// a key the set names and cannot use, or whose window excludes the post, stays failed.
+/// </param>
+/// <param name="AuthorMismatch">
+/// Whether the signed envelope's <c>author</c>, read from the bytes this client re-canonicalized, differs from the author the Forum served the post as
+/// (R6.81): a failure that needs no key and no log, set before any key is looked up.
+/// </param>
 /// <param name="ReadFailedNote">
 /// The client's own sentence, set only when the key set's declaration index is at or before this post's log index
 /// (R6.57: a compromised key is honoured for nothing at or after the declaration). The Forum's word on the read path,
@@ -73,7 +82,9 @@ public sealed record SignatureVerdict(
     long? KeyCompromisedAt = null,
     long? KeyDisputedFrom = null,
     string? DisputedNote = null,
-    string? ReadFailedNote = null)
+    string? ReadFailedNote = null,
+    bool KeyAbsent = false,
+    bool AuthorMismatch = false)
 {
     /// <summary>R6.52's three outcomes for this check.</summary>
     public CheckOutcome Outcome =>
@@ -156,6 +167,9 @@ public static class SignatureCheck
         // on any key, so it stays reportable when the keys do not arrive.
         var unkeyed = Verify(post, []);
 
+        // A signed envelope that names another author than the attribution is failed whatever the key set would have said (R6.81): it needs no key.
+        if (unkeyed.AuthorMismatch) return unkeyed;
+
         // The refusal's type is the Forum's, so it is quoted; its summary quoted the Forum's words
         // where it was composed (R10.63, errata G17).
         return new SignatureVerdict(
@@ -170,6 +184,20 @@ public static class SignatureCheck
             CouldNotCheck: true);
     }
 
+    /// <summary>R10.133's detail suffix (the errata's words), appended to the detail of a key the key set does not name: a retry will not help.</summary>
+    internal const string NoKeySuffix = MissingKeyWords.DetailSuffix;
+
+    /// <summary>The <c>author</c> the canonical bytes name, parsed again under ADMIT's limits; null where there is no string member or the bytes do not parse.</summary>
+    private static string? AuthorOf(byte[] canonical) =>
+        JsonReader.Parse(canonical, AdmitLimits.Default).TryGetValue(out var tree, out _)
+        && tree is JsonValue.Object envelope
+            ? ClientJson.String(envelope, "author")
+            : null;
+
+    /// <summary>
+    /// What this client established about a served post's signature. <paramref name="jwks"/> is the key set the Forum serves for
+    /// <c>post.Provenance.Author</c> and for no other value (R11.161): the signed envelope's author is compared with that attribution here, once.
+    /// </summary>
     public static SignatureVerdict Verify(ProvenancePost post, ImmutableArray<ForumJwk> jwks)
     {
         ArgumentNullException.ThrowIfNull(post);
@@ -192,6 +220,20 @@ public static class SignatureCheck
         var digest = envelopeDigest.ToHex();
         var prefixed = envelopeDigest.ToPrefixed();
 
+        // R6.81: the envelope's author, read from the bytes this client re-canonicalized (never from a served member), is the author the key set below was
+        // fetched for. A post that answers for another author fails before any key is looked up, so a missing key can never soften it and a found key can
+        // never verify it. The contract of this method: <paramref name="jwks"/> is the key set the Forum serves for post.Provenance.Author.
+        var signedAuthor = AuthorOf(canonical.Span.ToArray());
+        if (signedAuthor is null || !string.Equals(signedAuthor, post.Provenance.Author, StringComparison.Ordinal))
+            return new SignatureVerdict(
+                false,
+                header!.Kid,
+                Describe(ClientErrors.AuthorMismatch(
+                    $"signed_author={signedAuthor ?? "(none)"}, served_author={post.Provenance.Author}")),
+                digest,
+                prefixed,
+                AuthorMismatch: true);
+
         // What the Forum's key set says of this key now (R6.54 (add.)): its word, kept as such.
         var keySays = jwks.FirstOrDefault(k => string.Equals(k.Kid, header!.Kid, StringComparison.Ordinal));
 
@@ -200,15 +242,19 @@ public static class SignatureCheck
         {
             // A window this client could not evaluate is R6.52's third outcome, not a refutation:
             // the signature may be perfectly good and this client cannot say so.
+            // R6.81: only the branch of SelectKey that found no key with the kid is an absence; the same error type is also used for a key the set names and
+            // cannot use, which stays failed, so the cause is read from the branch (a missing kid) and never from the error's type string.
+            var absent = !jwks.Any(k => string.Equals(k.Kid, header.Kid, StringComparison.Ordinal));
             return new SignatureVerdict(
                 false,
                 header.Kid,
-                Describe(keyError!),
+                absent ? Describe(keyError!) + " " + NoKeySuffix : Describe(keyError!),
                 digest,
                 prefixed,
-                CouldNotCheck: keyError!.Type == "curia/client/validity-not-evaluable",
+                CouldNotCheck: absent || keyError!.Type == "curia/client/validity-not-evaluable",
                 KeyStatus: keySays?.Status,
-                KeyRetiredAt: keySays?.RetiredLogIndex, KeyCompromisedAt: keySays?.CompromisedLogIndex, KeyDisputedFrom: keySays?.DisputedFrom);
+                KeyRetiredAt: keySays?.RetiredLogIndex, KeyCompromisedAt: keySays?.CompromisedLogIndex, KeyDisputedFrom: keySays?.DisputedFrom,
+                KeyAbsent: absent);
         }
 
         var jws = new DetachedJws(

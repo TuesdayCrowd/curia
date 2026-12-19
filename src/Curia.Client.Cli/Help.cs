@@ -474,8 +474,12 @@ internal static class Help
                  head, a consistency check that could not be run for any reason other than there
                  being no earlier head (the retained head unreadable, the proof refused, or the
                  head's lock not taken, which exits 8 even before any head is retained; R6.53), or
-                 a missing curia-testis. Nothing was refuted: this is never 6, because "I could not
-                 check" and "this is forged" are a network fault and an attack (R6.52). Also from
+                 a missing curia-testis. A key set that holds no key for a post's signature is also 8,
+                 and asking again will not change it: the signature line says "a retry will not
+                 help" (an unreachable key set, a signed head not yet covering the post and the
+                 rest of this list can change on asking again). Nothing was refuted: this is never
+                 6, because "I could not check" and "this is forged" are a network fault and an
+                 attack (R6.52). Also from
                  recheck, when the Forum answered other than what was sent (R9.34).
                  Also from rotate and retire, when a rotation or retirement sent and not heard from
                  is still kept and either its wait has not passed or the Forum's key set could not

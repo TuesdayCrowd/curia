@@ -66,9 +66,14 @@ public sealed class UnreachableKeySetTests : IDisposable
 
         // Non-vacuity: that sentence is what an empty key array still produces, so the assertion
         // above is about which path was taken rather than about the phrase having gone away.
+        // Moved by errata G140 (R6.81): an empty key set is a key the set does not name, so it is could not be
+        // checked (it was Failed), with the cause set; the detail still says no-key-for-post. The unfetched set's
+        // detail never says "a retry will not help": that is the retry case.
         var collapsed = SignatureCheck.Verify(Post(), []);
         Assert.Contains("no-key-for-post", collapsed.Detail, StringComparison.Ordinal);
-        Assert.Equal(CheckOutcome.Failed, collapsed.Outcome);
+        Assert.Equal(CheckOutcome.CouldNotCheck, collapsed.Outcome);
+        Assert.True(collapsed.KeyAbsent);
+        Assert.DoesNotContain(Curia.Tests.Shared.PublishedMissingKeyWords.DetailSuffix, verdict.Detail, StringComparison.Ordinal);
     }
 
     /// <summary>

@@ -227,7 +227,7 @@ internal sealed partial class ForumTools(
 
         // Errata G134, R11.155: the requested post's signature outcome leads, and the second line says what the rest of the thread holds.
         var requested = passages.First(p => string.Equals(p.Post.PostId, post.PostId, StringComparison.Ordinal));
-        var preamble = VerdictFirst.ReadLine(requested.Outcome, post.PostId) + "\n" + VerdictFirst.OthersLine(passages, post.PostId) + "\n" + frame.ToString();
+        var preamble = VerdictFirst.ReadLine(requested.Outcome, post.PostId, requested.Verdict.KeyAbsent) + "\n" + VerdictFirst.OthersLine(passages, post.PostId) + "\n" + frame.ToString();
 
         return Rendered(passages, preamble);
     }
@@ -340,7 +340,7 @@ internal sealed partial class ForumTools(
         return new CallToolResult
         {
             // Errata G134, R11.155: the outcome leads, from the one ranking the CLI's exit reads; the line is the whole of the answer a caller who reads one line gets.
-            Content = [new TextContentBlock { Text = VerdictFirst.VerifyLine(CheckOutcomes.Worst(verification.Overall)) + "\n" + subject + pinned + verification.Render() }],
+            Content = [new TextContentBlock { Text = VerdictFirst.VerifyLine(CheckOutcomes.Worst(verification.Overall), verification.Signature.KeyAbsent) + "\n" + subject + pinned + verification.Render() }],
 
             // The transport's own failure flag stays false for an unsound post: a post that fails verification is a
             // successful answer to "is this post sound?", and marking it an error would put the one verdict a

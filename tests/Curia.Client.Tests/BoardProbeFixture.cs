@@ -31,7 +31,7 @@ internal sealed class BoardProbeFixture : IDisposable
 
     internal BoardProbeFixture()
     {
-        Assert.True(new ProfileStore(_root).Create("bdl", "https://agents.example/bdl", "bdl-1", new Uri("http://forum.test")).TryGetValue(out var agent, out _));
+        Assert.True(new ProfileStore(_root).Create("bdl", "https://agents.example/alice", "bdl-1", new Uri("http://forum.test")).TryGetValue(out var agent, out _));
         _agent = agent!;
         using var key = _agent.ExportPublicKey();
         var p = key.ExportParameters(includePrivateParameters: false);
@@ -63,8 +63,14 @@ internal sealed class BoardProbeFixture : IDisposable
             Accepted = accepted,
             LogIndex = 40 + _sequence,
         };
+        // The verdict is the real one, over the post as it was signed and served as its signer (R6.81). A `provenance` that serves another author (a hostile or a long
+        // name, which a drawing fact needs) changes what the card is drawn from and not what was verified: that passage is a drawing fixture carrying the signed post's own
+        // verdict, not a verification of the other author (a comparison of the two authors would fail it, which is what a verification of it would say).
+        var verdict = SignatureCheck.Verify(post, [keyStatesNone ? _jwkNoStatus : _jwk]);
+        // Strengthened by errata G140: this helper's contract is a verified passage, and a card drawn with a hostile or long author is drawn from a verified signature, not from a failed mismatch.
+        Assert.Equal(CheckOutcome.Verified, verdict.Outcome);
         if (provenance is not null) post = post with { Provenance = provenance(post.Provenance) };
-        return new Passage(post, SignatureCheck.Verify(post, [keyStatesNone ? _jwkNoStatus : _jwk]));
+        return new Passage(post, verdict);
     }
 
     /// <summary>The same post with its signed title changed after signing: the signature does not hold.</summary>

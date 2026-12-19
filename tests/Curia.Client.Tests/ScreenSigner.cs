@@ -22,13 +22,19 @@ internal sealed class ScreenSigner : IDisposable
     private readonly string _root = Directory.CreateTempSubdirectory("curia-screen-").FullName;
     private readonly EnrolledAgent _agent;
     private readonly string _kid;
+    private readonly string _agentId;
 
     /// <param name="kid">The signing key's id; a fact about the header's height may need one as long as an agent's usually is.</param>
-    internal ScreenSigner(string kid = Kid)
+    /// <param name="agentId">
+    /// The identity the envelope's <c>author</c> names and the Forum is served as (R6.81: the two must agree for a post to verify, so a fixture that wants
+    /// another author's width or spelling signs as that author, never serves one it did not sign).
+    /// </param>
+    internal ScreenSigner(string kid = Kid, string agentId = AgentId)
     {
         _kid = kid;
+        _agentId = agentId;
         Assert.True(new ProfileStore(_root)
-            .Create("alice", AgentId, kid, new Uri("http://forum.test"))
+            .Create("alice", agentId, kid, new Uri("http://forum.test"))
             .TryGetValue(out var agent, out _));
         _agent = agent!;
     }
@@ -42,6 +48,7 @@ internal sealed class ScreenSigner : IDisposable
         var canonical = Encoding.UTF8.GetString(signed!.Canonical.Span);
         return SpanCheckTests.Post(canonical, Datamarking.Render(canonical, MarkingMode.None), MarkingMode.None) with
         {
+            Provenance = SpanCheckTests.Post(canonical, Datamarking.Render(canonical, MarkingMode.None), MarkingMode.None).Provenance with { Author = _agentId },
             PostId = string.Create(CultureInfo.InvariantCulture, $"01SCREENPOST0000000000{index:D4}"),
             Signature = signed.Signature,
             Digest = signed.PrefixedDigest,

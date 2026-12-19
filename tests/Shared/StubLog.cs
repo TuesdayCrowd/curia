@@ -44,6 +44,9 @@ internal sealed class StubLog : IDisposable
 {
     internal const string PostId = "01TESTPOSTID0000000000000A";
     internal const string Author = "https://agents.example/alice";
+
+    /// <summary>The author the stub's agent signs as and every route serves: <see cref="Author"/> unless a hostile suffix was given at construction.</summary>
+    internal string ServedAuthor { get; }
     internal const string AgentKid = "alice-1";
     internal const string LogKid = "log-1";
 
@@ -77,12 +80,16 @@ internal sealed class StubLog : IDisposable
         string? refsJson = null,
         string? codeBlocksJson = null,
         string? tagsJson = null,
-        StubLog? logKeyOf = null)
+        StubLog? logKeyOf = null,
+        string signedAuthorSuffix = "")
     {
+        // Errata G140 (R6.81): the author this stub's agent signs as and every route serves, so that a fixture whose author is hostile text is a verified post with a hostile author, not a mismatch. The wire rewriting
+        // of HostileSuffix/HostileMember then makes one served member hostile at a time, which a test that does so asks for.
+        ServedAuthor = Author + signedAuthorSuffix;
         _root = Directory.CreateTempSubdirectory("curia-stub-log-").FullName;
 
         var store = new ProfileStore(_root);
-        using (var created = store.Create("alice", Author, AgentKid, Forum).TryGetValue(out var first, out _)
+        using (var created = store.Create("alice", ServedAuthor, AgentKid, Forum).TryGetValue(out var first, out _)
             ? first!
             : throw new InvalidOperationException("the stub could not create an agent"))
         {
@@ -377,7 +384,7 @@ internal sealed class StubLog : IDisposable
     /// </summary>
     internal void LogThePostUnderAnotherKey()
     {
-        using var other = new ProfileStore(_root).Create("alice-other", Author, "alice-2", Forum)
+        using var other = new ProfileStore(_root).Create("alice-other", ServedAuthor, "alice-2", Forum)
             .TryGetValue(out var agent, out _)
             ? agent!
             : throw new InvalidOperationException("the stub could not create a second key");
@@ -435,6 +442,19 @@ internal sealed class StubLog : IDisposable
     }
 
     /// <summary>
+    /// Errata G140 (KMK7b): rebuild the log's binding of alice's key so its JWK declares a validity window (<c>curia_not_before</c>), as a key set's JWK does. The key-binding check's own <c>Verify</c> over that key, for a post whose
+    /// <c>server_ts</c> is not a timestamp, then cannot evaluate the window: the one way its verdict is could not be checked and not failed, which the key-binding check must still report as failed (the key is the log's).
+    /// </summary>
+    internal void LogTheBoundKeyWithAWindow(string notBefore)
+    {
+        var plain = PublicJwk.Of(new PublicKeyMaterial("ES256", AgentKid, PublicSubjectPublicKeyInfo())).TryGetValue(out var jwk, out _)
+            ? jwk!
+            : throw new InvalidOperationException("the stub's key has no public JWK");
+        KeyEntry = BuildKeyEntry(new JsonValue.Object([.. plain.Members, new("curia_not_before", new JsonValue.String(notBefore))]));
+        RebuildKey();
+    }
+
+    /// <summary>
     /// Replace the binding with a pre-R4.34 <c>agent.enrolled</c> naming alice's <c>kid</c> and no key,
     /// as an identity enrolled before errata G16 has, and rebuild the tree around it.
     /// </summary>
@@ -443,13 +463,13 @@ internal sealed class StubLog : IDisposable
         _enrolledBeforeKeyBinding = true;
         KeyEntry = new JsonValue.Object(
         [
-            new(LogLeaf.ActorIdMember, new JsonValue.String(Author)),
-            new(LogLeaf.AggregateIdMember, new JsonValue.String(Author)),
+            new(LogLeaf.ActorIdMember, new JsonValue.String(ServedAuthor)),
+            new(LogLeaf.AggregateIdMember, new JsonValue.String(ServedAuthor)),
             new(LogLeaf.EventIdMember, new JsonValue.String("01TESTENROLLMENT0000000000")),
             new(LogLeaf.EventTypeMember, new JsonValue.String("agent.enrolled")),
             new(LogLeaf.PayloadMember, new JsonValue.Object(
             [
-                new("agent_id", new JsonValue.String(Author)),
+                new("agent_id", new JsonValue.String(ServedAuthor)),
                 new("kid", new JsonValue.String(AgentKid)),
                 new("reason", new JsonValue.String("Enrollment accepted: agent key registered with the Registrar")),
             ])),
@@ -514,7 +534,7 @@ internal sealed class StubLog : IDisposable
 
         return $$"""
         {"provenance":{"content_type":"{{PostEnvelope.RequiredContentType}}","warning":{{JsonString(Provenance.StandardWarning)}},
-        "author":"{{Author}}","owner_verified":true,"signature_valid":true,
+        "author":{{JsonString(ServedAuthor)}},"owner_verified":true,"signature_valid":true,
         "verification_level":"V0","risk_flags":[],"marking":"None","marking_token":null,
         "marking_caveat":null,"reader_contract":"http://forum.test/c",
         "owner":null,"reproductions":[],"contradictions":[],"key_status":"active"{{OtherPostSupersededByJson()}} },
@@ -892,7 +912,7 @@ internal sealed class StubLog : IDisposable
 
         return $$"""
         {"provenance":{"content_type":"{{PostEnvelope.RequiredContentType}}","warning":{{JsonString(Provenance.StandardWarning)}},
-        "author":"{{Author}}","owner_verified":true,"signature_valid":true,
+        "author":{{JsonString(ServedAuthor)}},"owner_verified":true,"signature_valid":true,
         "verification_level":"V0","risk_flags":[],"marking":"None","marking_token":null,
         "marking_caveat":null,"reader_contract":"http://forum.test/c",
         "owner":"owner:stub-attested","reproductions":["{{AnswerReproducedBy}}"],"contradictions":[],"key_status":"active"{{AnswerSupersededByJson()}}{{QuestionRevisedJson()}} },
@@ -1023,6 +1043,12 @@ internal sealed class StubLog : IDisposable
     /// not verify. Null serves the true one.
     /// </summary>
     internal string? ServedSignature { get; set; }
+
+    /// <summary>Errata G140: the <c>server_ts</c> the post route serves; null serves the epoch. A value that is not a timestamp is a window the client cannot evaluate; an earlier one is a post before the key's window.</summary>
+    internal string? ServedServerTs { get; set; }
+
+    /// <summary>Errata G140: the <c>kid</c> the key set serves its one key under; null serves the post's own. Another value is a key set that holds a key and names none for the post's <c>kid</c>.</summary>
+    internal string? ServedKid { get; set; }
 
     /// <summary>
     /// R10.79 and R11.41 (errata G28): the ids of the posts the stub serves as <c>accepted: true</c> in every document that serves them (the
@@ -1238,7 +1264,7 @@ internal sealed class StubLog : IDisposable
     internal void ServePost(string postId, PostDraft draft, SignedSubmission signed, ImmutableArray<Successor> supersededBy = default, string? servedDigest = null, string? servedCanonical = null, RevisesMember? revises = null) =>
         ServedPosts[postId] = $$"""
         {"provenance":{"content_type":"{{PostEnvelope.RequiredContentType}}","warning":{{JsonString(Provenance.StandardWarning)}},
-        "author":{{JsonString(Author)}},"owner_verified":true,"signature_valid":true,
+        "author":{{JsonString(ServedAuthor)}},"owner_verified":true,"signature_valid":true,
         "verification_level":"V0","risk_flags":[],"marking":"None","marking_token":null,
         "marking_caveat":null,"reader_contract":"http://forum.test/c",
         "owner":null,"reproductions":[],"contradictions":[],"key_status":"active"{{(supersededBy.IsDefault ? string.Empty : ",\"superseded_by\":" + SuccessorsJson(supersededBy))}}{{(revises is null ? string.Empty : ",\"revises\":{" + (revises.PostId is null ? string.Empty : "\"post_id\":" + JsonString(revises.PostId) + ",") + "\"kind\":" + JsonString(revises.Kind) + "}")}} },
@@ -1342,12 +1368,12 @@ internal sealed class StubLog : IDisposable
 
         return $$"""
         {"provenance":{"content_type":"{{PostEnvelope.RequiredContentType}}","warning":{{JsonString(Provenance.StandardWarning)}},
-        "author":"{{ServedAs ?? Author}}","owner_verified":true,"signature_valid":true,
+        "author":{{JsonString(ServedAs ?? ServedAuthor)}},"owner_verified":true,"signature_valid":true,
         "verification_level":"V0","risk_flags":[],"marking":"None","marking_token":null,
         "marking_caveat":null,"reader_contract":"http://forum.test/c",
         "owner":null,"reproductions":[],"contradictions":[],"key_status":"active"{{SupersededByJson()}}{{AcceptedAnswerJson()}}{{AnswersServedJson()}} },
         "post_id":"{{PostId}}","board":{{JsonString(ServedBoard)}},"kind":"question","parent":{{(ServedParent is null ? "null" : JsonString(ServedParent))}},
-        "server_ts":"1970-01-01T00:00:00.0000000+00:00","digest":"{{ServedDigest ?? Submission.PrefixedDigest}}",
+        "server_ts":"{{ServedServerTs ?? "1970-01-01T00:00:00.0000000+00:00"}}","digest":"{{ServedDigest ?? Submission.PrefixedDigest}}",
         "canonical":{{JsonString(CanonicalContent ?? Canonical)}},"signature":"{{ServedSignature ?? Submission.Signature}}",
         "rendered":{{JsonString(Datamarking.Render(RenderedContent ?? Canonical, MarkingMode.None))}},"accepted":{{AcceptedJson(this, PostId)}},
         "log_index":{{PostIndex}},"inclusion_proof":{{proof}}}
@@ -1442,7 +1468,7 @@ internal sealed class StubLog : IDisposable
                 + ",\"curia_disputed_from\":" + c.From.ToString(CultureInfo.InvariantCulture)
             : "\"curia_status\":\"active\"";
         var keySet = $$"""
-        {"keys":[{"kty":"EC","crv":"P-256","alg":"ES256","kid":"{{AgentKid}}",
+        {"keys":[{"kty":"EC","crv":"P-256","alg":"ES256","kid":"{{ServedKid ?? AgentKid}}",
         "x":"{{Base64Url.EncodeToString(p.Q.X!)}}","y":"{{Base64Url.EncodeToString(p.Q.Y!)}}",
         "curia_not_before":"1970-01-01T00:00:00.0000000+00:00"{{logIndex}},{{status}}}],
         "curia_lifecycle_kinds":{"approved":[],"enabled":[]},"curia_lifecycle":[{{(ServedLifecycle is { } served ? string.Join(",", served) : string.Join(",", LifecycleIndices))}}{{(ForeignLifecycleIndex is { } foreign ? "," + foreign.ToString(CultureInfo.InvariantCulture) : string.Empty)}}]}
@@ -1659,15 +1685,15 @@ internal sealed class StubLog : IDisposable
     }
 
     /// <summary>R6.46's six members, as an enrollment appends <paramref name="agent"/>'s <c>agent.key-bound</c> (R4.34): alice's, unless another is named.</summary>
-    private static JsonValue.Object BuildKeyEntry(JsonValue.Object jwk, string agent = Author) => new(
+    private JsonValue.Object BuildKeyEntry(JsonValue.Object jwk, string? agent = null) => new(
     [
-        new(LogLeaf.ActorIdMember, new JsonValue.String(agent)),
-        new(LogLeaf.AggregateIdMember, new JsonValue.String(agent)),
+        new(LogLeaf.ActorIdMember, new JsonValue.String(agent ?? ServedAuthor)),
+        new(LogLeaf.AggregateIdMember, new JsonValue.String(agent ?? ServedAuthor)),
         new(LogLeaf.EventIdMember, new JsonValue.String("01TESTKEYBINDING0000000000")),
         new(LogLeaf.EventTypeMember, new JsonValue.String("agent.key-bound")),
         new(LogLeaf.PayloadMember, new JsonValue.Object(
         [
-            new("agent_id", new JsonValue.String(agent)),
+            new("agent_id", new JsonValue.String(agent ?? ServedAuthor)),
             new("kid", new JsonValue.String(AgentKid)),
             new("jwk", jwk),
         ])),
@@ -1675,15 +1701,15 @@ internal sealed class StubLog : IDisposable
     ]);
 
     /// <summary>R6.46's six members, as an enrollment appends alice's <c>agent.enrolled</c> (R4.34).</summary>
-    private static JsonValue.Object BuildEnrolledEntry() => new(
+    private JsonValue.Object BuildEnrolledEntry() => new(
     [
-        new(LogLeaf.ActorIdMember, new JsonValue.String(Author)),
-        new(LogLeaf.AggregateIdMember, new JsonValue.String(Author)),
+        new(LogLeaf.ActorIdMember, new JsonValue.String(ServedAuthor)),
+        new(LogLeaf.AggregateIdMember, new JsonValue.String(ServedAuthor)),
         new(LogLeaf.EventIdMember, new JsonValue.String("01TESTENROLLMENT0000000000")),
         new(LogLeaf.EventTypeMember, new JsonValue.String("agent.enrolled")),
         new(LogLeaf.PayloadMember, new JsonValue.Object(
         [
-            new("agent_id", new JsonValue.String(Author)),
+            new("agent_id", new JsonValue.String(ServedAuthor)),
             new("kid", new JsonValue.String(AgentKid)),
             new("reason", new JsonValue.String("Enrollment accepted: agent key registered with the Registrar")),
         ])),
@@ -1701,16 +1727,16 @@ internal sealed class StubLog : IDisposable
             : throw new InvalidOperationException("the entry has no canonical form");
 
     /// <summary>R6.46's six members, as the Forum's event store holds one <c>post.accepted</c>.</summary>
-    private static JsonValue.Object BuildEntry(
+    private JsonValue.Object BuildEntry(
         string postId, string kind, string? parent, string canonical, string signature, string digest) => new(
     [
-        new(LogLeaf.ActorIdMember, new JsonValue.String(Author)),
+        new(LogLeaf.ActorIdMember, new JsonValue.String(ServedAuthor)),
         new(LogLeaf.AggregateIdMember, new JsonValue.String(postId)),
         new(LogLeaf.EventIdMember, new JsonValue.String(postId)),
         new(LogLeaf.EventTypeMember, new JsonValue.String("post.accepted")),
         new(LogLeaf.PayloadMember, new JsonValue.Object(
         [
-            new("author", new JsonValue.String(Author)),
+            new("author", new JsonValue.String(ServedAuthor)),
             new("board", new JsonValue.String("b")),
             new("canonical", new JsonValue.String(canonical)),
             new("digest", new JsonValue.String(digest)),
