@@ -8,6 +8,7 @@ namespace Curia.Client.Tests;
 
 /// <summary>NCP8 to NCP11 (errata G139, R11.107 (rev.)): <c>curia enrol</c> on a profile that records no completed enrolment, under another identifier, kid, signer or Forum, and the help sentence about it.</summary>
 [SuppressMessage("Naming", "CA1707:Identifiers should not contain underscores", Justification = "Test names carry the requirement IDs they enforce verbatim.")]
+[Collection("console")]
 public sealed class EnrolDifferentIdentifierTests : IDisposable
 {
     private readonly NeverCompletedKit _kit = new();

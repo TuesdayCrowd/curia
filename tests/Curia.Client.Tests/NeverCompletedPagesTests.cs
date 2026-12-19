@@ -7,6 +7,7 @@ namespace Curia.Client.Tests;
 
 /// <summary>NCP3 to NCP7 (errata G139, R10.132, R11.160): the pages a profile that records no completed enrolment is told, against a Forum that refuses its enrolment and serves another holder's key set.</summary>
 [SuppressMessage("Naming", "CA1707:Identifiers should not contain underscores", Justification = "Test names carry the requirement IDs they enforce verbatim.")]
+[Collection("console")]
 public sealed class NeverCompletedPagesTests : IDisposable
 {
     private readonly NeverCompletedKit _kit = new();

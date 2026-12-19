@@ -12,6 +12,7 @@ namespace Curia.Client.Tests;
 /// outcome; an outcome a retry can change (a key set that could not be fetched, a head that does not yet cover the post) does not say it, and a failed one says neither. Every expected sentence is the errata's span.
 /// </summary>
 [SuppressMessage("Naming", "CA1707:Identifiers should not contain underscores", Justification = "Test names carry the requirement IDs they enforce verbatim.")]
+[Collection("console")]
 public sealed class MissingKeyWordsTests : IDisposable
 {
     private const string RetryClause = "a retry will not help";

@@ -11,6 +11,7 @@ namespace Curia.Client.Tests;
 /// the verifier class and the tool adapter are held beside it.
 /// </summary>
 [SuppressMessage("Naming", "CA1707:Identifiers should not contain underscores", Justification = "Test names carry the requirement IDs they enforce verbatim.")]
+[Collection("console")]
 public sealed class KeyRouteAgentTests
 {
     private sealed class NonDisposing(HttpMessageHandler inner) : DelegatingHandler(inner)

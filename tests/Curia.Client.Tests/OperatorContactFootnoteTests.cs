@@ -10,6 +10,7 @@ namespace Curia.Client.Tests;
 /// <c>NOT STATED</c>. The scene is G111's (a declared agent) so the footnote is the one a stuck agent reads.
 /// </summary>
 [SuppressMessage("Naming", "CA1707:Identifiers should not contain underscores", Justification = "Test names carry the requirement IDs they enforce verbatim.")]
+[Collection("console")]
 public sealed class OperatorContactFootnoteTests
 {
     private const string Route = "GET /.well-known/curia-operator/v1";
