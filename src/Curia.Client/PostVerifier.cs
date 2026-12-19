@@ -71,6 +71,9 @@ public sealed record PostVerification(
     /// <summary>R10.119 words (errata G119): what a COULD NOT BE CHECKED verification says to do, true of every cause other than the signed head's age (whose closing is R11.94's).</summary>
     internal const string NotEstablishedNextSpan = "Do not cite this post as verified. Verify it again, and if the same line comes back, tell whoever asked you to verify it which line it is.";
 
+    /// <summary>R10.133 words (errata G140): the closing where the signature could not be checked because the key set holds no key for it: a retry will not change it.</summary>
+    internal const string NoKeyNext = MissingKeyWords.Closing;
+
     /// <summary>R10.119 words: the sentence <see cref="NotEstablishedNextSpan"/>, the one definition <c>curia_verify</c>'s closing and <see cref="Render"/> share.</summary>
     public static string NotEstablishedNext => NotEstablishedNextSpan;
 
@@ -197,6 +200,10 @@ public sealed record PostVerification(
                     ? "Consistency was not checked: this is the first head this client has retained for this Forum, so there was no earlier tree to extend.\n"
                     : string.Empty),
             CheckOutcome.Failed => FailedLead + FailedNextStep + "\n",
+            // R10.133: a missing key's cause dominates (no later head makes it verifiable), so its closing replaces both of the closings below.
+            CheckOutcome.CouldNotCheck when Signature.KeyAbsent =>
+                "COULD NOT BE CHECKED. Nothing failed, and something could not be checked. This is not a "
+                + "verification and must not be read as one; the line above says what was missing. " + NoKeyNext + "\n",
             CheckOutcome.CouldNotCheck when PastHeadTreeSize is { } pastHead =>
                 // R11.74 (b): the cause, from a typed fact, and never a sole cause where another check could not be made either.
                 HeadSignedWords.Closing(pastHead, PastHeadTimestamp, CheckBegan, OtherCheckCouldNotBeMade) + "\n",
@@ -362,6 +369,10 @@ public sealed class PostVerifier
         // document this client re-derived, and it stays reportable when the keys do not arrive.
         var unkeyed = SignatureCheck.Verify(post, []);
 
+        // R6.81: a signed envelope that names another author than the attribution is failed before any key is looked up or fetched: it needs no key, so a refused key route,
+        // an empty key set and a served key all say the same (the first thing in the function, before the empty-author return, because "names no author" is a could-not-check).
+        if (unkeyed.AuthorMismatch) return (Check.Failed(unkeyed.Detail), unkeyed.PrefixedDigest, null);
+
         var author = post.Provenance.Author;
         if (string.IsNullOrEmpty(author))
             return (Check.CouldNotCheck(
@@ -374,13 +385,21 @@ public sealed class PostVerifier
                 + "This is a fault reaching the keys, not a statement about the signature."), unkeyed.PrefixedDigest, null);
 
         if (keys.IsDefaultOrEmpty)
-            return (Check.CouldNotCheck($"the Forum published no keys at all for {Check.Quote(author)}"), unkeyed.PrefixedDigest, null);
+            return (Check.NoKey($"the Forum published no keys at all for {Check.Quote(author)}. {SignatureCheck.NoKeySuffix}"), unkeyed.PrefixedDigest, null);
 
+        // The verdict's own outcome and cause (R11.161): nothing but verified is mapped to failed here, so a key the set does not name is could not be checked and a window this client
+        // could not evaluate is too (it was collapsed to failed), while a key the set names and cannot use, or that does not verify, stays failed.
         var verdict = SignatureCheck.Verify(post, keys);
         var signingKey = keys.FirstOrDefault(k => string.Equals(k.Kid, verdict.Kid, StringComparison.Ordinal));
-        return (verdict.Verified
-            ? Check.Verified(verdict.Detail + $" (kid={Check.Quote(verdict.Kid)})")
-            : Check.Failed(verdict.Detail), verdict.PrefixedDigest, signingKey);
+        var check = verdict.Outcome switch
+        {
+            CheckOutcome.Verified => Check.Verified(verdict.Detail + $" (kid={Check.Quote(verdict.Kid)})"),
+            CheckOutcome.CouldNotCheck => verdict.KeyAbsent ? Check.NoKey(verdict.Detail) : Check.CouldNotCheck(verdict.Detail),
+            CheckOutcome.Failed => Check.Failed(verdict.Detail),
+            CheckOutcome.Disputed => Check.Failed(verdict.Detail), // a verdict never says disputed (ReadOutcome does); fail closed
+            _ => Check.Failed(verdict.Detail),
+        };
+        return (check, verdict.PrefixedDigest, signingKey);
     }
 
     /// <summary>

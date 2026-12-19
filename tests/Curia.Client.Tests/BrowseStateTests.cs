@@ -568,7 +568,9 @@ public sealed class BrowseStateTests
                 post = post with { Provenance = post.Provenance with { DisputedByLogIndex = 41 } };
                 break;
             case Outcome.CouldNotCheck:
-                return new Passage(post, SignatureCheck.Unreachable(post, new Refusal(RefusalKind.Transport, 0, new Error("t", "t", "t"))));
+                // A verdict by hand, as the two other outcomes are: this envelope names no author (R6.81 would fail it as a mismatch), and the state a drawing fact
+                // needs is "could not be checked", which is what SignatureCheck.Unreachable returns for a post that names its author.
+                return new Passage(post, new SignatureVerdict(false, "alice-1", "the author's key set could not be fetched (t): t. This is a fault reaching the keys, not a statement about the signature.", "ab", "sha256:ab", CouldNotCheck: true));
             case Outcome.Failed:
                 return new Passage(post, new SignatureVerdict(false, "alice-1", "the signature did not verify", "ab", "sha256:ab"));
         }

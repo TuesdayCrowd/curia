@@ -465,7 +465,7 @@ public sealed class ScreenModelTests
     [Fact]
     public void R10_72_ChromeIsSixRowsAtEightyColumns()
     {
-        using var signer = new ScreenSigner();
+        using var signer = new ScreenSigner(agentId: WideAuthor);
         var screen = Screen.ForPassages([VerifiedParented(signer)], new ScreenSize(80, 40), 0);
 
         // Spec 14.1 part 1: title 1, warning 3, marking 1, status 1 (the status row is the screen's last).
@@ -482,7 +482,7 @@ public sealed class ScreenModelTests
     [Fact]
     public void R10_72_AtEightyByTwentyFourAVerifiedPostWithAParentDrawsAtLeastEightContentRows()
     {
-        using var signer = new ScreenSigner("alice-key-01");
+        using var signer = new ScreenSigner("alice-key-01", WideAuthor);
         var passage = VerifiedParented(signer);
         var minimum = Screen.MinimumHeightFor([passage], 80);
 
@@ -522,9 +522,9 @@ public sealed class ScreenModelTests
     [InlineData(99_999_999L)]
     public void R10_72_AtEightyByTwentyFourAServedQuestionDrawsAtLeastEightContentRowsAtAnyLogIndex(long logIndex)
     {
-        using var signer = new ScreenSigner("b4907c5fd-1");
+        using var signer = new ScreenSigner("b4907c5fd-1", "https://agents.example/b4907c5fd");
         var post = signer.Question("A title", logIndex);
-        post = post with { Provenance = post.Provenance with { Author = "https://agents.example/b4907c5fd", Answers = new AnswersMember(0), AcceptedAnswer = new AcceptedAnswerMember(null, null, ImmutableArray<Successor>.Empty) } };
+        post = post with { Provenance = post.Provenance with { Answers = new AnswersMember(0), AcceptedAnswer = new AcceptedAnswerMember(null, null, ImmutableArray<Successor>.Empty) } };
         var passage = ScreenSigner.Passage(post, signer.Jwks("active"));
 
         var minimum = Screen.MinimumHeightFor([passage], 80);
@@ -658,7 +658,7 @@ public sealed class ScreenModelTests
     [Fact]
     public void R10_72_ADocumentWithNoDrawableContentNeedsOneRow()
     {
-        using var signer = new ScreenSigner("alice-key-01");
+        using var signer = new ScreenSigner("alice-key-01", WideAuthor);
         var donor = signer.Question("another", 5, 1);
         var forged = ScreenSigner.Passage(signer.Question("t", 5, 0) with { Signature = donor.Signature, Parent = new string('P', 26) }, signer.Jwks("active"));
         var verified = VerifiedParented(signer);
@@ -853,10 +853,13 @@ public sealed class ScreenModelTests
     // ---- helpers ---------------------------------------------------------------------------
 
     /// <summary>A signed question given a parent and an author as long as an agent's usually is, served under a key set that says <paramref name="status"/>.</summary>
+    /// <summary>The 13-character agent the header-height facts sign as and are served as (R6.81: a verified card's signed and served authors agree).</summary>
+    private const string WideAuthor = "https://agents.example/aaaaaaaaaaaaa";
+
     private static Passage VerifiedParented(ScreenSigner signer, string status = "active", long logIndex = 12)
     {
         var post = signer.Question("A title", logIndex);
-        post = post with { Parent = new string('P', 26), Provenance = post.Provenance with { Author = "https://agents.example/" + new string('a', 13) } };
+        post = post with { Parent = new string('P', 26) };
         return ScreenSigner.Passage(post, signer.Jwks(status));
     }
 

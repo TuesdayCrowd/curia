@@ -85,6 +85,15 @@ public sealed record Check(CheckOutcome Outcome, string Detail)
     /// </summary>
     internal static Check FirstRetained(string detail) => new(CheckOutcome.CouldNotCheck, detail) { NothingToCompare = true };
 
+    /// <summary>
+    /// True only for a signature check that could not be checked because the key set holds no key with the signature's <c>kid</c> (R6.81), a key set with
+    /// no keys at all included. Set by <see cref="NoKey"/> alone, so that every surface can tell it from a key set that could not be fetched.
+    /// </summary>
+    public bool KeyAbsent { get; private init; }
+
+    /// <summary>The signature line's could-not-be-checked for a missing key (R6.81, R10.133): <see cref="KeyAbsent"/> is set.</summary>
+    internal static Check NoKey(string detail) => new(CheckOutcome.CouldNotCheck, detail) { KeyAbsent = true };
+
     /// <summary>The outcome as a word a reader cannot misread, then the predicate.</summary>
     public string Describe => Outcome switch
     {

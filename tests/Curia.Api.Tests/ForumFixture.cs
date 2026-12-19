@@ -303,7 +303,7 @@ public class ForumFixture : WebApplicationFactory<Program>, IAsyncLifetime
     /// the members <c>IngestPipeline.PersistAsync</c> writes, and not through the pipeline: the shape of a
     /// post accepted before R8.64, the one way to put a <c>prev</c> on a comment in the log now.
     /// </summary>
-    internal async Task<(string PostId, string Digest)> AppendStoredPostAsync(byte[] wire, CancellationToken ct)
+    internal async Task<(string PostId, string Digest)> AppendStoredPostAsync(byte[] wire, CancellationToken ct, string? servedAs = null)
     {
         static T Require<T>(Result<T> result) =>
             result.Match(v => v, e => throw new InvalidOperationException($"{e.Type}: {e.Title} ({e.Detail})"));
@@ -318,7 +318,8 @@ public class ForumFixture : WebApplicationFactory<Program>, IAsyncLifetime
         var canonical = canonicalBytes.ToArray();
         var digest = Digests.Sha256(canonicalBytes).ToPrefixed();
         var postId = Require(new UlidGenerator(Clock).Next()).ToString();
-        var author = Text("author");
+        // Errata G140: a row the honest pipeline would refuse, an envelope that names one author stored as another's, appended through the event store (so its leaf is consistent) with the author it is served as.
+        var author = servedAs ?? Text("author");
 
         var payload = new JsonValue.Object(
         [

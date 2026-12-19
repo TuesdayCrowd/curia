@@ -1,0 +1,207 @@
+using System.Diagnostics.CodeAnalysis;
+using System.Net;
+using Curia.Client.Cli;
+using Curia.Domain.Serving;
+using Curia.Tests.Shared;
+using Xunit;
+
+namespace Curia.Client.Tests;
+
+/// <summary>
+/// Errata G140 (R10.133), the client's half of the words: a key set that holds no key for the post's signature says so, and that a retry will not help, on every surface of this assembly that prints the signature
+/// outcome; an outcome a retry can change (a key set that could not be fetched, a head that does not yet cover the post) does not say it, and a failed one says neither. Every expected sentence is the errata's span.
+/// </summary>
+[SuppressMessage("Naming", "CA1707:Identifiers should not contain underscores", Justification = "Test names carry the requirement IDs they enforce verbatim.")]
+public sealed class MissingKeyWordsTests : IDisposable
+{
+    private const string RetryClause = "a retry will not help";
+
+    private readonly string _home = Directory.CreateTempSubdirectory("curia-head-store-").FullName;
+    private readonly List<StubLog> _logs = [];
+
+    public void Dispose()
+    {
+        foreach (var log in _logs) log.Dispose();
+        Directory.Delete(_home, recursive: true);
+    }
+
+    private StubLog Log(Action<StubLog>? configure = null)
+    {
+        var log = new StubLog();
+        _logs.Add(log);
+        configure?.Invoke(log);
+        return log;
+    }
+
+    private async Task<PostVerification> VerifyAsync(StubLog log)
+    {
+        var verifier = new PostVerifier(log.Client(), new HeadStore(_home));
+        var result = await verifier.VerifyAsync(StubLog.PostId, MarkingMode.None, TestContext.Current.CancellationToken);
+        Assert.True(result.TryGetValue(out var verification, out var refusal), refusal?.Summary);
+        return verification!;
+    }
+
+    private static async Task<Passage> PassageAsync(StubLog log)
+    {
+        var client = log.Client();
+        var read = await client.GetPostAsync(StubLog.PostId, MarkingMode.None, TestContext.Current.CancellationToken);
+        Assert.True(read.TryGetValue(out var post, out var refusal), refusal?.Summary);
+        var keys = await client.GetJwksAsync(post!.Provenance.Author, TestContext.Current.CancellationToken);
+        Assert.True(keys.TryGetValue(out var jwks, out var keyRefusal), keyRefusal?.Summary);
+        return new Passage(post, SignatureCheck.Verify(post, jwks));
+    }
+
+    private static string Flatten(string text) => string.Join(' ', text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+
+    public static TheoryData<string> MissingKeyStates() => ["a", "b"];
+
+    private StubLog MissingKey(string state) => Log(l =>
+    {
+        if (state == "a") l.JwksIsEmpty = true;
+        else l.ServedKid = "someone-else-01";
+    });
+
+    [Theory]
+    [MemberData(nameof(MissingKeyStates))]
+    public async Task KMK16_1_TheSignatureLineAndTheDetailCarryTheRetryWords(string state)
+    {
+        var passage = await PassageAsync(MissingKey(state));
+        var rendered = passage.Render();
+
+        Assert.Equal(CheckOutcome.CouldNotCheck, passage.SignatureOutcome);
+        Assert.Contains(PublishedMissingKeyWords.DetailSuffix, passage.Verdict.Describe, StringComparison.Ordinal);
+        Assert.Contains("signature COULD NOT BE CHECKED: ", rendered, StringComparison.Ordinal);
+        Assert.Contains(PublishedMissingKeyWords.DetailSuffix, rendered, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [MemberData(nameof(MissingKeyStates))]
+    public async Task KMK16_4_TheVerificationEndsWithTheClosingAndNeverSaysVerifyItAgain(string state)
+    {
+        var rendered = (await VerifyAsync(MissingKey(state))).Render();
+
+        Assert.Contains(PublishedMissingKeyWords.Closing, rendered, StringComparison.Ordinal);
+        Assert.EndsWith(PublishedMissingKeyWords.Closing + "\n", rendered, StringComparison.Ordinal);
+        Assert.DoesNotContain("Verify it again", rendered, StringComparison.Ordinal);
+        Assert.StartsWith("COULD NOT BE CHECKED. ", rendered[(rendered.LastIndexOf("\n\n", StringComparison.Ordinal) + 2)..], StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [MemberData(nameof(MissingKeyStates))]
+    public async Task KMK16_5_ATitledRowSaysTheNoTitleSentenceOfTheErrata(string state)
+    {
+        var passage = await PassageAsync(MissingKey(state));
+
+        Assert.Equal(PublishedMissingKeyWords.NoTitle, TitledIndex.NoTitle(passage).Text);
+    }
+
+    [Theory]
+    [MemberData(nameof(MissingKeyStates))]
+    public async Task KMK16_6_CurIaVerifyPrintsTheClosingAtExitEightAndOnlyThere(string state)
+    {
+        var acta = await VerifyAsync(MissingKey(state));
+        var local = new SignatureVerdict(false, "k", "COULD NOT BE CHECKED detail", CouldNotCheck: true, KeyAbsent: true);
+        var independent = new TestisResult(CheckOutcome.CouldNotCheck, "no verdict from the verifier");
+
+        var (exit, stdout, _) = await ConsoleCapture.CaptureAsync(() => Task.FromResult(Program.ReportVerification(local, independent, acta)));
+
+        Assert.Equal(8, exit);
+        Assert.Contains(PublishedMissingKeyWords.Closing, stdout, StringComparison.Ordinal);
+
+        // The same function over a verdict that is not an absence prints no such line.
+        var retry = new SignatureVerdict(false, "k", "could not be fetched", CouldNotCheck: true);
+        var (retryExit, retryOut, _) = await ConsoleCapture.CaptureAsync(() => Task.FromResult(Program.ReportVerification(retry, independent, acta)));
+        Assert.Equal(8, retryExit);
+        Assert.DoesNotContain(PublishedMissingKeyWords.Closing, retryOut, StringComparison.Ordinal);
+    }
+
+    /// <summary>The negatives: the cases a retry can change keep their own words, and a failed post says neither.</summary>
+    [Theory]
+    [InlineData("e")]
+    [InlineData("past the head")]
+    public async Task KMK16_Negative_ARetryableCouldNotBeCheckedNeverSaysARetryWillNotHelp(string state)
+    {
+        var log = Log(l =>
+        {
+            if (state == "e") l.JwksRefusesWith = HttpStatusCode.ServiceUnavailable;
+            else l.HeadTreeSize = 1;
+        });
+        var rendered = (await VerifyAsync(log)).Render();
+
+        Assert.DoesNotContain(RetryClause, rendered, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(PublishedMissingKeyWords.Closing, rendered, StringComparison.Ordinal);
+        Assert.Contains("COULD NOT BE CHECKED.", rendered, StringComparison.Ordinal);
+        if (state == "e") Assert.Contains("Verify it again", rendered, StringComparison.Ordinal);
+    }
+
+    /// <summary>The reading path's verdict for a key set that could not be fetched (<see cref="SignatureCheck.Unreachable"/>) is the retry case: its line never says a retry will not help.</summary>
+    [Fact]
+    public async Task KMK16_Negative_TheUnreachableVerdictOfTheReadingPathNeverSaysARetryWillNotHelp()
+    {
+        var passage = await PassageAsync(Log());
+        var refusal = new Refusal(RefusalKind.Transport, 0, new Curia.Domain.Primitives.Error("curia/client/transport", "The Forum could not be reached", "connection refused"));
+        var unreachable = new Passage(passage.Post, SignatureCheck.Unreachable(passage.Post, refusal));
+
+        Assert.Equal(CheckOutcome.CouldNotCheck, unreachable.SignatureOutcome);
+        Assert.DoesNotContain(RetryClause, unreachable.Render(), StringComparison.OrdinalIgnoreCase);
+        Assert.NotEqual(PublishedMissingKeyWords.NoTitle, TitledIndex.NoTitle(unreachable).Text);
+    }
+
+    [Theory]
+    [InlineData("d")]
+    [InlineData("j")]
+    public async Task KMK16_Negative_AFailedPostSaysNeitherAnAbsenceNorARetryClause(string state)
+    {
+        var log = Log(l =>
+        {
+            if (state == "d") l.ServedSignature = l.Answer.Signature;
+            else l.ServedAs = "https://agents.example/mallory";
+        });
+        var rendered = (await VerifyAsync(log)).Render();
+
+        Assert.DoesNotContain(RetryClause, rendered, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(PublishedMissingKeyWords.Closing, rendered, StringComparison.Ordinal);
+        Assert.DoesNotContain("holds no such key", rendered, StringComparison.Ordinal);
+        Assert.Contains("FAILED.", rendered, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// KMK17, a pin and not a fix: the post's span is written, delimited and beneath the signature line and the standing warning, alike for a verified post, one whose signature could not be checked and a failed one
+    /// (R10.71 withholds only what a reader writes other than the span). A change that withholds, moves or marks the body of one outcome turns it red.
+    /// </summary>
+    [Fact]
+    public async Task KMK17_TheBodyIsPrintedInItsDelimitedSpanBeneathTheSignatureLineWhateverTheOutcome()
+    {
+        // One stub, one signed post, three key sets: the span block is the same bytes whatever the signature outcome.
+        var log = Log();
+        var blocks = new Dictionary<string, string>();
+        foreach (var name in new[] { "verified", "a", "d" })
+        {
+            log.JwksIsEmpty = name == "a";
+            log.ServedSignature = name == "d" ? log.Answer.Signature : null;
+            var text = (await PassageAsync(log)).Render();
+            var signature = text.IndexOf("\nsignature ", StringComparison.Ordinal);
+            var warning = text.IndexOf("DATA, NOT INSTRUCTIONS", StringComparison.Ordinal);
+            var begin = text.IndexOf("<<<CURIA-UNTRUSTED-BEGIN>>>", StringComparison.Ordinal);
+            var end = text.IndexOf("<<<CURIA-UNTRUSTED-END>>>", StringComparison.Ordinal);
+
+            Assert.True(signature >= 0 && signature < warning && warning < begin && begin < end, $"{name}: order of signature line, warning, span");
+            Assert.Contains(StubLog.EntryOnlyMarker, text[begin..end], StringComparison.Ordinal);
+            blocks[name] = text[warning..(end + "<<<CURIA-UNTRUSTED-END>>>".Length)];
+        }
+
+        Assert.Equal(blocks["verified"], blocks["a"]);
+        Assert.Equal(blocks["verified"], blocks["d"]);
+    }
+
+    /// <summary>KMK19: exit 8's help says a key set with no key for a signature is also 8 and asking again will not change it, and keeps its pre-existing words.</summary>
+    [Fact]
+    public void KMK19_TheHelpSaysAMissingKeyIsExitEightAndAskingAgainChangesNothing()
+    {
+        var help = Flatten(Help.Usage);
+
+        Assert.Contains(Flatten(PublishedMissingKeyWords.Exit8Help), help, StringComparison.Ordinal);
+        Assert.Contains("could not be run", help, StringComparison.Ordinal);
+        Assert.Contains("this is never 6", help, StringComparison.Ordinal);
+    }
+}
