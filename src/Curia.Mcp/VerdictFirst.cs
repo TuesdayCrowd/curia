@@ -24,13 +24,23 @@ internal static class VerdictFirst
         _ => "FAILED: at least one check did not hold; do not cite this post as verified or as its author's",
     };
 
-    /// <summary>The first line of <c>curia_read</c>: the requested post's signature outcome, said to be the signature's alone.</summary>
-    internal static string ReadLine(CheckOutcome outcome, string postId, bool keyAbsent = false) =>
-        outcome is CheckOutcome.CouldNotCheck && keyAbsent
-            ? MissingKeyWords.ReadFirstLine.Replace("<id>", Check.Quote(postId), StringComparison.Ordinal)
-        : outcome is CheckOutcome.Verified
-            ? $"signature {CheckOutcomes.Word(outcome)} for post {Check.Quote(postId)}: a read checks the signature and the Forum's disputed mark only, and curia_verify checks the rest"
-            : $"signature {CheckOutcomes.Word(outcome)} for post {Check.Quote(postId)}: do not cite it as verified or as its author's; curia_verify checks the rest";
+    /// <summary>
+    /// The first line of <c>curia_read</c>: the requested post's signature outcome, said to be the signature's alone. The word is <see cref="Passage.Outcome"/>'s, the clause "its content is not shown"
+    /// is present iff <see cref="Passage.ContentWithheld"/> (errata G143), and the missing-key line (R10.133) is used iff the outcome is could not be checked for a key the set does not name: one argument, so they cannot disagree.
+    /// </summary>
+    internal static string ReadLine(Passage requested)
+    {
+        ArgumentNullException.ThrowIfNull(requested);
+
+        var id = ServedValue.PostId(requested.Post.PostId).Text;
+        if (requested.Outcome is CheckOutcome.CouldNotCheck && requested.Verdict.KeyAbsent)
+            return MissingKeyWords.ReadFirstLine.Replace("<id>", id, StringComparison.Ordinal);
+        if (requested.ContentWithheld)
+            return UnshownWords.ReadFirstLine.Replace("<outcome>", CheckOutcomes.Word(requested.Outcome), StringComparison.Ordinal).Replace("<id>", id, StringComparison.Ordinal);
+        return requested.Outcome is CheckOutcome.Verified
+            ? $"signature {CheckOutcomes.Word(requested.Outcome)} for post {id}: a read checks the signature and the Forum's disputed mark only, and curia_verify checks the rest"
+            : $"signature {CheckOutcomes.Word(requested.Outcome)} for post {id}: do not cite it as verified or as its author's; curia_verify checks the rest";
+    }
 
     /// <summary>The second line of <c>curia_read</c>: how many other posts the result holds, how many are not signature VERIFIED, and the worst, so a bad reply cannot hide behind a clean first line.</summary>
     internal static string OthersLine(ImmutableArray<Passage> passages, string requestedPostId)

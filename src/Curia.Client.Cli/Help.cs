@@ -84,7 +84,9 @@ internal static class Help
                     control flow
           clause 8  every passage's signature is verified locally, against the author's published
                     keys, at the post's server_ts -- and 'curia verify' runs a second, independently
-                    written verifier over the same bytes
+                    written verifier over the same bytes. A passage whose signature was not accepted,
+                    could not be checked, or verifies under a key the Forum says was declared
+                    compromised from before the post, shows no content.
         """;
 
     internal static void Print() => Output.Line(Usage);
@@ -470,7 +472,8 @@ internal static class Help
                  passage then holds a line beginning, after any indent, 'content   FAILED:' -- or,
                  when the Forum served the span without its delimiters, a line beginning
                  'NOT A DELIMITED SPAN:'. Either line under a verified signature means: do not cite
-                 this.
+                 this. A passage whose signature was not accepted writes no content at all, and a line beginning
+                 'content   NOT SHOWN:' in its place (errata G143).
                  The titled index (--titles) never shows the Forum's span and writes the first line
                  either way. Also, from keys, rotate, retire and any command refused after a retired
                  or rejected key, or reading with --agent, when the Forum publishes a lifecycle entry
@@ -487,7 +490,8 @@ internal static class Help
                  a missing curia-testis. A key set that holds no key for a post's signature is also 8,
                  and asking again will not change it: the signature line says "a retry will not
                  help" (an unreachable key set, a signed head not yet covering the post and the
-                 rest of this list can change on asking again). Nothing was refuted: this is never
+                 rest of this list can change on asking again). The passage of such a post shows no
+                 content: a line beginning 'content   NOT SHOWN:' says so. Nothing was refuted: this is never
                  6, because "I could not check" and "this is forged" are a network fault and an
                  attack (R6.52). Also from
                  recheck, when the Forum answered other than what was sent (R9.34).

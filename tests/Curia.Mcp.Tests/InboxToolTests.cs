@@ -26,7 +26,7 @@ namespace Curia.Mcp.Tests;
 public sealed class InboxToolTests : IDisposable
 {
     private const string Marker = "ZQ9BODYMARKER";
-    private static readonly string[] Ids = ["01INXQUESTION00000000000A1", "01INXQUESTION00000000000A2", "01INXQUESTION00000000000A3"];
+    private static readonly string[] Ids = ["01JNBX000000000000000000A1", "01JNBX000000000000000000A2", "01JNBX000000000000000000A3"];
     private static readonly string[] Titles = ["First inbox question title", "Second inbox question title", "Third inbox question title"];
     private const string ForeignTitle = "A title nobody signed for this post";
 

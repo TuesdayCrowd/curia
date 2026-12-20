@@ -72,18 +72,57 @@ public sealed class ReaderFrameToolTests : IDisposable
         Assert.True(members.Length > 0, $"{name} was served no string at all, so nothing below was hostile; a defect in this fact");
 
         var reached = new List<string>();
+        var shaped = new List<string>();
         foreach (var member in members)
         {
             _log.HostileMember = member;
             var text = await InvokeAsync(name);
-            if (text.Contains(Forged, StringComparison.Ordinal)) reached.Add(member);
+            // errata G143 (cause I; gate B ruling 1b): a member the tool prints only in its shape reaches the page as the errata's statement for THAT member's shape, and no other member's statement counts for it;
+            // a name (author, owner, key id) reaches as its text or as the capped statement; every other member reaches as its text.
+            if (Reaches(member, text)) reached.Add(member);
+            if (ShapeOf(member) is not null && StatementReached(member, text)) shaped.Add(member);
             AssertNoForgedLine($"{name} with {member} hostile", text);
         }
 
         Assert.True(
             reached.Count > 0,
             $"{name} printed none of the {members.Length} members it was served, so its having no forged line proves nothing; a defect in this fact");
+
+        // Gate B ruling 1b, per member: a tool that prints a post's frame prints these five members in their shape, so each of them reaches the page as ITS statement and no other member's satisfies it.
+        if (name is "curia_read" or "curia_search")
+        {
+            var framed = members.Where(m => m.Split('#')[^1] is "board" or "kind" or "post_id" or "server_ts" or "provenance.verification_level" or "results[].post.board" or "results[].post.kind" or "results[].post.post_id" or "results[].post.server_ts" or "results[].post.provenance.verification_level")
+                // a single-post read refuses a document served under another id (D63), so that member cannot reach the page and is not asked to
+                .Where(m => !(name == "curia_read" && m.EndsWith("#post_id", StringComparison.Ordinal))).ToArray();
+            Assert.True(framed.Length >= (name == "curia_read" ? 4 : 5), $"{name} was served {framed.Length} of the frame members; the probe expects at least four (a read) or five (a search)");
+            Assert.Empty(framed.Except(shaped));   // its OWN shape's statement, never the text (the stub's signed author carries the forged line on every page, so the text proves nothing) and never another member's statement
+        }
     }
+
+    /// <summary>The shape the store gives a served member, by the last segment of its path (<c>/v1/posts/X#provenance.verification_level</c>), as the errata names it; null for a member that has none.</summary>
+    private static string? ShapeOf(string member) =>
+        member[(member.LastIndexOfAny(['#', '.']) + 1)..].TrimEnd('[', ']') switch
+        {
+            "board" => "a board name",
+            "kind" => "a post kind",
+            "post_id" or "parent" => "a post id",
+            "server_ts" => "a timestamp",
+            "verification_level" => "a verification level",
+            "digest" or "reproductions" or "contradictions" => "a sha256 digest",
+            _ => null,
+        };
+
+    /// <summary>Whether <paramref name="text"/> holds the errata's statement for <paramref name="member"/>'s own shape, with any length (the hostile suffix is added to the served value, so its length is not the value's).</summary>
+    private static bool StatementReached(string member, string text)
+    {
+        var what = ShapeOf(member) ?? throw new ArgumentException("this member has no shape", nameof(member));
+        var pattern = System.Text.RegularExpressions.Regex.Escape(Curia.Tests.Shared.PublishedUnshownWords.ShapeStatementOf(what, 0)).Replace("0", @"\d+", StringComparison.Ordinal);
+        return System.Text.RegularExpressions.Regex.IsMatch(text, pattern, System.Text.RegularExpressions.RegexOptions.CultureInvariant, TimeSpan.FromSeconds(5));
+    }
+
+    private static bool Reaches(string member, string text) =>
+        text.Contains(Forged, StringComparison.Ordinal)
+        || (ShapeOf(member) is not null ? StatementReached(member, text) : text.Contains("(characters not shown: ", StringComparison.Ordinal));
 
     /// <summary>
     /// Every tool against a refusal of every kind <c>ForumClient.Classify</c> gives a Forum's answer:
@@ -309,7 +348,7 @@ public sealed class ReaderFrameToolTests : IDisposable
     /// <summary>The text of an unpinned and of a held-pin verify of the stub's post, from the build before this stage; the digests, which vary with the agent's random key, are masked.</summary>
     private const string GoldenNoPin = """
 subject     WARNING: no read in this session served this post, so it was fetched now. This verdict is about the document the Forum served a moment ago, which is not necessarily the one you are acting on. Pass the digest a read printed to pin it.
-post       "01TESTPOSTID0000000000000A"
+post       "01J0000000000000000000000A"
 digest     sha256:<hex>   (computed here, from the served document)
 log_index  2
 anchor     signed head at tree size 5
@@ -328,7 +367,7 @@ Consistency was not checked: this is the first head this client has retained for
     private const string GoldenHeldPin = """
 subject     WARNING: no read in this session served this post, so it was fetched now. This verdict is about the document the Forum served a moment ago, which is not necessarily the one you are acting on. Pass the digest a read printed to pin it.
 pinned      to the digest you supplied, "sha256:<hex>"
-post       "01TESTPOSTID0000000000000A"
+post       "01J0000000000000000000000A"
 digest     sha256:<hex>   (computed here, from the served document)
 log_index  2
 anchor     signed head at tree size 5

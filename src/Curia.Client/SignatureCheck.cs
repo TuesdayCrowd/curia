@@ -65,6 +65,8 @@ namespace Curia.Client;
 /// Whether the signed envelope's <c>author</c>, read from the bytes this client re-canonicalized, differs from the author the Forum served the post as
 /// (R6.81): a failure that needs no key and no log, set before any key is looked up.
 /// </param>
+/// <param name="KeysUnreachable">Errata G143 (R11.164): the author's key set could not be fetched; set by <see cref="SignatureCheck.Unreachable"/> and nowhere else.</param>
+/// <param name="WindowNotEvaluable">Errata G143 (R11.164): the key declares a validity window and the post's <c>server_ts</c> will not parse; set at the one branch of <see cref="SignatureCheck.Verify"/> that finds it and nowhere else.</param>
 /// <param name="ReadFailedNote">
 /// The client's own sentence, set only when the key set's declaration index is at or before this post's log index
 /// (R6.57: a compromised key is honoured for nothing at or after the declaration). The Forum's word on the read path,
@@ -84,7 +86,9 @@ public sealed record SignatureVerdict(
     string? DisputedNote = null,
     string? ReadFailedNote = null,
     bool KeyAbsent = false,
-    bool AuthorMismatch = false)
+    bool AuthorMismatch = false,
+    bool KeysUnreachable = false,
+    bool WindowNotEvaluable = false)
 {
     /// <summary>R6.52's three outcomes for this check.</summary>
     public CheckOutcome Outcome =>
@@ -107,7 +111,7 @@ public sealed record SignatureVerdict(
     /// <summary><see cref="Describe"/> for a reader of the read path: it says disputed, or not verified, when <see cref="ReadOutcome"/> does.</summary>
     public string DescribeRead =>
         ReadOutcome is CheckOutcome.Disputed
-            ? Said($"DISPUTED: the signature verifies locally against kid={Kid} ({new OwnText(Detail)}), but {new OwnText(DisputedNote!)}")
+            ? Said($"DISPUTED: the signature verifies locally against kid={ServedValue.Name(Kid, whole: false)} ({new OwnText(Detail)}), but {new OwnText(DisputedNote!)}")
         : ReadFailedNote is not null && Outcome is CheckOutcome.Verified
             ? Said($"NOT VERIFIED: {new OwnText(ReadFailedNote)}")
         : Describe;
@@ -181,7 +185,8 @@ public static class SignatureCheck
                 .ToString(),
             unkeyed.Digest,
             unkeyed.PrefixedDigest,
-            CouldNotCheck: true);
+            CouldNotCheck: true,
+            KeysUnreachable: true);
     }
 
     /// <summary>R10.133's detail suffix (the errata's words), appended to the detail of a key the key set does not name: a retry will not help.</summary>
@@ -210,10 +215,10 @@ public static class SignatureCheck
         var served = Encoding.UTF8.GetBytes(post.Canonical);
 
         if (!JsonReader.Parse(served, AdmitLimits.Default).TryGetValue(out var tree, out var admitError))
-            return new SignatureVerdict(false, header!.Kid, Describe(admitError!));
+            return new SignatureVerdict(false, header!.Kid, DescribeNoDetail(admitError!));
 
         if (!CanonicalJson.CanonicalizeWithNfc(tree!).TryGetValue(out var canonical, out var canonError))
-            return new SignatureVerdict(false, header!.Kid, Describe(canonError!));
+            return new SignatureVerdict(false, header!.Kid, DescribeNoDetail(canonError!));
 
         var byteIdentical = canonical.Span.SequenceEqual(served);
         var envelopeDigest = Digests.Sha256(canonical);
@@ -229,7 +234,7 @@ public static class SignatureCheck
                 false,
                 header!.Kid,
                 Describe(ClientErrors.AuthorMismatch(
-                    $"signed_author={signedAuthor ?? "(none)"}, served_author={post.Provenance.Author}")),
+                    $"signed_author={ServedValue.Bounded(signedAuthor ?? "(none)")}, served_author={ServedValue.Bounded(post.Provenance.Author)}")),
                 digest,
                 prefixed,
                 AuthorMismatch: true);
@@ -245,16 +250,18 @@ public static class SignatureCheck
             // R6.81: only the branch of SelectKey that found no key with the kid is an absence; the same error type is also used for a key the set names and
             // cannot use, which stays failed, so the cause is read from the branch (a missing kid) and never from the error's type string.
             var absent = !jwks.Any(k => string.Equals(k.Kid, header.Kid, StringComparison.Ordinal));
+            var windowNotEvaluable = !absent && keyError!.Type == "curia/client/validity-not-evaluable";
             return new SignatureVerdict(
                 false,
                 header.Kid,
                 absent ? Describe(keyError!) + " " + NoKeySuffix : Describe(keyError!),
                 digest,
                 prefixed,
-                CouldNotCheck: absent || keyError!.Type == "curia/client/validity-not-evaluable",
+                CouldNotCheck: absent || windowNotEvaluable,
                 KeyStatus: keySays?.Status,
                 KeyRetiredAt: keySays?.RetiredLogIndex, KeyCompromisedAt: keySays?.CompromisedLogIndex, KeyDisputedFrom: keySays?.DisputedFrom,
-                KeyAbsent: absent);
+                KeyAbsent: absent,
+                WindowNotEvaluable: windowNotEvaluable);
         }
 
         var jws = new DetachedJws(
@@ -326,8 +333,23 @@ public static class SignatureCheck
     /// </summary>
     private static string Describe(Error error) =>
         error.Detail is { Length: > 0 } detail
-            ? $"{error.Type}: {error.Title} ({Check.Quote(detail)})"
+            ? $"{error.Type}: {error.Title} ({Check.Quote(Backstop(detail))})"
             : $"{error.Type}: {error.Title}";
+
+    /// <summary>
+    /// Errata G143 (gate B ruling 4): an error whose detail is composed from the served body's own text (the parser's complaint quotes the first bytes of the served form, a duplicate member name is a member of it)
+    /// prints its type and title and no detail: no byte of a withheld body is quoted.
+    /// </summary>
+    private static string DescribeNoDetail(Error error) => $"{error.Type}: {error.Title}";
+
+    /// <summary>Errata G143: the whole of a detail, at most <see cref="ServedValue.DetailCap"/> code units, for what <c>Canon</c> and <c>Jws</c> compose from the served bytes (a member name, a header's <c>alg</c> and <c>typ</c>).</summary>
+    private static string Backstop(string detail)
+    {
+        if (detail.Length <= ServedValue.DetailCap) return detail;
+        var keep = ServedValue.DetailCap;
+        if (char.IsHighSurrogate(detail[keep - 1])) keep--;
+        return detail[..keep] + string.Create(CultureInfo.InvariantCulture, $" (characters not shown: {detail.Length - keep})");
+    }
 
     /// <summary>
     /// The key whose <c>kid</c> the signature names, if it was valid at the post's
@@ -338,7 +360,7 @@ public static class SignatureCheck
     {
         var match = jwks.FirstOrDefault(k => string.Equals(k.Kid, kid, StringComparison.Ordinal));
         if (match is null)
-            return Result<PublicKeyMaterial>.Fail(ClientErrors.NoKeyForPost($"kid={kid}"));
+            return Result<PublicKeyMaterial>.Fail(ClientErrors.NoKeyForPost($"kid={ServedValue.Bounded(kid)}"));
 
         if (DateTimeOffset.TryParse(
                 serverTs, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var at))
@@ -356,9 +378,9 @@ public static class SignatureCheck
         // parse. The Forum chooses server_ts, so that was a check the Forum could switch off.
         return HasValidityWindow(match)
             ? Result<PublicKeyMaterial>.Fail(ClientErrors.ValidityNotEvaluable(
-                $"kid={match.Kid} is valid from {match.NotBefore ?? "(unbounded)"} to "
-                + $"{match.NotAfter ?? "(unbounded)"}, and the post's server_ts is "
-                + (string.IsNullOrEmpty(serverTs) ? "absent" : $"'{serverTs}', which is not a timestamp")))
+                $"kid={ServedValue.Bounded(match.Kid)} is valid from {ServedValue.Bounded(match.NotBefore ?? "(unbounded)")} to "
+                + $"{ServedValue.Bounded(match.NotAfter ?? "(unbounded)")}, and the post's server_ts is "
+                + (string.IsNullOrEmpty(serverTs) ? "absent" : $"'{ServedValue.Bounded(serverTs)}', which is not a timestamp")))
             : Material(match);
     }
 
@@ -369,10 +391,10 @@ public static class SignatureCheck
     private static string? ValidityFailure(ForumJwk key, DateTimeOffset at)
     {
         if (Parse(key.NotBefore) is { } from && at < from)
-            return $"kid={key.Kid} was not yet valid at server_ts {at:o}";
+            return $"kid={ServedValue.Bounded(key.Kid)} was not yet valid at server_ts {at:o}";
 
         if (Parse(key.NotAfter) is { } until && at >= until)
-            return $"kid={key.Kid} was no longer valid at server_ts {at:o}";
+            return $"kid={ServedValue.Bounded(key.Kid)} was no longer valid at server_ts {at:o}";
 
         return null;
 

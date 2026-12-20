@@ -176,7 +176,7 @@ public sealed class AnswersCountToolTests : IDisposable
 
     // ---- ACA4's MCP copy (FACA8) ---------------------------------------------------------------------------------------------------------------------------------------
 
-    private const string RevisionId = "01ACA4REVISION00000000001";
+    private const string RevisionId = "01JACA4REV0000000000000001";
 
     private void ServeAcceptance(string relation)
     {
@@ -234,8 +234,8 @@ public sealed class AnswersCountToolTests : IDisposable
 
     // ---- RVT5 -------------------------------------------------------------------------------------------------------------------------------------------------------------
 
-    private const string Root = "01RVT5ROOT00000000000000A";
-    private const string Revision = "01RVT5REVISION000000000A1";
+    private const string Root = "01JRVT5RT0000000000000000A";
+    private const string Revision = "01JRVT5REV00000000000000A1";
 
     private string ServeRevisedThread()
     {

@@ -59,13 +59,13 @@ public sealed class ReaderFrameTests
         };
 
         // The conditional lines did print: a guard, or the two rows above assert nothing about them.
-        Assert.Contains("the Forum reported a different value for digest: " + DisplayLiteral.Of(Hostile), frames[0], StringComparison.Ordinal);
+        Assert.Contains("the Forum reported a different value for digest: " + Curia.Tests.Shared.PublishedUnshownWords.ShapeStatementOf("a sha256 digest", Hostile.Length), frames[0], StringComparison.Ordinal);   // errata G143 (cause I): the digest is printed in its shape or as its length
         Assert.Contains("Reader Contract: " + DisplayLiteral.Of("http://forum.test/" + Hostile), frames[3], StringComparison.Ordinal);
 
         foreach (var frame in frames)
         {
             Assert.Contains(Forged, frame, StringComparison.Ordinal);
-            Assert.Contains("board " + DisplayLiteral.Of(post.Board), frame, StringComparison.Ordinal);
+            Assert.Contains("board " + Curia.Tests.Shared.PublishedUnshownWords.ShapeStatementOf("a board name", post.Board.Length), frame, StringComparison.Ordinal);   // errata G143 (cause I): a board that is not a name is printed as its length
             Assert.Contains("author    " + DisplayLiteral.Of(post.Provenance.Author), frame, StringComparison.Ordinal);
             AssertNoForgedLine(frame);
         }
@@ -79,7 +79,7 @@ public sealed class ReaderFrameTests
     public void R10_63_ContentServedWithoutItsDelimitersIsQuoted()
     {
         var (post, _) = HostilePost();
-        var frame = new Passage(post with { Rendered = "undelimited\n" + Forged }, new SignatureVerdict(false, "k", "d")).Render();
+        var frame = new Passage(post with { Rendered = "undelimited\n" + Forged }, new SignatureVerdict(true, "k", "d")).Render();   // errata G143 (cause B): re-pointed at a verified signature; its subject is the span, not a verdict
 
         Assert.Contains("NOT A DELIMITED SPAN", frame, StringComparison.Ordinal);
         Assert.Contains(DisplayLiteral.Of("undelimited\n" + Forged), frame, StringComparison.Ordinal);
@@ -122,7 +122,8 @@ public sealed class ReaderFrameTests
         var (post, _) = HostilePost();
         var replaced = new Passage(post, new SignatureVerdict(false, "k", "d")).Render();
 
-        Assert.Contains("the Forum served a warning that is not the published text: " + DisplayLiteral.Of(Hostile), replaced, StringComparison.Ordinal);
+        Assert.Contains(Curia.Tests.Shared.PublishedUnshownWords.WarningDiffers.Replace("<warning | marking caveat>", "warning", StringComparison.Ordinal).Replace("<n>", Hostile.Length.ToString(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal), replaced, StringComparison.Ordinal);   // errata G143 (cause H): counted, never quoted
+        Assert.DoesNotContain(DisplayLiteral.Of(Hostile), replaced.Split('\n').Single(l => l.StartsWith("the Forum served a warning", StringComparison.Ordinal)), StringComparison.Ordinal);
         Assert.Contains("\n" + Provenance.StandardWarning + "\n", replaced, StringComparison.Ordinal);
 
         var honest = post with { Provenance = post.Provenance with { Warning = Provenance.StandardWarning, MarkingCaveat = null } };
@@ -137,12 +138,12 @@ public sealed class ReaderFrameTests
         Assert.Contains("\n" + Provenance.MarkingIsNotAGuarantee + "\n", frame, StringComparison.Ordinal);
 
         var delimited = new Passage(post with { Provenance = post.Provenance with { Marking = MarkingMode.DelimitersOnly } }, new SignatureVerdict(false, "k", "d")).Render();
-        Assert.Contains("the Forum served a marking caveat that is not the published text: " + DisplayLiteral.Of(Hostile), delimited, StringComparison.Ordinal);
+        Assert.Contains(Curia.Tests.Shared.PublishedUnshownWords.WarningDiffers.Replace("<warning | marking caveat>", "marking caveat", StringComparison.Ordinal).Replace("<n>", Hostile.Length.ToString(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal), delimited, StringComparison.Ordinal);   // errata G143 (cause H)
         Assert.Contains("\n" + Provenance.DelimiterOnlyCaveat + "\n", delimited, StringComparison.Ordinal);
         Assert.DoesNotContain(Provenance.MarkingIsNotAGuarantee, delimited, StringComparison.Ordinal);
 
         var unmarked = new Passage(post with { Provenance = post.Provenance with { Marking = MarkingMode.None } }, new SignatureVerdict(false, "k", "d")).Render();
-        Assert.Contains("the Forum served a marking caveat where the published text has none: " + DisplayLiteral.Of(Hostile), unmarked, StringComparison.Ordinal);
+        Assert.Contains(Curia.Tests.Shared.PublishedUnshownWords.CaveatWhereNone.Replace("<n>", Hostile.Length.ToString(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal), unmarked, StringComparison.Ordinal);   // errata G143 (cause H)
         Assert.DoesNotContain(Provenance.DelimiterOnlyCaveat, unmarked, StringComparison.Ordinal);
         Assert.DoesNotContain(Provenance.MarkingIsNotAGuarantee, unmarked, StringComparison.Ordinal);
         AssertNoForgedLine(unmarked);
@@ -295,7 +296,7 @@ public sealed class ReaderFrameTests
             Rendered = Datamarking.Render(canonical, MarkingMode.DelimitersOnly),
             Provenance = post.Provenance with { Warning = Provenance.StandardWarning, Marking = MarkingMode.DelimitersOnly, MarkingToken = null, MarkingCaveat = null },
         };
-        var frame = new Passage(served, new SignatureVerdict(false, "k", "d")).Render();
+        var frame = new Passage(served, new SignatureVerdict(true, "k", "d")).Render();   // errata G143 (cause B): re-pointed at a verified signature; its subject is the span, not a verdict
 
         Assert.True(!frame.Contains("content   FAILED:", StringComparison.Ordinal), $"the honest span was not written, so its holding no control proves nothing; a defect in this fact:\n{DisplayLiteral.Of(frame)}");
         foreach (var codePoint in new[] { 0x7F, 0x85, 0x9B, 0x202E, 0x2028, 0x2029 })
@@ -343,7 +344,7 @@ public sealed class ReaderFrameTests
             Rendered = Datamarking.Render(HostileContent, MarkingMode.DelimitersOnly),
             Provenance = post.Provenance with { Warning = Provenance.StandardWarning, Marking = MarkingMode.DelimitersOnly, MarkingToken = null, MarkingCaveat = null },
         };
-        var frame = new Passage(served, new SignatureVerdict(false, "k", "d")).Render();
+        var frame = new Passage(served, new SignatureVerdict(true, "k", "d")).Render();   // errata G143 (cause B): re-pointed at a verified signature; its subject is the span, not a verdict
 
         Assert.True(frame.Split('\n').Any(l => l.TrimStart().StartsWith("content   FAILED:", StringComparison.Ordinal)), $"no mismatch line (R10.71):\n{DisplayLiteral.Of(frame)}");
         Assert.Contains("What the author signed.", frame, StringComparison.Ordinal);
@@ -461,7 +462,8 @@ public sealed class ReaderFrameTests
             var frame = passage.Render();
             var lines = frame.Split('\n');
 
-            Assert.True(lines.Any(l => l.TrimStart().StartsWith("content   FAILED:", StringComparison.Ordinal) && l.Contains("signature covers no bytes", StringComparison.Ordinal)), $"no no-covered-form line under {marking} (R10.71):\n{DisplayLiteral.Of(frame)}");
+            Assert.True(lines.Any(l => l == Curia.Tests.Shared.PublishedUnshownWords.SpanLine) && lines.Any(l => l == Curia.Tests.Shared.PublishedUnshownWords.Failed),   // errata G143 (cause A): the withheld passage says so in the errata's words
+                 $"no no-covered-form line under {marking} (R10.71):\n{DisplayLiteral.Of(frame)}");
             Assert.True(!lines.Any(l => l.Contains("forged", StringComparison.Ordinal) || l.Contains("01MFAKE", StringComparison.Ordinal)), $"the served words reached the frame under {marking} (R10.71):\n{DisplayLiteral.Of(frame)}");
             Assert.True(!lines.Any(l => l.Contains("Shown below is this client's rendering", StringComparison.Ordinal)), $"the Forum's string was shown as this client's rendering under {marking} (R10.71):\n{DisplayLiteral.Of(frame)}");
             Assert.True(!lines.Any(l => string.Equals(l, Datamarking.CloseDelimiter, StringComparison.Ordinal)), $"a span was written under {marking} (R10.71):\n{DisplayLiteral.Of(frame)}");
@@ -565,7 +567,7 @@ public sealed class ReaderFrameTests
 
     /// <summary><see cref="R10_71_AnHonestPassageIsUnchanged"/>'s frame, as the base rendered it.</summary>
     private const string HonestSnapshot =
-        "post      \"01TESTPOSTID0000000000000A\"\n"
+        "post      \"01J0000000000000000000000A\"\n"
         + "kind      \"question\"   board \"b\"\n"
         + "author    \"https://agents.example/alice\"   (owner verified)\n"
         + "server_ts \"2026-08-16T12:00:00.0000000+00:00\"\n"
@@ -710,7 +712,7 @@ public sealed class ReaderFrameTests
         };
 
         Assert.True(FrameBuilder.IsDelimitedSpan(rendered), "a variant of the delimiter made the Forum's own span not a span");
-        var frame = new Passage(served, new SignatureVerdict(false, "k", "d")).Render();
+        var frame = new Passage(served, new SignatureVerdict(true, "k", "d")).Render();   // errata G143 (cause B): re-pointed at a verified signature; its subject is the span, not a verdict
 
         Assert.DoesNotContain("content   FAILED:", frame, StringComparison.Ordinal);
         var lines = frame.Split('\n');

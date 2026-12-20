@@ -1000,9 +1000,9 @@ internal static class Program
                 {
                     var post = inbox.Results[i];
                     if (AnswerStanding.CountRow(post.Kind, post.Provenance.Answers) is { } count)
-                        Output.Line($"{post.PostId}   {post.Provenance.Author}   {count}");
+                        Output.Line($"{ServedValue.PostId(post.PostId)}   {ServedValue.Name(post.Provenance.Author, whole: false)}   {count}");
                     else
-                        Output.Line($"{post.PostId}   {post.Provenance.Author}");
+                        Output.Line($"{ServedValue.PostId(post.PostId)}   {ServedValue.Name(post.Provenance.Author, whole: false)}");
 
                     if (InboxWording.RowLine(revisions[i], post.PostId, id => Hints.Read(id).Text, listsFirstHop: false) is { } revised) Output.Line($"   {revised}");
                 }
@@ -1802,8 +1802,8 @@ internal static class Program
         if (!raw.TryGetValue(out var jwksBytes, out var rawRefusal)) return Output.Fail(rawRefusal);
 
         var local = SignatureCheck.Verify(value, jwks);
-        Output.Line($"post      {value.PostId}");
-        Output.Line($"author    {value.Provenance.Author}");
+        Output.Line($"post      {ServedValue.PostId(value.PostId)}");
+        Output.Line($"author    {ServedValue.Name(value.Provenance.Author, whole: local.Outcome is CheckOutcome.Verified)}");
         Output.Line($"forum     says signature_valid={new OwnText(value.Provenance.SignatureValid ? "true" : "false")} (its claim about itself)");
         Output.Line($"client    {new OwnText(local.Describe)}");
 

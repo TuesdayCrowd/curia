@@ -26,7 +26,7 @@ internal static class Hints
             ? Said($"(re-check cheaply: curia read {post} --if-none-match {tag})")
             : Said($"(re-check cheaply with curia read and --if-none-match and the tag above; {new OwnText(Withheld)})");
 
-    /// <summary>A post read in the line form, with the Forum's span under its own failing line (the screen's pointer, R10.71).</summary>
+    /// <summary>A post read in the line form: its content where the signature was accepted, and otherwise the signature line, the reason and a `content   NOT SHOWN:` line (the screen's pointer, R10.71, errata G143).</summary>
     internal static OwnText Read(string postId) =>
         TryName(postId, out var post)
             ? Said($"curia read {post}")

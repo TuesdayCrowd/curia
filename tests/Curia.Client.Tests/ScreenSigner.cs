@@ -49,7 +49,7 @@ internal sealed class ScreenSigner : IDisposable
         return SpanCheckTests.Post(canonical, Datamarking.Render(canonical, MarkingMode.None), MarkingMode.None) with
         {
             Provenance = SpanCheckTests.Post(canonical, Datamarking.Render(canonical, MarkingMode.None), MarkingMode.None).Provenance with { Author = _agentId },
-            PostId = string.Create(CultureInfo.InvariantCulture, $"01SCREENPOST0000000000{index:D4}"),
+            PostId = string.Create(CultureInfo.InvariantCulture, $"01J0SCREEN000000000000{index:D4}"),
             Signature = signed.Signature,
             Digest = signed.PrefixedDigest,
             LogIndex = logIndex,

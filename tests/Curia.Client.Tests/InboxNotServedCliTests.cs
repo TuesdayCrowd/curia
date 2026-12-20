@@ -18,17 +18,17 @@ namespace Curia.Client.Tests;
 public sealed class InboxNotServedCliTests
 {
     private const string Digest = "sha256:1111111111111111111111111111111111111111111111111111111111111111";
-    private const string Revised = "01NSCLIQUESTION000000000Q1";
-    private const string NotServed = "01NSCLIQUESTION000000000Q2";
-    private const string Plain = "01NSCLIQUESTION000000000Q3";
-    private const string Unchecked = "01NSCLIQUESTION000000000Q4";
-    private const string ForkFirstHop404 = "01NSCLIQUESTION000000000Q5";
-    private const string ForkDigest = "01NSCLIQUESTION000000000Q6";
-    private const string R1 = "01NSCLIREVISION00000000R1";
-    private const string R2 = "01NSCLIREVISION00000000R2";
-    private const string R3 = "01NSCLIREVISION00000000R3";
-    private const string R4 = "01NSCLIREVISION00000000R4";
-    private const string R5 = "01NSCLIREVISION00000000R5";
+    private const string Revised = "01NSCMJQVESTJPN000000000Q1";
+    private const string NotServed = "01NSCMJQVESTJPN000000000Q2";
+    private const string Plain = "01NSCMJQVESTJPN000000000Q3";
+    private const string Unchecked = "01NSCMJQVESTJPN000000000Q4";
+    private const string ForkFirstHop404 = "01NSCMJQVESTJPN000000000Q5";
+    private const string ForkDigest = "01NSCMJQVESTJPN000000000Q6";
+    private const string R1 = "01NSCMJREVJSJPN000000000R1";
+    private const string R2 = "01NSCMJREVJSJPN000000000R2";
+    private const string R3 = "01NSCMJREVJSJPN000000000R3";
+    private const string R4 = "01NSCMJREVJSJPN000000000R4";
+    private const string R5 = "01NSCMJREVJSJPN000000000R5";
 
     private static ImmutableArray<Successor> Served(params string[] ids) => [.. ids.Select(id => new Successor(Digest, id))];
 

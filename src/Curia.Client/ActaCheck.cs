@@ -404,7 +404,7 @@ public static class ActaCheck
             return (Check.Failed(Text(
                 (string.IsNullOrEmpty(post.Provenance.Author)
                     ? "the Forum served this post with no author"
-                    : $"the Forum served this post as written by {Check.Quote(post.Provenance.Author)}")
+                    : $"the Forum served this post as written by {Check.Quote(ServedValue.Bounded(post.Provenance.Author))}")
                 + $", and the envelope its log entry carries, which the signature covers, names {Check.Quote(author)}")), null);
 
         return (Check.Verified(Text(

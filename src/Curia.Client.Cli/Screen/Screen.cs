@@ -122,7 +122,7 @@ internal sealed class Screen
         for (var i = 0; i < passages.Count; i++)
         {
             var passage = passages[i];
-            draws[i] = passage.SignatureOutcome is CheckOutcome.Verified or CheckOutcome.Disputed
+            draws[i] = !passage.ContentWithheld
                 && SpanCheck.CoveredForm(passage.Post) is not null;
 
             bodies[i] = draws[i]
@@ -237,11 +237,15 @@ internal sealed class Screen
     /// </summary>
     private static ImmutableArray<string> NoContentRows(Passage passage, int width)
     {
-        var outcome = passage.SignatureOutcome is CheckOutcome.CouldNotCheck
-            ? "the signature could not be checked"
-            : "the signature did not verify";
+        var outcome = passage.SignatureOutcome switch
+        {
+            CheckOutcome.CouldNotCheck => UnshownWords.BrowseReasonNotChecked,
+            CheckOutcome.Disputed => UnshownWords.BrowseReasonDisputed,
+            CheckOutcome.Failed or CheckOutcome.Verified => UnshownWords.BrowseReasonFailed,
+            _ => UnshownWords.BrowseReasonFailed,
+        };
         var sentence = new FrameBuilder()
-            .Append($"no content is shown: {new OwnText(outcome)}, so nothing it would cover is shown (R10.71). The Forum's span, under its own failing line, is in:")
+            .Append($"no content is shown: {new OwnText(outcome)}{new OwnText(UnshownWords.BrowseTail)}")
             .ToString();
         var command = Hints.Read(passage.Post.PostId).Text;
 
