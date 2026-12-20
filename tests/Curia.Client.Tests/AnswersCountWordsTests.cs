@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Text;
 using System.Text.Json.Nodes;
 using Curia.Client;
 using Curia.Domain.Serving;
@@ -26,6 +27,13 @@ public sealed class AnswersCountWordsTests
         var node = JsonNode.Parse(log.PostJson())!.AsObject();
         node["kind"] = kind;
         node["parent"] = kind == "answer" ? "01QUESTION" : null;
+
+        // Errata G145: the post is served as the kind and under the parent it is signed with.
+        var signed = log.SignedAs(kind, (string?)node["parent"]);
+        node["canonical"] = Encoding.UTF8.GetString(signed.Canonical.Span);
+        node["rendered"] = Datamarking.Render((string)node["canonical"]!, MarkingMode.None);
+        node["signature"] = signed.Signature;
+        node["digest"] = signed.PrefixedDigest;
         log.MineJson = "{\"posts\":[" + node.ToJsonString() + "],\"corpus_bound\":41,\"standing\":{\"" + StubLog.PostId + "\":" + standing + "}}";
         using var listener = new StubLogListener(log);
         var run = await CliHome.RunInAsync(log.Store.Root, ["mine", "--agent", "alice", "--forum", listener.Address.ToString()]);

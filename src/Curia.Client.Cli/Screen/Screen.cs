@@ -241,6 +241,7 @@ internal sealed class Screen
         {
             CheckOutcome.CouldNotCheck => UnshownWords.BrowseReasonNotChecked,
             CheckOutcome.Disputed => UnshownWords.BrowseReasonDisputed,
+            CheckOutcome.Failed when passage.Verdict.ColumnsDiffer => UnshownWords.BrowseReasonColumns,
             CheckOutcome.Failed or CheckOutcome.Verified => UnshownWords.BrowseReasonFailed,
             _ => UnshownWords.BrowseReasonFailed,
         };

@@ -51,7 +51,13 @@ internal sealed class BoardProbeFixture : IDisposable
         var draft = new PostDraft { Kind = PostKind.Question, Board = "b", Title = title, Body = body };
         Assert.True(SubmissionBuilder.Build(_agent, draft, DateTimeOffset.UnixEpoch.AddSeconds(++_sequence)).TryGetValue(out var signed, out var error), error?.Type);
 
-        var canonical = Encoding.UTF8.GetString(signed!.Canonical.Span);
+        // Errata G145: a post is served as the kind and under the parent it is signed with (the board is the one it serves, `b`), so the passage's verdict is the real one over a post whose members agree.
+        var replacements = new List<(string, Curia.Canon.Json.JsonValue?)>();
+        if (PostKinds.TryParse(kind, out _) && !string.Equals(kind, "question", StringComparison.Ordinal)) replacements.Add(("kind", Curia.Tests.Shared.Resigner.Text(kind)));
+        if (parent is not null) replacements.Add(("parent", Curia.Tests.Shared.Resigner.Text(parent)));
+        signed = Curia.Tests.Shared.Resigner.Replace(_agent, signed!, [.. replacements]);
+
+        var canonical = Encoding.UTF8.GetString(signed.Canonical.Span);
         var post = SpanCheckTests.Post(canonical, Datamarking.Render(canonical, MarkingMode.None), MarkingMode.None) with
         {
             PostId = id,

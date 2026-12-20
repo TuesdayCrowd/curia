@@ -53,6 +53,9 @@ public sealed record PostVerification(
     string? PastHeadTimestamp = null,
     DateTimeOffset CheckBegan = default)
 {
+    /// <summary>Errata G145: the <c>signed as</c> line, set where the client's own signature check verified (<see cref="SignatureVerdict.SignedAsLine"/>) and nowhere else.</summary>
+    internal string? SignedAs { get; init; }
+
     /// <summary>
     /// R11.74 (b): whether a check other than the ones the post's leaf past the head explains could not be made. Inclusion is the cause; the key and lifecycle checks
     /// need the inclusion and are never a separate cause there, so only the signature and the consistency check can be another.
@@ -175,6 +178,7 @@ public sealed record PostVerification(
         var culture = CultureInfo.InvariantCulture;
 
         builder.Append(culture, $"post       {Check.Quote(PostId)}\n");
+        if (SignedAs is not null) builder.Append(culture, $"{SignedAs}\n");
         builder.Append(culture, $"digest     {Digest ?? "(no canonical form)"}   (computed here, from the served document)\n");
         builder.Append(culture, $"log_index  {(LogIndex is { } index ? index.ToString(culture) : "(not served)")}\n");
         builder.Append(culture, $"anchor     {(AnchorTreeSize is { } size ? $"signed head at tree size {size}" : "(none reached)")}\n");
@@ -292,7 +296,7 @@ public sealed class PostVerifier
 
         // R11.94: the instant the check began, which the age of the head in the words is computed against.
         var began = _time.GetUtcNow();
-        var (signature, digest, signingKey) = await SignatureAsync(post, ct).ConfigureAwait(false);
+        var (signature, digest, signingKey, signedAs) = await SignatureAsync(post, ct).ConfigureAwait(false);
 
         var head = await AnchorAsync(ct).ConfigureAwait(false);
         var inclusion = await InclusionAsync(post, head, began, ct).ConfigureAwait(false);
@@ -314,7 +318,10 @@ public sealed class PostVerifier
             post.Provenance.SupersededBy,
             PastHead(inclusion, signature, consistency),
             inclusion.PastHeadTimestamp,
-            began);
+            began)
+        {
+            SignedAs = signedAs,
+        };
     }
 
     /// <summary>
@@ -363,7 +370,7 @@ public sealed class PostVerifier
     /// could not fetch is reported as unfetched, never as a key that does not exist. Also returns the
     /// served key the signature names, whose <c>curia_log_index</c> is where R6.54's check looks.
     /// </summary>
-    private async Task<(Check Check, string? Digest, ForumJwk? SigningKey)> SignatureAsync(ProvenancePost post, CancellationToken ct)
+    private async Task<(Check Check, string? Digest, ForumJwk? SigningKey, string? SignedAs)> SignatureAsync(ProvenancePost post, CancellationToken ct)
     {
         // Canonicalized once, whatever happens to the key set: the digest is a fact about the
         // document this client re-derived, and it stays reportable when the keys do not arrive.
@@ -371,21 +378,21 @@ public sealed class PostVerifier
 
         // R6.81: a signed envelope that names another author than the attribution is failed before any key is looked up or fetched: it needs no key, so a refused key route,
         // an empty key set and a served key all say the same (the first thing in the function, before the empty-author return, because "names no author" is a could-not-check).
-        if (unkeyed.AuthorMismatch) return (Check.Failed(unkeyed.Detail), unkeyed.PrefixedDigest, null);
+        if (unkeyed.AuthorMismatch || unkeyed.ColumnsDiffer) return (Check.Failed(unkeyed.Detail), unkeyed.PrefixedDigest, null, null);
 
         var author = post.Provenance.Author;
         if (string.IsNullOrEmpty(author))
             return (Check.CouldNotCheck(
-                "the provenance envelope names no author, so no key set can be fetched"), unkeyed.PrefixedDigest, null);
+                "the provenance envelope names no author, so no key set can be fetched"), unkeyed.PrefixedDigest, null, null);
 
         var fetched = await _forum.GetJwksAsync(author, ct).ConfigureAwait(false);
         if (!fetched.TryGetValue(out var keys, out var refusal))
             return (Check.CouldNotCheck(
                 $"the author's key set could not be fetched ({Check.Quote(refusal!.Error.Type)}): {refusal.Summary}. "
-                + "This is a fault reaching the keys, not a statement about the signature."), unkeyed.PrefixedDigest, null);
+                + "This is a fault reaching the keys, not a statement about the signature."), unkeyed.PrefixedDigest, null, null);
 
         if (keys.IsDefaultOrEmpty)
-            return (Check.NoKey($"the Forum published no keys at all for {Check.Quote(author)}. {SignatureCheck.NoKeySuffix}"), unkeyed.PrefixedDigest, null);
+            return (Check.NoKey($"the Forum published no keys at all for {Check.Quote(author)}. {SignatureCheck.NoKeySuffix}"), unkeyed.PrefixedDigest, null, null);
 
         // The verdict's own outcome and cause (R11.161): nothing but verified is mapped to failed here, so a key the set does not name is could not be checked and a window this client
         // could not evaluate is too (it was collapsed to failed), while a key the set names and cannot use, or that does not verify, stays failed.
@@ -399,7 +406,7 @@ public sealed class PostVerifier
             CheckOutcome.Disputed => Check.Failed(verdict.Detail), // a verdict never says disputed (ReadOutcome does); fail closed
             _ => Check.Failed(verdict.Detail),
         };
-        return (check, verdict.PrefixedDigest, signingKey);
+        return (check, verdict.PrefixedDigest, signingKey, verdict.SignedAsLine);
     }
 
     /// <summary>

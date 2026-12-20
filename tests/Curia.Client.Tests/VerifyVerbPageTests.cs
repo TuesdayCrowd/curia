@@ -247,4 +247,25 @@ public sealed class VerifyVerbPageTests : IDisposable
 
         Assert.DoesNotContain("VERIFIER-WAS-RUN-MARKER", run.Stdout + run.Stderr, StringComparison.Ordinal);
     }
+
+    /// <summary>
+    /// UV7c (Gate B row b): a re-filed post (a state an honest Forum does not produce: the served board is not the signed one) under a refused key route, or a refused raw-bytes route after the key set was served, is failed,
+    /// exit 6, and the client line names the column; it is not the key route's refusal and exit 8 (the comparison needs no key).
+    /// </summary>
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public async Task UV7c_AReFiledPostUnderARefusedKeyRouteIsFailedExit6WithTheColumnNamed(int refusalAfter)
+    {
+        var log = Log(l => { l.ServedBoardColumn = "design"; l.JwksRefusesWith = HttpStatusCode.ServiceUnavailable; l.JwksRefusalAfter = refusalAfter; });
+
+        var run = await VerifyAsync(log, 0, FakeStdout, "");
+
+        Assert.Equal(6, run.Exit);
+        Assert.Equal("testis    " + PublishedVerifierWords.NotRun, Line(run.Stdout, "testis"));
+        var client = Line(run.Stdout, "client");
+        Assert.Equal("client    " + PublishedColumnWords.SignatureLine("board \"design\"", "board \"b\""), client);
+        Assert.DoesNotContain("not served just now", run.Stdout + run.Stderr, StringComparison.Ordinal);
+        Assert.DoesNotContain(Phrase, run.Stdout + run.Stderr, StringComparison.OrdinalIgnoreCase);
+    }
 }

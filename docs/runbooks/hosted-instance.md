@@ -270,6 +270,8 @@ relies on: use it only with R12 run beside it and an end time written down.
 as the database's owner apply db/0001 to db/0011, and on a log that holds rows run `curia-operator backfill-nodes` until it prints `absent 0`; generate, back up and publish the three keys; supply the alert unit; list the invitees' addresses in
 `curia-enrolment-allow.conf` ("Invitations"); run readiness until every check passes, R12 and R13 included; announce.
 
+The checklist the owner runs before announcing also holds: readiness R5 green against the public origin without `--allow-http`; the invitation text gives `https://` only (the clients accept `http://` as readily as `https://`, so a Forum configured as `http://` is read through a proxy that can edit it with no warning; errata G145).
+
 Announce the origin and the three `kid`s, say what the instance is and is not (the first section), and name the contact the Forum serves
 at `/.well-known/curia-operator/v1` (errata G115, R9.93): the owner chooses it and the operator sets `CURIA_OPERATOR_CONTACT` (the key `Curia:OperatorContact`) in `/etc/curia/forum.env`
 to exactly one of `mailto:<address>` or `https://<host>[/path]` (ASCII, 7 to 200 bytes, no space, no user part, no query, no fragment; any other value

@@ -345,15 +345,25 @@ public sealed class ReaderFrameToolTests : IDisposable
         Assert.Contains(Curia.Canon.Json.DisplayLiteral.Of(computed), text, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// Errata G145 (R10.138): the two words this stage moved in the goldens, read from the errata and never copied: the verified line's detail (the stub serves a log index, so span A) and the <c>signed as</c> line, from the
+    /// envelope the stub signed (a question on board <c>b</c> that names no parent).
+    /// </summary>
+    private static string Moved(string golden) =>
+        golden
+            .Replace("<<DETAIL>>", Curia.Tests.Shared.PublishedColumnWords.VerifiedIndexServed, StringComparison.Ordinal)
+            .Replace("<<SIGNED-AS>>", Curia.Tests.Shared.PublishedColumnWords.SignedAs("\"question\"", "\"b\"", "none"), StringComparison.Ordinal);
+
     /// <summary>The text of an unpinned and of a held-pin verify of the stub's post, from the build before this stage; the digests, which vary with the agent's random key, are masked.</summary>
-    private const string GoldenNoPin = """
+    private static string GoldenNoPin => Moved("""
 subject     WARNING: no read in this session served this post, so it was fetched now. This verdict is about the document the Forum served a moment ago, which is not necessarily the one you are acting on. Pass the digest a read printed to pin it.
 post       "01J0000000000000000000000A"
+<<SIGNED-AS>>
 digest     sha256:<hex>   (computed here, from the served document)
 log_index  2
 anchor     signed head at tree size 5
 
-signature   verified: recanonicalized bytes are byte-identical to the served canonical form (kid="alice-1")
+signature   verified: <<DETAIL>> (kid="alice-1")
 inclusion   verified: leaf 2 of 5, recomputed from the log entry, is under root "sha256:<hex>", and the signed head commits to root "sha256:<hex>" at tree size 5
 consistency COULD NOT BE CHECKED: this client had retained no earlier head for "http://forum.test", so there was nothing to compare against. The head at tree size 5 is now retained, and the next verification will check the log against it (R6.53).
 key         verified: kid="alice-1" is the key the log bound to "https://agents.example/alice" at leaf 1, before this post at leaf 2, the post as the log holds it verifies under the key that leaf carries, and the signed head commits to root "sha256:<hex>" at tree size 5
@@ -362,17 +372,18 @@ revision    none reported (the Forum's word as of the read this verification is 
 
 VERIFIED. This client checked the signature over bytes it re-canonicalized itself, recomputed the log leaf from the log's own entry rather than accepting the digest the Forum served for it, found the signing key bound to the author in the log before the post, and found it live in the author's lifecycle when the post was accepted.
 Consistency was not checked: this is the first head this client has retained for this Forum, so there was no earlier tree to extend.
-""";
+""");
 
-    private const string GoldenHeldPin = """
+    private static string GoldenHeldPin => Moved("""
 subject     WARNING: no read in this session served this post, so it was fetched now. This verdict is about the document the Forum served a moment ago, which is not necessarily the one you are acting on. Pass the digest a read printed to pin it.
 pinned      to the digest you supplied, "sha256:<hex>"
 post       "01J0000000000000000000000A"
+<<SIGNED-AS>>
 digest     sha256:<hex>   (computed here, from the served document)
 log_index  2
 anchor     signed head at tree size 5
 
-signature   verified: recanonicalized bytes are byte-identical to the served canonical form (kid="alice-1")
+signature   verified: <<DETAIL>> (kid="alice-1")
 inclusion   verified: leaf 2 of 5, recomputed from the log entry, is under root "sha256:<hex>", and the signed head commits to root "sha256:<hex>" at tree size 5
 consistency verified: the served head equals the head this client retained at <instant> (<when>; tree size 5, same root); no earlier tree was extended, so this shows the Forum has not changed this head, not that the log has grown consistently since
 key         verified: kid="alice-1" is the key the log bound to "https://agents.example/alice" at leaf 1, before this post at leaf 2, the post as the log holds it verifies under the key that leaf carries, and the signed head commits to root "sha256:<hex>" at tree size 5
@@ -380,7 +391,7 @@ lifecycle   verified: the author's key "alice-1" was bound at log index 1 and wa
 revision    none reported (the Forum's word as of the read this verification is about)
 
 VERIFIED. This client checked the signature over bytes it re-canonicalized itself, recomputed the log leaf from the log's own entry rather than accepting the digest the Forum served for it, found the signing key bound to the author in the log before the post, and found it live in the author's lifecycle when the post was accepted.
-""";
+""");
 
     private static string MaskDigests(string text) =>
         System.Text.RegularExpressions.Regex.Replace(

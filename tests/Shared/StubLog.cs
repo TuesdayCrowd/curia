@@ -121,6 +121,7 @@ internal sealed class StubLog : IDisposable
             : throw new InvalidOperationException("the stub could not sign a post");
 
         Canonical = Encoding.UTF8.GetString(Submission.Canonical.Span);
+        _baseSubmission = Submission;
 
         // The canonical thread's one answer, for R8.19's refusal: a real answer, by the same agent,
         // under the question above. It used to be the QUESTION itself served in the answers array,
@@ -198,13 +199,32 @@ internal sealed class StubLog : IDisposable
         HeadTreeSize = treeSize;
     }
 
-    internal SignedSubmission Submission { get; }
+    internal SignedSubmission Submission { get; private set; }
+
+    /// <summary>The question as the constructor signed it (errata G145): <see cref="ServedBoard"/> and <see cref="ServedParent"/> sign again over it, so a fixture serves what it signs.</summary>
+    private SignedSubmission? _baseSubmission;
 
     /// <summary>
     /// Errata G61 (R11.85): the <c>board</c> member of the post served at <see cref="PostId"/>, the Forum's word for it. The signed canonical form keeps its board
     /// <c>b</c>; a client takes the board of a reply from this member, so a fact serves a board the grammar refuses, or one holding a control character.
     /// </summary>
-    internal string ServedBoard { get; set; } = "b";
+    internal string ServedBoard
+    {
+        get => _servedBoard;
+        set
+        {
+            _servedBoard = value;
+            ResignQuestion();
+        }
+    }
+
+    private string _servedBoard = "b";
+
+    /// <summary>
+    /// Errata G145 (Gate B): the <c>board</c> column of the post served at <see cref="PostId"/> and nothing else, with no re-signing: the served board differs from the one the envelope the signature is attached to names (a re-filed post),
+    /// while the entry, the leaf and the proof stay the honest ones. Where <see cref="ServedBoard"/> serves what it signs, this serves what it does not.
+    /// </summary>
+    internal string? ServedBoardColumn { get; set; }
 
     /// <summary>The profile store's directory (errata G61): where a command run against this stub finds the agent <c>alice</c>.</summary>
     internal string Home => _root;
@@ -212,7 +232,7 @@ internal sealed class StubLog : IDisposable
     /// <summary>The stub as an HTTP handler (errata G61): what a command run in process is given in place of a network.</summary>
     internal HttpMessageHandler Handler => _handler ??= new StubHandler(this);
 
-    internal string Canonical { get; }
+    internal string Canonical { get; private set; }
 
     /// <summary>The canonical question's one answer, served in R8.19's duplicate refusal.</summary>
     internal SignedSubmission Answer { get; }
@@ -1009,6 +1029,28 @@ internal sealed class StubLog : IDisposable
         Rebuild();
     }
 
+    /// <summary>
+    /// Errata G145: the log holds the post's entry as <paramref name="edit"/> makes it, and the tree is rebuilt around it, so the proof holds and the head covers the entry: a Forum whose log records a copy of a member (or an id)
+    /// that its page, signed as it is served, does not carry. The only way to a log leg's probe, since an entry edited at the route fails <c>inclusion</c> first.
+    /// </summary>
+    internal void RewriteThePostEntry(Func<JsonValue.Object, JsonValue.Object> edit)
+    {
+        Entry = edit(Entry);
+        Rebuild();
+    }
+
+    /// <summary>The object with the member set to <paramref name="value"/> (removed where null), in place of any earlier one.</summary>
+    internal static JsonValue.Object WithMember(JsonValue.Object source, string name, JsonValue? value)
+    {
+        var members = source.Members.Where(m => m.Key != name).ToList();
+        if (value is not null) members.Add(new(name, value));
+        return new JsonValue.Object([.. members]);
+    }
+
+    /// <summary>The entry with one member of its payload set to <paramref name="value"/> (removed where null).</summary>
+    internal static JsonValue.Object WithPayloadMember(JsonValue.Object entry, string name, JsonValue? value) =>
+        WithMember(entry, LogLeaf.PayloadMember, WithMember((JsonValue.Object)entry.Members.First(m => m.Key == LogLeaf.PayloadMember).Value, name, value));
+
     /// <summary>The tree the served proofs and roots are computed from.</summary>
     internal ImmutableArray<ImmutableArray<byte>> Leaves { get; private set; }
 
@@ -1018,7 +1060,47 @@ internal sealed class StubLog : IDisposable
     /// The <c>parent</c> the post served under <see cref="PostId"/> carries (null: a root). R11.38's walk reads it, so it
     /// is how a fact gives the walk an ancestor to follow, a hostile one, or the post itself (a chain that repeats).
     /// </summary>
-    internal string? ServedParent { get; set; }
+    internal string? ServedParent
+    {
+        get => _servedParent;
+        set
+        {
+            _servedParent = value;
+            ResignQuestion();
+        }
+    }
+
+    private string? _servedParent;
+
+    /// <summary>
+    /// Errata G145: the stub's question signed again as <paramref name="kind"/> under <paramref name="parent"/> (the stub's own agent; the key the key set it serves names), for a fixture that serves a post of another kind
+    /// than the stub's question: it serves what it signs. Returns the signed canonical form, its signature and its digest.
+    /// </summary>
+    internal SignedSubmission SignedAs(string kind, string? parent) =>
+        Resigner.Replace(
+            _agent,
+            _baseSubmission!,
+            ("kind", Resigner.Text(kind)),
+            ("parent", parent is null ? null : Resigner.Text(parent)));
+
+    /// <summary>
+    /// Errata G145: the post served under <see cref="PostId"/> is signed as it is served. At the default board and parent the bytes are the constructor's, unchanged; a board or parent set to another value signs the question again
+    /// over an envelope that names it (a question that names a parent is not a domain envelope, and the client's verification reads it under ADMIT only), and the entry, its leaf and the tree follow, so the post verifies
+    /// and the proof holds. A fixture that wants a Forum that serves a column unlike its signature builds that at the client level and says so.
+    /// </summary>
+    private void ResignQuestion()
+    {
+        if (_baseSubmission is null || Leaves.IsDefault) return;
+
+        var replacements = new List<(string, Curia.Canon.Json.JsonValue?)>();
+        if (!string.Equals(_servedBoard, "b", StringComparison.Ordinal)) replacements.Add(("board", Resigner.Text(_servedBoard)));
+        if (_servedParent is not null) replacements.Add(("parent", Resigner.Text(_servedParent)));
+
+        Submission = Resigner.Replace(_agent, _baseSubmission, [.. replacements]);
+        Canonical = Encoding.UTF8.GetString(Submission.Canonical.Span);
+        Entry = BuildEntry(PostId, "question", _servedParent, Canonical, Submission.Signature, Submission.PrefixedDigest, _servedBoard);
+        Rebuild();
+    }
 
     /// <summary>With <see cref="ServedParent"/> set, a read of any id but <see cref="PostId"/> is refused, as the Forum refuses a withheld post.</summary>
     internal bool OtherPostsAreRefused { get; set; }
@@ -1377,7 +1459,7 @@ internal sealed class StubLog : IDisposable
         "verification_level":"V0","risk_flags":[],"marking":"None","marking_token":null,
         "marking_caveat":null,"reader_contract":"http://forum.test/c",
         "owner":null,"reproductions":[],"contradictions":[],"key_status":"active"{{SupersededByJson()}}{{AcceptedAnswerJson()}}{{AnswersServedJson()}} },
-        "post_id":"{{PostId}}","board":{{JsonString(ServedBoard)}},"kind":"question","parent":{{(ServedParent is null ? "null" : JsonString(ServedParent))}},
+        "post_id":"{{PostId}}","board":{{JsonString(ServedBoardColumn ?? ServedBoard)}},"kind":"question","parent":{{(ServedParent is null ? "null" : JsonString(ServedParent))}},
         "server_ts":"{{ServedServerTs ?? "1970-01-01T00:00:00.0000000+00:00"}}","digest":"{{ServedDigest ?? Submission.PrefixedDigest}}",
         "canonical":{{JsonString(CanonicalContent ?? Canonical)}},"signature":"{{ServedSignature ?? Submission.Signature}}",
         "rendered":{{JsonString(Datamarking.Render(RenderedContent ?? Canonical, MarkingMode.None))}},"accepted":{{AcceptedJson(this, PostId)}},
@@ -1733,7 +1815,7 @@ internal sealed class StubLog : IDisposable
 
     /// <summary>R6.46's six members, as the Forum's event store holds one <c>post.accepted</c>.</summary>
     private JsonValue.Object BuildEntry(
-        string postId, string kind, string? parent, string canonical, string signature, string digest) => new(
+        string postId, string kind, string? parent, string canonical, string signature, string digest, string board = "b") => new(
     [
         new(LogLeaf.ActorIdMember, new JsonValue.String(ServedAuthor)),
         new(LogLeaf.AggregateIdMember, new JsonValue.String(postId)),
@@ -1742,7 +1824,7 @@ internal sealed class StubLog : IDisposable
         new(LogLeaf.PayloadMember, new JsonValue.Object(
         [
             new("author", new JsonValue.String(ServedAuthor)),
-            new("board", new JsonValue.String("b")),
+            new("board", new JsonValue.String(board)),
             new("canonical", new JsonValue.String(canonical)),
             new("digest", new JsonValue.String(digest)),
             new("kind", new JsonValue.String(kind)),

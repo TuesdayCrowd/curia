@@ -29,7 +29,7 @@ public sealed class BoardLayoutTests : IDisposable
 
     private Passage Verified(string title, int index = 0, string kind = "question", string serverTs = "2026-12-10T12:00:00Z")
     {
-        var post = _signer.Question(title, index: index) with { Kind = kind, ServerTs = serverTs };
+        var post = _signer.Question(title, index: index, kind: kind) with { ServerTs = serverTs };
         return ScreenSigner.Passage(post, _signer.Jwks());
     }
 

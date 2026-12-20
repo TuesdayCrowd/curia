@@ -38,7 +38,7 @@ internal sealed class AnswersWireHarness : IDisposable
         Log.Dispose();
     }
 
-    /// <summary>Serves <paramref name="provenanceJson"/> as the member <paramref name="name"/> of the stub question's provenance, and sets its kind where <paramref name="kind"/> is given.</summary>
+    /// <summary>Serves <paramref name="provenanceJson"/> as the member <paramref name="name"/> of the stub question's provenance, and sets its kind where <paramref name="kind"/> is given. <b>Errata G145:</b> the kind is served and not signed, so a post served as another kind than the stub's question fails the comparison of the served kind with the signed one; a probe that passes <paramref name="kind"/> signs the kind it serves with <c>StubLog.SignedAs</c> (as <c>ServeAnswer</c> and <c>ServeRevision</c> do). No caller passes one today.</summary>
     internal void Member(string postId, string name, string? json, string? kind = null) =>
         Rewriter.Edits[postId] = post =>
         {
@@ -46,7 +46,7 @@ internal sealed class AnswersWireHarness : IDisposable
             if (kind is not null) post["kind"] = kind;
         };
 
-    /// <summary>Several members at once, each (name, raw JSON), on one post.</summary>
+    /// <summary>Several members at once, each (name, raw JSON), on one post. The <paramref name="kind"/> is served and not signed (see <see cref="Member"/>).</summary>
     internal void Members(string postId, string? kind, params (string Name, string Json)[] members) =>
         Rewriter.Edits[postId] = post =>
         {

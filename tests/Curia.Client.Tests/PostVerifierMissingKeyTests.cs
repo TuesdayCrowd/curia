@@ -184,8 +184,9 @@ public sealed class PostVerifierMissingKeyTests : IDisposable
     }
 
     /// <summary>
-    /// KMK7b, strengthened after FMK9 survived KMK7: the one verdict the key-binding check's <c>Verify</c> can return that is not failed and not verified is a window this client cannot evaluate. The key is the log's, so
-    /// that is still a contradiction of the log and not an absence: the key-binding line stays failed (it would read could not be checked if <c>ActaCheck</c> mapped the verdict's own outcome).
+    /// KMK7b: a served <c>server_ts</c> that does not parse is a difference from the log entry's instant (errata G145, R11.166), so the log leg fails on it and the key-binding line says the post was served differently from the
+    /// log entry. The words are the errata's span, read through <see cref="PublishedColumnWords"/>. The key-binding mapping of a window this client cannot evaluate (FMK9) is not reachable through <see cref="PostVerifier"/>:
+    /// the one input that makes a window unevaluable is the input the log leg fails first.
     /// </summary>
     [Fact]
     public async Task KMK7b_ALogsBoundKeyWhoseWindowCannotBeEvaluatedStaysFailedOnTheKeyBindingLine()
@@ -197,6 +198,6 @@ public sealed class PostVerifierMissingKeyTests : IDisposable
         var result = await VerifyAsync(log);
 
         Assert.Equal(CheckOutcome.Failed, result.KeyBinding.Outcome);
-        Assert.Contains("not a timestamp", result.KeyBinding.Detail, StringComparison.Ordinal);
+        Assert.Equal(PublishedColumnWords.LogSentence("server_ts \"not a timestamp\"", "server_ts \"1970-01-01T00:00:00.000000Z\""), result.KeyBinding.Detail);
     }
 }
