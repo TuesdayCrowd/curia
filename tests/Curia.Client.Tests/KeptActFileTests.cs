@@ -14,6 +14,7 @@ namespace Curia.Client.Tests;
 /// nothing, so each is red by assertion (the text it leaves is recorded beside its prediction in Task 1's report). The on-disk form is plan ruling 4's: <c>acts/&lt;64 hex&gt;.act</c>
 /// in the agent's directory, a header line and the wire in base64, mode 0600 in a directory of mode 0700.
 /// </summary>
+[Collection("console")]
 [SuppressMessage("Naming", "CA1707:Identifiers should not contain underscores", Justification = "Test names carry the requirement IDs they enforce verbatim.")]
 [SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope", Justification = "Each kit is a using declaration; the analyzer loses the ownership across the awaits.")]
 public sealed class KeptActFileTests

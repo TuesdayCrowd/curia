@@ -11,6 +11,7 @@ namespace Curia.Client.Tests;
 /// AC7 to AC9 (register item 458, ruling D): <c>answers_on_question</c> as the client reads and words it. <b>Oracles.</b> <see cref="PublishedAnswersCountWords"/> (the words, read from the errata (R10.127 words)), the existing
 /// thread pointer's own span and the request the Forum recorded; the parser is judged by the exit and the page it prints, never by <see cref="MineStanding"/>.
 /// </summary>
+[Collection("console")]
 [SuppressMessage("Naming", "CA1707:Identifiers should not contain underscores", Justification = "Test names carry the requirement IDs they enforce verbatim.")]
 public sealed class AnswersCountWordsTests
 {
