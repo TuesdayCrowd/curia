@@ -1795,19 +1795,40 @@ internal static class Program
         var post = await client.GetPostAsync(args.Positional[0], MarkingMode.None, ct).ConfigureAwait(false);
         if (!post.TryGetValue(out var value, out var refusal)) return Output.Fail(refusal);
 
+        // Errata G144 (R6.82, R11.165): a refused key route does not decide a verdict that needs no key. The post's verdict comes from SignatureCheck.Unreachable (or Verify, where the key set was served and its raw bytes were not),
+        // which fails a mismatched author before any key is looked up; the verifier is then not run and the remaining checks run, as they do for `curia read`. A refusal for any other post is the refusal and its exit, as before.
+        SignatureVerdict local;
+        ReadOnlyMemory<byte> jwksBytes = default;
+        var runVerifier = false;
+
         var keys = await client.GetJwksAsync(value.Provenance.Author, ct).ConfigureAwait(false);
-        if (!keys.TryGetValue(out var jwks, out var keyRefusal)) return Output.Fail(keyRefusal);
+        if (!keys.TryGetValue(out var jwks, out var keyRefusal))
+        {
+            local = SignatureCheck.Unreachable(value, keyRefusal);
+            if (!local.AuthorMismatch) return Output.Fail(keyRefusal);
+        }
+        else
+        {
+            var raw = await client.GetJwksBytesAsync(value.Provenance.Author, ct).ConfigureAwait(false);
+            local = SignatureCheck.Verify(value, jwks);
+            if (!raw.TryGetValue(out jwksBytes, out var rawRefusal))
+            {
+                if (!local.AuthorMismatch) return Output.Fail(rawRefusal);
+            }
+            else
+            {
+                runVerifier = true;
+            }
+        }
 
-        var raw = await client.GetJwksBytesAsync(value.Provenance.Author, ct).ConfigureAwait(false);
-        if (!raw.TryGetValue(out var jwksBytes, out var rawRefusal)) return Output.Fail(rawRefusal);
-
-        var local = SignatureCheck.Verify(value, jwks);
         Output.Line($"post      {ServedValue.PostId(value.PostId)}");
         Output.Line($"author    {ServedValue.Name(value.Provenance.Author, whole: local.Outcome is CheckOutcome.Verified)}");
         Output.Line($"forum     says signature_valid={new OwnText(value.Provenance.SignatureValid ? "true" : "false")} (its claim about itself)");
         Output.Line($"client    {new OwnText(local.Describe)}");
 
-        var independent = await Testis.RunAsync(value, jwksBytes, local.KeyAbsent, ct).ConfigureAwait(false);
+        var independent = runVerifier
+            ? await Testis.RunAsync(value, jwksBytes, ClientFinding.Of(local), ct).ConfigureAwait(false)
+            : Testis.NotRun;
         Output.Line($"testis    {new OwnText(independent.Description)}");
 
         // R6.52's other two checks: the leaf recomputed from the log's own entry, and the log's

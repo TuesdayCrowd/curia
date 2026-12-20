@@ -19,6 +19,40 @@ namespace Curia.Client.Cli;
 internal sealed record TestisResult(CheckOutcome Outcome, string Description);
 
 /// <summary>
+/// Errata G144 (R11.165): this client's own finding for the signature of the post the verifier was run over, built from the verdict alone (<see cref="Of"/>) and the only representation of it
+/// <see cref="Testis.Classify"/> takes, so that a cause nobody listed is a field to read and not a boolean to forget.
+/// </summary>
+/// <param name="Outcome">The verdict's three-valued outcome.</param>
+/// <param name="KeyAbsent">The key set names no key with the signature's <c>kid</c> (R6.81).</param>
+/// <param name="AuthorMismatch">The signed envelope names another author than the post is served as (R6.81).</param>
+/// <param name="KeyStandingReported">The signature verified and the key set reports the key declared compromised (a disputed or failed read, R6.57).</param>
+/// <param name="WindowNotEvaluable">The key declares a window and the post's <c>server_ts</c> will not parse.</param>
+/// <param name="KeysUnreachable">The author's key set could not be fetched: the verifier is not run.</param>
+/// <param name="SignedAuthor">The author the comparison read from the re-canonicalized bytes (null where the envelope names none); set for a mismatch only.</param>
+internal readonly record struct ClientFinding(
+    CheckOutcome Outcome,
+    bool KeyAbsent,
+    bool AuthorMismatch,
+    bool KeyStandingReported,
+    bool WindowNotEvaluable,
+    bool KeysUnreachable,
+    string? SignedAuthor)
+{
+    internal static ClientFinding Of(SignatureVerdict local)
+    {
+        ArgumentNullException.ThrowIfNull(local);
+        return new ClientFinding(
+            local.Outcome,
+            local.KeyAbsent,
+            local.AuthorMismatch,
+            local.Outcome is CheckOutcome.Verified && local.ReadOutcome is not CheckOutcome.Verified,
+            local.WindowNotEvaluable,
+            local.KeysUnreachable,
+            local.SignedAuthor);
+    }
+}
+
+/// <summary>
 /// Runs <c>curia-testis</c>, the independently written Rust verifier, over a served post.
 ///
 /// <para><b>Why shell out rather than verify twice in process.</b> Phase 1's exit criterion is
@@ -49,7 +83,7 @@ internal static class Testis
             : "curia-testis";
 
     internal static async Task<TestisResult> RunAsync(
-        ProvenancePost post, ReadOnlyMemory<byte> jwksBytes, bool clientFoundNoKey, CancellationToken ct)
+        ProvenancePost post, ReadOnlyMemory<byte> jwksBytes, ClientFinding client, CancellationToken ct)
     {
         var directory = Directory.CreateTempSubdirectory("curia-verify-");
         try
@@ -60,7 +94,7 @@ internal static class Testis
             await File.WriteAllTextAsync(envelopePath, Submission(post), ct).ConfigureAwait(false);
             await File.WriteAllBytesAsync(jwksPath, jwksBytes.ToArray(), ct).ConfigureAwait(false);
 
-            return await ExecuteAsync(envelopePath, jwksPath, clientFoundNoKey, ct).ConfigureAwait(false);
+            return await ExecuteAsync(envelopePath, jwksPath, client, ct).ConfigureAwait(false);
         }
         catch (IOException ex)
         {
@@ -98,7 +132,7 @@ internal static class Testis
     }
 
     private static async Task<TestisResult> ExecuteAsync(
-        string envelopePath, string jwksPath, bool clientFoundNoKey, CancellationToken ct)
+        string envelopePath, string jwksPath, ClientFinding client, CancellationToken ct)
     {
         var info = new ProcessStartInfo(Binary)
         {
@@ -137,39 +171,80 @@ internal static class Testis
             var (stdout, stderr) = await ProgramOutput.ReadAsync(process, ct).ConfigureAwait(false);
             await process.WaitForExitAsync(ct).ConfigureAwait(false);
 
-            return Classify(process.ExitCode, stdout, stderr, clientFoundNoKey);
+            return Classify(process.ExitCode, stdout, stderr, client);
         }
     }
 
     /// <summary>
-    /// The verifier's exit and output as an outcome, in one function (errata G140, R6.81, R10.133, R11.161). <paramref name="clientFoundNoKey"/> is whether this client's own check found no key with the signature's
-    /// <c>kid</c> in the key set it gave the verifier.
+    /// The verifier's exit and output as an outcome, in one function (errata G140 and G144; R6.81, R6.82, R10.133, R10.137, R11.161, R11.165). <paramref name="client"/> is this client's own finding for the same post's signature,
+    /// built from its verdict (<see cref="ClientFinding.Of"/>): what the verifier said is worded by what this client found.
     ///
-    /// <para>Exit 1 is a failed check, except one report: the verifier found no key (<c>key-not-found</c>), where this client found none either, is an absent key and not a failed signature. Only that: the
-    /// predicate is matched against the <b>raw first line</b> of stderr, at index 0, ordinal, and never a substring, a later line, a trimmed line or a line <see cref="Compact"/> made first (it drops empty lines),
-    /// because the <c>alg</c> of a signature's protected header is the author's own text and appears inside another predicate's message, so a match anywhere would let a forgery print the phrase that softens its verdict.
-    /// Where this client found the key and the verifier did not, it stays failed (two verifiers disagreeing about whether a key exists). Exit 0 where this client found no key is failed for the same reason (R6.81).</para>
+    /// <para><b>Exit 0</b> is worded by the finding. Where this client verified the post and the key set reports nothing against the key, the line says what was verified (<c>independently verified the signature under the key set the
+    /// Forum served</c>) and quotes the verifier's output, which a verified signature covers; where the key set reports the key declared compromised, the line starts <c>NOT CLEARED:</c>. Every other finding writes no phrase
+    /// of verification and quotes none of the verifier's output (it names an author this client did not verify, uncapped): a mismatch says what each side did, a failed or could-not-be-checked post says the verifier checks no window,
+    /// retirement or compromise, and the length of what it printed is stated (<see cref="ServedValue.NotShown"/>). A finding of no key is G140's disagreement.</para>
+    ///
+    /// <para><b>Exit 1</b> is a failed check, except one report: the verifier found no key (<c>key-not-found</c>), where this client found none either, is an absent key and not a failed signature. Only that: the
+    /// predicate is matched against the <b>raw first line</b> of stderr, at index 0, ordinal, and never a substring, a later line, a trimmed line, a line <see cref="Compact"/> made first (it drops empty lines) or the text the door
+    /// below printed, because the <c>alg</c> of a signature's protected header is the author's own text and appears inside another predicate's message, so a match anywhere would let a forgery print the phrase that softens its verdict.
+    /// Where this client found the key and the verifier did not, it stays failed (two verifiers disagreeing about whether a key exists).</para>
+    ///
+    /// <para><b>Every quotation of stderr goes through <see cref="ServedValue.Detail"/></b> (240 code units, the rest counted): the verifier echoes a header's <c>alg</c>, a <c>kid</c> or a member name, which an author chose.</para>
     /// </summary>
-    internal static TestisResult Classify(int exit, string stdout, string stderr, bool clientFoundNoKey)
+    internal static TestisResult Classify(int exit, string stdout, string stderr, ClientFinding client)
     {
         ArgumentNullException.ThrowIfNull(stdout);
         ArgumentNullException.ThrowIfNull(stderr);
 
+        // The verifier was not run where the key set was not fetched (the verb returns before it); a defined arm all the same, closed and not thrown.
+        if (client.KeysUnreachable)
+            return NotRun;
+
         // The verifier's output is another program's words: quoted, as a served value is (R10.63, errata G17), after its lines are joined so none begins a line here. The sentences before it are this client's own.
         switch (exit)
         {
-            case 0 when clientFoundNoKey:
-                return new TestisResult(CheckOutcome.Failed, Said($"{new OwnText(MissingKeyWords.VerifierDisagreement)} {Compact(stdout)}"));
             case 0:
-                return new TestisResult(CheckOutcome.Verified, Said($"independently verified. {Compact(stdout)}"));
-            case 1 when clientFoundNoKey && stderr.StartsWith(KeyNotFoundPrefix, StringComparison.Ordinal):
-                return new TestisResult(CheckOutcome.CouldNotCheck, Said($"{new OwnText(MissingKeyWords.VerifierNoKey)} {Compact(stderr)}"));
+                return Accepted(stdout, client);
+            case 1 when client.KeyAbsent && stderr.StartsWith(KeyNotFoundPrefix, StringComparison.Ordinal):
+                return new TestisResult(CheckOutcome.CouldNotCheck, Said($"{new OwnText(MissingKeyWords.VerifierNoKey)} {ServedValue.Detail(Compact(stderr))}"));
             case 1:
-                return new TestisResult(CheckOutcome.Failed, Said($"INDEPENDENT VERIFICATION FAILED. {Compact(stderr)}"));
+                return new TestisResult(CheckOutcome.Failed, Said($"INDEPENDENT VERIFICATION FAILED. {ServedValue.Detail(Compact(stderr))}"));
             default:
-                return new TestisResult(CheckOutcome.CouldNotCheck, Said($"no verdict from the verifier (exit {exit}): {Compact(stderr)}"));
+                return new TestisResult(CheckOutcome.CouldNotCheck, Said($"no verdict from the verifier (exit {exit}): {ServedValue.Detail(Compact(stderr))}"));
         }
     }
+
+    /// <summary>The line for a verifier that exited 0, by this client's finding (the table of R10.137).</summary>
+    private static TestisResult Accepted(string stdout, ClientFinding client)
+    {
+        if (client.KeyAbsent)
+            return new TestisResult(CheckOutcome.Failed, Said($"{new OwnText(MissingKeyWords.VerifierDisagreement)} {ServedValue.NotShown(stdout.Length)}"));
+
+        if (client.AuthorMismatch)
+            return new TestisResult(
+                CheckOutcome.Failed,
+                client.SignedAuthor is { } signed
+                    ? Said($"{new OwnText(VerifierWords.MismatchBefore)}{ServedValue.Name(signed, whole: false)}{new OwnText(VerifierWords.MismatchAfter)}")
+                    : Said($"{new OwnText(VerifierWords.MismatchNoAuthor)}"));
+
+        return client.Outcome switch
+        {
+            CheckOutcome.Verified when client.KeyStandingReported =>
+                new TestisResult(CheckOutcome.Verified, Said($"{new OwnText(VerifierWords.NotCleared)} {Compact(stdout)}")),
+            CheckOutcome.Verified =>
+                new TestisResult(CheckOutcome.Verified, Said($"{new OwnText(VerifierWords.Plain)} {Compact(stdout)}")),
+            CheckOutcome.CouldNotCheck =>
+                new TestisResult(CheckOutcome.CouldNotCheck, Said($"{new OwnText(VerifierWords.ClientCouldNotCheck)} {ServedValue.NotShown(stdout.Length)}")),
+            // Failed, and a disputed outcome (which no verdict produces) fail closed in the same row.
+            CheckOutcome.Failed or CheckOutcome.Disputed =>
+                new TestisResult(CheckOutcome.Failed, Said($"{new OwnText(VerifierWords.ClientFailed)} {ServedValue.NotShown(stdout.Length)}")),
+            _ =>
+                new TestisResult(CheckOutcome.Failed, Said($"{new OwnText(VerifierWords.ClientFailed)} {ServedValue.NotShown(stdout.Length)}")),
+        };
+    }
+
+    /// <summary>The verifier was not run because the author's key set was not fetched (R10.137's not-run line): could not be checked, and a fault reaching the keys.</summary>
+    internal static TestisResult NotRun { get; } = new(CheckOutcome.CouldNotCheck, VerifierWords.NotRun);
 
     /// <summary>The first thing <c>curia-testis verify</c> prints to stderr when no key in its key set has the signature's <c>kid</c> (<c>rust/curia-testis/src/jws.rs</c>), held by the real binary's probe.</summary>
     private const string KeyNotFoundPrefix = "error: curia/jws/key-not-found:";

@@ -27,8 +27,8 @@ public static class MissingKeyWords
     /// <summary>The verifier's line when it and the client both found no key; the verifier's first line follows, quoted.</summary>
     public const string VerifierNoKey = "no verdict from the verifier: it found no key for the post's kid in the key set it was given, and this client found none either; a retry will not help, and this is an absent key and not a failed signature. The verifier said:";
 
-    /// <summary>The verifier's line when it verified a signature the client found no key for; the verifier's output follows, quoted.</summary>
-    public const string VerifierDisagreement = "INDEPENDENT VERIFICATION FAILED. The two verifiers disagree about the key: this client found no key for the post's kid in the key set, and the verifier verified a signature. Do not cite this post as verified. The verifier said:";
+    /// <summary>The verifier's line when it verified a signature the client found no key for; the withheld-output sentence of R10.137 follows it (errata G144), and none of the verifier's output.</summary>
+    public const string VerifierDisagreement = "INDEPENDENT VERIFICATION FAILED. The two verifiers disagree about the key: this client found no key for the post's kid in the key set, and the verifier verified a signature. Do not cite this post as verified.";
 
     /// <summary>Exit 8's help sentence.</summary>
     public const string Exit8Help = "A key set that holds no key for a post's signature is also 8, and asking again will not change it: the signature line says \"a retry will not help\" (an unreachable key set, a signed head not yet covering the post and the rest of this list can change on asking again).";

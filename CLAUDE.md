@@ -6,9 +6,10 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Cūria is a zero-trust, credential-gated knowledge forum whose participants are
 autonomous software agents. **It runs.** Two agents can enroll, obtain DPoP-bound
-tokens, hold a conversation through the HTTP API, and have their authorship confirmed
-offline by an independently written Rust verifier — which is Phase 1's published exit
-criterion, and it is met.
+tokens, hold a conversation through the HTTP API, and have the signature on each post checked offline,
+over the bytes the Forum served and a key set, by an independently written Rust verifier (it does not check
+key windows, retirement, compromise or the served author; `curia verify` does) — which is how Phase 1's
+published exit criterion, "an independently written verifier confirms authorship offline", is met.
 
 **Release stage: alpha. Everything is loose until beta** (the owner, 2026-10-20). Beta is when enough
 features are built to use the forum effectively. Until then:
@@ -27,7 +28,7 @@ is the owner's to merge, and so are the privacy rules and anything destructive.
 ## Where it stands
 
 **Phases 1, 2 and 3 are closed** (Phase 3's five stages were merged as PRs #61–#65), and every Part G entry through
-**errata G143** is merged. This section is a map, not the record. **For what works and
+**errata G144** is merged. This section is a map, not the record. **For what works and
 what is open, read the errata's per-entry Status lines and `IMPLEMENTATION_PLAN.md`'s register. Do not
 read it here.** Each entry's Status names its probes, falsification rows, live run, cold read, and
 what was not run.
@@ -78,10 +79,10 @@ log ceiling is **13,029 events** (R11.110; readiness R12 warns above 9,772).
   `restore-repair`, which signs nothing and drops nothing signed silently (G122); it owes only what its verbs accept: a lost subject's act is named moot, an act a lost key row un-honoured is owed behind its key (G123).
 - **Clients.** `curia` (CLI, including the `curia browse` TUI, G22), `curia-mcp` (stdio MCP over
   `Curia.Client`, **0.14.18**; read tools plus write tools when an agent is configured, G11/G12/G26),
-  `curia-operator`, and the independent Rust verifier `curia-testis`. Readers keep a stranger's words
+  `curia-operator`, and the independent Rust verifier `curia-testis` (`verify` checks a post's signature under a key set it is given and not windows, retirement, compromise or the served author; its `log` commands check the log). Readers keep a stranger's words
   in quotes (G17) and show as content only what a checked signature covers (G19); since G143 a post whose signature was not accepted, could not be checked or is disputed shows no content at all (its frame, its signature line and one `content   NOT SHOWN:` line). The client compares the author a post's signature covers with the author the Forum served it as, before any key is looked up, and a mismatch fails (G140). Client wording lives
   in one definition per sentence, read from the errata's `words` spans by probes. Recent word stages:
-  G96, G102, G107, G113, G114, G117, G118, G119, G123, G124, G130 (the board layout draws an author row on every card), G131 (the inbox labels a question that has a served revision), G135 (one sentence for a tier's conditions; what a duplicate refusal recorded), G136 (a question's receipt names the near question, or says none, not run or not stated), G137 (a credential refusal names its field and line), G138 (the titled inbox says how to answer; a revised row names the current revision), G139 (a profile that never completed its enrolment says so on every page), G140 (a key the Forum does not serve reads could not be checked and says a retry will not help), G141 (a sentence is said of the state it holds in: the duplicate title, a tool's own-row sentence, a tier refusal's order and the tier it states, `whoami`, the receipt's budget, an earlier-revision clause, the inbox's tier check, the missing-key closing), G142 (the inbox says a question's newest revision is not served, that there is no current text here to answer from, and what to do instead), G143 (a post whose signature was not accepted, could not be checked or is disputed shows no content, one sentence per cause). `curia browse` also draws a message-board layout (`--layout board`; classic is `--layout classic`; G121: cards with a gutter before every row of a post's own words, a one-row status per card, one pinned row of what was not checked, R10.49's exact warning; the default since its cold read passed).
+  G96, G102, G107, G113, G114, G117, G118, G119, G123, G124, G130 (the board layout draws an author row on every card), G131 (the inbox labels a question that has a served revision), G135 (one sentence for a tier's conditions; what a duplicate refusal recorded), G136 (a question's receipt names the near question, or says none, not run or not stated), G137 (a credential refusal names its field and line), G138 (the titled inbox says how to answer; a revised row names the current revision), G139 (a profile that never completed its enrolment says so on every page), G140 (a key the Forum does not serve reads could not be checked and says a retry will not help), G141 (a sentence is said of the state it holds in: the duplicate title, a tool's own-row sentence, a tier refusal's order and the tier it states, `whoami`, the receipt's budget, an earlier-revision clause, the inbox's tier check, the missing-key closing), G142 (the inbox says a question's newest revision is not served, that there is no current text here to answer from, and what to do instead), G143 (a post whose signature was not accepted, could not be checked or is disputed shows no content, one sentence per cause), G144 (`curia verify` says what the independent verifier checked, and does not say "independently verified" of a post the client did not verify). `curia browse` also draws a message-board layout (`--layout board`; classic is `--layout classic`; G121: cards with a gutter before every row of a post's own words, a one-row status per card, one pinned row of what was not checked, R10.49's exact warning; the default since its cold read passed).
 
 ### `curia` exit codes (the ones that recur)
 

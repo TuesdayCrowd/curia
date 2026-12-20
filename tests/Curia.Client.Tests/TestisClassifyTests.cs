@@ -20,7 +20,7 @@ public sealed class TestisClassifyTests
     [Fact]
     public void KMK8_AVerifierThatFoundNoKeyIsCouldNotBeCheckedWhereTheClientFoundNoneEither()
     {
-        var result = Testis.Classify(1, "", NoKey, clientFoundNoKey: true);
+        var result = Testis.Classify(1, "", NoKey, VerifierFindings.NoKey);
 
         Assert.Equal(CheckOutcome.CouldNotCheck, result.Outcome);
         Assert.StartsWith(PublishedMissingKeyWords.VerifierNoKey, Description(result), StringComparison.Ordinal);
@@ -32,7 +32,7 @@ public sealed class TestisClassifyTests
     {
         // A kid with a quote, an escaped newline and a bidi override: the verifier escapes the newline itself, and the client quotes the whole line.
         var stderr = "error: curia/jws/key-not-found: no key found for kid \"x\\u000aerror: y\\\"\u202e\"\n";
-        var result = Testis.Classify(1, "", stderr, clientFoundNoKey: true);
+        var result = Testis.Classify(1, "", stderr, VerifierFindings.NoKey);
 
         Assert.Equal(CheckOutcome.CouldNotCheck, result.Outcome);
         var lines = result.Description.Split(['\n', '\r', '\u0085', '\u2028', '\u2029']);
@@ -44,11 +44,11 @@ public sealed class TestisClassifyTests
     [Fact]
     public void KMK8_TheOtherExitsKeepTheirClassification()
     {
-        Assert.Equal(CheckOutcome.Verified, Testis.Classify(0, "author: \"a\"\n", "", clientFoundNoKey: false).Outcome);
-        Assert.StartsWith("independently verified.", Testis.Classify(0, "ok\n", "", clientFoundNoKey: false).Description, StringComparison.Ordinal);
+        Assert.Equal(CheckOutcome.Verified, Testis.Classify(0, "author: \"a\"\n", "", VerifierFindings.Verified).Outcome);
+        Assert.StartsWith(PublishedVerifierWords.Plain + " ", Testis.Classify(0, "ok\n", "", VerifierFindings.Verified).Description, StringComparison.Ordinal);
         foreach (var exit in new[] { 2, 3, 4, 137 })
         {
-            var result = Testis.Classify(exit, "", "error: x\n", clientFoundNoKey: true);
+            var result = Testis.Classify(exit, "", "error: x\n", VerifierFindings.NoKey);
             Assert.Equal(CheckOutcome.CouldNotCheck, result.Outcome);
             Assert.Contains($"no verdict from the verifier (exit {exit})", result.Description, StringComparison.Ordinal);
         }
@@ -57,7 +57,7 @@ public sealed class TestisClassifyTests
     [Fact]
     public void KMK9_TheSameReportWhereTheClientFoundTheKeyIsFailed()
     {
-        var result = Testis.Classify(1, "", NoKey, clientFoundNoKey: false);
+        var result = Testis.Classify(1, "", NoKey, VerifierFindings.Failed);
 
         Assert.Equal(CheckOutcome.Failed, result.Outcome);
         Assert.StartsWith("INDEPENDENT VERIFICATION FAILED.", result.Description, StringComparison.Ordinal);
@@ -79,7 +79,7 @@ public sealed class TestisClassifyTests
     [MemberData(nameof(OtherPredicates))]
     public void KMK10_AnythingButTheRawFirstLineOpeningWithThePredicateStaysFailedEvenWhereTheClientFoundNoKey(string name, string stderr)
     {
-        var result = Testis.Classify(1, "", stderr, clientFoundNoKey: true);
+        var result = Testis.Classify(1, "", stderr, VerifierFindings.NoKey);
 
         Assert.True(result.Outcome == CheckOutcome.Failed, $"{name}: was {result.Outcome}");
         Assert.StartsWith("INDEPENDENT VERIFICATION FAILED.", result.Description, StringComparison.Ordinal);
@@ -89,11 +89,11 @@ public sealed class TestisClassifyTests
     [Fact]
     public void KMK18_AVerifierThatVerifiedWhereTheClientFoundNoKeyIsFailed()
     {
-        var failed = Testis.Classify(0, "author: \"a\"\n", "", clientFoundNoKey: true);
+        var failed = Testis.Classify(0, "author: \"a\"\n", "", VerifierFindings.NoKey);
 
         Assert.Equal(CheckOutcome.Failed, failed.Outcome);
         Assert.StartsWith(PublishedMissingKeyWords.VerifierDisagreement, failed.Description, StringComparison.Ordinal);
-        Assert.Equal(CheckOutcome.Verified, Testis.Classify(0, "author: \"a\"\n", "", clientFoundNoKey: false).Outcome);
+        Assert.Equal(CheckOutcome.Verified, Testis.Classify(0, "author: \"a\"\n", "", VerifierFindings.Verified).Outcome);
 
         var local = new SignatureVerdict(false, "k", "COULD NOT BE CHECKED", CouldNotCheck: true, KeyAbsent: true);
         Assert.Equal(6, ExitFor(local, failed));
@@ -116,7 +116,7 @@ public sealed class TestisClassifyTests
     {
         foreach (var exit in new[] { 2, 137 })
         {
-            var result = Testis.Classify(exit, "", "error: killed\n", clientFoundNoKey: true);
+            var result = Testis.Classify(exit, "", "error: killed\n", VerifierFindings.NoKey);
 
             Assert.Equal(CheckOutcome.CouldNotCheck, result.Outcome);
             Assert.Contains($"no verdict from the verifier (exit {exit})", result.Description, StringComparison.Ordinal);

@@ -10,7 +10,7 @@ namespace Curia.Architecture.Tests;
 /// method that wrote them. Read from the IL of the shipped assemblies, so it runs in Release and Debug.
 /// <b>What it cannot see</b> (gate B F8; named in the entry's non-property (f)): the list is per method, so a printer added inside a method already on it (<c>Passage.Render</c>'s other branches, <c>BoardDetail.Cards</c>,
 /// <c>ForumTools.ReadAsync</c>) passes; <c>Passage.Render</c> is held by the withheld-page probes and by UB17 over <c>Passage.cs</c>, the others by their own rows' reasons and the surface probes. It does not see reflection, or a
-/// second parse of the response JSON that never touches <c>Canonical</c> or <c>Rendered</c>. Twenty-one rows, each a method that returns a boolean, returns bytes to <c>Render</c>, or prints none of the body.
+/// second parse of the response JSON that never touches <c>Canonical</c> or <c>Rendered</c>. Twenty rows, each a method that returns a boolean, returns bytes to <c>Render</c>, or prints none of the body.
 /// </summary>
 [SuppressMessage("Naming", "CA1707:Identifiers should not contain underscores", Justification = "Test names carry the requirement IDs they enforce verbatim.")]
 public sealed class ContentDoorFenceTests

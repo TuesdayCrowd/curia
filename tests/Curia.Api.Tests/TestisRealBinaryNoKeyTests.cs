@@ -77,8 +77,8 @@ public sealed class TestisRealBinaryNoKeyTests : IDisposable
 
         Assert.Equal(1, exit);
         Assert.StartsWith(Prefix, stderr, StringComparison.Ordinal);
-        Assert.Equal(CheckOutcome.CouldNotCheck, Testis.Classify(exit, "", stderr, clientFoundNoKey: true).Outcome);
-        Assert.Equal(CheckOutcome.Failed, Testis.Classify(exit, "", stderr, clientFoundNoKey: false).Outcome);
+        Assert.Equal(CheckOutcome.CouldNotCheck, Testis.Classify(exit, "", stderr, VerifierFindings.NoKey).Outcome);
+        Assert.Equal(CheckOutcome.Failed, Testis.Classify(exit, "", stderr, VerifierFindings.Failed).Outcome);
     }
 
     [Fact]
@@ -89,8 +89,8 @@ public sealed class TestisRealBinaryNoKeyTests : IDisposable
 
         Assert.Equal(1, exit);
         Assert.StartsWith("error: curia/jws/signature-invalid:", stderr, StringComparison.Ordinal);
-        Assert.Equal(CheckOutcome.Failed, Testis.Classify(exit, "", stderr, clientFoundNoKey: true).Outcome);
-        Assert.Equal(CheckOutcome.Failed, Testis.Classify(exit, "", stderr, clientFoundNoKey: false).Outcome);
+        Assert.Equal(CheckOutcome.Failed, Testis.Classify(exit, "", stderr, VerifierFindings.NoKey).Outcome);
+        Assert.Equal(CheckOutcome.Failed, Testis.Classify(exit, "", stderr, VerifierFindings.Failed).Outcome);
     }
 
     /// <summary>Case k from the real artifact: the verifier verifies where the client found no key; the two disagree, which is failed.</summary>
@@ -100,8 +100,8 @@ public sealed class TestisRealBinaryNoKeyTests : IDisposable
         var (exit, stdout, stderr) = Run(_signature, HeldKeySet());
 
         Assert.True(exit == 0, stderr);
-        Assert.Equal(CheckOutcome.Failed, Testis.Classify(exit, stdout, stderr, clientFoundNoKey: true).Outcome);
-        Assert.Equal(CheckOutcome.Verified, Testis.Classify(exit, stdout, stderr, clientFoundNoKey: false).Outcome);
+        Assert.Equal(CheckOutcome.Failed, Testis.Classify(exit, stdout, stderr, VerifierFindings.NoKey).Outcome);
+        Assert.Equal(CheckOutcome.Verified, Testis.Classify(exit, stdout, stderr, VerifierFindings.Verified).Outcome);
     }
 
     /// <summary>P-prefix: a hostile <c>alg</c> that is the phrase is echoed by another predicate, which is failed.</summary>
@@ -113,7 +113,7 @@ public sealed class TestisRealBinaryNoKeyTests : IDisposable
         Assert.Equal(1, exit);
         Assert.StartsWith("error: curia/jws/algorithm-not-allowed:", stderr, StringComparison.Ordinal);
         Assert.False(stderr.StartsWith(Prefix, StringComparison.Ordinal));
-        Assert.Equal(CheckOutcome.Failed, Testis.Classify(exit, "", stderr, clientFoundNoKey: true).Outcome);
+        Assert.Equal(CheckOutcome.Failed, Testis.Classify(exit, "", stderr, VerifierFindings.NoKey).Outcome);
     }
 
     /// <summary>P-one-line: a hostile <c>kid</c> holding a newline and the phrase is a true key-not-found that the verifier prints on one physical line; the client's rendering has no line that begins with <c>error:</c>.</summary>
@@ -135,10 +135,10 @@ public sealed class TestisRealBinaryNoKeyTests : IDisposable
         Assert.Equal(stderr.Length - 1, stderr.IndexOf('\n', StringComparison.Ordinal));
         Assert.DoesNotContain('\r', stderr);
 
-        var soft = Testis.Classify(exit, "", stderr, clientFoundNoKey: true);
+        var soft = Testis.Classify(exit, "", stderr, VerifierFindings.NoKey);
         Assert.Equal(CheckOutcome.CouldNotCheck, soft.Outcome);
-        Assert.Equal(CheckOutcome.Failed, Testis.Classify(exit, "", stderr, clientFoundNoKey: false).Outcome);
-        foreach (var result in new[] { soft, Testis.Classify(exit, "", stderr, clientFoundNoKey: false) })
+        Assert.Equal(CheckOutcome.Failed, Testis.Classify(exit, "", stderr, VerifierFindings.Failed).Outcome);
+        foreach (var result in new[] { soft, Testis.Classify(exit, "", stderr, VerifierFindings.Failed) })
             Assert.DoesNotContain(PhysicalLines(result.Description), l => l.StartsWith("error:", StringComparison.Ordinal));
     }
 }
