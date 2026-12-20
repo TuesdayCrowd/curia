@@ -11,6 +11,7 @@ namespace Curia.Client.Tests;
 /// RM8 and RM9 (errata G108, R10.110 words, R11.136): <c>curia mine</c> over a recording Forum. <b>Oracles.</b> The errata's own spans (read by <see cref="PublishedMineWords"/>), the request the Forum recorded, and the
 /// rows' own lines from the existing definitions; nothing here holds a copy of a sentence of the page.
 /// </summary>
+[Collection("console")]
 [SuppressMessage("Naming", "CA1707:Identifiers should not contain underscores", Justification = "Test names carry the requirement IDs they enforce verbatim.")]
 public sealed class MineClientTests
 {

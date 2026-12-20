@@ -204,7 +204,7 @@ settles as a driving adapter reaching the application layer *across the network*
 `Curia.Client` rather than in process. Eleven test assemblies, `Curia.Mcp.Tests` included.
 `Curia.Domain.Primitives/Boundary` holds R11.34's boundary types (`StorableText`'s one rule and the
 types a port takes; `Rationale` lives in `Curia.Domain.Moderation`), and `Curia.Architecture.Tests`
-holds their fences (`PortStringFenceTests`, `JsonReaderFenceTests`) beside CS-7's and CS-15's.
+holds their fences (`PortStringFenceTests`, `JsonReaderFenceTests`, `ConsoleCollectionFenceTests`) beside CS-7's and CS-15's.
 
 **Planned and not built**: `Curia.Issuer` (the issuer is co-hosted inside `Curia.Api`) and
 `Curia.Gateway` (R7.1's edge half, which needs a deployment story this project does not have).

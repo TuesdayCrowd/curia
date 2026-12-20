@@ -12,6 +12,7 @@ namespace Curia.Client.Tests;
 /// IHD11b (errata G138, R10.131): <c>curia inbox</c> exits 8 where a row's current revision could not be looked up, and 0 where every row resolved; the row says so in the errata's words with its own read command, in the default form and
 /// in <c>--titles</c>. The verb is run for real over the stub's listener, so the exit is the process's own. <b>Oracles.</b> The errata's span; the exit codes of the documented table (8: a check could not be run).
 /// </summary>
+[Collection("console")]
 [SuppressMessage("Naming", "CA1707:Identifiers should not contain underscores", Justification = "Test names carry the probe ids they enforce verbatim.")]
 public sealed class InboxNotCheckedExitTests
 {
