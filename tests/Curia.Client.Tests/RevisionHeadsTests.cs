@@ -104,7 +104,7 @@ public sealed class RevisionHeadsTests : IDisposable
 
         var rows = await ResolveAsync(null, Q);
 
-        Assert.Equal(RevisionState.None, rows[0].State);
+        Assert.Equal(RevisionState.NotServed, rows[0].State);
         Assert.Empty(rows[0].HeadIds);
         Assert.Equal(0, rows.Count(r => r.State == RevisionState.Named));
     }
@@ -156,7 +156,8 @@ public sealed class RevisionHeadsTests : IDisposable
 
         var rows = await ResolveAsync(null, Q);
 
-        Assert.Equal(RevisionState.None, rows[0].State);
+        Assert.Equal(RevisionState.NotServed, rows[0].State);
+        Assert.NotEqual(RevisionState.NotChecked, rows[0].State);
         Assert.Empty(rows[0].HeadIds);
     }
 
@@ -299,7 +300,9 @@ public sealed class RevisionHeadsTests : IDisposable
 
         var rows = await ResolveAsync(null, Q, R1, R2);
 
-        Assert.All(rows, r => Assert.Equal(RevisionState.None, r.State));
+        Assert.Equal(RevisionState.None, rows[0].State);
+        Assert.Equal(RevisionState.None, rows[1].State);
+        Assert.Equal(RevisionState.NotServed, rows[2].State);
         Assert.Equal(0, PostReads);
         Assert.Empty(_log.Requests);
     }
@@ -390,5 +393,224 @@ public sealed class RevisionHeadsTests : IDisposable
                 : base.SendAsync(request, cancellationToken);
 
         protected override void Dispose(bool disposing) => base.Dispose(false);
+    }
+
+    private const string R2P = "01IHDREVISION0000000000R2P";
+    private const string R3 = "01IHDREVISION00000000000R3";
+    private const string R1C = "01IHDREVISION0000000000R1C";
+    private const string R2B = "01IHDREVISION0000000000R2B";
+
+    private static void AssertPlain(RowRevision row, RevisionState state)
+    {
+        Assert.Equal(state, row.State);
+        Assert.Empty(row.HeadIds);
+        Assert.False(row.FirstHopSuperseded);
+        Assert.Equal(0, row.UnservedBranches);
+    }
+
+    private static void AssertNamedWith(RowRevision row, bool firstHopSuperseded, int unservedBranches, params string[] heads)
+    {
+        AssertNamed(row, heads);
+        Assert.Equal(firstHopSuperseded, row.FirstHopSuperseded);
+        Assert.Equal(unservedBranches, row.UnservedBranches);
+    }
+
+    /// <summary>N1 (errata G142, R11.163): a chain three revisions deep whose third is listed by digest alone ends unserved: NotServed, never Named(R2), and the flag is not carried by a state that does not print it.</summary>
+    [Fact(Timeout = 30000)]
+    public async Task N1_AThreeDeepChainWhoseThirdRevisionIsDigestOnlyIsNotServedAndNeverNamesTheSecond()
+    {
+        Serve(Q, Served(R1), PostKind.Question);
+        Serve(R1, Served(R2));
+        Serve(R2, Served(R3));
+        Serve(R3, DigestOnly);
+
+        var rows = await ResolveAsync(null, Q);
+
+        AssertPlain(rows[0], RevisionState.NotServed);
+        Assert.Equal(3, PostReads);
+    }
+
+    /// <summary>N2: the same chain with its last revision answered 404 is NotServed and not NotChecked.</summary>
+    [Fact(Timeout = 30000)]
+    public async Task N2_ARevisionAnswered404IsNotServedAndNotNotChecked()
+    {
+        Serve(Q, Served(R1), PostKind.Question);
+        Serve(R1, Served(R2));
+        Serve(R2, Served(R3));
+        _log.RefusedPosts[R3] = (HttpStatusCode.NotFound, "curia/posts/withheld");
+
+        var rows = await ResolveAsync(null, Q);
+
+        AssertPlain(rows[0], RevisionState.NotServed);
+        Assert.Equal(3, PostReads);
+    }
+
+    /// <summary>N3: a question that lists a digest alone is NotServed with no read at all and no request at all.</summary>
+    [Fact(Timeout = 30000)]
+    public async Task N3_AQuestionWhoseFirstRevisionIsDigestOnlyIsNotServedAfterNoRead()
+    {
+        Serve(Q, DigestOnly, PostKind.Question);
+
+        var rows = await ResolveAsync(null, Q);
+
+        AssertPlain(rows[0], RevisionState.NotServed);
+        Assert.Equal(0, PostReads);
+        Assert.Empty(_log.Requests);
+    }
+
+    /// <summary>N4: the control, a question revised once, is named with neither the flag nor a count.</summary>
+    [Fact(Timeout = 30000)]
+    public async Task N4_AQuestionRevisedOnceIsNamedWithNoFlagAndNoCount()
+    {
+        Serve(Q, Served(R1), PostKind.Question);
+        Serve(R1, []);
+
+        AssertNamedWith((await ResolveAsync(null, Q))[0], false, 0, R1);
+    }
+
+    /// <summary>N5: a fork of one head and a branch whose first hop is served and ends unserved names the head, counts the branch and sets the flag, in either order of the branches.</summary>
+    [Fact(Timeout = 30000)]
+    public async Task N5_AForkOfAHeadAndABranchThatEndsUnservedNamesTheHeadAndCountsTheBranch()
+    {
+        Serve(Q, Served(R1A, R1B), PostKind.Question);
+        Serve(R1A, []);
+        Serve(R1B, Served(R2B));
+        Serve(R2B, DigestOnly);
+        AssertNamedWith((await ResolveAsync(null, Q))[0], true, 1, R1A);
+
+        Serve(Q, Served(R1B, R1A), PostKind.Question);
+        AssertNamedWith((await ResolveAsync(null, Q))[0], true, 1, R1A);
+    }
+
+    /// <summary>N5b: a fork whose second first hop is itself unserved (answered 404, or listed by digest alone) names the head, counts the branch and does NOT set the flag; the digest-only entry costs no read.</summary>
+    [Fact(Timeout = 30000)]
+    public async Task N5b_AnUnservedFirstHopIsCountedAndDoesNotSetTheFlag()
+    {
+        Serve(R1A, []);
+        Serve(Q, Served(R1A, R1B), PostKind.Question);
+        _log.RefusedPosts[R1B] = (HttpStatusCode.NotFound, "curia/posts/withheld");
+        var notFound = await ResolveAsync(null, Q);
+        AssertNamedWith(notFound[0], false, 1, R1A);
+
+        _log.RefusedPosts.Clear();
+        Serve(Q, [new Successor(Digest, R1A), new Successor(Digest, null)], PostKind.Question);
+        var digestOnly = await ResolveAsync(null, Q);
+        AssertNamedWith(digestOnly[0], false, 1, R1A);
+        Assert.Equal(1, PostReads);
+    }
+
+    /// <summary>N5c: Q to R1 to {R2 unserved, R2' head} names R2', counts one and sets the flag (the first hop was served and listed successors).</summary>
+    [Fact(Timeout = 30000)]
+    public async Task N5c_AServedFirstHopWhoseListHasAnUnservedAndAServedSuccessorNamesTheServedOne()
+    {
+        Serve(Q, Served(R1), PostKind.Question);
+        Serve(R1, [new Successor(Digest, R2), new Successor(Digest, R2P)]);
+        Serve(R2P, []);
+        _log.RefusedPosts[R2] = (HttpStatusCode.NotFound, "curia/posts/withheld");
+
+        AssertNamedWith((await ResolveAsync(null, Q))[0], true, 1, R2P);
+    }
+
+    /// <summary>N5d: Q to {R1a to R2a head, R1b unserved}, the unserved branch digest-only and then answered 404.</summary>
+    [Fact(Timeout = 30000)]
+    public async Task N5d_AServedTwoHopBranchBesideAnUnservedOneNamesTheHeadAndCountsOne()
+    {
+        Serve(R1A, Served(R2A));
+        Serve(R2A, []);
+        Serve(Q, [new Successor(Digest, R1A), new Successor(Digest, null)], PostKind.Question);
+        AssertNamedWith((await ResolveAsync(null, Q))[0], true, 1, R2A);
+
+        Serve(Q, Served(R1A, R1B), PostKind.Question);
+        _log.RefusedPosts[R1B] = (HttpStatusCode.NotFound, "curia/posts/withheld");
+        AssertNamedWith((await ResolveAsync(null, Q))[0], true, 1, R2A);
+    }
+
+    /// <summary>N6: a fork in which every branch ends unserved is NotServed, with no head, no flag and no count.</summary>
+    [Fact(Timeout = 30000)]
+    public async Task N6_AForkInWhichEveryBranchEndsUnservedIsNotServed()
+    {
+        Serve(Q, Served(R1A, R1B), PostKind.Question);
+        Serve(R1A, Served(R2A));
+        Serve(R2A, DigestOnly);
+        _log.RefusedPosts[R1B] = (HttpStatusCode.NotFound, "curia/posts/withheld");
+
+        AssertPlain((await ResolveAsync(null, Q))[0], RevisionState.NotServed);
+    }
+
+    /// <summary>N7: a fork of a head, an unserved branch and a branch that faults is NotChecked: the fault wins, and it carries neither the flag nor a count.</summary>
+    [Fact(Timeout = 30000)]
+    public async Task N7_AFaultedBranchBesideAHeadAndAnUnservedBranchIsNotChecked()
+    {
+        Serve(Q, Served(R1A, R1B, R1C), PostKind.Question);
+        Serve(R1A, []);
+        _log.RefusedPosts[R1B] = (HttpStatusCode.NotFound, "curia/posts/withheld");
+        _log.RefusedPosts[R1C] = (HttpStatusCode.ServiceUnavailable, "curia/test/fault");
+
+        AssertPlain((await ResolveAsync(null, Q))[0], RevisionState.NotChecked);
+    }
+
+    /// <summary>N8: a page of the N1 chain, the one-hop control, an unrevised row and a digest-first row resolves each in its own state, reads exactly what the rows read alone, and sends no request but those reads.</summary>
+    [Fact(Timeout = 30000)]
+    public async Task N8_APageResolvesEachRowInItsOwnStateAndReadsOnlyWhatTheRowsRead()
+    {
+        const string deep = "01IHDQUESTION0000000000DEEP";
+        const string once = "01IHDQUESTION0000000000ONCE";
+        const string none = "01IHDQUESTION0000000000NONE";
+        const string first = "01IHDQUESTION0000000000FRST";
+        Serve(deep, Served(R1), PostKind.Question);
+        Serve(R1, Served(R2));
+        Serve(R2, Served(R3));
+        Serve(R3, DigestOnly);
+        Serve(once, Served(R1B), PostKind.Question);
+        Serve(R1B, []);
+        Serve(none, [], PostKind.Question);
+        Serve(first, DigestOnly, PostKind.Question);
+
+        var rows = await ResolveAsync(null, deep, once, none, first);
+
+        Assert.Equal([RevisionState.NotServed, RevisionState.Named, RevisionState.None, RevisionState.NotServed], rows.Select(r => r.State));
+        Assert.Equal(4, PostReads);
+        Assert.All(_log.Requests, r => Assert.StartsWith("GET /v1/posts/", r, StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// NSD (errata G142, the cold read's ruling): the not-served row is one string at every depth and fork shape. Chains of depth 1 (the question's own first revision unserved: no read), 2 and 3 with the last revision
+    /// listed by digest alone, and a fork with unserved branches at depths 1 and 2, each resolved by the real walk, print a byte-identical row on every form, and the walk reads what it read before (0, 1, 2 and 3 posts).
+    /// </summary>
+    [Fact(Timeout = 30000)]
+    public async Task NSD_TheNotServedRowIsOneStringAtEveryDepthAndForkShape()
+    {
+        var rows = new List<string>();
+        var reads = new List<int>();
+
+        async Task AddAsync()
+        {
+            var resolved = (await ResolveAsync(null, Q))[0];
+            Assert.Equal(RevisionState.NotServed, resolved.State);
+            reads.Add(PostReads);
+            foreach (var listsFirstHop in new[] { false, true })
+                rows.Add(InboxWording.RowLine(resolved, Q, id => "curia read '" + id + "'", listsFirstHop)!.Value.Text);
+        }
+
+        Serve(Q, DigestOnly, PostKind.Question);
+        await AddAsync();
+
+        Serve(Q, Served(R1), PostKind.Question);
+        Serve(R1, DigestOnly);
+        await AddAsync();
+
+        Serve(R1, Served(R2));
+        Serve(R2, DigestOnly);
+        await AddAsync();
+
+        Serve(Q, Served(R1A, R1B), PostKind.Question);
+        Serve(R1A, DigestOnly);
+        Serve(R1B, Served(R3));
+        Serve(R3, DigestOnly);
+        await AddAsync();
+
+        Assert.Equal([0, 1, 2, 3], reads);
+        Assert.Single(rows.Distinct(StringComparer.Ordinal));
+        Assert.Equal(PublishedNotServedWords.NotServedRow, rows[0]);
     }
 }

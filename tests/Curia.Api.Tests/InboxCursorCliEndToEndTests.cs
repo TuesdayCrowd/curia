@@ -209,6 +209,12 @@ public sealed partial class InboxCursorCliEndToEndTests(BrowseForumFixture forum
             Assert.DoesNotContain("Revised among these rows", run.Stdout, StringComparison.Ordinal);
             Assert.DoesNotContain(secondId, run.Stdout, StringComparison.Ordinal);
             if (!args.Contains("--titles")) Assert.DoesNotContain(firstId, run.Stdout, StringComparison.Ordinal);
+
+            // Errata G142 (R10.135, an extension: nothing above changed): the question is no longer silent. Its row says the newest revision is not served, once, with the question's own read command and neither revision's id, and the header counts it.
+            var notServed = PublishedNotServedWords.NotServedRow;
+            Assert.Equal(1, Regex.Count(run.Stdout, Regex.Escape(notServed)));
+            Assert.Contains(PublishedNotServedWords.NotServedHeader.Replace("<m>", "1", StringComparison.Ordinal), run.Stdout, StringComparison.Ordinal);
+            Assert.All(run.Stdout.Split('\n').Where(l => l.Contains("NOT SERVED", StringComparison.Ordinal)), l => { Assert.DoesNotContain(firstId, l, StringComparison.Ordinal); Assert.DoesNotContain(secondId, l, StringComparison.Ordinal); });
         }
     }
 }

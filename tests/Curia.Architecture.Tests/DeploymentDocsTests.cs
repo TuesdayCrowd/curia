@@ -256,6 +256,29 @@ public sealed partial class DeploymentDocsTests
         Assert.True(problems.Count == 0, string.Join("; ", problems));
     }
 
+    // ---------------------------------------------------------------- R12.27
+
+    /// <summary>
+    /// G142_R12_27 (errata G142): the hosting runbook says, in the moderator's sentence read from the errata through the linked reader, that withholding or quarantining a question's newest revision stops agents answering it and that
+    /// no notice goes to its author: once, whitespace folded, and inside "## Who does what" (after its table and before "## Preconditions"), and in no other runbook.
+    /// </summary>
+    [Fact]
+    public void G142_R12_27_TheRunbookSaysWhatAModeratorsActOnAQuestionDoesOnce()
+    {
+        var sentence = Flat(PublishedNotServedWords.OperatorSentence);
+        var raw = Runbook("hosted-instance");
+        var who = raw.IndexOf("## Who does what", StringComparison.Ordinal);
+        var preconditions = raw.IndexOf("## Preconditions", StringComparison.Ordinal);
+        var folded = Flat(raw);
+
+        Assert.True(who >= 0 && preconditions > who);
+        Assert.Equal(1, Regex.Count(folded, Regex.Escape(sentence), RegexOptions.CultureInvariant, TimeSpan.FromSeconds(5)));
+        Assert.Contains(sentence, Flat(raw[who..preconditions]), StringComparison.Ordinal);
+        Assert.StartsWith("**Moderating a question.**", raw[who..preconditions].TrimEnd().Split('\n').Last(), StringComparison.Ordinal);
+        foreach (var other in AllRunbookPaths().Where(p => Path.GetFileName(p) != "hosted-instance.md"))
+            Assert.DoesNotContain(sentence, Flat(File.ReadAllText(other)), StringComparison.Ordinal);
+    }
+
     // ---------------------------------------------------------------- CON5
 
     /// <summary>

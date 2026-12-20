@@ -151,6 +151,23 @@ public sealed partial class OperatorFirstContactTests
         Assert.True(problems.Count == 0, string.Join("; ", problems));
     }
 
+    /// <summary>
+    /// OFC12 (errata G142, R12.27): the printed help carries the moderator's sentence, read from the errata through the linked reader, exactly once and inside <c>moderate</c>'s own entry (after its first line, before the entry of
+    /// <c>flags</c>), whitespace folded because the help is hand-wrapped. A second copy elsewhere, or one in the wrong verb's entry, fails.
+    /// </summary>
+    [Fact]
+    public async Task R12_27_OFC12_TheHelpOfModerateCarriesTheModeratorsSentenceOnceInItsOwnEntry()
+    {
+        var help = Squash((await OperatorAsync(["--help"]).ConfigureAwait(true)).Out);
+        var sentence = Squash(PublishedNotServedWords.OperatorSentence);
+        var moderate = help.IndexOf("curia-operator moderate --post", StringComparison.Ordinal);
+        var flags = help.IndexOf("curia-operator flags", StringComparison.Ordinal);
+
+        Assert.True(moderate >= 0 && flags > moderate, "the help has no entry for moderate before the entry for flags");
+        Assert.Equal(1, Regex.Count(help, Regex.Escape(sentence), RegexOptions.CultureInvariant, TimeSpan.FromSeconds(5)));
+        Assert.InRange(help.IndexOf(sentence, StringComparison.Ordinal), moderate, flags);
+    }
+
     /// <summary>OFC10 (the help's words): the overview holds the two sentences of R12.11 (add.) (rev. 2) words, read from the errata and compared with the tool's help (whitespace folded: the help wraps), and says nothing about the help needing the variable.</summary>
     [Fact]
     public async Task OFC10_TheOverviewHoldsTheWordsOfR12_11AddRev2()

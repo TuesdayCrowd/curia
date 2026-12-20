@@ -504,6 +504,9 @@ internal sealed partial class ForumTools
         if (AnswerStanding.ListingLine(inbox.Results) is { } authors) first.Line($"authors   {authors}");
         // X15-10: the rows the page marks as revised, counted from the rows themselves.
         if (InboxWording.RevisedHeader(revisions) is { } revisedHeader) first.Line($"revised   {revisedHeader}");
+
+        // Errata G142 (R10.135, R11.163): a label of its own, so that a line-prefix test for `revised` over this block matches the revised header and nothing else.
+        if (InboxWording.NotServedHeader(revisions) is { } notServedHeader) first.Line($"unserved  {notServedHeader}");
         first.Line("rows      each question below is a block of its own: its title and where it stands, never its text. Read a question with curia_read before you answer it.");
         // Errata G138 (R10.128 (rev.)): the two lines come from the one definition every form prints.
         var answering = InboxWording.Answering(InboxForm.Tool, InboxWording.ToolCheckCommand);

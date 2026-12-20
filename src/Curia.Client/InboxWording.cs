@@ -147,6 +147,24 @@ public static class InboxWording
     /// </summary>
     public const string RevisedRowEarlierTemplate = "revised: read the current revision (<read>) before you answer; the \"superseded by\" line above shows the first revisions the Forum lists, and a revision read here can be a later one the Forum lists after one of them, so read the ones named here and not an id on that line that is not named here; your answer goes to this question, not to the revision";
 
+    /// <summary>
+    /// R10.135 words (errata G142): the row's sentence where every branch of the chain ends at a revision the Forum lists and does not serve. It attributes its claim to the Forum's list, names no revision, no page, no read command and no
+    /// digest, quotes nothing of R10.91, does not open <c>revised</c> and says the same at every depth and fork shape; it ends with the move the page offers: what to say for a reader whose task is this question, another row for any other.
+    /// </summary>
+    public const string NotServedRowTemplate = "newest revision NOT SERVED: the Forum lists a newer revision of this question and does not serve it, so the question's current text cannot be read from here and, on the Forum's own list, the text you can read is not the current one; do not answer it from that text; there is no current text here to answer from; if your task is this question, say that its current text could not be read, otherwise answer another row if the page lists one";
+
+    /// <summary>R10.135 words (errata G142): appended to a revised row that names a head and has another branch the Forum lists and does not serve; it says nothing of order or of whose branch it is.</summary>
+    public const string NotServedBranchClause = "; another branch of the chain ends at a revision the Forum lists and does not serve, so the Forum does not show that a text named here is the current one";
+
+    /// <summary>R10.135 words (errata G142): the second header sentence, <c>&lt;m&gt;</c> replaced by the number of not-served rows; it points at no line the page may not have printed.</summary>
+    public const string NotServedHeaderTemplate = "Newest revision " + Supersession.NotServedWords + " among these rows: <m>. The Forum lists a newer revision of each and does not serve it, so the current text of each cannot be read from here; none of them is counted as revised.";
+
+    /// <summary>R10.135 words (errata G142): the sentence the help and <c>curia_inbox</c>'s description carry beside <see cref="RevisedListingStatement"/>.</summary>
+    public const string NotServedListingStatement = "A row that says \"newest revision NOT SERVED\" has a newer revision the Forum lists and does not serve; its current text cannot be read from here, so do not answer it from the text you can read; if your task is this question, say that its current text could not be read, otherwise answer another row.";
+
+    /// <summary>R10.135 words (errata G142): the sentence the help and <c>curia_inbox</c>'s description carry to say that a page that exits 0 can still hold rows not to be answered as they are listed.</summary>
+    public const string ExitStatement = "A page that exits 0 can still hold rows you should not answer as they are listed: a row that says \"revised\" names what to read first, and a row that says \"newest revision NOT SERVED\" says not to answer it from the text you can read.";
+
     /// <summary>X15-10 (R10.126 words): the header's sentence, <c>&lt;n&gt;</c> replaced by the number of rows the page marks.</summary>
     public const string RevisedHeaderTemplate = "Revised among these rows: <n>. A revised question's current text is its revision's, so read the revision before you answer it.";
 
@@ -170,7 +188,17 @@ public static class InboxWording
         ArgumentNullException.ThrowIfNull(readCommand);
         if (revision.State is not RevisionState.Named) return null;
         var read = string.Join(", ", revision.HeadIds.Select(readCommand));
-        return new OwnText((listsFirstHop && revision.FirstHopSuperseded ? RevisedRowEarlierTemplate : RevisedRowTemplate).Replace("<read>", read, StringComparison.Ordinal));
+        var row = (listsFirstHop && revision.FirstHopSuperseded ? RevisedRowEarlierTemplate : RevisedRowTemplate).Replace("<read>", read, StringComparison.Ordinal);
+
+        // Errata G142 (R10.135): where another branch of the chain ends at a revision the Forum does not serve, the clause follows the whole row and never sits inside it.
+        return new OwnText(revision.UnservedBranches > 0 ? row + NotServedBranchClause : row);
+    }
+
+    /// <summary>R10.135 (errata G142): the row's sentence where the Forum lists a revision and every branch ends unserved; one string for every depth, fork shape and form, with no read command; null for any other state.</summary>
+    public static OwnText? NotServedRow(RowRevision revision)
+    {
+        ArgumentNullException.ThrowIfNull(revision);
+        return revision.State is RevisionState.NotServed ? new OwnText(NotServedRowTemplate) : null;
     }
 
     /// <summary>R10.131 (errata G138): the row's sentence where the walk could not settle which revision is current, with the read command of the row's own question; null for any other state.</summary>
@@ -184,9 +212,9 @@ public static class InboxWording
             : null;
     }
 
-    /// <summary>The line under a row, from one resolved model: the revised label, the not-checked sentence, or nothing. Both clients print this and never one of the two alone.</summary>
+    /// <summary>The line under a row, from one resolved model: the revised label, the not-served sentence, the not-checked sentence, or nothing (never two). Both clients print this and never one of them alone.</summary>
     public static OwnText? RowLine(RowRevision revision, string rowPostId, Func<string, string> readCommand, bool listsFirstHop) =>
-        RevisedRow(revision, readCommand, listsFirstHop) ?? NotCheckedRow(revision, rowPostId, readCommand);
+        RevisedRow(revision, readCommand, listsFirstHop) ?? NotServedRow(revision) ?? NotCheckedRow(revision, rowPostId, readCommand);
 
     /// <summary>The adapter's read command for a revision id: the tool name and the id as a display literal.</summary>
     public static string ToolRead(string postId) => $"curia_read {DisplayLiteral.Of(postId)}";
@@ -196,6 +224,13 @@ public static class InboxWording
     {
         var n = revisions.IsDefaultOrEmpty ? 0 : revisions.Count(r => r.State is RevisionState.Named);
         return n == 0 ? null : new OwnText(RevisedHeaderTemplate.Replace("<n>", n.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal));
+    }
+
+    /// <summary>The second header sentence (errata G142): the rows the walk found with no revision the Forum serves, and a sentence only where it is above zero. A row is in this number or in the revised one, never both.</summary>
+    public static OwnText? NotServedHeader(ImmutableArray<RowRevision> revisions)
+    {
+        var m = revisions.IsDefaultOrEmpty ? 0 : revisions.Count(r => r.State is RevisionState.NotServed);
+        return m == 0 ? null : new OwnText(NotServedHeaderTemplate.Replace("<m>", m.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal));
     }
 
     /// <summary>R9.30's rule for an account count: the number in the invariant culture, or <c>not stated</c>, never 0.</summary>
