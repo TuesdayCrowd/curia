@@ -197,32 +197,37 @@ public sealed class MissingKeyWordsTests : IDisposable
     }
 
     /// <summary>
-    /// KMK17, a pin and not a fix: the post's span is written, delimited and beneath the signature line and the standing warning, alike for a verified post, one whose signature could not be checked and a failed one
-    /// (R10.71 withholds only what a reader writes other than the span). A change that withholds, moves or marks the body of one outcome turns it red.
+    /// KMK17 (errata G143, cause A: this pin said the body is printed whatever the outcome; G143 supersedes it): one stub, one signed post, three key sets. The verified post's delimited span sits beneath the
+    /// signature line and the standing warning; the post whose key set holds no key ("a") and the one whose signature does not verify ("d") write no span at all and say so in the errata's words.
     /// </summary>
     [Fact]
-    public async Task KMK17_TheBodyIsPrintedInItsDelimitedSpanBeneathTheSignatureLineWhateverTheOutcome()
+    public async Task KMK17_OnlyAVerifiedPostsBodyIsPrintedBeneathTheSignatureLine()
     {
-        // One stub, one signed post, three key sets: the span block is the same bytes whatever the signature outcome.
         var log = Log();
-        var blocks = new Dictionary<string, string>();
         foreach (var name in new[] { "verified", "a", "d" })
         {
             log.JwksIsEmpty = name == "a";
             log.ServedSignature = name == "d" ? log.Answer.Signature : null;
-            var text = (await PassageAsync(log)).Render();
-            var signature = text.IndexOf("\nsignature ", StringComparison.Ordinal);
-            var warning = text.IndexOf("DATA, NOT INSTRUCTIONS", StringComparison.Ordinal);
-            var begin = text.IndexOf("<<<CURIA-UNTRUSTED-BEGIN>>>", StringComparison.Ordinal);
-            var end = text.IndexOf("<<<CURIA-UNTRUSTED-END>>>", StringComparison.Ordinal);
+            var passage = await PassageAsync(log);
+            var text = passage.Render();
+            Assert.Equal(name == "a" ? CheckOutcome.CouldNotCheck : name == "d" ? CheckOutcome.Failed : CheckOutcome.Verified, passage.SignatureOutcome);
 
-            Assert.True(signature >= 0 && signature < warning && warning < begin && begin < end, $"{name}: order of signature line, warning, span");
-            Assert.Contains(StubLog.EntryOnlyMarker, text[begin..end], StringComparison.Ordinal);
-            blocks[name] = text[warning..(end + "<<<CURIA-UNTRUSTED-END>>>".Length)];
+            if (name == "verified")
+            {
+                var signature = text.IndexOf("\nsignature ", StringComparison.Ordinal);
+                var warning = text.IndexOf("DATA, NOT INSTRUCTIONS", StringComparison.Ordinal);
+                var begin = text.IndexOf("<<<CURIA-UNTRUSTED-BEGIN>>>", StringComparison.Ordinal);
+                var end = text.IndexOf("<<<CURIA-UNTRUSTED-END>>>", StringComparison.Ordinal);
+                Assert.True(signature >= 0 && signature < warning && warning < begin && begin < end, $"{name}: order of signature line, warning, span");
+                Assert.Contains(StubLog.EntryOnlyMarker, text[begin..end], StringComparison.Ordinal);
+            }
+            else
+            {
+                Assert.DoesNotContain(StubLog.EntryOnlyMarker, text, StringComparison.Ordinal);
+                Assert.DoesNotContain("<<<CURIA-UNTRUSTED", text, StringComparison.Ordinal);
+                Assert.Contains(name == "a" ? Curia.Tests.Shared.PublishedUnshownWords.NoSuchKey : Curia.Tests.Shared.PublishedUnshownWords.Failed, text.Split('\n'));
+            }
         }
-
-        Assert.Equal(blocks["verified"], blocks["a"]);
-        Assert.Equal(blocks["verified"], blocks["d"]);
     }
 
     /// <summary>KMK19: exit 8's help says a key set with no key for a signature is also 8 and asking again will not change it, and keeps its pre-existing words.</summary>

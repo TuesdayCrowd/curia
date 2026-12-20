@@ -54,6 +54,16 @@ public sealed class HelpTextTests
         Assert.Contains("content   FAILED:", entry, StringComparison.Ordinal);
         Assert.Contains("NOT A DELIMITED SPAN:", entry, StringComparison.Ordinal);
         Assert.Contains("--titles", entry, StringComparison.Ordinal);
+        Assert.Contains("content   NOT SHOWN:", entry, StringComparison.Ordinal);
+    }
+
+    /// <summary>Errata G143 (R10.136 words): clause 8 says what a passage whose signature was not accepted shows.</summary>
+    [Fact]
+    public void G143_ClauseEightSaysAWithheldPassageShowsNoContent()
+    {
+        var flat = string.Join(' ', Help.ContractNote.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        var sentence = string.Join(' ', Curia.Tests.Shared.PublishedUnshownWords.HelpSentence.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        Assert.Contains(sentence, flat, StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -68,7 +78,7 @@ public sealed class HelpTextTests
             .Select(m => m.Groups[1].Value)
             .ToHashSet(StringComparer.Ordinal);
         Assert.True(
-            markers.SetEquals(["content   FAILED:", "NOT A DELIMITED SPAN:"]),
+            markers.SetEquals(["content   FAILED:", "NOT A DELIMITED SPAN:", "content   NOT SHOWN:"]),
             "EXIT CODES 6 names these markers: " + string.Join(" | ", markers));
 
         var verdict = new SignatureVerdict(true, "k", "d");
@@ -82,6 +92,10 @@ public sealed class HelpTextTests
         {
             ["delimited"] = new Passage(delimited, verdict),
             ["undelimited"] = new Passage(undelimited, verdict),
+            // Errata G143 (cause D): a withheld passage with an honest span writes the NOT SHOWN line and neither of the others.
+            ["withheld"] = new Passage(
+                SpanCheckTests.Post(SpanCheckTests.Envelope("The words the author signed."), Datamarking.Render(SpanCheckTests.Envelope("The words the author signed."), MarkingMode.None), MarkingMode.None),
+                new SignatureVerdict(false, "k", "d")),
         };
         foreach (var passage in passages.Values)
             Assert.Equal(CheckOutcome.Failed, passage.Outcome);
@@ -90,6 +104,7 @@ public sealed class HelpTextTests
         {
             ["content   FAILED:"] = "delimited",
             ["NOT A DELIMITED SPAN:"] = "undelimited",
+            ["content   NOT SHOWN:"] = "withheld",
         };
         foreach (var marker in markers)
         {
@@ -277,7 +292,7 @@ public sealed class HelpTextTests
     public void D37_TheInboxBannerSaysWhatItsLinesAre()
     {
         var inbox = MethodSource(SourceText("src/Curia.Client.Cli/Program.cs"), "private static async Task<int> InboxAsync(");
-        Assert.Contains("Output.Line($\"{post.PostId}   {post.Provenance.Author}   {count}\");", inbox, StringComparison.Ordinal);
+        Assert.Contains("Output.Line($\"{ServedValue.PostId(post.PostId)}   {ServedValue.Name(post.Provenance.Author, whole: false)}   {count}\");", inbox, StringComparison.Ordinal);   // errata G143 (cause I): the source pin follows the capped author
 
         // Errata G119 (R10.119 (c)): the banner holds the word "title" only through the titles hint it now carries in its first line.
         Assert.DoesNotContain("title", InboxWording.Banner(InboxWording.CliCheckCommand("alice")).Replace(InboxWording.TitlesHint, string.Empty, StringComparison.Ordinal), StringComparison.OrdinalIgnoreCase);

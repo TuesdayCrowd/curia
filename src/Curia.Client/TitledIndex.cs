@@ -57,7 +57,7 @@ public static class TitledIndex
 
         // R10.99: a search hit's mark ends the first line, so it sits with the post id it is about (SearchWording.Mark quotes a word this client does not know).
         var mark = score is not null && SearchWording.Mark(score.MatchedBy) is { } marked ? new OwnText("  matched by " + marked) : new OwnText(string.Empty);
-        frame.Line($"#{number} post {post.PostId}  {post.Kind}  {post.ServerTs}  signature {SignatureWord(passage)}{mark}");
+        frame.Line($"{Head(number, post)}  signature {SignatureWord(passage)}{mark}");
         // R10.79: directly beneath the first line, the row states an acceptance the Forum serves, as the line form's
         // frame does; a screen's list rows are the exception (IndexRow writes the first line only) and its header
         // states it (R10.74).
@@ -75,7 +75,7 @@ public static class TitledIndex
             if (score.Why is { } why) SearchScore.WriteWhy(frame, why);
         }
 
-        if (post.Parent is { Length: > 0 } parent) frame.Line($"   parent {parent}");
+        if (post.Parent is { Length: > 0 } parent) frame.Line($"   parent {ServedValue.PostId(parent)}");
         else frame.Line("   parent none");
 
         var title = Title(passage);
@@ -90,6 +90,16 @@ public static class TitledIndex
         }
 
         frame.Line($"   {NoTitle(passage)}");
+    }
+
+    /// <summary>
+    /// The first line's head, shared by the titled index and the screen's list rows (errata G143): the number, the post id, the kind and the <c>server_ts</c>, each in its shape or as a statement of its length.
+    /// </summary>
+    public static OwnText Head(int number, ProvenancePost post)
+    {
+        ArgumentNullException.ThrowIfNull(post);
+
+        return new OwnText(new FrameBuilder().Append($"#{number} post {ServedValue.PostId(post.PostId)}  {ServedValue.Kind(post.Kind)}  {ServedValue.ServerTs(post.ServerTs)}").ToString());
     }
 
     /// <summary>
@@ -135,7 +145,7 @@ public static class TitledIndex
         if (passage.SignatureOutcome == CheckOutcome.CouldNotCheck)
             return new OwnText("(no title: the signature could not be checked, so nothing it covers is shown, R10.71)");
         if (passage.SignatureOutcome == CheckOutcome.Disputed)
-            return new OwnText("(no title: the key that signed it was declared compromised from before this post, so it is disputed, R6.57; read it with curia read, verify it with curia verify)");
+            return new OwnText("(no title: the key that signed it was declared compromised from before this post, so it is disputed, R6.57; curia read shows its signature line and why no content is shown, verify it with curia verify)");
         if (passage.SignatureOutcome != CheckOutcome.Verified)
             return new OwnText("(no title: the signature did not verify, so nothing it covers is shown, R10.71)");
         if (!string.Equals(SpanCheck.CoveredForm(passage.Post), passage.Post.Canonical, StringComparison.Ordinal))

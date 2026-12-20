@@ -227,7 +227,7 @@ internal sealed partial class ForumTools(
 
         // Errata G134, R11.155: the requested post's signature outcome leads, and the second line says what the rest of the thread holds.
         var requested = passages.First(p => string.Equals(p.Post.PostId, post.PostId, StringComparison.Ordinal));
-        var preamble = VerdictFirst.ReadLine(requested.Outcome, post.PostId, requested.Verdict.KeyAbsent) + "\n" + VerdictFirst.OthersLine(passages, post.PostId) + "\n" + frame.ToString();
+        var preamble = VerdictFirst.ReadLine(requested) + "\n" + VerdictFirst.OthersLine(passages, post.PostId) + "\n" + frame.ToString();
 
         return Rendered(passages, preamble);
     }

@@ -15,7 +15,7 @@ internal static class IndexRow
 
         var post = passage.Post;
         return new FrameBuilder()
-            .Append($"#{number} post {post.PostId}  {post.Kind}  {post.ServerTs}  signature {TitledIndex.SignatureWord(passage)}")
+            .Append($"{TitledIndex.Head(number, post)}  signature {TitledIndex.SignatureWord(passage)}")
             .ToString();
     }
 }

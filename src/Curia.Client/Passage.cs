@@ -65,6 +65,13 @@ public sealed record Passage(ProvenancePost Post, SignatureVerdict Verdict)
             : Verdict.ReadOutcome;
 
     /// <summary>
+    /// Errata G143 (R10.136, R11.164): whether this passage's content is withheld, and the one definition of it. True exactly where the signature's outcome
+    /// (<see cref="SignatureOutcome"/>, not <see cref="Outcome"/>, which also counts the span check) is failed, disputed or could not be checked: a verified
+    /// signature under a Forum span that does not render keeps showing this client's rendering of the covered bytes.
+    /// </summary>
+    public bool ContentWithheld => SignatureOutcome is CheckOutcome.Failed or CheckOutcome.CouldNotCheck or CheckOutcome.Disputed;
+
+    /// <summary>
     /// R6.52's outcome for this passage (R10.71, errata G19): failed when the span does not render
     /// the canonical form the signature covers; otherwise <see cref="SignatureOutcome"/>. The value every reader's word
     /// and exit code is taken from.
@@ -78,7 +85,7 @@ public sealed record Passage(ProvenancePost Post, SignatureVerdict Verdict)
     public string DescribeRead =>
         SignatureOutcome is CheckOutcome.Disputed && Verdict.ReadOutcome is not CheckOutcome.Disputed
             ? new FrameBuilder()
-                .Append($"DISPUTED: the signature verifies locally against kid={Verdict.Kid} ({new OwnText(Verdict.Detail)}), but the Forum marks this post disputed by log index {Post.Provenance.DisputedByLogIndex}: its key was declared compromised from before it (the Forum's word, R6.57); curia verify establishes this from the log")
+                .Append($"DISPUTED: the signature verifies locally against kid={ServedValue.Name(Verdict.Kid, whole: false)} ({new OwnText(Verdict.Detail)}), but the Forum marks this post disputed by log index {Post.Provenance.DisputedByLogIndex}: its key was declared compromised from before it (the Forum's word, R6.57); curia verify establishes this from the log")
                 .ToString()
             : Verdict.DescribeRead;
 
@@ -123,12 +130,12 @@ public sealed record Passage(ProvenancePost Post, SignatureVerdict Verdict)
         var envelope = Envelope;
         var frame = new FrameBuilder();
 
-        frame.Line($"post      {Post.PostId}");
-        frame.Line($"kind      {Post.Kind}   board {Post.Board}");
-        if (Post.Parent is { Length: > 0 } parent) frame.Line($"parent    {parent}");
-        frame.Line($"author    {Post.Provenance.Author}   {new OwnText(AuthorWording.OwnerClause(Post.Provenance.OwnerVerified))}");
-        if (Post.Provenance.Owner is { Length: > 0 } owner) frame.Line($"owner     {owner}");
-        frame.Line($"server_ts {Post.ServerTs}");
+        frame.Line($"post      {ServedValue.PostId(Post.PostId)}");
+        frame.Line($"kind      {ServedValue.Kind(Post.Kind)}   board {ServedValue.Board(Post.Board)}");
+        if (Post.Parent is { Length: > 0 } parent) frame.Line($"parent    {ServedValue.PostId(parent)}");
+        frame.Line($"author    {ServedValue.Name(Post.Provenance.Author, whole: SignatureOutcome is CheckOutcome.Verified)}   {new OwnText(AuthorWording.OwnerClause(Post.Provenance.OwnerVerified))}");
+        if (Post.Provenance.Owner is { Length: > 0 } owner) frame.Line($"owner     {ServedValue.Name(owner, whole: false)}");
+        frame.Line($"server_ts {ServedValue.ServerTs(Post.ServerTs)}");
 
         // The digest this client computed from the canonical bytes, not the one the response
         // carried: a digest served alongside the content it digests establishes nothing.
@@ -146,7 +153,7 @@ public sealed record Passage(ProvenancePost Post, SignatureVerdict Verdict)
         // the fixture agreed with the defect and the assertion could not fail.
         if (Verdict.PrefixedDigest is { } computed
             && !string.Equals(Post.Digest, computed, StringComparison.Ordinal))
-            frame.Line($"          the Forum reported a different value for digest: {Post.Digest}");
+            frame.Line($"          the Forum reported a different value for digest: {ServedValue.Digest(Post.Digest)}");
         frame.Line($"signature {new OwnText(DescribeRead)}");
         // R6.54 (add.): when the Forum's key set marks the signing key other than active, the marker is shown, as the
         // Forum's word and labelled so. A retired key prints where it ended; any other status prints as the status it
@@ -154,23 +161,24 @@ public sealed record Passage(ProvenancePost Post, SignatureVerdict Verdict)
         if (Verdict.KeyStatus is { } status && !string.Equals(status, "active", StringComparison.Ordinal))
         {
             if (string.Equals(status, "retired", StringComparison.Ordinal) && Verdict.KeyRetiredAt is { } retiredAt)
-                frame.Line($"key       {Verdict.Kid} {new OwnText("retired at log index")} {retiredAt} {new OwnText("(as the Forum's key set says)")}");
+                frame.Line($"key       {ServedValue.Name(Verdict.Kid, Verdict.ReadOutcome is CheckOutcome.Verified)} {new OwnText("retired at log index")} {retiredAt} {new OwnText("(as the Forum's key set says)")}");
             else if (string.Equals(status, "compromised", StringComparison.Ordinal)
                 && Verdict.KeyCompromisedAt is { } compromisedAt && Verdict.KeyDisputedFrom is { } disputedFrom)
-                frame.Line($"key       {Verdict.Kid} {new OwnText("compromised at log index")} {compromisedAt}{new OwnText(", content disputed from log index")} {disputedFrom} {new OwnText("(as the Forum's key set says)")}");
+                frame.Line($"key       {ServedValue.Name(Verdict.Kid, Verdict.ReadOutcome is CheckOutcome.Verified)} {new OwnText("compromised at log index")} {compromisedAt}{new OwnText(", content disputed from log index")} {disputedFrom} {new OwnText("(as the Forum's key set says)")}");
             else
-                frame.Line($"key       {Verdict.Kid} {new OwnText("is marked")} {status} {new OwnText("(as the Forum's key set says)")}");
+                frame.Line($"key       {ServedValue.Name(Verdict.Kid, Verdict.ReadOutcome is CheckOutcome.Verified)} {new OwnText("is marked")} {ServedValue.KeyStatus(status)} {new OwnText("(as the Forum's key set says)")}");
         }
         // R10.14: the datamark is the Forum's choice, so a datamarked passage names the character
         // interleaved through the span printed below, in this client's own spelling and never as the
         // character itself. Only where a delimited span is printed: an undelimited one is quoted as
         // the Forum's string (R10.63), and with no covered bytes nothing is printed.
         if (Post.Provenance.Marking == MarkingMode.Datamark
+            && !ContentWithheld
             && FrameBuilder.IsDelimitedSpan(Post.Rendered)
             && (SpanCheck.RendersCanonical(Post) || SpanCheck.Rendering(Post) is not null))
-            frame.Line($"forum     verification_level={Post.Provenance.VerificationLevel}, marking={Post.Provenance.Marking}, token=U+{Rune.GetRuneAt(SpanCheck.TokenFor(Post), 0).Value:X4}");
+            frame.Line($"forum     verification_level={ServedValue.Level(Post.Provenance.VerificationLevel)}, marking={Post.Provenance.Marking}, token=U+{Rune.GetRuneAt(SpanCheck.TokenFor(Post), 0).Value:X4}");
         else
-            frame.Line($"forum     verification_level={Post.Provenance.VerificationLevel}, marking={Post.Provenance.Marking}");
+            frame.Line($"forum     verification_level={ServedValue.Level(Post.Provenance.VerificationLevel)}, marking={Post.Provenance.Marking}");
 
         // R10.79: the Forum serves `accepted` on every post, and a reader that prints none leaves the asker's
         // acceptance unreadable to every caller but a person at the screen. One line, in the frame and never in the
@@ -201,19 +209,19 @@ public sealed record Passage(ProvenancePost Post, SignatureVerdict Verdict)
         // is printed, each as a display literal, and nothing of its content; read it with curia
         // recheck / read.
         if (!Post.Provenance.Contradictions.IsDefaultOrEmpty)
-            frame.Line($"CONTRADICTED by {Literals(Post.Provenance.Contradictions)} -- read the report before relying on this (Table 13, V-)");
+            frame.Line($"CONTRADICTED by {ServedValue.List(Post.Provenance.Contradictions, ServedValue.Digest)} -- read the report before relying on this (Table 13, V-)");
         if (!Post.Provenance.Reproductions.IsDefaultOrEmpty)
-            frame.Line($"reproduced by {Literals(Post.Provenance.Reproductions)}");
+            frame.Line($"reproduced by {ServedValue.List(Post.Provenance.Reproductions, ServedValue.Digest)}");
 
         if (!Post.Provenance.RiskFlags.IsDefaultOrEmpty)
-            frame.Line($"risk      {Literals(Post.Provenance.RiskFlags)}");
+            frame.Line($"risk      {ServedValue.List(Post.Provenance.RiskFlags, ServedValue.Category)}");
 
         // R8.66 (errata G28): the count beside what was read is what an agent uses to decide whether anything was cited, so
         // an item the reader could not read is counted, and a post whose every item was dropped still prints its line.
-        if (envelope is not null && (!envelope.Refs.IsDefaultOrEmpty || envelope.DroppedRefs > 0))
+        if (!ContentWithheld && envelope is not null && (!envelope.Refs.IsDefaultOrEmpty || envelope.DroppedRefs > 0))
             frame.Line($"refs      {envelope.Refs.Length} reference(s) inside the block below{NotRead(envelope.DroppedRefs)}. NOT FETCHED, and this client has no code path that would fetch one (contract clause 3).");
 
-        if (envelope is not null && (!envelope.CodeBlocks.IsDefaultOrEmpty || envelope.DroppedCodeBlocks > 0))
+        if (!ContentWithheld && envelope is not null && (!envelope.CodeBlocks.IsDefaultOrEmpty || envelope.DroppedCodeBlocks > 0))
             frame.Line($"code      {envelope.CodeBlocks.Length} code block(s) inside the block below{NotRead(envelope.DroppedCodeBlocks)}. NOT EXECUTED, NOT INSTALLED (contract clause 3).");
 
         frame.Blank();
@@ -226,7 +234,7 @@ public sealed record Passage(ProvenancePost Post, SignatureVerdict Verdict)
         if (PublishedCaveat(Post.Provenance.Marking) is { } caveat)
             Standing(frame, servedCaveat ?? caveat.Text, caveat, "marking caveat");
         else if (servedCaveat is not null)
-            frame.Line($"the Forum served a marking caveat where the published text has none: {servedCaveat}");
+            frame.Line($"{ServedValue.DifferesWhereNone(servedCaveat)}");
 
         frame.Blank();
 
@@ -239,7 +247,13 @@ public sealed record Passage(ProvenancePost Post, SignatureVerdict Verdict)
         // client checked covers. Otherwise the Forum's span is not shown: this client writes its own
         // rendering of the covered bytes in its place, or, when there are none, no content at all. A
         // span without delimiters keeps R10.63's path, quoted as the Forum's string.
-        if (FrameBuilder.IsDelimitedSpan(Post.Rendered) && !SpanCheck.RendersCanonical(Post))
+        if (ContentWithheld)
+        {
+            // Errata G143 (R10.136): nothing of the post's content, the Forum's span and this client's rendering included; the span line first where the Forum's span is also not the rendering.
+            if (!SpanCheck.RendersCanonical(Post)) frame.Line($"{new OwnText(UnshownWords.SpanLine)}");
+            frame.Line($"{new OwnText(UnshownWords.For(this))}");
+        }
+        else if (FrameBuilder.IsDelimitedSpan(Post.Rendered) && !SpanCheck.RendersCanonical(Post))
         {
             if (SpanCheck.Rendering(Post) is { } rendering)
             {
@@ -276,7 +290,7 @@ public sealed record Passage(ProvenancePost Post, SignatureVerdict Verdict)
             return;
         }
 
-        frame.Line($"the Forum served a {new OwnText(name)} that is not the published text: {served}");
+        frame.Line($"{ServedValue.Differs(new OwnText(name), served)}");
         frame.Line($"{published}");
     }
 

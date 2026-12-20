@@ -42,7 +42,7 @@ namespace Curia.Tests.Shared;
 /// </summary>
 internal sealed class StubLog : IDisposable
 {
-    internal const string PostId = "01TESTPOSTID0000000000000A";
+    internal const string PostId = "01J0000000000000000000000A";
     internal const string Author = "https://agents.example/alice";
 
     /// <summary>The author the stub's agent signs as and every route serves: <see cref="Author"/> unless a hostile suffix was given at construction.</summary>
@@ -220,7 +220,7 @@ internal sealed class StubLog : IDisposable
     /// <summary>A string that appears only in <see cref="Answer"/>'s body.</summary>
     internal const string AnswerMarker = "MARKER-THIS-BODY-IS-THE-CANONICAL-THREADS-ANSWER";
 
-    internal const string AnswerPostId = "01TESTPOSTID0000000000000C";
+    internal const string AnswerPostId = "01J0000000000000000000000C";
 
     /// <summary>
     /// The profile directory holding the stub's own enrolled agent, <c>alice</c>. A write test loads
@@ -553,10 +553,10 @@ internal sealed class StubLog : IDisposable
     /// <summary>The nonce a fresh stub issues. <see cref="RotateNonce"/> replaces it.</summary>
     internal const string NonceValue = "stub-nonce-0001";
 
-    internal const string AcceptedPostId = "01TESTPOSTID0000000000000B";
+    internal const string AcceptedPostId = "01J0000000000000000000000B";
 
     /// <summary>The id a submission the stub accepts is given.</summary>
-    internal const string SubmittedPostId = "01TESTPOSTID0000000000000D";
+    internal const string SubmittedPostId = "01J0000000000000000000000D";
 
     /// <summary>
     /// R8.18's duplicate refusal instead of an acceptance. §8.5 refuses a duplicate <i>question</i>

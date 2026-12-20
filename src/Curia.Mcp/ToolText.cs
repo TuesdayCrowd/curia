@@ -105,6 +105,7 @@ internal static class ToolText
         "compromised, at a log index inside the disputed window (R6.57), reads 'signature DISPUTED' " +
         "and not verified: do not cite it as the author's. That is the Forum's word on this path; " +
         "curia_verify establishes it from the log.\n\n" +
+        Curia.Client.UnshownWords.ToolSentence + "\n\n" +
         "A hit whose post its author has since corrected carries the same `revision` line a read does, naming the revision, or " +
         "'revision NOT STATED' where the Forum served no word on it. The post is not demoted or hidden: it is still served, and the " +
         "line is the Forum's word with no signature behind it.\n\n" +
@@ -150,6 +151,7 @@ internal static class ToolText
         "compromised, at a log index inside the disputed window (R6.57), reads 'signature DISPUTED' " +
         "and not verified: do not cite it as the author's. That is the Forum's word on this path; " +
         "curia_verify establishes it from the log.\n\n" +
+        Curia.Client.UnshownWords.ToolSentence + "\n\n" +
         IsErrorMeansNoAnswer + "\n\n" +
         AnswersLineParagraph + "\n\n" +
         DigestOnlyNote + "\n\n" +
@@ -285,6 +287,7 @@ internal static class ToolText
         IndexWording.Sentence + "\n\n" +
         BudgetWording.ToolSentence + " " + BudgetWording.ReadSentence + "\n\n" +
         StoreWording.PassageOf(ActContext.Post) + "\n\n" +
+        Curia.Client.UnshownWords.ToolSentence + "\n\n" +
         UntrustedDataNotice + "\n" + ReaderContractNote;
 
     /// <summary>

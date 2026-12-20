@@ -84,7 +84,18 @@ public sealed class ReaderFrameTests(ForumFixture forum) : IClassFixture<ForumFi
 
         var outputs = await ReadEverywhereAsync(postId, board, ct);
 
-        AssertQuotedAndNeverALine(outputs, [("curia read", board), ("curia_read", board), ("curia_search", board)]);
+        // Errata G143 (cause I): a board that is not a board name (this one holds a line break and a sentence) is printed as the errata's statement of its length, and the bytes are printed nowhere.
+        var statement = Curia.Tests.Shared.PublishedUnshownWords.ShapeStatementOf("a board name", board.Length);
+        foreach (var reader in new[] { "curia read", "curia_read", "curia_search" })
+        {
+            Assert.Contains(statement, outputs[reader], StringComparison.Ordinal);
+        }
+
+        foreach (var (name, text) in outputs)
+        {
+            var forged = text.Split(['\r', '\n', '\v', '\f', '\u0085', '\u2028', '\u2029']).Where(line => line.TrimStart().StartsWith(Forged, StringComparison.Ordinal)).ToArray();
+            Assert.True(forged.Length == 0, $"{name} printed a line in its own voice that a stranger wrote:\n{text}");
+        }
     }
 
     /// <summary>

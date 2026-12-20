@@ -416,7 +416,7 @@ public sealed class ScreenModelTests
 
         var disputed = ScreenSigner.Passage(signer.Question("t", 35, 3), signer.Jwks("compromised", compromisedAt: 40, disputedFrom: 30));
         var drawn = Screen.ForPassages([disputed], size, 0);
-        Assert.Contains(drawn.Rows, r => r is ScreenRow.Content);
+        Assert.DoesNotContain(drawn.Rows, r => r is ScreenRow.Content);   // errata G143 (cause G): a disputed post's content is withheld on the classic screen too
         Assert.Contains(drawn.Rows, r => r.Text.Contains("[DISPUTED]", StringComparison.Ordinal));
 
         var canonical = SpanCheckTests.Envelope("The signed body.");
@@ -455,7 +455,7 @@ public sealed class ScreenModelTests
         Assert.EndsWith("[DISPUTED]", rows[0], StringComparison.Ordinal);
         Assert.Contains(rows, r => r.StartsWith("signature DISPUTED:", StringComparison.Ordinal));
         Assert.Contains(rows, r => r.StartsWith("forum says", StringComparison.Ordinal) && r.Contains("; marked disputed by log index 41", StringComparison.Ordinal));
-        Assert.Contains(Screen.ForPassages([passage], new ScreenSize(100, 60), 0).Rows, r => r is ScreenRow.Content);
+        Assert.DoesNotContain(Screen.ForPassages([passage], new ScreenSize(100, 60), 0).Rows, r => r is ScreenRow.Content);   // errata G143 (cause G)
     }
 
     // ---- the rulings after B4 (spec 14): 80 by 24, the status row, the unread key set ---------------
@@ -803,7 +803,7 @@ public sealed class ScreenModelTests
     }
 
     [Fact]
-    public void R10_74_OutcomeIsFailedExactlyWhenTheSpanDoesNotRenderOrTheSignatureFailedAndContentIsDrawnExactlyWhenTheSignatureOutcomeIsVerifiedOrDisputed()
+    public void R10_74_OutcomeIsFailedExactlyWhenTheSpanDoesNotRenderOrTheSignatureFailedAndContentIsDrawnExactlyWhenTheSignatureOutcomeIsVerified()
     {
         var canonical = SpanCheckTests.Envelope("The signed body.");
         var other = SpanCheckTests.Envelope("Another body.");
@@ -842,7 +842,7 @@ public sealed class ScreenModelTests
 
             var screen = Screen.ForPassages([passage], new ScreenSize(100, 60), 0);
             var draws = screen.Rows.Any(r => r is ScreenRow.Content);
-            Assert.Equal(passage.SignatureOutcome is CheckOutcome.Verified or CheckOutcome.Disputed, draws);
+            Assert.Equal(passage.SignatureOutcome is CheckOutcome.Verified, draws);   // errata G143 (cause G): disputed is withheld
             if (draws) drawn++;
         }
 

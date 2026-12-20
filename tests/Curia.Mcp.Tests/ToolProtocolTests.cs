@@ -366,6 +366,18 @@ public sealed class ToolProtocolTests : IDisposable
     /// level or in <c>criteria</c>), so the description and the schema, two artifacts written apart, cannot drift. Result
     /// terms a description may name are a named set, asserted to be exactly that so an exception is not added quietly.
     /// </summary>
+    /// <summary>UB6b (errata G143, R11.162): the descriptions of the three tools that show passages carry the errata's sentence, read from the errata.</summary>
+    [Fact]
+    public async Task G143_UB6b_TheThreeToolsThatShowPassagesSayAWithheldPassageIsNotAnEmptyOne()
+    {
+        await using var session = await Session.StartAsync(_log, _home, identity: true);
+        var tools = await session.ListAsync();
+        var sentence = Curia.Tests.Shared.PublishedUnshownWords.ToolSentence;
+
+        foreach (var name in new[] { "curia_read", "curia_search", "curia_ask" })
+            Assert.Contains(sentence, tools.Single(t => t.Name == name).Description, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task R11_26_EveryParameterADescriptionNamesIsOneItsSchemaDefines()
     {

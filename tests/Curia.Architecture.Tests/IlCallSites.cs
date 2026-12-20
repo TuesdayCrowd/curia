@@ -70,13 +70,34 @@ internal static class IlCallSites
     /// callee and is out of reach.
     /// </summary>
     internal static ImmutableArray<(string CallerType, string CallerMethod, string CalleeType, string CalleeMember)> CallSites(
-        string assemblyPath)
+        string assemblyPath) =>
+        [.. Scan(assemblyPath).Distinct()
+            .Select(f => (CallerType: f.Item1, CallerMethod: f.Item2, CalleeType: f.Item3, CalleeMember: f.Item4))
+            .OrderBy(f => f.CallerType, StringComparer.Ordinal)
+            .ThenBy(f => f.CallerMethod, StringComparer.Ordinal)
+            .ThenBy(f => f.CalleeType, StringComparer.Ordinal)
+            .ThenBy(f => f.CalleeMember, StringComparer.Ordinal)];
+
+    /// <summary>
+    /// <see cref="CallSites"/> with the number of call instructions that make each distinct site (gate B F8 of errata G143): a fence that names a method may also pin how many times the method reads a member, so a new read
+    /// inside a method already on the list changes a number and fails by name.
+    /// </summary>
+    internal static ImmutableArray<(string CallerType, string CallerMethod, string CalleeType, string CalleeMember, int Count)> CallSiteCounts(
+        string assemblyPath) =>
+        [.. Scan(assemblyPath).GroupBy(f => f)
+            .Select(g => (CallerType: g.Key.Item1, CallerMethod: g.Key.Item2, CalleeType: g.Key.Item3, CalleeMember: g.Key.Item4, Count: g.Count()))
+            .OrderBy(f => f.CallerType, StringComparer.Ordinal)
+            .ThenBy(f => f.CallerMethod, StringComparer.Ordinal)
+            .ThenBy(f => f.CalleeType, StringComparer.Ordinal)
+            .ThenBy(f => f.CalleeMember, StringComparer.Ordinal)];
+
+    private static List<(string, string, string, string)> Scan(string assemblyPath)
     {
         using var stream = File.OpenRead(assemblyPath);
         using var pe = new PEReader(stream);
         var md = pe.GetMetadataReader();
 
-        var found = new HashSet<(string, string, string, string)>();
+        var found = new List<(string, string, string, string)>();
         foreach (var typeHandle in md.TypeDefinitions)
         {
             var type = md.GetTypeDefinition(typeHandle);
@@ -120,12 +141,7 @@ internal static class IlCallSites
             }
         }
 
-        return [.. found
-            .Select(f => (CallerType: f.Item1, CallerMethod: f.Item2, CalleeType: f.Item3, CalleeMember: f.Item4))
-            .OrderBy(f => f.CallerType, StringComparer.Ordinal)
-            .ThenBy(f => f.CallerMethod, StringComparer.Ordinal)
-            .ThenBy(f => f.CalleeType, StringComparer.Ordinal)
-            .ThenBy(f => f.CalleeMember, StringComparer.Ordinal)];
+        return found;
     }
 
     /// <summary>
