@@ -16,6 +16,11 @@ public sealed class InboxFormsWordsTests
 
     private static string CommandOf(InboxForm form) => form == InboxForm.Tool ? ToolCommand : CliCommand;
 
+    /// <summary>Errata G141: the tier check each form prints, from the errata's span, with the form's own command (the printed `curia budget` as the profile for the command-line forms, the tool call for the adapter).</summary>
+    private static string CheckOf(InboxForm form) => PublishedSweepWords.TierCheck.Replace("<check command>", form == InboxForm.Tool ? "call curia_budget" : "`curia budget --agent 'alice'`", StringComparison.Ordinal);
+
+    private static string CheckCommandOf(InboxForm form) => form == InboxForm.Tool ? InboxWording.ToolCheckCommand : InboxWording.CliCheckCommand("alice");
+
     private static int Occurrences(string text, string needle) =>
         System.Text.RegularExpressions.Regex.Count(text, System.Text.RegularExpressions.Regex.Escape(needle), System.Text.RegularExpressions.RegexOptions.CultureInvariant, TimeSpan.FromSeconds(5));
 
@@ -28,8 +33,8 @@ public sealed class InboxFormsWordsTests
 
         foreach (var form in forms)
         {
-            var lines = InboxWording.Answering(form);
-            Assert.Equal([PublishedWordsAfter15.Answering(CommandOf(form)), PublishedWordsAfter15.ExclusionsGloss()], lines);
+            var lines = InboxWording.Answering(form, CheckCommandOf(form));
+            Assert.Equal([PublishedWordsAfter15.Answering(CommandOf(form)) + " " + CheckOf(form), PublishedWordsAfter15.ExclusionsGloss()], lines);
         }
     }
 
@@ -39,8 +44,8 @@ public sealed class InboxFormsWordsTests
     [InlineData(InboxForm.Titled)]
     public void ITW1_TheBannerHoldsBothLinesOnceInOrder(InboxForm form)
     {
-        var banner = form == InboxForm.Plain ? InboxWording.Banner : InboxWording.BannerTitled;
-        var clause = PublishedWordsAfter15.Answering(CliCommand);
+        var banner = form == InboxForm.Plain ? InboxWording.Banner(InboxWording.CliCheckCommand("alice")) : InboxWording.BannerTitled(InboxWording.CliCheckCommand("alice"));
+        var clause = PublishedWordsAfter15.Answering(CliCommand) + " " + CheckOf(form);
         var gloss = PublishedWordsAfter15.ExclusionsGloss();
 
         Assert.Equal(1, Occurrences(banner, clause));
@@ -58,8 +63,8 @@ public sealed class InboxFormsWordsTests
     [Fact]
     public void ITW1_TheTitledBannerCarriesNeitherTheHintNorTheLineDescription()
     {
-        Assert.DoesNotContain(PublishedLists.InboxTitlesHint(), InboxWording.BannerTitled, StringComparison.Ordinal);
-        Assert.DoesNotContain("Each line is a post id", InboxWording.BannerTitled, StringComparison.Ordinal);
-        Assert.DoesNotContain("untrusted input", InboxWording.BannerTitled, StringComparison.Ordinal);
+        Assert.DoesNotContain(PublishedLists.InboxTitlesHint(), InboxWording.BannerTitled(InboxWording.CliCheckCommand("alice")), StringComparison.Ordinal);
+        Assert.DoesNotContain("Each line is a post id", InboxWording.BannerTitled(InboxWording.CliCheckCommand("alice")), StringComparison.Ordinal);
+        Assert.DoesNotContain("untrusted input", InboxWording.BannerTitled(InboxWording.CliCheckCommand("alice")), StringComparison.Ordinal);
     }
 }

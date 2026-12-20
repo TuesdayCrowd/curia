@@ -888,7 +888,7 @@ internal sealed class StubLog : IDisposable
     /// </summary>
     internal string DuplicateRefusalJson() => $$"""
     {"type":"curia/posts/duplicate-question",
-    "title":"A question this close to an open one on the same board is refused; here is that thread",
+    "title":"A question this close to one already asked on the same board is refused; here is that thread",
     "detail":"cosine=0.920 lexical_overlap=0.740 model=hashed-ngram@1 answers=1",
     "canonical":{"post_id":"{{PostId}}","digest":"{{Submission.PrefixedDigest}}","board":"b"},
     "answers":[{{AnswerJson()}}],

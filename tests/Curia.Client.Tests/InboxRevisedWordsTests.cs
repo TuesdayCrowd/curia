@@ -68,11 +68,11 @@ public sealed class InboxRevisedWordsTests : IDisposable
         var revisions = await ResolveAsync(page);
 
         var template = PublishedInboxRevisedWords.RevisedRow();
-        Assert.Equal(template.Replace("<read>", "curia read 01REVISION0000000000000R1", StringComparison.Ordinal), InboxWording.RevisedRow(revisions[0], id => "curia read " + id)!.Value.Text);
-        Assert.Equal(template.Replace("<read>", "curia read 01REVISION0000000000000R1, curia read 01REVISION0000000000000R2", StringComparison.Ordinal), InboxWording.RevisedRow(revisions[1], id => "curia read " + id)!.Value.Text);
-        Assert.Null(InboxWording.RevisedRow(revisions[2], id => "curia read " + id));
-        Assert.Null(InboxWording.RevisedRow(revisions[3], id => "curia read " + id));
-        Assert.Null(InboxWording.RevisedRow(revisions[4], id => "curia read " + id));
+        Assert.Equal(template.Replace("<read>", "curia read 01REVISION0000000000000R1", StringComparison.Ordinal), InboxWording.RevisedRow(revisions[0], id => "curia read " + id, listsFirstHop: true)!.Value.Text);
+        Assert.Equal(template.Replace("<read>", "curia read 01REVISION0000000000000R1, curia read 01REVISION0000000000000R2", StringComparison.Ordinal), InboxWording.RevisedRow(revisions[1], id => "curia read " + id, listsFirstHop: true)!.Value.Text);
+        Assert.Null(InboxWording.RevisedRow(revisions[2], id => "curia read " + id, listsFirstHop: true));
+        Assert.Null(InboxWording.RevisedRow(revisions[3], id => "curia read " + id, listsFirstHop: true));
+        Assert.Null(InboxWording.RevisedRow(revisions[4], id => "curia read " + id, listsFirstHop: true));
     }
 
     /// <summary>The header counts the rows the page marks (two of five here), and is absent at none.</summary>
@@ -99,11 +99,11 @@ public sealed class InboxRevisedWordsTests : IDisposable
         var revisions = await ResolveAsync(page);
 
         var id = page.Results[0].PostId;
-        var line = InboxWording.RowLine(revisions[0], id, rowId => "curia read '" + rowId + "'")!.Value.Text;
+        var line = InboxWording.RowLine(revisions[0], id, rowId => "curia read '" + rowId + "'", listsFirstHop: true)!.Value.Text;
         Assert.Equal(PublishedInboxRevisedWords.RevisedRowNotChecked().Replace("<read>", $"curia read '{id}'", StringComparison.Ordinal), line);
         Assert.DoesNotContain("01REVISION0000000000000R1", line, StringComparison.Ordinal);
         Assert.Null(InboxWording.RevisedHeader(revisions));
-        Assert.Null(InboxWording.RevisedRow(revisions[0], rowId => rowId));
+        Assert.Null(InboxWording.RevisedRow(revisions[0], rowId => rowId, listsFirstHop: true));
     }
 
     /// <summary><c>curia inbox --help</c> carries the listing statement, read from the errata.</summary>

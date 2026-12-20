@@ -65,8 +65,11 @@ public sealed class InboxAnsweringWordsToolTests : IDisposable
         _log.InboxJson = "{\"results\":[],\"next_cursor\":null,\"counts_stated\":true,\"open_before_exclusions\":0,\"excluded_as_own\":0,\"excluded_as_already_answered\":0,\"unmatched_filters\":[]}";
         var first = FirstBlock(await Tools(identity: true).InboxAsync(null, null, null, null, Ct));
 
-        var lines = InboxWording.Answering(InboxForm.Tool);
-        Assert.Equal([PublishedWordsAfter15.Answering("call curia_answer with parentPostId set to that question's id and a body"), PublishedWordsAfter15.ExclusionsGloss()], lines);
+        var lines = InboxWording.Answering(InboxForm.Tool, InboxWording.ToolCheckCommand);
+
+        // Errata G141 (R10.134 words, SW21): the clause is followed by the tier check, the tool's own command.
+        var check = PublishedSweepWords.TierCheck.Replace("<check command>", "call curia_budget", StringComparison.Ordinal);
+        Assert.Equal([PublishedWordsAfter15.Answering("call curia_answer with parentPostId set to that question's id and a body") + " " + check, PublishedWordsAfter15.ExclusionsGloss()], lines);
         foreach (var line in lines)
             Assert.Equal(1, System.Text.RegularExpressions.Regex.Count(first, System.Text.RegularExpressions.Regex.Escape(line), System.Text.RegularExpressions.RegexOptions.CultureInvariant, TimeSpan.FromSeconds(5)));
     }

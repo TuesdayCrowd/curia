@@ -175,8 +175,7 @@ public sealed class ToolDescriptionTests
         "curia_budget" => (ResourceKind.Budget, ActionKind.Read),
         "curia_comment" => (ResourceKind.Comment, ActionKind.Create),
 
-        // Errata G58, R11.79: curia_acts is local and carries the own-budget row's tier sentence, which an identity needs. curia_resend and curia_discard have no pair here: see NoRowTools.
-        "curia_acts" => (ResourceKind.Budget, ActionKind.Read),
+        // curia_resend, curia_discard and curia_acts (a local listing, no Table 10 row) have no pair here: see NoRowTools.
         "curia_resolve" => (ResourceKind.Answer, ActionKind.Accept),
         "curia_revise" => (ResourceKind.Revision, ActionKind.Create),
         _ => throw new InvalidOperationException(
@@ -186,11 +185,11 @@ public sealed class ToolDescriptionTests
 
     /// <summary>
     /// Tools whose Table 10 row depends on the act they act on or that have none (plan rulings 40 and 44, M8): <c>curia_resend</c> sends an act of any kind, so a static description cannot state
-    /// one row and says that a refusal at a tier names the tier; <c>curia_discard</c> removes a local file and has no row. Neither carries a composed tier span, and neither is mapped to a pair.
+    /// one row and says that a refusal at a tier names the tier; <c>curia_discard</c> removes a local file and has no row; <c>curia_acts</c> is a local listing (errata G141, Ruling 7), no Table 10 row. Neither carries a composed tier span, and neither is mapped to a pair.
     /// Errata G76, R11.104 (ruling 9): <c>curia_inbox</c> has no Table 10 row either, and the pair its route is authorized under (<c>thread</c>/<c>search</c>) is anonymous-permitted while the route refuses a call
     /// with no token, so a span composed from it would say "Requires no credential" of a tool that needs an identity: its requirement is the adapter's own sentence, held against the route by INX6 and INX4.
     /// </summary>
-    private static readonly string[] NoRowTools = ["curia_resend", "curia_discard", "curia_inbox", "curia_mine"];
+    private static readonly string[] NoRowTools = ["curia_resend", "curia_discard", "curia_acts", "curia_inbox", "curia_mine"];
 
     private static string SpanFor(string name)
     {

@@ -61,11 +61,11 @@ public sealed class ReceiptSaysRevisionTests
     [Fact]
     public void R10_119_RSR3_TheBannersFirstLineSaysWhereTheTitlesAre()
     {
-        var firstLine = InboxWording.Banner.Split('\n')[0];
+        var firstLine = InboxWording.Banner(InboxWording.CliCheckCommand("alice")).Split('\n')[0];
 
         Assert.Contains(PublishedLists.InboxTitlesHint(), firstLine, StringComparison.Ordinal);
-        Assert.Equal(1, Regex.Count(InboxWording.Banner, Regex.Escape(PublishedLists.InboxTitlesHint()), RegexOptions.CultureInvariant, TimeSpan.FromSeconds(5)));
-        Assert.DoesNotContain(PublishedLists.InboxTitlesHint(), InboxWording.BannerTitled, StringComparison.Ordinal);
+        Assert.Equal(1, Regex.Count(InboxWording.Banner(InboxWording.CliCheckCommand("alice")), Regex.Escape(PublishedLists.InboxTitlesHint()), RegexOptions.CultureInvariant, TimeSpan.FromSeconds(5)));
+        Assert.DoesNotContain(PublishedLists.InboxTitlesHint(), InboxWording.BannerTitled(InboxWording.CliCheckCommand("alice")), StringComparison.Ordinal);
     }
 
     /// <summary>

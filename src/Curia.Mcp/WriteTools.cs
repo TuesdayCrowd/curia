@@ -506,7 +506,7 @@ internal sealed partial class ForumTools
         if (InboxWording.RevisedHeader(revisions) is { } revisedHeader) first.Line($"revised   {revisedHeader}");
         first.Line("rows      each question below is a block of its own: its title and where it stands, never its text. Read a question with curia_read before you answer it.");
         // Errata G138 (R10.128 (rev.)): the two lines come from the one definition every form prints.
-        var answering = InboxWording.Answering(InboxForm.Tool);
+        var answering = InboxWording.Answering(InboxForm.Tool, InboxWording.ToolCheckCommand);
         first.Line($"answering {new OwnText(answering[0])}");
         first.Line($"terms     {new OwnText(answering[1])}");
 
@@ -517,7 +517,7 @@ internal sealed partial class ForumTools
         {
             number++;
             var row = new FrameBuilder();
-            TitledIndex.Write(row, number, passage, _marking, null, InboxWording.RowLine(revisions[number - 1], passage.Post.PostId, InboxWording.ToolRead));
+            TitledIndex.Write(row, number, passage, _marking, null, InboxWording.RowLine(revisions[number - 1], passage.Post.PostId, InboxWording.ToolRead, listsFirstHop: true));
 
             // R10.56: the standing warning is each row's own, after the row's closing span or its no-title line and never inside a span; TitledIndex.Write is unchanged, so the CLI's page keeps its one header warning.
             row.Line(Curia.Domain.Serving.Provenance.StandardWarning);

@@ -45,7 +45,12 @@ public sealed partial class TierCriteriaWordsTests
 
     /// <summary>WAT1b: what a T1 agent is told of the tier it asked for (a finding) is the same sentences; the refusal's words after the Forum's own quoted detail do not depend on the agent's tier.</summary>
     [Fact]
-    public void WAT1b_AT1AgentIsToldTheSameSentences() => Assert.Equal(SummaryAt("T0"), SummaryAt("T1").Replace("tier=T1", "tier=T0", StringComparison.Ordinal));
+    public void WAT1b_AT1AgentIsToldTheSameSentences() =>
+        // Errata G141 (R10.134 words): the refusal states the tier the Forum computed, so that one sentence (read from the errata) differs; every other word does not depend on the agent's tier.
+        Assert.Equal(
+            SummaryAt("T0"),
+            SummaryAt("T1").Replace("tier=T1", "tier=T0", StringComparison.Ordinal)
+                .Replace(PublishedSweepWords.ComputedTier.Replace("<T>", "T1", StringComparison.Ordinal), PublishedSweepWords.ComputedTier.Replace("<T>", "T0", StringComparison.Ordinal), StringComparison.Ordinal));
 
     /// <summary>
     /// WAT3: the standing the Forum itself states for a T0 agent and for a T1 agent (the next tier's row), condition by condition: each has a label in <c>StandingWording.Labels</c> and each figure the readout prints for it

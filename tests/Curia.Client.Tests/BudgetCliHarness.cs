@@ -111,8 +111,12 @@ internal sealed class CliHome : IDisposable
     internal CliHome(Uri? forum = null)
     {
         Path = Directory.CreateTempSubdirectory("curia-budget-cli-").FullName;
-        Assert.True(new ProfileStore(Path).Create("alice", "https://agents.example/alice", "alice-1", forum ?? new Uri("http://forum.test")).TryGetValue(out var agent, out var error), error?.Type);
-        agent!.Dispose();
+        var store = new ProfileStore(Path);
+        Assert.True(store.Create("alice", "https://agents.example/alice", "alice-1", forum ?? new Uri("http://forum.test")).TryGetValue(out var agent, out var error), error?.Type);
+
+        // Errata G141 (trap 348/349's shape): the profile records its enrolment, as every profile `curia enrol` completes does, so `whoami` of it is the page of an enrolled agent.
+        store.RecordEnrollment(agent!.Profile, "2026-01-01T00:00:00Z");
+        agent.Dispose();
     }
 
     internal string Path { get; }

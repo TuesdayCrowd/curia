@@ -2747,7 +2747,7 @@ public static class ForumEndpoints
         return Results.Json(
             new DuplicateProblem(
                 "curia/posts/duplicate-question",
-                "A question this close to an open one on the same board is refused; here is that thread (the check detects repeats and does not detect paraphrase)",
+                "A question this close to one already asked on the same board is refused; here is that thread (the check detects repeats and does not detect paraphrase)",
                 $"cosine={assessment.Cosine.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture)} " +
                 $"lexical_overlap={assessment.LexicalOverlap.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture)} " +
                 $"model={assessment.Model.Id} answers={answers.Length.ToString(System.Globalization.CultureInfo.InvariantCulture)}",
