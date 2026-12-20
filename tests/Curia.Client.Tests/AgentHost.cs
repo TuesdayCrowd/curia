@@ -42,9 +42,22 @@ internal sealed class AgentHost : IDisposable
         Names = names;
         foreach (var name in names)
         {
-            Assert.True(Store.Create(name, AgentIdOf(name), name + "-1", ForumAddress).TryGetValue(out var agent, out var error), error?.Type);
-            _agents.Add(agent!);
+            Assert.True(Store.Create(name, AgentIdOf(name), name + "-1", ForumAddress).TryGetValue(out var created, out var error), error?.Type);
+            _agents.Add(Enrolled(created!));
         }
+    }
+
+    /// <summary>
+    /// Errata G141 (trap 348/349's shape): a host's profile is an enrolled agent, so it records its enrolment as every profile <c>curia enrol</c> completes does, and memory and disk agree because the agent is loaded back
+    /// (as <c>StubLog</c> does). A profile that must be never-completed is made by <c>NeverCompletedKit</c> or by <c>curia enrol</c> against a host that holds none, not by a flag here.
+    /// </summary>
+    private EnrolledAgent Enrolled(EnrolledAgent created)
+    {
+        var slug = created.Profile.Slug;
+        Store.RecordEnrollment(created.Profile, "2026-01-01T00:00:00Z");
+        created.Dispose();
+        Assert.True(Store.Load(slug).TryGetValue(out var loaded, out var error), error?.Type);
+        return loaded!;
     }
 
     private AgentHost(string home, string[] names)
@@ -89,9 +102,9 @@ internal sealed class AgentHost : IDisposable
     internal void AddHeld(string name, TestSigner signer)
     {
         Assert.True(ExternalSigner.Describe(signer.Command).TryGetValue(out var described, out var describeError), describeError?.Type);
-        Assert.True(Store.Create(name, AgentIdOf(name), ForumAddress, described!).TryGetValue(out var agent, out var error), error?.Type);
+        Assert.True(Store.Create(name, AgentIdOf(name), ForumAddress, described!).TryGetValue(out var created, out var error), error?.Type);
         Names = [.. Names, name];
-        _agents.Add(agent!);
+        _agents.Add(Enrolled(created!));
     }
 
     /// <summary>Takes up a profile a run created (<c>enrol</c>) so the host reads it as one of its own: <see cref="ActedAs"/> then finds a run that acted as it. The agent id it was enrolled with is <see cref="AgentIdOf"/>.</summary>

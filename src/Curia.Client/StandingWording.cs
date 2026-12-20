@@ -32,6 +32,28 @@ public static class StandingWording
     /// <summary>R10.118 words: what a tier refusal says of waiting, the sentence both clients share (errata G118): not "retrying will not change this", which is false when the tenure is the one open condition.</summary>
     public const string RetryClause = "Retrying at once will not change this, and time alone changes it only when the tenure is the one condition still open.";
 
+    /// <summary>R10.134 words (errata G141): the first two sentences of a tier refusal; the reader finds the act in the lists that follow, because the Forum's 403 does not name the act.</summary>
+    public const string TierRefusalLead = "Your trust tier does not permit this action. Find the act you tried in the lists below: the tier that adds it is the tier it needs.";
+
+    /// <summary>R10.134 words (errata G141): the sentence that states the tier the Forum computed for this call; <c>&lt;T&gt;</c> is one of the four constants of <see cref="TierStatement"/>.</summary>
+    public const string ComputedTierTemplate = "The Forum computed your tier as <T> for this call.";
+
+    /// <summary>R10.134 words (errata G141): said where the detail names no tier this client recognises; it states nothing about the tier.</summary>
+    public const string ComputedTierNotStated = "This refusal does not state your tier in a form this client reads.";
+
+    /// <summary>
+    /// R10.134 words (errata G141): the one sentence a tier refusal says of the caller's tier, composed from the four values the detail may name (<c>null</c> where it names none or one not recognised, which says so and states no tier). The tier
+    /// is chosen by a switch over four constants and is never copied from the Forum's text (R10.63).
+    /// </summary>
+    public static string TierStatement(string? recognised) => recognised switch
+    {
+        "T0" => ComputedTierTemplate.Replace("<T>", "T0", StringComparison.Ordinal),
+        "T1" => ComputedTierTemplate.Replace("<T>", "T1", StringComparison.Ordinal),
+        "T2" => ComputedTierTemplate.Replace("<T>", "T2", StringComparison.Ordinal),
+        "T3" => ComputedTierTemplate.Replace("<T>", "T3", StringComparison.Ordinal),
+        _ => ComputedTierNotStated,
+    };
+
     /// <summary>R10.117 words: the row of an alternative.</summary>
     public const string AlternativeClause = "one of these two is enough";
 

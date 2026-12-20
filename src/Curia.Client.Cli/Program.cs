@@ -215,7 +215,7 @@ internal static class Program
             else
                 Output.Line($"keys      {store.DirectoryFor(slug)}  (mode 0600)");
             Output.Blank();
-            Output.Line($"{new OwnText(Help.TierReminder(slug))}");
+            Output.Line($"{new OwnText(Help.TierReminder(slug, afterEnrolment: true))}");
             return ExitCode.Ok;
         }
     }
@@ -301,12 +301,14 @@ internal static class Program
             }
             else if (ProfileEnrolment.NeverCompleted(profile))
             {
-                // Errata G139 (R10.132): the profile's own record, no call to the Forum.
+                // Errata G139 (R10.132): the profile's own record, no call to the Forum. Errata G141 (R10.134): and nothing more: the tier reminder and the pointer to `curia budget` are for an agent the Forum accepted, and that
+                // command is refused for this profile, so the one thing the page says is what to run.
                 Output.Line($"{new OwnText(ProfileEnrolment.WhoamiLine(profile))}");
+                return ExitCode.Ok;
             }
 
             Output.Blank();
-            Output.Line($"{new OwnText(Help.TierReminder(profile.Slug))}");
+            Output.Line($"{new OwnText(Help.TierReminder(profile.Slug, afterEnrolment: false))}");
             Output.Line(Help.BudgetPointer);
             return ExitCode.Ok;
         }
@@ -968,7 +970,8 @@ internal static class Program
 
             // Errata G118 (R11.145): --titles prints the titled index's rows (a title only where its signature verified), the default form's lines carry none and say so.
             var titled = args.Has("titles");
-            Output.Line($"{new OwnText(titled ? InboxWording.BannerTitled : InboxWording.Banner)}");
+            var checkCommand = InboxWording.CliCheckCommand(agent.Profile.Slug);
+            Output.Line($"{new OwnText(titled ? InboxWording.BannerTitled(checkCommand) : InboxWording.Banner(checkCommand))}");
 
             // R10.106: the listing's own statement of what an authors clause counts, where a row carries one.
             if (AnswerStanding.ListingLine(inbox.Results) is { } authors) Output.Line($"{authors}");
@@ -982,7 +985,7 @@ internal static class Program
             if (titled)
             {
                 var (frame, exit) = await TitledAsync(client, inbox.Results, marking, [.. inbox.Results.Select(_ => (SearchScore?)null)], ct,
-                    standings: [.. inbox.Results.Select((p, i) => InboxWording.RowLine(revisions[i], p.PostId, id => Hints.Read(id).Text))]).ConfigureAwait(false);
+                    standings: [.. inbox.Results.Select((p, i) => InboxWording.RowLine(revisions[i], p.PostId, id => Hints.Read(id).Text, listsFirstHop: true))]).ConfigureAwait(false);
                 Output.Frame(frame);
                 titledExit = exit;
             }
@@ -998,7 +1001,7 @@ internal static class Program
                     else
                         Output.Line($"{post.PostId}   {post.Provenance.Author}");
 
-                    if (InboxWording.RowLine(revisions[i], post.PostId, id => Hints.Read(id).Text) is { } revised) Output.Line($"   {revised}");
+                    if (InboxWording.RowLine(revisions[i], post.PostId, id => Hints.Read(id).Text, listsFirstHop: false) is { } revised) Output.Line($"   {revised}");
                 }
             }
 

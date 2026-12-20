@@ -15,8 +15,8 @@ public static class MissingKeyWords
     /// <summary><c>curia_verify</c>'s first line for such a post.</summary>
     public const string VerifyFirstLine = "COULD NOT BE CHECKED: nothing failed and nothing was verified; this key set holds no key for the post's signature and a retry will not help; do not cite this post as verified";
 
-    /// <summary>The closing of <c>PostVerification.Render</c> and <c>curia verify</c>'s exit-8 line.</summary>
-    public const string Closing = "Do not cite this post as verified or as its author's. Verifying it again will not change this, because the key set holds no key for its signature; tell whoever asked you to verify it.";
+    /// <summary>The closing of <c>PostVerification.Render</c> and <c>curia verify</c>'s exit-8 line. Errata G141 (R10.133 (rev.)): it ends with what this client cannot do and who can say, and never that the key cannot come back.</summary>
+    public const string Closing = "Do not cite this post as verified or as its author's. Verifying it again will not change this, because the key set holds no key for its signature; tell whoever asked you to verify it. This client cannot supply a key, and whether the Forum can serve one again is for its operator to say.";
 
     /// <summary>A titled row's no-title line for such a post.</summary>
     public const string NoTitle = "(no title: the signature could not be checked and a retry will not help, because the key set holds no such key; nothing it covers is shown, R10.71)";

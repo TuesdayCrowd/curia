@@ -122,7 +122,9 @@ public sealed partial class InboxCursorCliEndToEndTests(BrowseForumFixture forum
         var asked = await CuriaAsync(ct, FirstAsk.Args(asker, board, "A question for the inbox words", "a body", Address, makesBoard: true));
         Assert.True(asked.Exit == 0, asked.Stdout + asked.Stderr);
 
-        var clause = PublishedWordsAfter15.Answering("run curia answer --parent <post-id> --body \"<your answer>\"");
+        // Errata G141 (R10.134 words, SW22): the clause is followed by the tier check, naming the printed `curia budget` command as the profile the inbox ran as, on a host of several profiles (the asker's and the reader's share this home).
+        var clause = PublishedWordsAfter15.Answering("run curia answer --parent <post-id> --body \"<your answer>\"")
+            + " " + PublishedSweepWords.TierCheck.Replace("<check command>", $"`curia budget --agent '{reader}'`", StringComparison.Ordinal);
         var gloss = PublishedWordsAfter15.ExclusionsGloss();
         foreach (var titles in new[] { false, true })
         {
@@ -133,6 +135,7 @@ public sealed partial class InboxCursorCliEndToEndTests(BrowseForumFixture forum
             Assert.True(run.Exit == 0, run.Stdout + run.Stderr);
             Assert.Equal(1, Regex.Count(run.Stdout, Regex.Escape(clause)));
             Assert.Equal(1, Regex.Count(run.Stdout, Regex.Escape(gloss)));
+            Assert.DoesNotContain($"--agent '{asker}'", run.Stdout, StringComparison.Ordinal);
             if (!titles) continue;
             var firstRow = run.Stdout.IndexOf("#1 post", StringComparison.Ordinal);
             Assert.True(firstRow > 0, run.Stdout);
@@ -172,6 +175,9 @@ public sealed partial class InboxCursorCliEndToEndTests(BrowseForumFixture forum
         Assert.NotEqual(firstId, secondId);
 
         var row = PublishedInboxRevisedWords.RevisedRow().Replace("<read>", $"curia read '{secondId}'", StringComparison.Ordinal);
+
+        // Errata G141 (R10.134 words): the titled form prints the Forum's "superseded by" line, and a three-deep chain's first hop is itself superseded, so its row carries the earlier-revision clause; the plain form is the base row.
+        var titledRow = PublishedSweepWords.RowWithEarlierRevision.Replace("<read>", $"curia read '{secondId}'", StringComparison.Ordinal);
         var header = PublishedInboxRevisedWords.RevisedHeader().Replace("<n>", "1", StringComparison.Ordinal);
         string[][] Forms() =>
         [
@@ -184,7 +190,7 @@ public sealed partial class InboxCursorCliEndToEndTests(BrowseForumFixture forum
             var run = await CuriaAsync(ct, args);
             Assert.True(run.Exit == 0, run.Stdout + run.Stderr);
             Assert.Contains(questionId, run.Stdout, StringComparison.Ordinal);
-            Assert.Equal(1, Regex.Count(run.Stdout, Regex.Escape(row)));
+            Assert.Equal(1, Regex.Count(run.Stdout, Regex.Escape(args.Contains("--titles") ? titledRow : row)));
             Assert.Contains(header, run.Stdout, StringComparison.Ordinal);
             Assert.DoesNotContain(firstId, RevisedLines(run.Stdout), StringComparison.Ordinal);
             Assert.Contains("read the current revision (", RevisedLines(run.Stdout), StringComparison.Ordinal);

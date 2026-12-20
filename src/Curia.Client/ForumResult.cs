@@ -314,15 +314,37 @@ public sealed record Refusal(RefusalKind Kind, int Status, Error Error, Canon.Js
         Error.Detail is { } d && d.StartsWith(prefix, StringComparison.Ordinal) ? d[prefix.Length..] : Error.Detail;
 
     /// <summary>
+    /// Errata G141 (R10.134 words): the tier the Forum's detail names, <c>T0</c> to <c>T3</c>, where the detail holds exactly one token <c>tier=&lt;T&gt;</c> (single-space separated) whose value is one of those four literals by ordinal equality;
+    /// <c>null</c> otherwise (no token, two tokens, a value outside the four, a prefix, another case, <c>Anonymous</c>). The value returned is one of four constants, never the detail's own text, and no decision is made from it.
+    /// </summary>
+    private string? ComputedTier
+    {
+        get
+        {
+            var tokens = (Error.Detail ?? string.Empty).Split(' ').Where(t => t.StartsWith("tier=", StringComparison.Ordinal)).ToArray();
+            if (tokens.Length != 1) return null;
+            return tokens[0]["tier=".Length..] switch
+            {
+                "T0" => "T0",
+                "T1" => "T1",
+                "T2" => "T2",
+                "T3" => "T3",
+                _ => null,
+            };
+        }
+    }
+
+    /// <summary>
     /// D37: what a 403 denial means and whether anything the agent can do changes it, chosen by the decision's
     /// reason (the detail's prefix) and worded from Table 10. A cause waiting does not fix is never told to wait.
     /// </summary>
     private OwnText AuthorizationAdvice => new(AuthorizationReason switch
     {
         "table-10/denied" =>
-            "Your trust tier does not permit this action. T1 adds " + StandingWording.AddsT1 + ". "
-            + StandingWording.TierSentence(PrincipalTier.T1) + " " + StandingWording.RetryClause
-            + " T2 adds " + StandingWording.AddsT2 + ". " + StandingWording.TierSentence(PrincipalTier.T2) + " " + StandingWhere,
+            // Errata G141 (R10.134 words): the lead tells the reader to find the act in the lists (the Forum's 403 names the refusing agent's tier and not the act), and the retry clause follows the last tier's sentence so it is not read as about T1.
+            StandingWording.TierRefusalLead + " " + StandingWording.TierStatement(ComputedTier) + " T1 adds " + StandingWording.AddsT1 + ". "
+            + StandingWording.TierSentence(PrincipalTier.T1) + " T2 adds " + StandingWording.AddsT2 + ". " + StandingWording.TierSentence(PrincipalTier.T2)
+            + " " + StandingWording.RetryClause + " " + StandingWhere,
         "table-10/own-resource-only" =>
             "This act is open only to the agent that owns the resource it names, and the one named is not yours or does "
             + "not exist. A higher tier does not change that; check the id or digest you named.",

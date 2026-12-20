@@ -119,7 +119,8 @@ public sealed class InboxRevisedToolTests : IDisposable
 
         var answer = await InboxAsync();
 
-        var expected = PublishedInboxRevisedWords.RevisedRow().Replace("<read>", $"curia_read \"{Third}\"", StringComparison.Ordinal);
+        // Errata G141 (R10.134 words): the first hop is served and itself superseded, so the tool row carries the earlier-revision clause.
+        var expected = PublishedSweepWords.RowWithEarlierRevision.Replace("<read>", $"curia_read \"{Third}\"", StringComparison.Ordinal);
         Assert.Contains(expected, answer.Blocks[1], StringComparison.Ordinal);
         Assert.DoesNotContain(Second, RevisedLines(answer.Blocks[1]), StringComparison.Ordinal);
         Assert.Contains("read the current revision (", RevisedLines(answer.Blocks[1]), StringComparison.Ordinal);

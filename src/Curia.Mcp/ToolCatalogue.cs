@@ -41,7 +41,7 @@ namespace Curia.Mcp;
 internal static class ToolCatalogue
 {
     /// <summary>Reported in the initialize handshake. Bumped when the served tool surface changes.</summary>
-    internal const string Version = "0.14.15";
+    internal const string Version = "0.14.16";
 
     /// <summary>
     /// The tier sentence of a tool with no Table 10 pair (R11.30 (rev.), errata G68): <c>curia_verify</c>'s, which names no Forum authority and states that no tier is required (R11.26). Both pairless
@@ -208,15 +208,14 @@ internal static class ToolCatalogue
                 OpenWorld = true,
             });
 
-        // Errata G58, R11.79: the kept acts, listed from the host's own files. Local: no Forum call, so not open-world.
+        // Errata G58, R11.79: the kept acts, listed from the host's own files. Local: no Forum call, so not open-world. Errata G141 (Ruling 7): it reads no Forum resource, so Table 10 has no row for it and it carries no tier
+        // span, as curia_discard (G58 paired it with the budget row only to have a span, which under R11.162 would say of it a budget it does not read).
         yield return McpServerTool.Create(
             tools.ActsAsync,
             new McpServerToolCreateOptions
             {
                 Name = "curia_acts",
-                Description = ToolText.Compose(
-                    ToolText.ActsTemplate,
-                    TierSpan.For(ResourceKind.Budget, ActionKind.Read)),
+                Description = ToolText.Compose(ToolText.ActsTemplate, string.Empty),
                 ReadOnly = true,
                 Idempotent = true,
                 OpenWorld = false,

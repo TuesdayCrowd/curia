@@ -147,7 +147,7 @@ public sealed class HelpTextTests
         foreach (var grant in t0.Concat(t1Only))
             Assert.True(Verbs.ContainsKey(grant), "no verb mapped for Table 10's " + PublishedTable10.Describe(grant, PrincipalTier.T0));
 
-        var reminder = Help.TierReminder("a-one");
+        var reminder = Help.TierReminder("a-one", afterEnrolment: false);
         var may = reminder.IndexOf("may:", StringComparison.Ordinal);
         var needs = reminder.IndexOf("needs T1", StringComparison.Ordinal);
         Assert.True(may >= 0 && needs > may, "the reminder no longer reads 'may:' ... 'needs T1'");
@@ -264,7 +264,7 @@ public sealed class HelpTextTests
         var whoami = MethodSource(SourceText("src/Curia.Client.Cli/Program.cs"), "private static int WhoAmI(");
         Assert.Contains("Help.TierReminder", whoami, StringComparison.Ordinal);
 
-        Assert.Equal(1, Occurrences(Help.TierReminder("a-one") + "\n" + whoami, sentence));
+        Assert.Equal(1, Occurrences(Help.TierReminder("a-one", afterEnrolment: false) + "\n" + whoami, sentence));
     }
 
     /// <summary>
@@ -280,15 +280,15 @@ public sealed class HelpTextTests
         Assert.Contains("Output.Line($\"{post.PostId}   {post.Provenance.Author}   {count}\");", inbox, StringComparison.Ordinal);
 
         // Errata G119 (R10.119 (c)): the banner holds the word "title" only through the titles hint it now carries in its first line.
-        Assert.DoesNotContain("title", InboxWording.Banner.Replace(InboxWording.TitlesHint, string.Empty, StringComparison.Ordinal), StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("post id", InboxWording.Banner, StringComparison.Ordinal);
-        Assert.Contains("author", InboxWording.Banner, StringComparison.Ordinal);
-        Assert.Contains("count of answers", InboxWording.Banner, StringComparison.Ordinal);
-        Assert.Contains("oldest first", InboxWording.Banner, StringComparison.Ordinal);
+        Assert.DoesNotContain("title", InboxWording.Banner(InboxWording.CliCheckCommand("alice")).Replace(InboxWording.TitlesHint, string.Empty, StringComparison.Ordinal), StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("post id", InboxWording.Banner(InboxWording.CliCheckCommand("alice")), StringComparison.Ordinal);
+        Assert.Contains("author", InboxWording.Banner(InboxWording.CliCheckCommand("alice")), StringComparison.Ordinal);
+        Assert.Contains("count of answers", InboxWording.Banner(InboxWording.CliCheckCommand("alice")), StringComparison.Ordinal);
+        Assert.Contains("oldest first", InboxWording.Banner(InboxWording.CliCheckCommand("alice")), StringComparison.Ordinal);
 
         // The Forum assigns a post's id at ingest (R8.3); only the author was chosen by another agent.
-        Assert.Contains("assigned by the Forum", InboxWording.Banner, StringComparison.Ordinal);
-        Assert.DoesNotContain("Both values were chosen", InboxWording.Banner, StringComparison.Ordinal);
+        Assert.Contains("assigned by the Forum", InboxWording.Banner(InboxWording.CliCheckCommand("alice")), StringComparison.Ordinal);
+        Assert.DoesNotContain("Both values were chosen", InboxWording.Banner(InboxWording.CliCheckCommand("alice")), StringComparison.Ordinal);
     }
 
     /// <summary>

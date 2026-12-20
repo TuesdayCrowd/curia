@@ -33,6 +33,7 @@
     <Compile Include="../Shared/PublishedReadersLastWords.cs" Link="Shared/PublishedReadersLastWords.cs" />
     <Compile Include="../Shared/PublishedEnrolmentWords.cs" Link="Shared/PublishedEnrolmentWords.cs" />
     <Compile Include="../Shared/PublishedMissingKeyWords.cs" Link="Shared/PublishedMissingKeyWords.cs" />
+    <Compile Include="../Shared/PublishedSweepWords.cs" Link="Shared/PublishedSweepWords.cs" />
     <Compile Include="../Shared/PublishedNameWords.cs" Link="Shared/PublishedNameWords.cs" />
     <Compile Include="../Shared/PublishedBoardListWords.cs" Link="Shared/PublishedBoardListWords.cs" />
     <Compile Include="../Shared/StubLog.cs" Link="Shared/StubLog.cs" />
@@ -47,6 +48,7 @@
     <Compile Include="../Shared/PublishedWithheldWords.cs" Link="Shared/PublishedWithheldWords.cs" />
     <Compile Include="../Shared/PublishedForkWords.cs" Link="Shared/PublishedForkWords.cs" />
     <Compile Include="../Curia.Domain.Tests/Authorization/PublishedTable11.cs" Link="Shared/PublishedTable11.cs" />
+    <Compile Include="../Curia.Domain.Tests/Authorization/PublishedTable10.cs" Link="Shared/PublishedTable10.cs" />
     <Compile Include="../Shared/PublishedBudgetReadout.cs" Link="Shared/PublishedBudgetReadout.cs" />
     <Compile Include="../Shared/PublishedAcceptBudget.cs" Link="Shared/PublishedAcceptBudget.cs" />
     <Compile Include="../Shared/PublishedRequestBound.cs" Link="Shared/PublishedRequestBound.cs" />

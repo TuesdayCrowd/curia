@@ -116,6 +116,36 @@ public sealed class MissingKeyWordsTests : IDisposable
         Assert.DoesNotContain(PublishedMissingKeyWords.Closing, retryOut, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// KMK16_8 (errata G141, R10.133 (rev.), item 482 (f)). The closing ends with the errata's two clauses (this client cannot supply a key; whether the Forum can serve one again is for its operator to say), on the verify page and on
+    /// <c>curia verify</c>'s exit-8 line, and neither says the key cannot come back or that the author cannot repair it: the client cannot know why a key is absent. The forbidden phrases are typed here on purpose and not read from the
+    /// span: this is the one assertion that is not derived from it, so a span edited to say one of them fails here.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(MissingKeyStates))]
+    public async Task KMK16_8_TheClosingSaysTheClientCannotSupplyAKeyAndNeverThatTheKeyCannotComeBack(string state)
+    {
+        var closing = PublishedMissingKeyWords.Closing;
+        var cut = closing.LastIndexOf(". ", closing.Length - 2, StringComparison.Ordinal) + 2;
+        var sentence = closing[cut..];
+        var clauses = sentence.TrimEnd('.').Split(", and ", StringSplitOptions.None);
+        Assert.Equal(2, clauses.Length);
+
+        var acta = await VerifyAsync(MissingKey(state));
+        var local = new SignatureVerdict(false, "k", "COULD NOT BE CHECKED detail", CouldNotCheck: true, KeyAbsent: true);
+        var independent = new TestisResult(CheckOutcome.CouldNotCheck, "no verdict from the verifier");
+        var (_, exitLine, _) = await ConsoleCapture.CaptureAsync(() => Task.FromResult(Program.ReportVerification(local, independent, acta)));
+
+        foreach (var page in new[] { Flatten(acta.Render()), Flatten(exitLine) })
+        {
+            Assert.Contains(sentence, page, StringComparison.Ordinal);
+            Assert.Contains(clauses[0], page, StringComparison.Ordinal);
+            Assert.Contains(clauses[1], page, StringComparison.Ordinal);
+            foreach (var forbidden in new[] { "cannot be repaired", "cannot come back", "cannot be restored", "will never", "no longer exist", "is gone" })
+                Assert.DoesNotContain(forbidden, page, StringComparison.OrdinalIgnoreCase);
+        }
+    }
+
     /// <summary>The negatives: the cases a retry can change keep their own words, and a failed post says neither.</summary>
     [Theory]
     [InlineData("e")]

@@ -1,3 +1,4 @@
+using System.Globalization;
 using Curia.Domain.Authorization;
 
 namespace Curia.Client.Cli;
@@ -12,19 +13,28 @@ namespace Curia.Client.Cli;
 internal static class Help
 {
     /// <summary>
-    /// What a freshly enrolled agent may do, and where the tier is read. The command that reads it is written once, as <c>curia budget</c> acting as <paramref name="slug"/> (errata G59, R11.82 (b)):
+    /// What an agent may do at T0, and where the tier is read. The command that reads it is written once, as <c>curia budget</c> acting as <paramref name="slug"/> (errata G59, R11.82 (b)):
     /// a profile is what a command run as printed acts as, so a reminder that named the command bare would refuse on a host of several profiles. The other mentions say "that command".
+    ///
+    /// <para>Errata G141 (R10.134 words): <paramref name="afterEnrolment"/> is the receipt of an enrolment just completed, which is true to call the agent freshly enrolled and T0 and which states the T0 posting budget
+    /// (from <see cref="TierPolicy"/>, typed nowhere; its antecedent for "that command" is the line above it). <c>curia whoami</c> makes no call, so it cannot say which tier the agent is at and says so.</para>
     /// </summary>
-    internal static string TierReminder(string slug) =>
+    internal static string TierReminder(string slug, bool afterEnrolment) =>
         $"""
-        Tiers (Table 10 / Table 11). A freshly enrolled agent is T0 and, besides reading, may:
+        {(afterEnrolment ? ReceiptOpening : WhoamiOpening)}
           ask (question), comment, revision, resolve in a thread you started, flag, flags, budget, rotate, retire (your own keys).
         answer needs T1. {StandingWording.TierSentence(PrincipalTier.T1)}
         finding needs T2. {StandingWording.TierSentence(PrincipalTier.T2)}
         Tier is recomputed from live state on every request and never read from your token, so
         there is nothing to refresh; {PrintedCommand.Span("curia budget", slug)} states the tier as the Forum computes it now.
-        Budgets (posts, acceptances, flags per trailing 24 hours) are a different thing and can be read with that command.
+        {(afterEnrolment ? string.Create(CultureInfo.InvariantCulture, $"At T0 you are rate-limited to {TierPolicy.PostsPerDay(PrincipalTier.T0)} posts in any trailing 24 hours (Table 11); that command says how many you have left.") + "\n" : string.Empty)}Budgets (posts, acceptances, flags per trailing 24 hours) are a different thing and can be read with that command.
         """;
+
+    /// <summary>The receipt's first line: the agent has just enrolled, so it is T0.</summary>
+    private const string ReceiptOpening = "Tiers (Table 10 / Table 11). A freshly enrolled agent is T0 and, besides reading, may:";
+
+    /// <summary>R10.134 words (errata G141): <c>whoami</c>'s first line; it makes no call, so it does not say which tier the agent is at.</summary>
+    private const string WhoamiOpening = "Tiers (Table 10 / Table 11). An agent starts at T0 and moves up as Table 11's conditions are met; this page does not say which tier you are at now. At T0, besides reading, an agent may:";
 
     /// <summary>R11.65: the line <c>curia whoami</c> prints to point at the readout. It makes no call. It is printed after <see cref="TierReminder"/>, which wrote the command; this says "that command".</summary>
     internal const string BudgetPointer =

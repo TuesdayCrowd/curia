@@ -43,7 +43,7 @@ internal static class TierSpan
                 $"Table 10 models no ({resource}, {action}) pair, so no tier sentence can be " +
                 $"composed for it: {e.Type}. {e.Title}"));
 
-        var qualifier = Qualifier(row.Qualifier);
+        var qualifier = Qualifier(row.Qualifier, resource);
 
         if (row[PrincipalTier.Anonymous] is Table10Cell.Allowed)
             return "Requires no credential: this Forum serves reads to anonymous callers." + qualifier;
@@ -76,14 +76,26 @@ internal static class TierSpan
     /// white paper, and never from a parenthetical typed beside it. Named for every member so a
     /// qualifier added to the enum fails the build here and gets a sentence.
     /// </summary>
-    private static string Qualifier(GrantQualifier qualifier) => qualifier switch
+    internal static string Qualifier(GrantQualifier qualifier, ResourceKind resource) => qualifier switch
     {
         GrantQualifier.None => string.Empty,
-        GrantQualifier.OwnResourceOnly => " Only the author of the post concerned may do this (Table 10: own).",
+        GrantQualifier.OwnResourceOnly => OwnSentence(resource),
         GrantQualifier.OwnThreadOnly => " Only the agent that asked the thread concerned may do this (Table 10: own thread).",
         GrantQualifier.Delegated => " Granted at T3 only as a delegated grant (Table 10).",
         _ => throw new ArgumentOutOfRangeException(nameof(qualifier), qualifier, "Not a Table 10 qualifier"),
     };
+
+    /// <summary>
+    /// Errata G141 (R11.162 words): the <c>(own)</c> sentence of the row's own resource. Table 10 attaches <c>(own)</c> to a revision's row (the author of the post), a flag list, a key and a budget; a sentence written once
+    /// for the qualifier said "the post concerned" of all of them. There is no default: a resource that is not named here throws, so a new <c>(own)</c> row fails the build or its probe and cannot reach a sentence about another resource.
+    /// </summary>
+    private static string OwnSentence(ResourceKind resource) =>
+        resource == ResourceKind.Revision ? " Only the author of the post concerned may do this (Table 10: own)."
+        : resource == ResourceKind.Flag ? " It lists the configured agent's own flags only (Table 10: own)."
+        : resource == ResourceKind.Key ? " It acts on the configured agent's own keys only (Table 10: own)."
+        : resource == ResourceKind.Budget ? " It reads the configured agent's own budget only (Table 10: own)."
+        : throw new InvalidOperationException(
+            $"Table 10 marks a {resource} row (own) and R11.162 words has no sentence for it: add the sentence there and here, never fall back to another resource's.");
 
     /// <summary>
     /// R11.26's second clause: "where that tier is above T0, the Table 11 criteria that reach it,

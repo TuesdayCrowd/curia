@@ -16,8 +16,11 @@ public enum RevisionState
     NotChecked,
 }
 
-/// <summary>One row's resolved chain: the heads, in the order the Forum lists the first hops, or nothing.</summary>
-public sealed record RowRevision(RevisionState State, ImmutableArray<string> HeadIds)
+/// <summary>
+/// One row's resolved chain: the heads, in the order the Forum lists the first hops, or nothing. <see cref="FirstHopSuperseded"/> (errata G141, R10.134) is true only in <see cref="RevisionState.Named"/>, when the walk read a first-hop
+/// revision, the Forum served it, and its own list names at least one successor: a property of the walk, never a comparison of ids with the heads (a first hop that answers <c>404</c> or is listed by digest alone is not known to be superseded).
+/// </summary>
+public sealed record RowRevision(RevisionState State, ImmutableArray<string> HeadIds, bool FirstHopSuperseded = false)
 {
     /// <summary>The row has no label and no count.</summary>
     public static RowRevision None { get; } = new(RevisionState.None, []);
@@ -53,6 +56,12 @@ public static class RevisionHeads
 
     private readonly record struct Branch(Ending Ending, string? HeadId);
 
+    /// <summary>What one row's walk saw beyond its branches: whether a first-hop revision was read, served and itself lists a successor.</summary>
+    private sealed class RowTrace
+    {
+        internal bool FirstHopSuperseded { get; set; }
+    }
+
     private sealed class Page(ForumClient client, MarkingMode marking) : IDisposable
     {
         private readonly SemaphoreSlim _inFlight = new(InFlightBound);
@@ -68,18 +77,19 @@ public static class RevisionHeads
             if (first.IsDefaultOrEmpty) return RowRevision.None;
 
             var branches = new List<Branch>();
+            var trace = new RowTrace();
             foreach (var successor in first)
             {
                 if (successor.PostId is not { } id) branches.Add(new Branch(Ending.Unserved, null));
-                else branches.AddRange(await WalkAsync(id, 1, new HashSet<string>(StringComparer.Ordinal) { row.PostId }, ct).ConfigureAwait(false));
+                else branches.AddRange(await WalkAsync(id, 1, new HashSet<string>(StringComparer.Ordinal) { row.PostId }, trace, ct).ConfigureAwait(false));
             }
 
             if (branches.Any(b => b.Ending is Ending.NotChecked)) return RowRevision.NotChecked;
             var heads = branches.Where(b => b.Ending is Ending.Head).Select(b => b.HeadId!).ToImmutableArray();
-            return heads.IsEmpty ? RowRevision.None : new RowRevision(RevisionState.Named, heads);
+            return heads.IsEmpty ? RowRevision.None : new RowRevision(RevisionState.Named, heads, trace.FirstHopSuperseded);
         }
 
-        private async Task<IEnumerable<Branch>> WalkAsync(string id, int hop, HashSet<string> path, CancellationToken ct)
+        private async Task<IEnumerable<Branch>> WalkAsync(string id, int hop, HashSet<string> path, RowTrace trace, CancellationToken ct)
         {
             if (hop > HopBound || !path.Add(id)) return [new Branch(Ending.NotChecked, null)];
             if (Interlocked.Increment(ref _reads) > PageBound) return [new Branch(Ending.NotChecked, null)];
@@ -106,11 +116,14 @@ public static class RevisionHeads
             if (list.IsDefault) return [new Branch(Ending.NotChecked, null)];
             if (list.IsEmpty) return [new Branch(Ending.Head, id)];
 
+            // Errata G141: the first hop was read, the Forum served it and its own list names a successor. Only ever set to true.
+            if (hop == 1) trace.FirstHopSuperseded = true;
+
             var branches = new List<Branch>();
             foreach (var successor in list)
             {
                 if (successor.PostId is not { } next) branches.Add(new Branch(Ending.Unserved, null));
-                else branches.AddRange(await WalkAsync(next, hop + 1, [.. path], ct).ConfigureAwait(false));
+                else branches.AddRange(await WalkAsync(next, hop + 1, [.. path], trace, ct).ConfigureAwait(false));
             }
 
             return branches;
