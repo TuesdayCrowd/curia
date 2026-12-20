@@ -204,6 +204,9 @@ public static class ActaCheck
             return Check.Failed(Text(
                 $"the entry is leaf {entry.LogIndex} and the proof is about leaf {proof.LogIndex}"));
 
+        // Errata G145 (R10.138, S10.1): before the canonical bytes are compared, so an entry of another post reads as that. The post's id is bound to nothing the author signed, and the entry is the one place it is.
+        if (ServedColumns.IdSentence(entry, post) is { } idSentence) return Check.Failed(Text(idSentence));
+
         if (!EntryDescribes(entry, post))
             return Check.Failed(
                 "the log entry does not carry this post's canonical bytes, so the proof is about " +
@@ -406,6 +409,12 @@ public static class ActaCheck
                     ? "the Forum served this post with no author"
                     : $"the Forum served this post as written by {Check.Quote(ServedValue.Bounded(post.Provenance.Author))}")
                 + $", and the envelope its log entry carries, which the signature covers, names {Check.Quote(author)}")), null);
+
+        // Errata G145 (R6.83, R11.166): the entry's own copies of the members the page prints, and its instant, against the served ones, before the key's binding is looked for. The served members equal the signed ones by now
+        // (Verify ran first), so this is the fact that the log's derived copies agree with the signature; it adds nothing against a Forum that lies identically in its database and its log.
+        if (ServedColumns.LogSentence(
+                post.Provenance.Author, post.Kind, post.Board, post.Parent, post.ServerTs, payload, ClientJson.String(postEntry.Entry, LogLeaf.ServerTimestampMember)) is { } differs)
+            return (Check.Failed(Text(differs)), null);
 
         return (Check.Verified(Text(
             $"leaf {index} is the log's record of this post's acceptance: the envelope of {Check.Quote(author)}, signed under kid={Check.Quote(header!.Kid)}")),

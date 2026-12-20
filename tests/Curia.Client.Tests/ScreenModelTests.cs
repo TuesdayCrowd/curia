@@ -660,7 +660,7 @@ public sealed class ScreenModelTests
     {
         using var signer = new ScreenSigner("alice-key-01", WideAuthor);
         var donor = signer.Question("another", 5, 1);
-        var forged = ScreenSigner.Passage(signer.Question("t", 5, 0) with { Signature = donor.Signature, Parent = new string('P', 26) }, signer.Jwks("active"));
+        var forged = ScreenSigner.Passage(signer.Question("t", 5, 0, parent: new string('P', 26)) with { Signature = donor.Signature }, signer.Jwks("active"));
         var verified = VerifiedParented(signer);
         Assert.Equal(CheckOutcome.Failed, forged.Outcome);
 
@@ -858,8 +858,7 @@ public sealed class ScreenModelTests
 
     private static Passage VerifiedParented(ScreenSigner signer, string status = "active", long logIndex = 12)
     {
-        var post = signer.Question("A title", logIndex);
-        post = post with { Parent = new string('P', 26) };
+        var post = signer.Question("A title", logIndex, parent: new string('P', 26));
         return ScreenSigner.Passage(post, signer.Jwks(status));
     }
 

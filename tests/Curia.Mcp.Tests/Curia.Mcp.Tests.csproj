@@ -38,6 +38,8 @@
     <Compile Include="../Shared/PublishedNameWords.cs" Link="Shared/PublishedNameWords.cs" />
     <Compile Include="../Shared/PublishedBoardListWords.cs" Link="Shared/PublishedBoardListWords.cs" />
     <Compile Include="../Shared/StubLog.cs" Link="Shared/StubLog.cs" />
+    <Compile Include="../Shared/Resigner.cs" Link="Shared/Resigner.cs" />
+    <Compile Include="../Shared/PublishedColumnWords.cs" Link="Shared/PublishedColumnWords.cs" />
     <Compile Include="../Shared/PublishedAnswersCountWords.cs" Link="Shared/PublishedAnswersCountWords.cs" />
     <Compile Include="../Shared/ProvenanceRewriter.cs" Link="Shared/ProvenanceRewriter.cs" />
     <Compile Include="../Shared/PublishedRecheck.cs" Link="Shared/PublishedRecheck.cs" />

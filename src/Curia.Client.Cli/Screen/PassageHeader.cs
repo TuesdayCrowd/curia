@@ -18,7 +18,7 @@ internal readonly record struct ContinuedRange(int A, int B, int N);
 /// <item>H1: the post, its kind and board, its parent, then the outcome tag.</item>
 /// <item>H2: the author and whether the owner is verified; the owner; <c>server_ts</c>.</item>
 /// <item>H3: the digest computed here, the <c>kid</c>; a second row only when the Forum reported another digest.</item>
-/// <item>H4: the verdict, <see cref="Passage.DescribeRead"/> itself, then what was not checked here.</item>
+/// <item>H4: the verdict, <see cref="Passage.DescribeScreen"/> (<see cref="Passage.DescribeRead"/> with the shorter detail of a verified one, errata G145), then what was not checked here.</item>
 /// <item>H4b: only when the span check failed (R10.71).</item>
 /// <item>H5: the key row, <see cref="KeyRow"/>.</item>
 /// <item>H6: the Forum's own word: its level, an acceptance, a supersession (R10.80), contradictions and reproductions, risk flags, a mark of dispute.</item>
@@ -160,7 +160,7 @@ internal static class PassageHeader
             rows.Add(Row($"the Forum reported a different value for digest: {post.Digest}"));
 
         // H4
-        rows.Add(Row($"signature {new OwnText(passage.DescribeRead)}"));
+        rows.Add(Row($"signature {new OwnText(passage.DescribeScreen)}"));
         rows.Add(NotCheckedSentence);
         if (!SpanCheck.RendersCanonical(post))
             rows.Add("content   FAILED: the Forum's own rendering of this post is not its signed bytes; this screen lays out the signed bytes, never the Forum's span");
@@ -170,9 +170,9 @@ internal static class PassageHeader
 
         // H6
         var h6 = Row($"forum says {provenance.VerificationLevel}");
-        if (post.Accepted) h6 += Row($"; {new OwnText(Passage.AcceptedStatementFor(post.Kind))}");
+        if (!verdict.KindDiffers && post.Accepted) h6 += Row($"; {new OwnText(Passage.AcceptedStatementFor(post.Kind))}");
         if (Supersession.Row(provenance.SupersededBy) is { } superseded) h6 += Row($"; {superseded}");
-        if (AnswerStanding.Row(post.Kind, provenance.AcceptedAnswer, provenance.Answers) is { } answers) h6 += Row($"; {answers}");
+        if (!verdict.KindDiffers && AnswerStanding.Row(post.Kind, provenance.AcceptedAnswer, provenance.Answers) is { } answers) h6 += Row($"; {answers}");
         if (!provenance.Contradictions.IsDefaultOrEmpty) h6 += Row($"; {new OwnText("CONTRADICTED by")} {Literals(provenance.Contradictions)}");
         if (!provenance.Reproductions.IsDefaultOrEmpty) h6 += Row($"; {new OwnText("reproduced by")} {Literals(provenance.Reproductions)}");
         if (!provenance.RiskFlags.IsDefaultOrEmpty)

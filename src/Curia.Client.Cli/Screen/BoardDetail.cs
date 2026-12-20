@@ -79,9 +79,9 @@ internal static class BoardDetail
         // H6: the Forum's own word.
         var says = ImmutableArray.CreateBuilder<Row>();
         says.Add(new Row(string.Empty, "level", provenance.VerificationLevel, Tone.Plain));
-        if (post.Accepted) says.Add(new Row("✔", "accepted", Passage.AcceptedStatementFor(post.Kind), Tone.Green));
+        if (!passage.Verdict.KindDiffers && post.Accepted) says.Add(new Row("✔", "accepted", Passage.AcceptedStatementFor(post.Kind), Tone.Green));
         if (Supersession.Row(provenance.SupersededBy) is { } superseded) says.Add(new Row("↻", "revisions", superseded.Text, Tone.Amber));
-        if (AnswerStanding.Row(post.Kind, provenance.AcceptedAnswer, provenance.Answers) is { } answers) says.Add(new Row("·", string.Empty, answers.Text, Tone.Plain));
+        if (!passage.Verdict.KindDiffers && AnswerStanding.Row(post.Kind, provenance.AcceptedAnswer, provenance.Answers) is { } answers) says.Add(new Row("·", string.Empty, answers.Text, Tone.Plain));
         if (!provenance.Contradictions.IsDefaultOrEmpty)
             says.Add(new Row("⚠", "contradicted", "CONTRADICTED by " + string.Join(", ", provenance.Contradictions.Select(DisplayLiteral.Of)), Tone.Red));
         if (!provenance.Reproductions.IsDefaultOrEmpty)

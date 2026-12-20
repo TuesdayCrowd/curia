@@ -129,7 +129,16 @@ public sealed class AnswersLinesTests : IDisposable
     [InlineData("comment")]
     public async Task R10_100_ANC8_Control_APostThatIsNotAQuestionHasNoAnswersLine(string kind)
     {
-        _wire.Edit(StubLog.PostId, post => post["kind"] = kind);
+        // Errata G145 (cause I): signed as the kind it is served as, so the absence of the line is the kind's and not the comparison's.
+        var signed = _wire.Log.SignedAs(kind, "01ANC8PARENT0000000000000B");
+        _wire.Edit(StubLog.PostId, post =>
+        {
+            post["kind"] = kind;
+            post["parent"] = "01ANC8PARENT0000000000000B";
+            post["canonical"] = System.Text.Encoding.UTF8.GetString(signed.Canonical.Span);
+            post["signature"] = signed.Signature;
+            post["digest"] = signed.PrefixedDigest;
+        });
 
         Assert.Empty(AnswersWireHarness.Lines(await RenderedAsync(), "answers  "));
     }
@@ -409,10 +418,16 @@ public sealed class AnswersLinesTests : IDisposable
     private void ServeRevision(string revisesJson)
     {
         _wire.Log.AcceptedAnswer = StubAcceptedAnswer.Absent;
+
+        // Errata G145 (cause I): a revision is signed as one, under the parent it is served with, so the page is a verified revision's and the pointer is asserted on it. (The envelope carries no `prev`: these pages do not walk the chain, which is the only reader of a revision's `prev` (`QuestionChain`); a revision without `prev` is not one the Forum would admit, `PostEnvelope.AdmissionRefusal` rules on it.)
+        var signed = _wire.Log.SignedAs("revision", "01RVT4PARENT0000000000000B");
         _wire.Edit(StubLog.PostId, post =>
         {
             post["kind"] = "revision";
             post["parent"] = "01RVT4PARENT0000000000000B";
+            post["canonical"] = System.Text.Encoding.UTF8.GetString(signed.Canonical.Span);
+            post["signature"] = signed.Signature;
+            post["digest"] = signed.PrefixedDigest;
             post["provenance"]!["revises"] = System.Text.Json.Nodes.JsonNode.Parse(revisesJson);
         });
     }
@@ -544,9 +559,14 @@ public sealed class AnswersLinesTests : IDisposable
     private void ServeAnswer(string? questionRevisedJson)
     {
         _wire.Log.AcceptedAnswer = StubAcceptedAnswer.Absent;
+        // Errata G145: served as an answer, so signed as one.
+        var signed = _wire.Log.SignedAs("answer", null);
         _wire.Edit(StubLog.PostId, post =>
         {
             post["kind"] = "answer";
+            post["canonical"] = System.Text.Encoding.UTF8.GetString(signed.Canonical.Span);
+            post["signature"] = signed.Signature;
+            post["digest"] = signed.PrefixedDigest;
             if (questionRevisedJson is not null) post["provenance"]!["question_revised"] = System.Text.Json.Nodes.JsonNode.Parse(questionRevisedJson);
         });
     }

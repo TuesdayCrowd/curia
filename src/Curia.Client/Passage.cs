@@ -90,6 +90,17 @@ public sealed record Passage(ProvenancePost Post, SignatureVerdict Verdict)
             : Verdict.DescribeRead;
 
     /// <summary>
+    /// Errata G145 (R10.138, ruling S10.3): <see cref="DescribeRead"/> for a browse screen's signature row, with the verdict's shorter detail (<see cref="SignatureVerdict.DescribeScreen"/>), and the same post-level
+    /// disputed form with the verdict's screen detail inside its parenthesis.
+    /// </summary>
+    public string DescribeScreen =>
+        SignatureOutcome is CheckOutcome.Disputed && Verdict.ReadOutcome is not CheckOutcome.Disputed
+            ? new FrameBuilder()
+                .Append($"DISPUTED: the signature verifies locally against kid={ServedValue.Name(Verdict.Kid, whole: false)} ({new OwnText(Verdict.ScreenDetail ?? Verdict.Detail)}), but the Forum marks this post disputed by log index {Post.Provenance.DisputedByLogIndex}: its key was declared compromised from before it (the Forum's word, R6.57); curia verify establishes this from the log")
+                .ToString()
+            : Verdict.DescribeScreen;
+
+    /// <summary>
     /// R10.79's statement of an acceptance, shared by every form that prints one (the line form, the titled index, the
     /// screen's header H6, <c>curia_read</c>'s resolution line). Whose word (the Forum's), what no signature covers, whose
     /// choice it is and that it checks nothing about the answer: the author of a hostile answer can ask the question it
@@ -184,7 +195,7 @@ public sealed record Passage(ProvenancePost Post, SignatureVerdict Verdict)
         // acceptance unreadable to every caller but a person at the screen. One line, in the frame and never in the
         // span, only for a post the Forum serves as accepted: an absent line is silence, not "none accepted". The
         // statement is a constant the screen's header shares (R10.74), so the two cannot drift.
-        if (Post.Accepted)
+        if (!Verdict.KindDiffers && Post.Accepted)
             frame.Line($"thread    {new OwnText(AcceptedStatementFor(Post.Kind))}");
 
         // R10.80 (errata G32): the Forum's word that a revision of this post's author supersedes it, in the frame and never in
@@ -194,15 +205,15 @@ public sealed record Passage(ProvenancePost Post, SignatureVerdict Verdict)
             frame.Line($"{superseded}");
 
         // R10.81 (errata G36): the Forum's word on which answer settles a question, from AnswerStanding's words, in the frame and never in the span.
-        if (AnswerStanding.PassageLine(Post.Kind, Post.Provenance.AcceptedAnswer, Post.Provenance.Answers) is { } answers)
+        if (!Verdict.KindDiffers && AnswerStanding.PassageLine(Post.Kind, Post.Provenance.AcceptedAnswer, Post.Provenance.Answers) is { } answers)
             frame.Line($"{answers}");
 
         // R9.70, R10.100 (errata G76): the revision of a question says which question it revises and where its answers are read, and states none of its own (the passage makes no second request).
-        if (RevisedWords.RevisesLine(Post.Kind, Post.Provenance.Revises) is { } pointer)
+        if (!Verdict.KindDiffers && RevisedWords.RevisesLine(Post.Kind, Post.Provenance.Revises) is { } pointer)
             frame.Line($"thread    {pointer}");
 
         // R9.71 (b): and an answer says whether its question was revised before or after it was posted.
-        if (RevisedWords.QuestionRevised(Post.Kind, Post.Provenance.QuestionRevised) is { } questionRevised)
+        if (!Verdict.KindDiffers && RevisedWords.QuestionRevised(Post.Kind, Post.Provenance.QuestionRevised) is { } questionRevised)
             frame.Line($"question  {questionRevised}");
 
         // R8.15: a contradiction is surfaced where the post is read, not buried. The report's digest

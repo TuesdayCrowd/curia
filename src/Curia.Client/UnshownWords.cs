@@ -12,6 +12,9 @@ public static class UnshownWords
     /// <summary>One sentence true of every failed cause (R10.136): the signature line carries the cause.</summary>
     public const string Failed = Marker + " the signature was not accepted as this author's, so nothing it covers is shown (R10.71); the signature line says why. Do not cite this post as verified or as its author's.";
 
+    /// <summary>Errata G145 (R10.138): the post was served differently from the envelope its signature is attached to, so no signature was checked and none is said to have failed.</summary>
+    public const string ColumnMismatch = Marker + " this post was served differently from the envelope it carries, so nothing it covers is shown (R10.71); the signature line says which member. Do not cite this post as verified or as its author's.";
+
     public const string Disputed = Marker + " the signature verifies, but the Forum says the key was declared compromised from a log index at or before this post's, so the post may be its owner's or a thief's, and nothing it covers is shown (R10.71, R6.57). Do not cite this post as verified or as its author's; curia verify checks the declaration against the log.";
 
     /// <summary>R10.133's detail suffix and the operator clause are composed here, never copied.</summary>
@@ -32,6 +35,9 @@ public static class UnshownWords
     /// <summary>The sentence of a browse screen's no-content row, up to the command; <c>{0}</c> is <see cref="BrowseReasonFailed"/>, <see cref="BrowseReasonNotChecked"/> or <see cref="BrowseReasonDisputed"/>.</summary>
     public const string BrowseReasonFailed = "the signature was not accepted as this author's";
 
+    /// <summary>Errata G145: a fourth reason, for a post served differently from the envelope it carries.</summary>
+    public const string BrowseReasonColumns = "this post was served differently from the envelope it carries";
+
     public const string BrowseReasonNotChecked = "the signature could not be checked";
 
     public const string BrowseReasonDisputed = "the signature verifies but the Forum says its key was declared compromised from a log index at or before this post's";
@@ -48,6 +54,7 @@ public static class UnshownWords
 
         return passage.SignatureOutcome switch
         {
+            CheckOutcome.Failed when passage.Verdict.ColumnsDiffer => ColumnMismatch,
             CheckOutcome.Failed => Failed,
             CheckOutcome.Disputed => Disputed,
             CheckOutcome.CouldNotCheck when passage.Verdict.KeyAbsent => NoSuchKey,

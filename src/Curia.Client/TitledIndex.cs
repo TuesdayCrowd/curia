@@ -61,11 +61,11 @@ public static class TitledIndex
         // R10.79: directly beneath the first line, the row states an acceptance the Forum serves, as the line form's
         // frame does; a screen's list rows are the exception (IndexRow writes the first line only) and its header
         // states it (R10.74).
-        if (post.Accepted) frame.Line($"   {new OwnText(Passage.AcceptedStatementFor(post.Kind))}");
+        if (!passage.Verdict.KindDiffers && post.Accepted) frame.Line($"   {new OwnText(Passage.AcceptedStatementFor(post.Kind))}");
         // R10.80: and a supersession the Forum serves, or that it served none, from Supersession's words; an empty list is silence.
         if (Supersession.Row(post.Provenance.SupersededBy) is { } superseded) frame.Line($"   {superseded}");
         // R10.81: and which answer settles a question, from AnswerStanding's words.
-        if (AnswerStanding.Row(post.Kind, post.Provenance.AcceptedAnswer, post.Provenance.Answers) is { } answers) frame.Line($"   {answers}");
+        if (!passage.Verdict.KindDiffers && AnswerStanding.Row(post.Kind, post.Provenance.AcceptedAnswer, post.Provenance.Answers) is { } answers) frame.Line($"   {answers}");
         // Errata G108 (R10.110 words): the caller's own post's standing, a line of the Forum's counts (MineWording's); a value in it is the Forum's and is written as a display literal.
         if (standing is { } own) frame.Line($"{own}");
 

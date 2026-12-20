@@ -1805,7 +1805,7 @@ internal static class Program
         if (!keys.TryGetValue(out var jwks, out var keyRefusal))
         {
             local = SignatureCheck.Unreachable(value, keyRefusal);
-            if (!local.AuthorMismatch) return Output.Fail(keyRefusal);
+            if (!local.AuthorMismatch && !local.ColumnsDiffer) return Output.Fail(keyRefusal);
         }
         else
         {
@@ -1813,7 +1813,7 @@ internal static class Program
             local = SignatureCheck.Verify(value, jwks);
             if (!raw.TryGetValue(out jwksBytes, out var rawRefusal))
             {
-                if (!local.AuthorMismatch) return Output.Fail(rawRefusal);
+                if (!local.AuthorMismatch && !local.ColumnsDiffer) return Output.Fail(rawRefusal);
             }
             else
             {
@@ -1822,6 +1822,7 @@ internal static class Program
         }
 
         Output.Line($"post      {ServedValue.PostId(value.PostId)}");
+        if (local.SignedAsLine is { } signedAs) Output.Line($"{new OwnText(signedAs)}");
         Output.Line($"author    {ServedValue.Name(value.Provenance.Author, whole: local.Outcome is CheckOutcome.Verified)}");
         Output.Line($"forum     says signature_valid={new OwnText(value.Provenance.SignatureValid ? "true" : "false")} (its claim about itself)");
         Output.Line($"client    {new OwnText(local.Describe)}");

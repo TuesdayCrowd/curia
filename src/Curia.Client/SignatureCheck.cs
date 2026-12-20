@@ -93,8 +93,29 @@ public sealed record SignatureVerdict(
     bool AuthorMismatch = false,
     bool KeysUnreachable = false,
     bool WindowNotEvaluable = false,
-    string? SignedAuthor = null)
+    string? SignedAuthor = null,
+    ImmutableArray<string> ColumnMismatch = default)
 {
+    /// <summary>Errata G145 (R11.166): whether the served kind, board or parent differs from the signed envelope's, set at the one return of <see cref="SignatureCheck.Verify"/> that finds it and nowhere else.</summary>
+    public bool ColumnsDiffer => !ColumnMismatch.IsDefaultOrEmpty;
+
+    /// <summary>
+    /// Errata G145 (R10.138, ruling S11.2): whether the failure is a difference of <c>kind</c>. The signed kind is then known to be another, so a line the served kind selects (the accepted statement, answers, the revision pointer,
+    /// question) is not printed beside the passage; where the failure is another cause, or a difference of board or parent only, they print.
+    /// </summary>
+    public bool KindDiffers => ColumnsDiffer && ColumnMismatch.Contains(ServedColumns.KindMember, StringComparer.Ordinal);
+
+    /// <summary>
+    /// Errata G145: the members the envelope this client re-canonicalized names, set where the signature verified and nowhere else; <c>curia verify</c> prints them, from the envelope and not from a served member.
+    /// </summary>
+    internal SignedColumns? Signed { get; init; }
+
+    /// <summary>
+    /// Errata G145 (R10.138, ruling S10.3): the detail a browse screen prints in place of <see cref="Detail"/> where the verdict is verified and the bytes are identical, the same three limits in fewer words (the compact header
+    /// at 80 by 24 has no spare row); null for any verdict that did not build it, which a screen prints as <see cref="Detail"/>.
+    /// </summary>
+    internal string? ScreenDetail { get; init; }
+
     /// <summary>R6.52's three outcomes for this check.</summary>
     public CheckOutcome Outcome =>
         Verified ? CheckOutcome.Verified
@@ -120,6 +141,36 @@ public sealed record SignatureVerdict(
         : ReadFailedNote is not null && Outcome is CheckOutcome.Verified
             ? Said($"NOT VERIFIED: {new OwnText(ReadFailedNote)}")
         : Describe;
+
+    /// <summary>
+    /// Errata G145 (R10.138): the line <c>curia verify</c> and <c>curia_verify</c> print under the post id where the client's own check verified: the kind, board and parent the envelope names, read from the bytes this client
+    /// re-canonicalized and never from a served member, each a display literal bounded at 80 code units, and the fact that the envelope names no post id. Null where the check did not verify: the signed members have then not been
+    /// established, and the page of a failed post is G143's.
+    /// </summary>
+    public string? SignedAsLine =>
+        Outcome is CheckOutcome.Verified && Signed is { } signed
+            ? SignedAs(signed)
+            : null;
+
+    private static string SignedAs(SignedColumns signed)
+    {
+        var (_, kind, board, parent) = signed;
+        return "signed as   " + ServedColumns.Entry(ServedColumns.KindMember, kind) + "   " + ServedColumns.Entry(ServedColumns.BoardMember, board) + "   "
+            + (string.IsNullOrEmpty(parent) ? "parent none" : ServedColumns.Entry(ServedColumns.ParentMember, parent))
+            + "   (read from the envelope the signature covers, which names no post id)";
+    }
+
+    /// <summary>
+    /// Errata G145 (R10.138, ruling S10.3): <see cref="DescribeRead"/> for a browse screen, whose compact header has no spare row: the same words, with <see cref="ScreenDetail"/> in the place of <see cref="Detail"/> where the
+    /// verdict built one. Every other line (not verified, could not be checked, the warning branch) is <see cref="DescribeRead"/> unchanged.
+    /// </summary>
+    public string DescribeScreen =>
+        ScreenDetail is null ? DescribeRead
+        : ReadOutcome is CheckOutcome.Disputed
+            ? Said($"DISPUTED: the signature verifies locally against kid={ServedValue.Name(Kid, whole: false)} ({new OwnText(ScreenDetail)}), but {new OwnText(DisputedNote!)}")
+        : ReadFailedNote is not null && Outcome is CheckOutcome.Verified ? DescribeRead
+        : Outcome is CheckOutcome.Verified ? Said($"verified locally against kid={Kid} ({new OwnText(ScreenDetail)})")
+        : DescribeRead;
 
     /// <summary>
     /// The verdict as a line of a frame. The <c>kid</c> is the signature's header's, which an agent
@@ -177,7 +228,7 @@ public static class SignatureCheck
         var unkeyed = Verify(post, []);
 
         // A signed envelope that names another author than the attribution is failed whatever the key set would have said (R6.81): it needs no key.
-        if (unkeyed.AuthorMismatch) return unkeyed;
+        if (unkeyed.AuthorMismatch || unkeyed.ColumnsDiffer) return unkeyed;
 
         // The refusal's type is the Forum's, so it is quoted; its summary quoted the Forum's words
         // where it was composed (R10.63, errata G17).
@@ -196,13 +247,6 @@ public static class SignatureCheck
 
     /// <summary>R10.133's detail suffix (the errata's words), appended to the detail of a key the key set does not name: a retry will not help.</summary>
     internal const string NoKeySuffix = MissingKeyWords.DetailSuffix;
-
-    /// <summary>The <c>author</c> the canonical bytes name, parsed again under ADMIT's limits; null where there is no string member or the bytes do not parse.</summary>
-    private static string? AuthorOf(byte[] canonical) =>
-        JsonReader.Parse(canonical, AdmitLimits.Default).TryGetValue(out var tree, out _)
-        && tree is JsonValue.Object envelope
-            ? ClientJson.String(envelope, "author")
-            : null;
 
     /// <summary>
     /// What this client established about a served post's signature. <paramref name="jwks"/> is the key set the Forum serves for
@@ -233,7 +277,8 @@ public static class SignatureCheck
         // R6.81: the envelope's author, read from the bytes this client re-canonicalized (never from a served member), is the author the key set below was
         // fetched for. A post that answers for another author fails before any key is looked up, so a missing key can never soften it and a found key can
         // never verify it. The contract of this method: <paramref name="jwks"/> is the key set the Forum serves for post.Provenance.Author.
-        var signedAuthor = AuthorOf(canonical.Span.ToArray());
+        var columns = SignedColumns.Of(canonical.Span.ToArray());
+        var signedAuthor = columns?.Author;
         if (signedAuthor is null || !string.Equals(signedAuthor, post.Provenance.Author, StringComparison.Ordinal))
             return new SignatureVerdict(
                 false,
@@ -244,6 +289,18 @@ public static class SignatureCheck
                 prefixed,
                 AuthorMismatch: true,
                 SignedAuthor: signedAuthor);
+
+        // Errata G145 (R6.83): the members a frame prints a served twin of are compared in the same place and for the same reason: before any key is looked up, so a missing key can never soften a mismatch and a found key can
+        // never verify it. The signature has not been checked here, so the detail says the post was served differently from the envelope it carries and asserts no authorship (R10.138).
+        var differences = ServedColumns.Differences(columns!, post.Kind, post.Board, post.Parent);
+        if (!differences.IsEmpty)
+            return new SignatureVerdict(
+                false,
+                header!.Kid,
+                ServedColumns.SignatureDetail(differences),
+                digest,
+                prefixed,
+                ColumnMismatch: [.. differences.Select(d => d.Member)]);
 
         // What the Forum's key set says of this key now (R6.54 (add.)): its word, kept as such.
         var keySays = jwks.FirstOrDefault(k => string.Equals(k.Kid, header!.Kid, StringComparison.Ordinal));
@@ -320,14 +377,23 @@ public static class SignatureCheck
             true,
             header.Kid,
             byteIdentical
-                ? "recanonicalized bytes are byte-identical to the served canonical form"
+                ? "recanonicalized bytes are byte-identical to the served canonical form; the Forum's word, not checked against the log by this line: "
+                  + (post.LogIndex is not null
+                      ? "the post id, the key's validity at the instant it states, and that the key had not ended before this post's log index"
+                      : "the post id and the key's validity at the instant it states; the Forum served no log index, so no end of the key was looked for")
                 : "WARNING: the served canonical form is not canonical; the signature verifies over "
                   + "the recanonicalized bytes, which is not what the Forum sent",
             digest,
             prefixed,
             KeyStatus: keySays?.Status,
             KeyRetiredAt: keySays?.RetiredLogIndex, KeyCompromisedAt: keySays?.CompromisedLogIndex, KeyDisputedFrom: keySays?.DisputedFrom,
-            DisputedNote: disputedNote, ReadFailedNote: readFailedNote);
+            DisputedNote: disputedNote, ReadFailedNote: readFailedNote)
+        {
+            Signed = columns,
+            ScreenDetail = byteIdentical
+                ? "Forum's word: post id, key live at server_ts" + (post.LogIndex is not null ? ", not ended by this post" : "; key end not looked for")
+                : null,
+        };
     }
 
     /// <summary>

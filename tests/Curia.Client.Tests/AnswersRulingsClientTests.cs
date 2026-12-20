@@ -142,10 +142,15 @@ public sealed class AnswersRulingsClientTests : IDisposable
     public async Task R10_100_RVT6_ARevisionServedWithNoRevisesPrintsNoPointerAndNoNotStated()
     {
         _wire.Log.AcceptedAnswer = StubAcceptedAnswer.Absent;
+        // Errata G145 (cause I): signed as the revision it is served as, so the silence below is a verified revision's and not the guard's on a mismatch.
+        var signed = _wire.Log.SignedAs("revision", "01RVT6PARENT0000000000000B");
         _wire.Edit(StubLog.PostId, post =>
         {
             post["kind"] = "revision";
             post["parent"] = "01RVT6PARENT0000000000000B";
+            post["canonical"] = System.Text.Encoding.UTF8.GetString(signed.Canonical.Span);
+            post["signature"] = signed.Signature;
+            post["digest"] = signed.PrefixedDigest;
         });
 
         var rendered = (await _wire.PassageAsync(StubLog.PostId)).Render();

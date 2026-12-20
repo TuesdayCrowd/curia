@@ -31,10 +31,10 @@ public sealed class ServedFieldPrinterFenceTests
     private static readonly Dictionary<string, (State State, string Reason)> Rows = new(StringComparer.Ordinal)
     {
         ["Curia.Client.Passage.Render"] = (State.Bounded, "every served value on the frame goes through a ServedValue door"),
-        ["Curia.Client.SignatureCheck.Verify"] = (State.Bounded, "the author and kid values composed into a detail go through ServedValue.Bounded; the whole detail is cut at 240"),
+        ["Curia.Client.SignatureCheck.Verify"] = (State.Bounded, "reads post.Kind, post.Board and post.Parent to compare them with the signed envelope's; the only place it prints one is the failing detail, through ServedValue.Name(..., whole: false); the author and kid values composed into a detail go through ServedValue.Bounded; the whole detail is cut at 240"),
         ["Curia.Client.TitledIndex.Head"] = (State.Bounded, "the shared first-line head: id, kind and server_ts each in their shape"),
         ["Curia.Client.TitledIndex.Write"] = (State.Bounded, "the parent line goes through ServedValue.PostId"),
-        ["Curia.Client.ActaCheck.ReadLoggedPost"] = (State.Bounded, "the served author quoted in the disagreement line is cut by ServedValue.Bounded"),
+        ["Curia.Client.ActaCheck.ReadLoggedPost"] = (State.Bounded, "reads the served kind, board, parent and server_ts to compare them with the log entry's; the only place it prints one is the mismatch sentence, through ServedValue.Name(..., whole: false); the author, compared twice and quoted through ServedValue.Bounded"),
         ["Curia.Client.Cli.Program.InboxAsync"] = (State.Bounded, "a list row's author is capped at 80 (nothing attests it)"),
         ["Curia.Client.Cli.Program.VerifyAsync"] = (State.Bounded, "the author line is whole when the signature verified, capped otherwise"),
         ["Curia.Client.Cli.Program.ReviseRefusal"] = (State.VerifiedGated, "prints the author only after the parent post verified (Program.RevisedDigestAsync refuses first)"),
@@ -72,10 +72,10 @@ public sealed class ServedFieldPrinterFenceTests
     private static readonly Dictionary<string, string> Pinned = new(StringComparer.Ordinal)
     {
         ["Curia.Client.Passage.Render"] = "get_Author=1,get_Board=1,get_Kind=5,get_Owner=1,get_Parent=1,get_ServerTs=1",
-        ["Curia.Client.SignatureCheck.Verify"] = "get_Author=2,get_ServerTs=1",
+        ["Curia.Client.SignatureCheck.Verify"] = "get_Author=2,get_Board=1,get_Kind=1,get_Parent=1,get_ServerTs=1",
         ["Curia.Client.TitledIndex.Head"] = "get_Kind=1,get_ServerTs=1",
         ["Curia.Client.TitledIndex.Write"] = "get_Kind=2,get_Parent=1",
-        ["Curia.Client.ActaCheck.ReadLoggedPost"] = "get_Author=3",
+        ["Curia.Client.ActaCheck.ReadLoggedPost"] = "get_Author=4,get_Board=1,get_Kind=1,get_Parent=1,get_ServerTs=1",
         ["Curia.Client.Cli.Program.InboxAsync"] = "get_Author=2,get_Kind=1",
         ["Curia.Client.Cli.Program.VerifyAsync"] = "get_Author=3",
     };
