@@ -67,6 +67,10 @@ namespace Curia.Client;
 /// </param>
 /// <param name="KeysUnreachable">Errata G143 (R11.164): the author's key set could not be fetched; set by <see cref="SignatureCheck.Unreachable"/> and nowhere else.</param>
 /// <param name="WindowNotEvaluable">Errata G143 (R11.164): the key declares a validity window and the post's <c>server_ts</c> will not parse; set at the one branch of <see cref="SignatureCheck.Verify"/> that finds it and nowhere else.</param>
+/// <param name="SignedAuthor">
+/// Errata G144 (R11.165): the <c>author</c> the signed envelope names, as the comparison read it from the bytes this client re-canonicalized; set at the one return of <see cref="SignatureCheck.Verify"/> that finds an
+/// author mismatch and nowhere else (null where the envelope names none), so a reader quoting it quotes the value the comparison used.
+/// </param>
 /// <param name="ReadFailedNote">
 /// The client's own sentence, set only when the key set's declaration index is at or before this post's log index
 /// (R6.57: a compromised key is honoured for nothing at or after the declaration). The Forum's word on the read path,
@@ -88,7 +92,8 @@ public sealed record SignatureVerdict(
     bool KeyAbsent = false,
     bool AuthorMismatch = false,
     bool KeysUnreachable = false,
-    bool WindowNotEvaluable = false)
+    bool WindowNotEvaluable = false,
+    string? SignedAuthor = null)
 {
     /// <summary>R6.52's three outcomes for this check.</summary>
     public CheckOutcome Outcome =>
@@ -237,7 +242,8 @@ public static class SignatureCheck
                     $"signed_author={ServedValue.Bounded(signedAuthor ?? "(none)")}, served_author={ServedValue.Bounded(post.Provenance.Author)}")),
                 digest,
                 prefixed,
-                AuthorMismatch: true);
+                AuthorMismatch: true,
+                SignedAuthor: signedAuthor);
 
         // What the Forum's key set says of this key now (R6.54 (add.)): its word, kept as such.
         var keySays = jwks.FirstOrDefault(k => string.Equals(k.Kid, header!.Kid, StringComparison.Ordinal));

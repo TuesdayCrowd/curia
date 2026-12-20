@@ -45,6 +45,8 @@ public sealed class BrowseFenceTests
         ["Help"] = "the command line's help text",
         ["Testis"] = "the verifier handoff of the verbs; the screen starts no process",
         ["TestisResult"] = "the result of that handoff",
+        ["ClientFinding"] = "this client's own finding for a post's signature, the one input Testis.Classify takes (errata G144); the screen starts no verifier",
+        ["VerifierWords"] = "the sentences of the lines curia verify writes for the verifier's report (errata G144); the screen starts no verifier",
         ["ForeignWatch"] = "the lifecycle watch of an enrolled agent's own profile; an identity the screen must not reach",
         ["AgentWording"] = "the words of the two usage refusals of the identity verbs (errata G59, R11.82); the screen holds no identity",
         ["AgentResolver"] = "the one place the identity verbs choose which profile they act as (errata G59, R11.82); the screen holds no identity and never calls it",

@@ -94,6 +94,19 @@ public static class ServedValue
         return value[..keep] + string.Create(CultureInfo.InvariantCulture, $" (characters not shown: {value.Length - keep})");
     }
 
+    /// <summary>
+    /// Errata G144 (R10.137, R11.165): another program's words that a line quotes (the independent verifier's stderr, lines already joined by one space): the first <see cref="DetailCap"/> UTF-16 code units as a display literal
+    /// and, when there are more, one space and the count of the rest (the cut and the words of R10.136's whole-detail bound, <see cref="Capped"/>); within the cap, the display literal alone, exactly what a string printed before.
+    /// </summary>
+    public static OwnText Detail(string? value)
+    {
+        return new OwnText(Capped(value ?? string.Empty, DetailCap));
+    }
+
+    /// <summary>The statement that replaces text a line does not quote because no checked signature covers it: its length and nothing of its bytes (R10.137's output-withheld sentence).</summary>
+    public static OwnText NotShown(int length) =>
+        new(string.Create(CultureInfo.InvariantCulture, $"The verifier's own output is not shown here because this client did not verify the post ({length} characters not shown)."));
+
     /// <summary>A list of values, each in its own shape, joined by commas; a failing element is replaced by its statement and the others stay.</summary>
     public static OwnText List(IEnumerable<string> values, Func<string?, OwnText> shape) =>
         new(string.Join(", ", values.Select(v => shape(v).Text)));

@@ -1246,6 +1246,11 @@ internal sealed class StubLog : IDisposable
     /// <summary>Errata G114: answer <c>/v1/jwks</c> with this status and a problem document, the request recorded; null (the default) serves the key set. Unlike <see cref="JwksUnreachable"/> the attempt is counted.</summary>
     internal HttpStatusCode? JwksRefusesWith { get; set; }
 
+    /// <summary>Errata G144: how many <c>/v1/jwks</c> requests are served before <see cref="JwksRefusesWith"/> takes effect (0, the default, refuses from the first: the parsed key set; 1 serves it and refuses the raw bytes <c>curia verify</c> reads second).</summary>
+    internal int JwksRefusalAfter { get; set; }
+
+    private int _jwksSeen;
+
     /// <summary>R8.77 and R8.78: the post id a <see cref="RefusesSubmissionsAs"/> refusal names (the successor, or the earlier copy).</summary>
     internal string RefusalNamedPostId { get; set; } = SubmittedPostId;
 
@@ -2213,7 +2218,7 @@ internal sealed class StubLog : IDisposable
 
             if (path == "/v1/boards") return (log.BoardListStatus, log.BoardListFor?.Invoke(query) ?? log.BoardListBody ?? OwnBoardList(query));
 
-            if (path.StartsWith("/v1/jwks", StringComparison.Ordinal) && log.JwksRefusesWith is { } jwksRefusal)
+            if (path.StartsWith("/v1/jwks", StringComparison.Ordinal) && log.JwksRefusesWith is { } jwksRefusal && log._jwksSeen++ >= log.JwksRefusalAfter)
                 return (jwksRefusal, Problem("curia/stub/unavailable", "The key set is not served just now"));
 
             if (path.StartsWith("/v1/jwks", StringComparison.Ordinal))

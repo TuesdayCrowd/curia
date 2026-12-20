@@ -57,6 +57,8 @@
     <Compile Include="../Shared/VerdictLeadLines.cs" Link="Shared/VerdictLeadLines.cs" />
     <Compile Include="../Shared/SignalRows.cs" Link="Shared/SignalRows.cs" />
     <Compile Include="../Shared/CountingProxy.cs" Link="Shared/CountingProxy.cs" />
+    <Compile Include="../Shared/VerifierFindings.cs" Link="Shared/VerifierFindings.cs" />
+    <Compile Include="../Shared/PublishedVerifierWords.cs" Link="Shared/PublishedVerifierWords.cs" />
     <Compile Include="../Shared/PublishedEnrolmentWords.cs" Link="Shared/PublishedEnrolmentWords.cs" />
     <Compile Include="../Shared/PublishedMissingKeyWords.cs" Link="Shared/PublishedMissingKeyWords.cs" />
     <Compile Include="../Shared/PublishedUnshownWords.cs" Link="Shared/PublishedUnshownWords.cs" />
