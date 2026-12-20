@@ -61,6 +61,9 @@ public sealed class InboxEarlierRevisionWordsTests : IDisposable
     private static string WithClause(params string[] ids) =>
         PublishedSweepWords.RowWithEarlierRevision.Replace("<read>", string.Join(", ", ids.Select(Read)), StringComparison.Ordinal);
 
+    /// <summary>Errata G142 (R10.135 words): the clause a revised row gains where another branch of its chain ends at a revision the Forum lists and does not serve.</summary>
+    private static string EndClause => PublishedNotServedWords.BranchClause;
+
     private static string TitledRow(RowRevision revision) => InboxWording.RevisedRow(revision, Read, listsFirstHop: true)!.Value.Text;
 
     private static string PlainRow(RowRevision revision) => InboxWording.RevisedRow(revision, Read, listsFirstHop: false)!.Value.Text;
@@ -91,7 +94,7 @@ public sealed class InboxEarlierRevisionWordsTests : IDisposable
         Assert.Equal(PublishedSweepWords.RowWithEarlierRevision.Replace("<read>", InboxWording.ToolRead("01EARLIERR2000000000000R2"), StringComparison.Ordinal), InboxWording.RevisedRow(revision, InboxWording.ToolRead, listsFirstHop: true)!.Value.Text);
     }
 
-    /// <summary>SW16 (F-404, a keystone control). A fork whose second first hop answers 404 is not known to be superseded: the row is the base row, naming the one head.</summary>
+    /// <summary>SW16 (F-404, a keystone control). A fork whose second first hop answers 404 is not known to be superseded: the row is the base row, naming the one head, and (errata G142) the end clause of the branch the Forum does not serve.</summary>
     [Fact]
     public async Task R10_134_SW16_AFirstHopThatAnswers404IsNotSaidToBeSuperseded()
     {
@@ -100,10 +103,10 @@ public sealed class InboxEarlierRevisionWordsTests : IDisposable
         var revision = await ResolveAsync(Page(Served("01EARLIERA1000000000000R1", "01EARLIERB1000000000000R1")));
 
         Assert.False(revision.FirstHopSuperseded);
-        Assert.Equal(Base("01EARLIERA1000000000000R1"), TitledRow(revision));
+        Assert.Equal(Base("01EARLIERA1000000000000R1") + EndClause, TitledRow(revision));
     }
 
-    /// <summary>SW17 (F-digest, a keystone control). A first hop listed by digest alone has no id to read: the row is the base row and no read is issued for it.</summary>
+    /// <summary>SW17 (F-digest, a keystone control). A first hop listed by digest alone has no id to read: the row is the base row plus (errata G142) the end clause, and no read is issued for it.</summary>
     [Fact]
     public async Task R10_134_SW17_AFirstHopListedByDigestAloneIsNotSaidToBeSupersededAndCausesNoRead()
     {
@@ -114,7 +117,7 @@ public sealed class InboxEarlierRevisionWordsTests : IDisposable
         var revision = await ResolveAsync(page);
 
         Assert.False(revision.FirstHopSuperseded);
-        Assert.Equal(Base("01EARLIERA1000000000000R1"), TitledRow(revision));
+        Assert.Equal(Base("01EARLIERA1000000000000R1") + EndClause, TitledRow(revision));
         Assert.Single(_log.Requests, r => r.StartsWith("GET /v1/posts/", StringComparison.Ordinal));
     }
 
@@ -186,7 +189,7 @@ public sealed class InboxEarlierRevisionWordsTests : IDisposable
 
         Assert.True(revision.FirstHopSuperseded);
         var row = TitledRow(revision);
-        Assert.Equal(WithClause("01EARLIERB2000000000000R2"), row);
+        Assert.Equal(WithClause("01EARLIERB2000000000000R2") + EndClause, row);
         Assert.DoesNotContain("itself superseded", row, StringComparison.Ordinal);
         Assert.DoesNotContain("replaced", row, StringComparison.OrdinalIgnoreCase);
     }

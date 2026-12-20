@@ -979,6 +979,9 @@ internal static class Program
             // X15-10: the rows the page marks as revised, counted from the rows themselves.
             if (InboxWording.RevisedHeader(revisions) is { } revisedHeader) Output.Line($"{revisedHeader}");
 
+            // Errata G142 (R10.135): the rows whose newest revision the Forum lists and does not serve, in a number of their own and never in the revised one.
+            if (InboxWording.NotServedHeader(revisions) is { } notServedHeader) Output.Line($"{notServedHeader}");
+
             Output.Blank();
 
             var titledExit = ExitCode.Ok;

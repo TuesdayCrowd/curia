@@ -6,7 +6,7 @@ namespace Curia.Client;
 /// <summary>What the walk settled for one inbox row (errata G138, R10.126 (rev.), R10.131).</summary>
 public enum RevisionState
 {
-    /// <summary>No revision of the question the Forum serves is current to name: unrevised, or every branch ends at a revision the Forum does not serve. No label, no count.</summary>
+    /// <summary>The Forum lists no revision of the question: unrevised. No label, no count. (A question whose every branch ends at a revision the Forum lists and does not serve is <see cref="NotServed"/>, errata G142.)</summary>
     None = 0,
 
     /// <summary>At least one branch's head is named. Labelled and counted.</summary>
@@ -14,19 +14,30 @@ public enum RevisionState
 
     /// <summary>A check that was not run (a read failed, a bound was reached, a list not stated, a cycle). Says so, names nothing, is not counted.</summary>
     NotChecked,
+
+    /// <summary>
+    /// Errata G142 (R10.135, R11.163): the Forum lists a revision and every branch of the chain ends at a revision it does not serve (listed by digest alone, or answered <c>404</c>), so no head can be named. The row says so, names nothing and
+    /// is counted in a number of its own, never in the revised count.
+    /// </summary>
+    NotServed,
 }
 
 /// <summary>
 /// One row's resolved chain: the heads, in the order the Forum lists the first hops, or nothing. <see cref="FirstHopSuperseded"/> (errata G141, R10.134) is true only in <see cref="RevisionState.Named"/>, when the walk read a first-hop
 /// revision, the Forum served it, and its own list names at least one successor: a property of the walk, never a comparison of ids with the heads (a first hop that answers <c>404</c> or is listed by digest alone is not known to be superseded).
+/// <see cref="UnservedBranches"/> (errata G142, R11.163) is the number of branches that ended at a revision the Forum does not serve, set only in <see cref="RevisionState.Named"/>; the two members are independent, and a state other than
+/// <see cref="RevisionState.Named"/> carries neither.
 /// </summary>
-public sealed record RowRevision(RevisionState State, ImmutableArray<string> HeadIds, bool FirstHopSuperseded = false)
+public sealed record RowRevision(RevisionState State, ImmutableArray<string> HeadIds, bool FirstHopSuperseded = false, int UnservedBranches = 0)
 {
     /// <summary>The row has no label and no count.</summary>
     public static RowRevision None { get; } = new(RevisionState.None, []);
 
     /// <summary>The row says NOT CHECKED, names no revision and is not counted.</summary>
     public static RowRevision NotChecked { get; } = new(RevisionState.NotChecked, []);
+
+    /// <summary>The row says that the newest revision is not served, names no revision and is counted in its own number (errata G142).</summary>
+    public static RowRevision NotServed { get; } = new(RevisionState.NotServed, []);
 }
 
 /// <summary>
@@ -86,7 +97,7 @@ public static class RevisionHeads
 
             if (branches.Any(b => b.Ending is Ending.NotChecked)) return RowRevision.NotChecked;
             var heads = branches.Where(b => b.Ending is Ending.Head).Select(b => b.HeadId!).ToImmutableArray();
-            return heads.IsEmpty ? RowRevision.None : new RowRevision(RevisionState.Named, heads, trace.FirstHopSuperseded);
+            return heads.IsEmpty ? RowRevision.NotServed : new RowRevision(RevisionState.Named, heads, trace.FirstHopSuperseded, branches.Count(b => b.Ending is Ending.Unserved));
         }
 
         private async Task<IEnumerable<Branch>> WalkAsync(string id, int hop, HashSet<string> path, RowTrace trace, CancellationToken ct)

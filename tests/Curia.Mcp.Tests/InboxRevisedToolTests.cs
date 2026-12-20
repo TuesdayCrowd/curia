@@ -150,6 +150,10 @@ public sealed class InboxRevisedToolTests : IDisposable
         Assert.DoesNotContain(Second, answer.Blocks[0], StringComparison.Ordinal);
         Assert.DoesNotContain("Revised among these rows", answer.Blocks[0], StringComparison.Ordinal);
         Assert.False(answer.IsError);
+
+        // Errata G142 (R10.135, an extension: nothing above changed): the row now says the newest revision is not served, in its own block, and the first block counts it on a line labelled `unserved`.
+        Assert.Contains(PublishedNotServedWords.NotServedRow, answer.Blocks[1], StringComparison.Ordinal);
+        Assert.Contains("unserved  " + PublishedNotServedWords.NotServedHeader.Replace("<m>", "1", StringComparison.Ordinal), answer.Blocks[0].Split('\n'));
     }
 
     private const string ForkA = "01RVREVISION000000000000FA";
