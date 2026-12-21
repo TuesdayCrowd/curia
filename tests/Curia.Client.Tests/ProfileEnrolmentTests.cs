@@ -12,7 +12,7 @@ namespace Curia.Client.Tests;
 [SuppressMessage("Naming", "CA1707:Identifiers should not contain underscores", Justification = "Test names carry the requirement IDs they enforce verbatim.")]
 public sealed class ProfileEnrolmentTests : IDisposable
 {
-    private const string Head = "\"agent_id\":\"urn:curia:agent:x\",\"alg\":\"ES256\",\"forum\":\"http://forum.test/\",\"kid\":\"x-1\"";
+    private const string Head = "\"agent_id\":\"urn:curia:agent:x\",\"alg\":\"ES256\",\"forum\":\"https://forum.test/\",\"kid\":\"x-1\"";
 
     private const string Act = "\"lifecycle_acts\":[{\"kind\":\"rotation\",\"kid\":\"x-2\",\"log_index\":3,\"in_force\":true}]";
 
@@ -65,24 +65,36 @@ public sealed class ProfileEnrolmentTests : IDisposable
 
     // ---- NCP2: the words, from the errata ------------------------------------------------------
 
-    private static readonly AgentProfile Held = new("b", "urn:curia:agent:a", "b-3addbc71", "ES256", new Uri("http://forum.test/"));
+    private static readonly AgentProfile Held = new("b", "urn:curia:agent:a", "b-3addbc71", "ES256", new Uri("https://forum.test/"));
 
     private const string Directory1 = "/work/agents/b";
 
-    private const string Command = "curia enrol --agent 'b' --agent-id 'urn:curia:agent:a' --forum 'http://forum.test/'";
+    private const string Command = "curia enrol --agent 'b' --agent-id 'urn:curia:agent:a' --forum 'https://forum.test'";
+
+    /// <summary>The eight hexadecimal digits of a new name, handed to the page writers so the expected page is exact (a run draws them at random).</summary>
+    private const string Hex = "0f1e2d3c";
 
     private static string Literal(string value) => "\"" + value + "\"";
 
-    private static string Fill(string span, string command = Command, string directory = Directory1, AgentProfile? profile = null)
+    /// <summary>The sentence <c>&lt;next command&gt;</c> stands for in <c>Footnote</c> (a new identity) and <c>Different identifier</c> (a new name), or <c>New name, signer</c> for a profile that holds a signer.</summary>
+    private static string Next(AgentProfile profile, bool newIdentity, string? unprinted = null)
+    {
+        if (profile.Signer is { Length: > 0 }) return PublishedEnrolmentWords.NewNameSigner;
+        var command = unprinted ?? $"curia enrol --agent '{profile.Slug}-{Hex}' --agent-id '{profile.AgentId}{(newIdentity ? "-" + Hex : string.Empty)}' --forum '{HeadStore.Origin(profile.Forum)}'";
+        return (newIdentity ? PublishedEnrolmentWords.NextCommandNewIdentity : PublishedEnrolmentWords.NextCommandNewName).Replace("<command>", command, StringComparison.Ordinal);
+    }
+
+    private static string Fill(string span, string command = Command, string directory = Directory1, AgentProfile? profile = null, string? unprinted = null)
     {
         profile ??= Held;
         return span
+            .Replace("<next command>", Next(profile, span == PublishedEnrolmentWords.Footnote, unprinted), StringComparison.Ordinal)
             .Replace("<command>", command, StringComparison.Ordinal)
             .Replace("<directory>", Literal(directory), StringComparison.Ordinal)
             .Replace("<agent_id>", Literal(profile.AgentId), StringComparison.Ordinal)
             .Replace("<kid>", Literal(profile.Kid), StringComparison.Ordinal)
             .Replace("<slug>", Literal(profile.Slug), StringComparison.Ordinal)
-            .Replace("<forum>", Literal(profile.Forum.ToString()), StringComparison.Ordinal);
+            .Replace("<forum>", Literal(HeadStore.Origin(profile.Forum)), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -108,13 +120,13 @@ public sealed class ProfileEnrolmentTests : IDisposable
                 _ => throw new InvalidOperationException($"no expectation authored for {surface}"),
             };
 
-            Assert.Equal(expected, ProfileEnrolment.Footnote(surface, Held, Directory1));
+            Assert.Equal(expected, ProfileEnrolment.Footnote(surface, Held, Directory1, Hex));
         }
     }
 
     [Fact]
     public void NCP2_TheDifferentIdentifierRefusalIsTheErratasSpan() =>
-        Assert.Equal(Fill(PublishedEnrolmentWords.DifferentIdentifier), ProfileEnrolment.DifferentIdentifier(Held, Directory1));
+        Assert.Equal(Fill(PublishedEnrolmentWords.DifferentIdentifier), ProfileEnrolment.DifferentIdentifier(Held, Directory1, Hex));
 
     [Fact]
     public void NCP2_TheHelpSentenceIsTheErratasSpan() =>
@@ -126,9 +138,9 @@ public sealed class ProfileEnrolmentTests : IDisposable
         var odd = Held with { Slug = "b'x" };
         var unprinted = PublishedEnrolmentWords.CommandUnprinted;
 
-        Assert.Equal(Fill(PublishedEnrolmentWords.WhoamiLine, unprinted, profile: odd), ProfileEnrolment.WhoamiLine(odd));
-        Assert.Equal(Fill(PublishedEnrolmentWords.Footnote, unprinted, profile: odd), ProfileEnrolment.Footnote(ProfileSurface.Command, odd, Directory1));
-        Assert.Equal(Fill(PublishedEnrolmentWords.DifferentIdentifier, unprinted, profile: odd), ProfileEnrolment.DifferentIdentifier(odd, Directory1));
+        Assert.Equal(Fill(PublishedEnrolmentWords.WhoamiLine, unprinted, profile: odd, unprinted: unprinted), ProfileEnrolment.WhoamiLine(odd));
+        Assert.Equal(Fill(PublishedEnrolmentWords.Footnote, unprinted, profile: odd, unprinted: unprinted), ProfileEnrolment.Footnote(ProfileSurface.Command, odd, Directory1, Hex));
+        Assert.Equal(Fill(PublishedEnrolmentWords.DifferentIdentifier, unprinted, profile: odd, unprinted: unprinted), ProfileEnrolment.DifferentIdentifier(odd, Directory1, Hex));
     }
 
     [Fact]
@@ -143,18 +155,29 @@ public sealed class ProfileEnrolmentTests : IDisposable
     {
         const string SignerText = "/opt/vault/secret-signer --token abc123";
         var held = Held with { Signer = SignerText };
-        var withSigner = Command + " --signer <the command you gave>";
+        // Errata G146 (gate F5): the placeholder is followed, on every page that prints it bare, by the span Signer placeholder, which says to replace it; a page that pastes it unreplaced is Different identifier again.
+        var withSigner = Command + " --signer '<the command you gave>' " + PublishedEnrolmentWords.SignerPlaceholder;
+        Assert.True(ForumOrigin.TryParse("https://other.test", enrolment: true, out var typed, out _));
 
         var pages = new[]
         {
             ProfileEnrolment.WhoamiLine(held),
-            ProfileEnrolment.Footnote(ProfileSurface.Command, held, Directory1),
-            ProfileEnrolment.DifferentIdentifier(held, Directory1),
+            ProfileEnrolment.Footnote(ProfileSurface.Command, held, Directory1, Hex),
+            ProfileEnrolment.DifferentIdentifier(held, Directory1, Hex),
+            ProfileEnrolment.ForumDiffers(held, typed!, Hex),
         };
 
-        Assert.Equal(Fill(PublishedEnrolmentWords.WhoamiLine, withSigner), pages[0]);
-        Assert.Equal(Fill(PublishedEnrolmentWords.Footnote, withSigner), pages[1]);
-        Assert.Equal(Fill(PublishedEnrolmentWords.DifferentIdentifier, withSigner), pages[2]);
+        Assert.Equal(Fill(PublishedEnrolmentWords.WhoamiLine, withSigner, profile: held), pages[0]);
+        Assert.Equal(Fill(PublishedEnrolmentWords.Footnote, withSigner, profile: held), pages[1]);
+        Assert.Equal(Fill(PublishedEnrolmentWords.DifferentIdentifier, withSigner, profile: held), pages[2]);
+        Assert.Equal(
+            PublishedEnrolmentWords.ForumDiffers
+                .Replace("<recorded origin>", Literal("https://forum.test"), StringComparison.Ordinal)
+                .Replace("<typed origin>", Literal("https://other.test"), StringComparison.Ordinal)
+                .Replace("<command>", withSigner, StringComparison.Ordinal)
+                .Replace("<new name sentence>", PublishedEnrolmentWords.NewNameSigner, StringComparison.Ordinal),
+            pages[3]);
+        foreach (var page in pages) Assert.Contains(PublishedEnrolmentWords.SignerPlaceholder, page, StringComparison.Ordinal);
         foreach (var page in pages)
         {
             Assert.DoesNotContain("secret-signer", page, StringComparison.Ordinal);
@@ -191,7 +214,7 @@ public sealed class ProfileEnrolmentTests : IDisposable
     [Fact]
     public void NCP2_NoPrintedCommandLinePageHasTheUnconditionalRunOrTheOldRemoveRule()
     {
-        var pages = new[] { ProfileEnrolment.WhoamiLine(Held), ProfileEnrolment.Footnote(ProfileSurface.Command, Held, Directory1), ProfileEnrolment.DifferentIdentifier(Held, Directory1) };
+        var pages = new[] { ProfileEnrolment.WhoamiLine(Held), ProfileEnrolment.Footnote(ProfileSurface.Command, Held, Directory1, Hex), ProfileEnrolment.DifferentIdentifier(Held, Directory1, Hex) };
         foreach (var page in pages)
         {
             Assert.Contains("Unless the Forum has already answered", page, StringComparison.Ordinal);
@@ -201,26 +224,60 @@ public sealed class ProfileEnrolmentTests : IDisposable
     }
 
     [Theory]
-    [InlineData("http://localhost:6141", "http://localhost:6141/")]
-    [InlineData("http://forum.test:80/", "http://forum.test/")]
+    [InlineData("http://localhost:6141", "http://localhost:6141")]
+    [InlineData("https://forum.test:443/", "https://forum.test")]
     public void NCP2_TheCommandOnEveryCommandLinePageCarriesTheProfilesRecordedForum(string recorded, string printed)
     {
         var profile = Held with { Forum = new Uri(recorded) };
         var command = $"curia enrol --agent 'b' --agent-id 'urn:curia:agent:a' --forum '{printed}'";
 
         Assert.Equal(Fill(PublishedEnrolmentWords.WhoamiLine, command, profile: profile), ProfileEnrolment.WhoamiLine(profile));
-        Assert.Equal(Fill(PublishedEnrolmentWords.Footnote, command, profile: profile), ProfileEnrolment.Footnote(ProfileSurface.Command, profile, Directory1));
-        Assert.Equal(Fill(PublishedEnrolmentWords.DifferentIdentifier, command, profile: profile), ProfileEnrolment.DifferentIdentifier(profile, Directory1));
+        Assert.Equal(Fill(PublishedEnrolmentWords.Footnote, command, profile: profile), ProfileEnrolment.Footnote(ProfileSurface.Command, profile, Directory1, Hex));
+        Assert.Equal(Fill(PublishedEnrolmentWords.DifferentIdentifier, command, profile: profile), ProfileEnrolment.DifferentIdentifier(profile, Directory1, Hex));
         Assert.Contains($"--forum '{printed}'", ProfileEnrolment.WhoamiLine(profile), StringComparison.Ordinal);
     }
 
     [Fact]
-    public void NCP2_AForumThatIsNotAShellWordWithholdsTheWholeCommandAndPrintsNoForumFlag()
+    public void NCP2_AForumThatIsMoreThanAnOriginIsPrintedAsItsOriginAndNeverAsItIsWritten()
     {
-        var odd = Held with { Forum = new Uri("http://forum.test/p!x") };
+        // Errata G146 (R11.167), replacing the premise that a Forum with a character a shell acts on (`!` in a path) leaves the command unprinted: only the origin is ever printed, so no path, user-info, query or fragment
+        // reaches a page (a profile of an older client can still record one, and is read as its origin).
+        var odd = Held with { Forum = new Uri("https://user:secret@forum.test/p!x?q#f") };
+        var pages = new[] { ProfileEnrolment.WhoamiLine(odd), ProfileEnrolment.Footnote(ProfileSurface.Command, odd, Directory1, Hex), ProfileEnrolment.DifferentIdentifier(odd, Directory1, Hex) };
 
-        Assert.Equal(Fill(PublishedEnrolmentWords.WhoamiLine, PublishedEnrolmentWords.CommandUnprinted, profile: odd), ProfileEnrolment.WhoamiLine(odd));
-        Assert.DoesNotContain("--forum '", ProfileEnrolment.Footnote(ProfileSurface.Command, odd, Directory1), StringComparison.Ordinal);
+        foreach (var page in pages)
+        {
+            Assert.Contains("--forum 'https://forum.test'", page, StringComparison.Ordinal);
+            Assert.DoesNotContain("secret", page, StringComparison.Ordinal);
+            Assert.DoesNotContain("p!x", page, StringComparison.Ordinal);
+        }
+    }
+
+    /// <summary>
+    /// NCP2, gate F6 (security read 2): a profile an older client made under a name that is not a plain name (<c>a+b</c>, a shell word, which <c>enrol</c> now refuses) is given no new-name command that <c>enrol</c> would refuse: the new-name form is the span
+    /// <c>Command unprinted</c>, and (rulings on the live re-run) so is the continuation, since <c>enrol</c> refuses the name before it reads a profile. A name that begins with <c>-</c> (<c>-x</c>) is no shell word either: the control, green on the base.
+    /// </summary>
+    [Theory]
+    [InlineData("a+b", null)]
+    [InlineData("-x", null)]
+    public void NCP2_ANewNameThatIsNotAPlainNameIsNeverPrintedAsACommand(string slug, string? continuation)
+    {
+        Assert.True(new ProfileStore(_root).Create(slug, "urn:curia:agent:x", "x-1", new Uri("https://forum.test/")).TryGetValue(out var created, out var createError), createError?.Type);
+        created!.Dispose();
+        Assert.True(new ProfileStore(_root).ReadProfile(slug).TryGetValue(out var legacy, out var readError), readError?.Title);
+        Assert.True(ForumOrigin.TryParse("https://other.test", enrolment: true, out var typed, out _));
+        var unprinted = PublishedEnrolmentWords.CommandUnprinted;
+        var rerun = continuation ?? unprinted;
+
+        var different = ProfileEnrolment.DifferentIdentifier(legacy!, Directory1, Hex);
+        var footnote = ProfileEnrolment.Footnote(ProfileSurface.Command, legacy!, Directory1, Hex);
+        var differs = ProfileEnrolment.ForumDiffers(legacy!, typed!, Hex);
+
+        Assert.Equal(Fill(PublishedEnrolmentWords.DifferentIdentifier, rerun, profile: legacy, unprinted: unprinted), different);
+        Assert.Equal(Fill(PublishedEnrolmentWords.Footnote, rerun, profile: legacy, unprinted: unprinted), footnote);
+        Assert.Contains("To continue it at \"https://forum.test\", run " + rerun + ".", differs, StringComparison.Ordinal);
+        Assert.Contains(PublishedEnrolmentWords.ForumDiffersNewName.Replace("<typed origin>", Literal("https://other.test"), StringComparison.Ordinal).Replace("<command>", unprinted, StringComparison.Ordinal), differs, StringComparison.Ordinal);
+        Assert.DoesNotContain("-" + Hex + "'", different + footnote + differs, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -228,7 +285,7 @@ public sealed class ProfileEnrolmentTests : IDisposable
     {
         var held = Held with { Signer = "/opt/signer" };
         var line = ProfileEnrolment.WhoamiLine(held);
-        Assert.Contains("--forum 'http://forum.test/' --signer <the command you gave>", line, StringComparison.Ordinal);
+        Assert.Contains("--forum 'https://forum.test' --signer '<the command you gave>'", line, StringComparison.Ordinal);
 
         var tool = ProfileEnrolment.Footnote(ProfileSurface.Tool, held, null);
         Assert.DoesNotContain("--forum", tool, StringComparison.Ordinal);
@@ -279,7 +336,7 @@ public sealed class ProfileEnrolmentTests : IDisposable
 
     // ---- NCP2b: the continuation set is what the base answered --------------------------------
 
-    private static readonly Uri ForumUri = new("http://forum.test/");
+    private static readonly Uri ForumUri = new("https://forum.test/");
 
     /// <summary>The columns: all four request values match; the identifier differs; the Forum differs; the kid differs; the signer differs.</summary>
     private static bool[] Continues(AgentProfile profile, ProfileStore store)

@@ -89,12 +89,23 @@ internal sealed class NeverCompletedKit : IDisposable
     internal static string ProfileDirectory(string home, string slug = "b") => new ProfileStore(home).DirectoryFor(slug);
 
     /// <summary>The Footnote span the errata publishes, filled for the leftover profile <c>b</c> of <paramref name="home"/>.</summary>
-    internal string ExpectedCommand => $"curia enrol --agent 'b' --agent-id '{AgentId}' --forum '{Forum.Address}'";
+    internal string ExpectedCommand => $"curia enrol --agent 'b' --agent-id '{AgentId}' --forum '{Forum.Address.ToString().TrimEnd('/')}'";
 
-    internal string ExpectedFootnote(string home) =>
-        PublishedEnrolmentWords.Footnote
+    /// <summary>
+    /// The Footnote span filled for the leftover profile <c>b</c> of <paramref name="home"/>. <c>&lt;next command&gt;</c> is the sentence <c>Next command, new identity</c> with the eight hexadecimal digits the <paramref name="page"/> printed
+    /// (a run draws them at random: the pattern is matched, then the value used).
+    /// </summary>
+    internal string ExpectedFootnote(string home, string page)
+    {
+        var hex = Regex.Match(page, "--agent 'b-([0-9a-f]{8})'", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(5)).Groups[1].Value;
+        Assert.Equal(8, hex.Length);
+        var identity = PublishedEnrolmentWords.NextCommandNewIdentity
+            .Replace("<command>", $"curia enrol --agent 'b-{hex}' --agent-id '{AgentId}-{hex}' --forum '{Forum.Address.ToString().TrimEnd('/')}'", StringComparison.Ordinal);
+        return PublishedEnrolmentWords.Footnote
+            .Replace("<next command>", identity, StringComparison.Ordinal)
             .Replace("<command>", ExpectedCommand, StringComparison.Ordinal)
             .Replace("<directory>", "\"" + ProfileDirectory(home) + "\"", StringComparison.Ordinal);
+    }
 
     internal int Reads(string path) => Forum.Requests.Count(r => r.EndsWith(" " + path, StringComparison.Ordinal));
 

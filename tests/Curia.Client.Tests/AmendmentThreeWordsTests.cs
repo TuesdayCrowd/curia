@@ -204,14 +204,24 @@ public sealed class AmendmentThreeWordsTests
         var old = SpanProblems("control", "send it again with `curia acts, with --agent and the name of the profile you ran as ('curia agents' lists the names; not written as a command: a value in it holds a character a shell could act on)`", out _);
         if (old.Count == 0) problems.Add("the extraction did not report ruling 37's form (the negative control)");
 
+        // `a`b` and `x-two` are profiles an older client made, which `enrol` can no longer make (errata G146, R11.169: a profile name is a plain name at `enrol`).
         const string Backticked = "a`b";
-        const string EnrolledName = "c`d";
+        const string EnrolledName = "c-d";
         using var host = new AgentHost(Backticked, "x-two");
         var runs = new List<(string Scenario, AgentRun Run)>();
 
         runs.Add(("whoami", await host.RunAsync("whoami", "--agent", Backticked)));
         host.OnOther = new EnrolForum().Handle;
-        runs.Add(("enrol", await host.RunAsync("enrol", "--agent", EnrolledName, "--agent-id", AgentHost.AgentIdOf(EnrolledName), "--forum", AgentHost.ForumAddress.ToString())));
+
+        // (i) the old scenario, `enrol --agent c`d`, is refused with the errata's span and creates and sends nothing; (ii) a plain name enrols to its receipt through the same extraction and prints no withheld command.
+        var refused = await host.RunAsync("enrol", "--agent", "c`d", "--agent-id", AgentHost.AgentIdOf("c`d"), "--forum", AgentHost.EnrolForumAddress.ToString());
+        if (refused.Exit != 1 || !refused.Stderr.Contains(PublishedEnrolmentWords.SlugNotAccepted, StringComparison.Ordinal) || refused.Requests.Count != 0 || host.Store.Exists("c`d"))
+            problems.Add($"enrol --agent c`d: expected exit 1, the Slug not accepted span, nothing sent and nothing created; got exit {refused.Exit}, {refused.Requests.Count} request(s): {Shorten(refused.Text)}");
+
+        var enrolled = await host.RunAsync("enrol", "--agent", EnrolledName, "--agent-id", AgentHost.AgentIdOf(EnrolledName), "--forum", AgentHost.EnrolForumAddress.ToString());
+        if (enrolled.Exit != 0 || enrolled.Text.Contains("not written as a command", StringComparison.Ordinal))
+            problems.Add($"a plain-name enrol printed a withheld command or did not reach its receipt (exit {enrolled.Exit}): {Shorten(enrolled.Text)}");
+        problems.AddRange(SpanProblems("enrol plain", enrolled.Text, out _));
         host.OnOther = null;
         runs.Add(("act line", await host.RunAsync("comment", "--board", "dotnet", "--parent", "01PARENT00000000000000000A", "--body", "A body.", "--agent", Backticked)));
         var (digest, _) = host.PlantAct(Backticked, attempts: 0, lastAnswer: null);

@@ -47,7 +47,7 @@ public sealed class InboxNotServedCliTests
     /// <summary>Q1 revised once (the control); Q2 revised and the revision answered 404; Q3 unrevised; optionally Q4 whose revision faults; Q5 and Q6 forks whose second first hop is unserved (404, digest alone).</summary>
     private static async Task<(int Exit, string Stdout)> RunAsync(bool titled, bool withFault, params string[] rows)
     {
-        using var log = new StubLog();
+        using var log = new StubLog(forum: StubLogListener.Reserve());
         ServeQuestion(log, Revised, Served(R1));
         ServeRevision(log, R1, Revised, []);
         ServeQuestion(log, NotServed, Served(R2));

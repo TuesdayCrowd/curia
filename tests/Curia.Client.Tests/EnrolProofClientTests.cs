@@ -15,7 +15,7 @@ namespace Curia.Client.Tests;
 [Collection("console")]
 public sealed class EnrolProofClientTests
 {
-    private const string Forum = "http://forum.test/";
+    private const string Forum = "https://forum.test/";
 
     private static string IdOf(string slug) => "https://agents.example/" + slug;
 
@@ -28,6 +28,35 @@ public sealed class EnrolProofClientTests
         span.Replace("<title>", title is null ? string.Empty : ": " + DisplayLiteral.Of(title), StringComparison.Ordinal)
             .Replace("<type>", type is null ? "<type>" : DisplayLiteral.Of(type), StringComparison.Ordinal)
             .Replace("<directory>", directory is null ? "<directory>" : DisplayLiteral.Of(directory), StringComparison.Ordinal);
+
+    /// <summary>Errata G146: the sentence <c>&lt;next command&gt;</c> stands for in a refusal that says to run it again: <c>Next command</c> with the profile's own command, for the Forum these probes dial.</summary>
+    private static string Rerun(string slug, bool signer = false) =>
+        (signer ? PublishedEnrolmentWords.NextCommandSigner : PublishedEnrolmentWords.NextCommand)
+            .Replace("<command>", $"curia enrol --agent '{slug}' --agent-id '{IdOf(slug)}' --forum '{Forum.TrimEnd('/')}'" + (signer ? " --signer '<the command you gave>'" : string.Empty), StringComparison.Ordinal);
+
+    /// <summary>The sentence of a names refusal: a new name and a new identifier, the eight hexadecimal digits being the ones the page printed.</summary>
+    private static string NewIdentity(string slug, AgentRun run)
+    {
+        var hex = System.Text.RegularExpressions.Regex.Match(run.Text, $"--agent '{slug}-([0-9a-f]{{8}})'", System.Text.RegularExpressions.RegexOptions.CultureInvariant, TimeSpan.FromSeconds(5)).Groups[1].Value;
+        Assert.Equal(8, hex.Length);
+        return PublishedEnrolmentWords.NextCommandNewIdentity.Replace("<command>", $"curia enrol --agent '{slug}-{hex}' --agent-id '{IdOf(slug)}-{hex}' --forum '{Forum.TrimEnd('/')}'", StringComparison.Ordinal);
+    }
+
+    /// <summary>Errata G146 (the rulings on the live re-run): the sentence a refusal of the request prints by its type: a new identity, a new name, the template for a refused identifier, or none.</summary>
+    private static string NextFor(string type, string slug, AgentRun run) => type switch
+    {
+        "curia/enroll/already-enrolled" => NewIdentity(slug, run),
+        "curia/enroll/kid-already-registered" => NewName(slug, run),
+        "curia/enroll/identifier-reserved" => PublishedEnrolmentWords.NextCommandIdentifierRefused.Replace("<origin>", "'" + Forum.TrimEnd('/') + "'", StringComparison.Ordinal).Replace("<refused start>", "\"" + IdOf(slug)[..(IdOf(slug).IndexOf(':', StringComparison.Ordinal) + 1)] + "\"", StringComparison.Ordinal),
+        _ => PublishedEnrolmentWords.NextCommandNone,
+    };
+
+    private static string NewName(string slug, AgentRun run)
+    {
+        var hex = System.Text.RegularExpressions.Regex.Match(run.Text, $"--agent '{slug}-([0-9a-f]{{8}})'", System.Text.RegularExpressions.RegexOptions.CultureInvariant, TimeSpan.FromSeconds(5)).Groups[1].Value;
+        Assert.Equal(8, hex.Length);
+        return PublishedEnrolmentWords.NextCommandNewName.Replace("<command>", $"curia enrol --agent '{slug}-{hex}' --agent-id '{IdOf(slug)}' --forum '{Forum.TrimEnd('/')}'", StringComparison.Ordinal);
+    }
 
     private static void AssertSays(AgentRun run, string words) =>
         Assert.True(PublishedClientWords.Says(run.Text, words), $"the run did not print the errata's words.\nexpected: {words}\nprinted:  {run.Text}");
@@ -100,7 +129,7 @@ public sealed class EnrolProofClientTests
         Assert.Equal(3, run.Exit);
         Assert.Equal(2, run.Requests.Count(r => r.Method == "POST"));
         Assert.Equal(2, signer.Signatures);
-        AssertSays(run, PublishedEnrolWords.ProofNonceStale);
+        AssertSays(run, PublishedEnrolWords.ProofNonceStale.Replace("<next command>", Rerun("epp16b", signer: true), StringComparison.Ordinal));
     }
 
     /// <summary>
@@ -118,7 +147,7 @@ public sealed class EnrolProofClientTests
 
         Assert.Equal(3, run.Exit);
         Assert.Equal(2, run.Requests.Count(r => r.Method == "POST"));
-        AssertSays(run, PublishedEnrolWords.ProofNonceStale);
+        AssertSays(run, PublishedEnrolWords.ProofNonceStale.Replace("<next command>", Rerun("epp16f1"), StringComparison.Ordinal));
         Assert.False(PublishedClientWords.Says(run.Text, Words(PublishedEnrolWords.ProofOther, "curia/enroll/proof-nonce-stale")), $"the run blamed the client: {run.Text}");
         Assert.DoesNotContain("defect", run.Text, StringComparison.Ordinal);
         Assert.DoesNotContain("enrolled_at", Identity(host, "epp16f1"), StringComparison.Ordinal);
@@ -168,8 +197,8 @@ public sealed class EnrolProofClientTests
 
         var words = slug switch
         {
-            "proof-window" => PublishedEnrolWords.ProofWindow,
-            "proof-not-possessed" => PublishedEnrolWords.ProofNotPossessed,
+            "proof-window" => PublishedEnrolWords.ProofWindow.Replace("<next command>", Rerun("epp17"), StringComparison.Ordinal),
+            "proof-not-possessed" => PublishedEnrolWords.ProofNotPossessed.Replace("<next command>", Rerun("epp17"), StringComparison.Ordinal),
             "proof-required" => PublishedEnrolWords.ProofRequired,
             _ => Words(PublishedEnrolWords.ProofOther, "curia/enroll/" + slug),
         };
@@ -245,11 +274,12 @@ public sealed class EnrolProofClientTests
         var other = await host.RunAsync(Enrol("epp20o", agentId: IdOf("someone-else")));
 
         var expected = PublishedEnrolmentWords.DifferentIdentifier
-            .Replace("<command>", $"curia enrol --agent 'epp20o' --agent-id '{IdOf("epp20o")}' --forum '{profile!.Forum}'", StringComparison.Ordinal)
+            .Replace("<command>", $"curia enrol --agent 'epp20o' --agent-id '{IdOf("epp20o")}' --forum '{Forum.TrimEnd('/')}'", StringComparison.Ordinal)
+            .Replace("<next command>", NewName("epp20o", other), StringComparison.Ordinal)
             .Replace("<directory>", DisplayLiteral.Of(host.Store.DirectoryFor("epp20o")), StringComparison.Ordinal)
             .Replace("<agent_id>", DisplayLiteral.Of(IdOf("epp20o")), StringComparison.Ordinal)
             .Replace("<kid>", DisplayLiteral.Of(profile.Kid), StringComparison.Ordinal)
-            .Replace("<forum>", DisplayLiteral.Of(profile.Forum.ToString()), StringComparison.Ordinal);
+            .Replace("<forum>", DisplayLiteral.Of(Forum.TrimEnd('/')), StringComparison.Ordinal);
         Assert.Equal(2, other.Exit);
         Assert.Contains(expected, other.Text, StringComparison.Ordinal);
         Assert.DoesNotContain("An agent by that name is already enrolled", other.Text, StringComparison.Ordinal);
@@ -290,16 +320,16 @@ public sealed class EnrolProofClientTests
         using var host = new AgentHost();
         var forum = new EnrolForum().Refuse(status, type).Refuse(status, type);
         host.OnOther = forum.Handle;
-        var words = Words(PublishedEnrolWords.NotContinuable, type, host.Store.DirectoryFor("epp20nc"), type is "curia/enroll/identifier-reserved" or "curia/enroll/already-enrolled" ? "A refusal" : null);
+        var title = type is "curia/enroll/identifier-reserved" or "curia/enroll/already-enrolled" ? "A refusal" : null;
 
         var first = await host.RunAsync(Enrol("epp20nc"));
         Assert.Equal(3, first.Exit);
-        AssertSays(first, words);
+        AssertSays(first, Words(PublishedEnrolWords.NotContinuable, type, host.Store.DirectoryFor("epp20nc"), title).Replace("<next command>", NextFor(type, "epp20nc", first), StringComparison.Ordinal));
         var fingerprint = host.FingerprintOf("epp20nc");
 
         var second = await host.RunAsync(Enrol("epp20nc"));
         Assert.Equal(3, second.Exit);
-        AssertSays(second, words);
+        AssertSays(second, Words(PublishedEnrolWords.NotContinuable, type, host.Store.DirectoryFor("epp20nc"), title).Replace("<next command>", NextFor(type, "epp20nc", second), StringComparison.Ordinal));
         Assert.Equal(1, second.Requests.Count(r => r.Method == "POST"));
         Assert.Equal(fingerprint, host.FingerprintOf("epp20nc"));
     }
@@ -364,13 +394,13 @@ public sealed class EnrolProofClientTests
 
         var first = await host.RunAsync(Enrol("epp21"));
         Assert.Equal(4, first.Exit);
-        AssertSays(first, PublishedEnrolWords.EdgeClosed);
+        AssertSays(first, PublishedEnrolWords.EdgeClosed.Replace("<next command>", Rerun("epp21"), StringComparison.Ordinal));
         Assert.DoesNotContain("((none))", first.Text, StringComparison.Ordinal);
         Assert.DoesNotContain("Retrying will not change this", first.Text, StringComparison.Ordinal);
 
         var second = await host.RunAsync(Enrol("epp21"));
         Assert.Equal(4, second.Exit);
-        AssertSays(second, PublishedEnrolWords.EdgeClosed);
+        AssertSays(second, PublishedEnrolWords.EdgeClosed.Replace("<next command>", Rerun("epp21"), StringComparison.Ordinal));
         Assert.Equal(1, second.Requests.Count(r => r.Method == "POST"));
     }
     /// <summary>G86_EPP21b, the control: a <c>403</c> of any other type is not the closure and is not worded as it (the words are for the edge's type alone, D51: a denial does not borrow another refusal's cause).</summary>
@@ -400,7 +430,7 @@ public sealed class EnrolProofClientTests
 
         Assert.Equal(4, run.Exit);
         Assert.Equal("GET /v1/enroll/nonce", Requests(run));
-        AssertSays(run, PublishedEnrolWords.Span("Forum closed"));
+        AssertSays(run, PublishedEnrolWords.Span("Forum closed").Replace("<next command>", Rerun("enrc1"), StringComparison.Ordinal));
         Assert.False(PublishedClientWords.Says(run.Text, PublishedEnrolWords.EdgeClosed), $"the Forum's closure was worded as the edge's: {run.Text}");
         Assert.DoesNotContain("((none))", run.Text, StringComparison.Ordinal);
         Assert.DoesNotContain("Retrying will not change this", run.Text, StringComparison.Ordinal);

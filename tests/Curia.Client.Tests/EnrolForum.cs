@@ -19,7 +19,7 @@ internal sealed class EnrolForum
 
     internal EnrolForum()
     {
-        Verifier = new EnrollProofVerifier("http://forum.test/v1/agents", () => DateTimeOffset.UtcNow, _current.Contains);
+        Verifier = new EnrollProofVerifier(new Uri(AgentHost.EnrolForumAddress, "/v1/agents").ToString(), () => DateTimeOffset.UtcNow, _current.Contains);
     }
 
     internal EnrollProofVerifier Verifier { get; }

@@ -29,10 +29,17 @@ public sealed class EnrolNeverCompletedEndToEndTests(EnrolmentOpenKestrelFixture
 
     private string Identity(string slug) => Path.Combine(new ProfileStore(_home).DirectoryFor(slug), "identity.json");
 
-    private string Footnote(string slug, string agentId, string forum) =>
-        PublishedEnrolmentWords.Footnote
-            .Replace("<command>", $"curia enrol --agent '{slug}' --agent-id '{agentId}' --forum '{new Uri(forum)}'", StringComparison.Ordinal)
+    /// <summary>The Footnote span filled for the profile; <c>&lt;next command&gt;</c> is <c>Next command, new identity</c> with the eight hexadecimal digits the <paramref name="page"/> printed (errata G146: matched by pattern, then used).</summary>
+    private string Footnote(string slug, string agentId, string forum, string page)
+    {
+        var hex = System.Text.RegularExpressions.Regex.Match(page, $"--agent '{slug}-([0-9a-f]{{8}})'", System.Text.RegularExpressions.RegexOptions.CultureInvariant, TimeSpan.FromSeconds(5)).Groups[1].Value;
+        Assert.Equal(8, hex.Length);
+        var origin = new Uri(forum).GetLeftPart(UriPartial.Authority);
+        return PublishedEnrolmentWords.Footnote
+            .Replace("<next command>", PublishedEnrolmentWords.NextCommandNewIdentity.Replace("<command>", $"curia enrol --agent '{slug}-{hex}' --agent-id '{agentId}-{hex}' --forum '{origin}'", StringComparison.Ordinal), StringComparison.Ordinal)
+            .Replace("<command>", $"curia enrol --agent '{slug}' --agent-id '{agentId}' --forum '{origin}'", StringComparison.Ordinal)
             .Replace("<directory>", "\"" + new ProfileStore(_home).DirectoryFor(slug) + "\"", StringComparison.Ordinal);
+    }
 
     private static string Hash(string directory) =>
         string.Join('\n', Directory.EnumerateFiles(directory, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal)
@@ -61,7 +68,7 @@ public sealed class EnrolNeverCompletedEndToEndTests(EnrolmentOpenKestrelFixture
         Assert.Contains("ENROLMENT NOT COMPLETED", (await RunAsync(closed, "agents")).Stdout, StringComparison.Ordinal);
 
         var budget = await RunAsync(closed, "budget", "--agent", slug);
-        Assert.Contains(Footnote(slug, agentId, closed.PublicOrigin), budget.Stderr, StringComparison.Ordinal);
+        Assert.Contains(Footnote(slug, agentId, closed.PublicOrigin, budget.Stderr), budget.Stderr, StringComparison.Ordinal);
         AssertNoRefusedWords(budget.Stderr);
         Assert.Equal(8, budget.Exit);
 
@@ -96,7 +103,7 @@ public sealed class EnrolNeverCompletedEndToEndTests(EnrolmentOpenKestrelFixture
         Assert.Contains("already-enrolled", names.Stderr, StringComparison.Ordinal);
 
         var budget = await RunAsync(open, "budget", "--agent", b);
-        Assert.Contains(Footnote(b, agentA, open.PublicOrigin), budget.Stderr, StringComparison.Ordinal);
+        Assert.Contains(Footnote(b, agentA, open.PublicOrigin, budget.Stderr), budget.Stderr, StringComparison.Ordinal);
         Assert.DoesNotContain("SIGNING KEY NOT LIVE", budget.Stderr, StringComparison.Ordinal);
         Assert.DoesNotContain(aKid, budget.Stderr, StringComparison.Ordinal);
         AssertNoRefusedWords(budget.Stderr);

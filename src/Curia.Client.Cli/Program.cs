@@ -102,6 +102,10 @@ internal static class Program
             };
             return Output.Fail($"error: {gist}.", ExitCode.Local);
         }
+        catch (OwnWordsException ex)
+        {
+            return Output.Fail($"error: {new OwnText(ex.Words)}", ex.Exit);
+        }
         catch (FileFlagException ex)
         {
             return Output.Fail($"error: {new OwnText(ex.Flag)} {ex.Typed}: {new OwnText(ex.Reason)}", ExitCode.Usage);
@@ -135,40 +139,98 @@ internal static class Program
         if (args.Value("agent") is not { Length: > 0 } slug)
             return Output.Fail("error: --agent <local-name> is required.", ExitCode.Usage);
 
-        var forum = ForumUri(args, null);
-        var agentId = args.Value("agent-id")
-            ?? $"urn:curia:agent:{slug}";
+        if (!ProfileEnrolment.IsPlainName(slug))
+            return Output.Fail($"error: {new OwnText(ProfileEnrolment.SlugNotAccepted())}", ExitCode.Usage);
 
-        // kid must be globally unique on the Forum: the Forum holds each kid for one identifier
-        // (R4.31), and another agent's kid is refused 409. A random suffix by default makes that
-        // collision essentially impossible without asking the operator to invent one.
-        var kid = args.Value("kid") ?? $"{slug}-{Guid.NewGuid().ToString("N")[..8]}";
-
+        // Errata G146 (R11.107 (rev. 2)), in the order its requirement states: a typed Forum is read (no network, no process, no profile read); then the profile; then the Forum of a first run; then the comparison; the existence
+        // test before a signer is asked to describe itself; Create; the first line; the first request. Each refusal before the last leaves the home, the Forum and any signer as they were.
+        var typed = args.Value("forum") is { } typedRaw ? ForumFor(typedRaw, "--forum", enrolment: true) : null;
         var store = ProfileStore.Default();
 
+        AgentProfile? existing = null;
+        if (store.Exists(slug))
+        {
+            if (!store.ReadProfile(slug).TryGetValue(out existing, out var readError))
+                return Output.Fail($"error: {new OwnText(ProfileEnrolment.ProfileUnreadable(slug, readError!.Detail))}", ExitCode.Local);
+        }
+
+        ForumOrigin target;
+        ProfileEnrolment.NamedBy named;
+        ForumOrigin? unused = null;
+        string agentId;
+        var continued = existing is not null;
+        if (existing is not null)
+        {
+            // A profile that records its enrolment, or holds an act, a retained key or a pending act, is never replaced and never enrolled again: the base's refusal, byte for byte, before any Forum is compared.
+            if (!ProfileEnrolment.NeverCompleted(existing))
+            {
+                var exists = ClientErrors.ProfileExists(slug);
+                return Output.Fail($"error: {exists.Title}{Detail(exists.Detail)}", ExitCode.Local);
+            }
+
+            var recorded = ForumOrigin.FromRecorded(existing.Forum) ?? throw new InvalidOperationException("a profile the store read records an http or https Forum");
+
+            // Errata G146 (R11.167): the key and the proof are not continued in cleartext to another machine, whichever way the Forum was named; a recorded Forum is held to the rule a typed or ambient one is.
+            if (ProfileEnrolment.Continuation(existing).Refusal is { } notContinued)
+                return Output.Fail($"error: {new OwnText(ProfileEnrolment.RecordedHttp(notContinued.Origin))}", ExitCode.Usage);
+
+            if (typed is not null && !typed.Agrees(recorded))
+                return Output.Fail($"error: {new OwnText(ProfileEnrolment.ForumDiffers(existing, typed))}", ExitCode.Local);
+
+            target = recorded;
+            named = typed is not null ? ProfileEnrolment.NamedBy.Typed : ProfileEnrolment.NamedBy.Recorded;
+
+            // The variable is the caller's ambient and is not used for a profile that exists; it is named only when it is an acceptable Forum that is another one.
+            if (typed is null && Environment.GetEnvironmentVariable("CURIA_FORUM") is { Length: > 0 } ambient
+                && ForumOrigin.TryParse(ambient, enrolment: true, out var other, out _) && !other!.Agrees(recorded))
+            {
+                unused = other;
+                named = ProfileEnrolment.NamedBy.EnvironmentUnused;
+            }
+
+            // An absent --agent-id means the profile's, as an absent --kid already did.
+            agentId = args.Value("agent-id") ?? existing.AgentId;
+            if (!ContinuableProfile(store, slug, agentId, recorded.Uri, args.Value("kid"), signerCommand))
+                return Output.Fail($"error: {new OwnText(ProfileEnrolment.DifferentIdentifier(existing, store.DirectoryFor(slug)))}", ExitCode.Local);
+        }
+        else
+        {
+            if (typed is not null)
+            {
+                target = typed;
+                named = ProfileEnrolment.NamedBy.Typed;
+            }
+            else if (Environment.GetEnvironmentVariable("CURIA_FORUM") is { } ambient)
+            {
+                target = ForumFor(ambient, "CURIA_FORUM", enrolment: true);
+                named = ProfileEnrolment.NamedBy.Ambient;
+            }
+            else
+            {
+                return Output.Fail($"error: {new OwnText(ProfileEnrolment.ForumUnnamed())}", ExitCode.Usage);
+            }
+
+            agentId = args.Value("agent-id") ?? $"urn:curia:agent:{slug}";
+        }
+
         Result<EnrolledAgent> created;
-        var continued = ContinuableProfile(store, slug, agentId, forum, args.Value("kid"), signerCommand);
         if (continued)
         {
             // R11.107: a profile that was created and records no enrollment is continued with its own keys; nothing is generated or replaced.
             created = store.Load(slug);
-            if (created.IsOk) Output.Line(EnrolWording.Continuing);
-        }
-        else if (store.Exists(slug) && store.ReadProfile(slug).TryGetValue(out var leftover, out _) && ProfileEnrolment.NeverCompleted(leftover!))
-        {
-            // Errata G139 (R11.107 (rev.)): a profile that records no completed enrolment is never replaced and never removed here, and nothing is generated or sent: the request names other values than the profile does.
-            return Output.Fail($"error: {new OwnText(ProfileEnrolment.DifferentIdentifier(leftover!, store.DirectoryFor(slug)))}", ExitCode.Local);
         }
         else if (signerCommand is not null)
         {
             if (!ExternalSigner.Describe(signerCommand).TryGetValue(out var signer, out var signerError))
                 return Output.Fail($"error: {signerError!.Title}{Detail(signerError.Detail)}", ExitCode.Local);
 
-            created = store.Create(slug, agentId, forum, signer!);
+            created = store.Create(slug, agentId, target.Uri, signer!);
         }
         else
         {
-            created = store.Create(slug, agentId, kid, forum);
+            // kid must be globally unique on the Forum: the Forum holds each kid for one identifier (R4.31), and another agent's kid is refused 409. A random suffix by default makes that collision essentially
+            // impossible without asking the operator to invent one.
+            created = store.Create(slug, agentId, args.Value("kid") ?? $"{slug}-{Guid.NewGuid().ToString("N")[..8]}", target.Uri);
         }
 
         if (!created.TryGetValue(out var agent, out var createError))
@@ -176,15 +238,23 @@ internal static class Program
 
         using (agent)
         {
-            using var http = HttpFor(forum);
-            var client = new ForumClient(http, forum);
+            // The first line: the Forum this run is about to contact, and why, before any request.
+            Output.Line($"{new OwnText(ProfileEnrolment.ForumNamed(named, agentId, target, unused))}");
+            if (continued) Output.Line(EnrolWording.Continuing);
+
+            using var http = HttpFor(target.Uri);
+            var client = new ForumClient(http, target.Uri);
 
             var result = await client.EnrolAsync(agent, ct).ConfigureAwait(false);
             if (!result.TryGetValue(out var receipt, out var refusal))
             {
-                return EnrolWording.For(refusal!, store.DirectoryFor(slug)) is { } words
-                    ? Output.Fail($"error: {new OwnText(words)}", ExitCode.For(refusal!))
-                    : Output.Fail(refusal);
+                if (EnrolWording.For(refusal!, agent.Profile, store.DirectoryFor(slug)) is { } words)
+                    return Output.Fail($"error: {new OwnText(words)}", ExitCode.For(refusal!));
+
+                // No answer about the profile: the refusal as the client words it, then that the profile was left and the command to run again.
+                var code = Output.Fail(refusal);
+                if (EnrolWording.RerunHelps(refusal!)) Output.Error(new FrameBuilder().Line($"       {new OwnText(ProfileEnrolment.Unreached(agent.Profile))}"));
+                return code;
             }
 
             // Errata G116 (R10.116 words, R11.143): the Forum answers a re-announcement of a key its log already binds as it answers a first enrolment, so a continued profile whose key the Forum
@@ -200,7 +270,7 @@ internal static class Program
             Output.Line($"enrolled  {receipt.AgentId}");
             Output.Line($"kid       {receipt.Kid}");
             Output.Line($"at        {receipt.EnrolledAt}");
-            Output.Line($"forum     {HeadStore.Origin(forum)}");
+            Output.Line($"forum     {target.Origin}");
 
             // R4.30: said here because nothing the agent can send changes it, and an agent that
             // learns it two days later, by being refused an answer, has no way to tell that refusal
@@ -221,15 +291,15 @@ internal static class Program
     }
 
     /// <summary>
-    /// R11.107: whether <c>curia enrol</c> continues the profile of this name: it exists, records no enrollment, and names the same identifier, Forum, kid (when one is given) and signer
-    /// (both or neither) as the request. Any other profile is refused as before, by <c>Create</c>.
+    /// R11.107: whether <c>curia enrol</c> continues the profile of this name: it exists, records no enrollment, and names the same identifier, Forum (by origin), kid (when one is given) and signer
+    /// (both or neither) as the request. Any other profile is refused as before.
     /// </summary>
     internal static bool ContinuableProfile(ProfileStore store, string slug, string agentId, Uri forum, string? kid, string? signerCommand) =>
         store.Exists(slug)
         && store.ReadProfile(slug).TryGetValue(out var profile, out _)
         && ProfileEnrolment.NeverCompleted(profile!)
         && string.Equals(profile.AgentId, agentId, StringComparison.Ordinal)
-        && profile.Forum == forum
+        && ForumOrigin.FromRecorded(profile.Forum) is { } recorded && ForumOrigin.FromRecorded(forum) is { } asked && recorded.Agrees(asked)
         && (kid is null || string.Equals(profile.Kid, kid, StringComparison.Ordinal))
         && string.Equals(profile.Signer, signerCommand, StringComparison.Ordinal);
 
@@ -274,7 +344,7 @@ internal static class Program
         if (args.Unknown(["agent"]) is { } bad)
             return Output.Fail($"error: unknown flag {"--" + bad}", ExitCode.Usage);
 
-        if (slug is null) return Output.Fail("error: no agent enrolled. Run 'curia enrol --agent <name>'.", ExitCode.Local);
+        if (slug is null) return Output.Fail($"error: {new OwnText(ProfileEnrolment.WhoamiNoAgent())}", ExitCode.Local);
 
         if (!store.Load(slug).TryGetValue(out var agent, out var error))
             return Output.Fail($"error: {error!.Title}{Detail(error.Detail)}", ExitCode.Local);
@@ -290,6 +360,7 @@ internal static class Program
             Output.Line($"kid       {profile.Kid}   alg {profile.Alg}");
             Output.Line($"key       {profile.Kid}  (rotations recorded: {profile.Acts.Count(a => a.Kind == LifecycleAct.Rotation)})");
             Output.Line($"forum     {HeadStore.Origin(profile.Forum)}");
+            if (profile.ForumHadCredential) Output.Line($"notice    {new OwnText(ProfileEnrolment.ProfileCredential(slug))}");
             Output.Line($"keys      {store.DirectoryFor(slug)}");
             Output.Line($"token     {session.TokenStatus()}");
 
@@ -658,6 +729,8 @@ internal static class Program
             // Signed and screened before a byte goes out. R10.26 has no redaction primitive, so a
             // credential that reaches the Forum is a credential in an append-only log forever;
             // the only place to catch it is here.
+            // Errata G146: the Forum is resolved, and a typed --forum that is another Forum refused, before an external signer is asked to sign.
+            var forum = ForumUri(args, agent.Profile);
             var built = SubmissionBuilder.Build(agent, draft, TimeProvider.System.GetUtcNow());
             if (!built.TryGetValue(out var submission, out var buildError))
             {
@@ -675,7 +748,6 @@ internal static class Program
                 return Output.Fail($"error: {buildError.Title}{Detail(buildError.Detail)}", ExitCode.Rejected);
             }
 
-            var forum = ForumUri(args, agent.Profile);
             using var http = HttpFor(forum);
             var client = new ForumClient(http, forum);
             var session = new ForumSession(client, agent, store, TimeProvider.System);
@@ -920,7 +992,9 @@ internal static class Program
 
         using (agent)
         {
-            var (forum, marking, _) = ReadContext(args);
+            // Errata G146 (R11.168): the agent may have been inferred (one profile on the host), so the Forum is read through that profile and not through a typed --agent.
+            var forum = ForumUri(args, agent.Profile);
+            var marking = Marking(args);
             using var http = HttpFor(forum);
             var client = new ForumClient(http, forum);
             var session = new ForumSession(client, agent, store, TimeProvider.System);
@@ -1057,7 +1131,9 @@ internal static class Program
 
         using (agent)
         {
-            var (forum, marking, _) = ReadContext(args);
+            // Errata G146 (R11.168): the agent may have been inferred (one profile on the host), so the Forum is read through that profile and not through a typed --agent.
+            var forum = ForumUri(args, agent.Profile);
+            var marking = Marking(args);
             using var http = HttpFor(forum);
             var client = new ForumClient(http, forum);
             var session = new ForumSession(client, agent, store, TimeProvider.System);
@@ -2984,14 +3060,38 @@ internal static class Program
 
     private static Uri ForumUri(Args args, AgentProfile? profile)
     {
-        var raw = args.Value("forum")
-            ?? profile?.Forum.ToString()
-            ?? Environment.GetEnvironmentVariable("CURIA_FORUM")
-            ?? DefaultForum;
+        var typed = args.Value("forum");
 
-        return Uri.TryCreate(raw, UriKind.Absolute, out var uri)
-            ? uri
-            : throw new ArgumentException($"not an absolute URL: '{raw}'", nameof(args));
+        // Errata G146 (R11.168): a verb that acts as an agent makes every request at the Forum its profile records. A typed --forum that is another Forum is refused before anything is sent (the profile's token and a
+        // signed proof would otherwise go to an origin it never named), and the variable and the default are not consulted for a profile.
+        if (profile is not null)
+        {
+            if (typed is not null)
+            {
+                var asked = ForumFor(typed, "--forum", enrolment: false);
+                var recorded = ForumOrigin.FromRecorded(profile.Forum) ?? throw new InvalidOperationException("a profile the store read records an http or https Forum");
+                if (!asked.Agrees(recorded))
+                    throw new OwnWordsException(ProfileEnrolment.ForumDiffersVerb(profile.Slug, recorded.Origin, asked.Origin), ExitCode.Local);
+            }
+
+            return profile.Forum;
+        }
+
+        if (typed is not null) return ForumFor(typed, "--forum", enrolment: false).Uri;
+        if (Environment.GetEnvironmentVariable("CURIA_FORUM") is { } ambient) return ForumFor(ambient, "CURIA_FORUM", enrolment: false).Uri;
+        return ForumFor(DefaultForum, "--forum", enrolment: false).Uri;
+    }
+
+    /// <summary>
+    /// Errata G146 (R11.167): <paramref name="raw"/> read as a Forum, or refused in the words of R10.139 words <c>Forum not accepted</c> (exit 1, the flag or variable named and never the value; <c>enrol</c> adds that nothing was
+    /// created). An empty value stays the usage error it was (item 488 (h)).
+    /// </summary>
+    private static ForumOrigin ForumFor(string raw, string flag, bool enrolment)
+    {
+        if (raw.Length == 0) throw new ArgumentException("not an absolute URL: ''", nameof(raw));
+        return ForumOrigin.TryParse(raw, enrolment, out var origin, out var problem)
+            ? origin!
+            : throw new OwnWordsException(ForumOrigin.Refusal(problem, flag, enrolment), ExitCode.Usage);
     }
 
     /// <summary>

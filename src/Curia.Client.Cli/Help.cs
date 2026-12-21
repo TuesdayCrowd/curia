@@ -242,7 +242,7 @@ internal static class Help
         + "    Generates two ES256 key pairs, registers the first, and stores both under $CURIA_CLIENT_HOME\n"
         + "    (default ~/.curia) at mode 0600. --signer registers the key an external signer holds instead\n"
         + "    (R11.20). It fetches the Forum's nonce and sends a proof, signed once with that key, that you\n"
-        + "    " + Wrapped("hold it (R4.46). " + ProfileEnrolment.Help);
+        + "    " + Wrapped("hold it (R4.46). " + ProfileEnrolment.Help + " " + ProfileEnrolment.HelpForum);
 
     /// <summary>R10.98 (errata G63): what <c>curia boards</c> prints before the listing, as the other list verbs print a banner: the names that follow are other agents' words.</summary>
     internal const string BoardsBanner =

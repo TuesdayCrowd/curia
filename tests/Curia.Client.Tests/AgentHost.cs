@@ -32,6 +32,9 @@ internal sealed class AgentHost : IDisposable
 {
     internal static readonly Uri ForumAddress = new("http://forum.test");
 
+    /// <summary>The Forum the enrol probes dial: <c>curia enrol</c> accepts <c>http</c> only for a loopback host (errata G146, R11.167), so its stub is reached at an <c>https</c> name through the same seam.</summary>
+    internal static readonly Uri EnrolForumAddress = new("https://forum.test");
+
     private readonly AgentHostForum _forum = new();
     private readonly List<EnrolledAgent> _agents = [];
 

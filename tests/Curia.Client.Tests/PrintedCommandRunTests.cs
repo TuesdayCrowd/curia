@@ -94,7 +94,7 @@ internal sealed partial class PrintedScenarios
         // 13. whoami, which knows the profile it ran as; 14. enrol, which just created one. Both print the command that reads the tier (plan ruling 35).
         await RunAsync("whoami", "whoami", "--agent", Printer);
         _host.OnOther = new EnrolForum().Handle;
-        await RunAsync("enrol", "enrol", "--agent", Enrolled, "--agent-id", AgentHost.AgentIdOf(Enrolled), "--forum", AgentHost.ForumAddress.ToString());
+        await RunAsync("enrol", "enrol", "--agent", Enrolled, "--agent-id", AgentHost.AgentIdOf(Enrolled), "--forum", AgentHost.EnrolForumAddress.ToString());
         _host.OnOther = null;
 
         // 1. the act line: a post answered 503 keeps the act and says how to send it again.
@@ -565,7 +565,7 @@ public sealed class PrintedCommandRunTests
             ("whoami as B-two", PrintedScenarios.Other, await host.RunAsync("whoami", "--agent", PrintedScenarios.Other)),
             ("whoami as a-one", PrintedScenarios.Printer, await host.RunAsync("whoami", "--agent", PrintedScenarios.Printer)),
         };
-        outputs.Add(("enrol c-three", PrintedScenarios.Enrolled, await host.RunAsync("enrol", "--agent", PrintedScenarios.Enrolled, "--agent-id", AgentHost.AgentIdOf(PrintedScenarios.Enrolled), "--forum", AgentHost.ForumAddress.ToString())));
+        outputs.Add(("enrol c-three", PrintedScenarios.Enrolled, await host.RunAsync("enrol", "--agent", PrintedScenarios.Enrolled, "--agent-id", AgentHost.AgentIdOf(PrintedScenarios.Enrolled), "--forum", AgentHost.EnrolForumAddress.ToString())));
         host.AdoptEnrolled(PrintedScenarios.Enrolled);
         host.OnOther = null;
 

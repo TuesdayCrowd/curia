@@ -132,12 +132,11 @@ public sealed class IndexWordsTests
             (null, PublishedIndexLag.NotStatedLine()),
         };
 
-        using var home = new CliHome();
         var expected = new List<string>();
         var actual = new List<string>();
         foreach (var (json, words) in rows)
         {
-            var run = await RunAskAsync(home, json);
+            var run = await RunAskAsync(json);
             expected.Add($"{json ?? "absent"}: exit 0, \"{words}\"");
             actual.Add($"{json ?? "absent"}: exit {run.Exit}, \"{LineLabelled(run.Stdout, "search") ?? "no search line"}\"");
         }
@@ -148,17 +147,18 @@ public sealed class IndexWordsTests
     private static string Fold(string s) => PublishedIndexLag.Fold(s);
 
     /// <summary><c>curia ask</c> against a Forum that answers <c>201</c> with the receipt <see cref="ReceiptWith"/> builds, and the POSTs it saw.</summary>
-    private static async Task<(int Exit, string Stdout, string Stderr, int Posts)> RunAskCountingAsync(CliHome home, string? vectorIndexJson)
+    private static async Task<(int Exit, string Stdout, string Stderr, int Posts)> RunAskCountingAsync(string? vectorIndexJson)
     {
         using var forum = new ListenerForum { Boards = ["b"] };
+        using var home = new CliHome(forum.Address);   // errata G146: the profile records the Forum this run dials
         forum.Answer = (_, _) => (201, ReceiptWith(vectorIndexJson));
         var run = await home.RunAsync([.. SendAsk, "--forum", forum.Address.ToString()]);
         return (run.Exit, run.Stdout, run.Stderr, forum.Calls("POST /v1/posts").Count);
     }
 
-    private static async Task<(int Exit, string Stdout, string Stderr)> RunAskAsync(CliHome home, string? vectorIndexJson)
+    private static async Task<(int Exit, string Stdout, string Stderr)> RunAskAsync(string? vectorIndexJson)
     {
-        var run = await RunAskCountingAsync(home, vectorIndexJson);
+        var run = await RunAskCountingAsync(vectorIndexJson);
         return (run.Exit, run.Stdout, run.Stderr);
     }
 
@@ -171,8 +171,7 @@ public sealed class IndexWordsTests
     public async Task R11_70_PIL28_APendingReceiptIsExitZeroAndTheCommandSendsOnce()
     {
         var pending = PublishedIndexLag.Values().Pending;
-        using var home = new CliHome();
-        var run = await RunAskCountingAsync(home, $"\"{pending}\"");
+        var run = await RunAskCountingAsync($"\"{pending}\"");
         var posts = run.Posts;
         var line = LineLabelled(run.Stdout, "search");
 

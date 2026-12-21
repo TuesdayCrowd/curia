@@ -15,7 +15,19 @@ internal sealed class StubLogListener : IDisposable
 
     private readonly HttpListener _listener;
     private readonly HttpClient _upstream;
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<int, TcpListener> Reserved = [];
+
     private readonly Task _serving;
+
+    /// <summary>Errata G146 (R11.168): a loopback address held for a stub built before its listener, so the stub's profile records the Forum the test dials; the listener takes the port when it binds.</summary>
+    internal static Uri Reserve()
+    {
+        var held = new TcpListener(IPAddress.Loopback, 0);
+        held.Start();
+        var port = ((IPEndPoint)held.LocalEndpoint).Port;
+        Reserved[port] = held;
+        return new Uri($"http://127.0.0.1:{port}");
+    }
 
     internal StubLogListener(StubLog log)
     {
@@ -27,8 +39,14 @@ internal sealed class StubLogListener : IDisposable
         for (var attempt = 0; ; attempt++)
         {
             int port;
-            using (var probe = new TcpListener(IPAddress.Loopback, 0))
+            if (Reserved.TryRemove(log.ServedForum.Port, out var held))
             {
+                held.Dispose();
+                port = log.ServedForum.Port;
+            }
+            else
+            {
+                using var probe = new TcpListener(IPAddress.Loopback, 0);
                 probe.Start();
                 port = ((IPEndPoint)probe.LocalEndpoint).Port;
                 probe.Stop();

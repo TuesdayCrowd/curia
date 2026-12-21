@@ -21,12 +21,15 @@ public sealed class EnrolDifferentIdentifierTests : IDisposable
 
     private string Forum => _kit.Forum.Address.ToString().TrimEnd('/');
 
-    private string Expected(string home)
+    private string Expected(string home, string page)
     {
         Assert.True(new ProfileStore(home).ReadProfile("b").TryGetValue(out var profile, out _));
+        var hex = Regex.Match(page, "--agent 'b-([0-9a-f]{8})'", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(5)).Groups[1].Value;
+        var newName = PublishedEnrolmentWords.NextCommandNewName.Replace("<command>", $"curia enrol --agent 'b-{hex}' --agent-id '{NeverCompletedKit.AgentId}' --forum '{Forum}'", StringComparison.Ordinal);
         return PublishedEnrolmentWords.DifferentIdentifier
             .Replace("<command>", _kit.ExpectedCommand, StringComparison.Ordinal)
-            .Replace("<forum>", "\"" + _kit.Forum.Address + "\"", StringComparison.Ordinal)
+            .Replace("<next command>", newName, StringComparison.Ordinal)
+            .Replace("<forum>", "\"" + Forum + "\"", StringComparison.Ordinal)
             .Replace("<directory>", "\"" + NeverCompletedKit.ProfileDirectory(home) + "\"", StringComparison.Ordinal)
             .Replace("<agent_id>", "\"" + NeverCompletedKit.AgentId + "\"", StringComparison.Ordinal)
             .Replace("<kid>", "\"" + profile!.Kid + "\"", StringComparison.Ordinal);
@@ -40,7 +43,6 @@ public sealed class EnrolDifferentIdentifierTests : IDisposable
             new[] { "--agent-id", "urn:curia:agent:other" },
             ["--kid", "other-kid"],
             ["--signer", "/bin/true"],
-            ["--forum", "http://127.0.0.1:9"],
         };
 
         foreach (var refusal in NeverCompletedKit.Refusals)
@@ -60,12 +62,24 @@ public sealed class EnrolDifferentIdentifierTests : IDisposable
                 var (exit, _, stderr) = await NeverCompletedKit.RunAsync(home, [.. args]);
 
                 Assert.True(exit == 2, $"{refusal.Name} {differing[0]}: exit {exit}: {stderr}");
-                Assert.Equal("error: " + Expected(home), stderr.TrimEnd('\n'));
+                Assert.Equal("error: " + Expected(home, stderr), stderr.TrimEnd('\n'));
                 Assert.DoesNotContain("already enrolled", stderr, StringComparison.Ordinal);
                 Assert.DoesNotContain("keys are never overwritten", stderr, StringComparison.Ordinal);
                 Assert.Equal(before, Hash(home));
                 Assert.Equal(requests, _kit.Forum.Requests.Count);
             }
+
+            // Errata G146 (cause A): a typed Forum that differs is no longer `Different identifier`; it is `Forum differs`, with the recorded and the typed origin and a command for each.
+            var (forumExit, _, forumStderr) = await NeverCompletedKit.RunAsync(home, "enrol", "--agent", "b", "--agent-id", NeverCompletedKit.AgentId, "--forum", "http://127.0.0.1:9");
+            var typedHex = Regex.Match(forumStderr, "--agent 'b-([0-9a-f]{8})'", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(5)).Groups[1].Value;
+            var newNameAtTyped = PublishedEnrolmentWords.ForumDiffersNewName.Replace("<typed origin>", "\"http://127.0.0.1:9\"", StringComparison.Ordinal)
+                .Replace("<command>", $"curia enrol --agent 'b-{typedHex}' --agent-id '{NeverCompletedKit.AgentId}' --forum 'http://127.0.0.1:9'", StringComparison.Ordinal);
+            var expectedDiffers = PublishedEnrolmentWords.ForumDiffers.Replace("<recorded origin>", "\"" + Forum + "\"", StringComparison.Ordinal).Replace("<typed origin>", "\"http://127.0.0.1:9\"", StringComparison.Ordinal)
+                .Replace("<command>", _kit.ExpectedCommand, StringComparison.Ordinal).Replace("<new name sentence>", newNameAtTyped, StringComparison.Ordinal);
+            Assert.True(forumExit == 2, $"{refusal.Name} --forum: exit {forumExit}: {forumStderr}");
+            Assert.Equal("error: " + expectedDiffers, forumStderr.TrimEnd('\n'));
+            Assert.Equal(before, Hash(home));
+            Assert.Equal(requests, _kit.Forum.Requests.Count);
         }
     }
 
@@ -182,7 +196,7 @@ public sealed class EnrolDifferentIdentifierTests : IDisposable
         var (_, _, enrolStderr) = await NeverCompletedKit.RunAsync(home, "enrol", "--agent", "b", "--agent-id", NeverCompletedKit.AgentId, "--forum", Forum);
         var (_, _, budgetStderr) = await NeverCompletedKit.RunAsync(home, "budget", "--agent", "b");
 
-        Assert.Contains("Remove ", enrolStderr, StringComparison.Ordinal);
+        Assert.Contains("Otherwise remove ", enrolStderr, StringComparison.Ordinal);
         Assert.Contains(_kit.ExpectedCommand, budgetStderr, StringComparison.Ordinal);
         Assert.DoesNotContain("do not enrol again", budgetStderr, StringComparison.OrdinalIgnoreCase);
         Assert.Contains(Clause, enrolStderr, StringComparison.Ordinal);
@@ -200,7 +214,7 @@ public sealed class EnrolDifferentIdentifierTests : IDisposable
         const string BasePrefix = "curia enrol (or enroll) --agent <name> [--agent-id <uri>] [--kid <id> | --signer <command>] [--forum <url>] Generates two ES256 key pairs, registers the first, and stores both under $CURIA_CLIENT_HOME (default ~/.curia) at mode 0600. --signer registers the key an external signer holds instead (R11.20). It fetches the Forum's nonce and sends a proof, signed once with that key, that you hold it (R4.46).";
 
         Assert.Equal(0, exit);
-        Assert.Equal(BasePrefix + " " + PublishedEnrolmentWords.Help, flat);
+        Assert.Equal(BasePrefix + " " + PublishedEnrolmentWords.Help + " " + PublishedEnrolmentWords.HelpForum, flat);
         Assert.DoesNotContain("is removed", flat, StringComparison.Ordinal);
     }
 }

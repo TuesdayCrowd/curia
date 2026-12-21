@@ -99,7 +99,7 @@ public sealed partial class ConfirmWordsTests
             "budget", "--agent", "alice");
         if (!token.Contains(Fold(PublishedStoreFaults.TokenSentence), StringComparison.Ordinal)) problems.Add("the token sentence is not G53's");
 
-        using var stub = new StubLog { RefusesSubmissionsAs = StubIngestRefusal.StoreUnavailable };
+        using var stub = new StubLog(forum: StubLogListener.Reserve()) { RefusesSubmissionsAs = StubIngestRefusal.StoreUnavailable };
         using var listener = new StubLogListener(stub);
         var run = await CliHome.RunInAsync(stub.Store.Root, "ask", "--agent", "alice", "--board", "b", "--title", "A title?", "--body", "A body.", "--forum", listener.Address.ToString());
         var text = Fold(run.Stdout + " " + run.Stderr);

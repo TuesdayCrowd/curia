@@ -187,7 +187,7 @@ public sealed partial class StoreWordsTests
     /// <summary>Runs <paramref name="args"/> in the stub's profile store against the stub on a socket, the stub answering every write as <paramref name="refusal"/>.</summary>
     private static async Task<Signed> RunAgainstStubAsync(StubIngestRefusal? refusal, string? tokenRefusal, params string[] args)
     {
-        using var log = new StubLog { RefusesSubmissionsAs = refusal, TokenRefusalJson = tokenRefusal };
+        using var log = new StubLog(forum: StubLogListener.Reserve()) { RefusesSubmissionsAs = refusal, TokenRefusalJson = tokenRefusal };
         using var listener = new StubLogListener(log);
         var run = await CliHome.RunInAsync(log.Store.Root, [.. args, "--forum", listener.Address.ToString()]);
         var sent = log.WrittenBodies.Where(ReceivedAct.IsSubmission).ToList();
@@ -264,7 +264,7 @@ public sealed partial class StoreWordsTests
     {
         async Task<int> CountAsync(StubIngestRefusal? refusal)
         {
-            using var log = new StubLog { RefusesSubmissionsAs = refusal };
+            using var log = new StubLog(forum: StubLogListener.Reserve()) { RefusesSubmissionsAs = refusal };
             using var listener = new StubLogListener(log);
             await CliHome.RunInAsync(log.Store.Root, [.. SigningArgs(verb), "--forum", listener.Address.ToString()]);
             return log.WrittenBodies.Count(ReceivedAct.IsSubmission);

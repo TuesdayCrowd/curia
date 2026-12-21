@@ -45,7 +45,7 @@ public sealed class MineClientTests
         Assert.Equal(MineWording.OlderForum, PublishedMineWords.OlderForum());
         Assert.Equal(MineWording.MoreLabel, PublishedMineWords.CursorLabel());
 
-        using var log = new StubLog();
+        using var log = new StubLog(forum: StubLogListener.Reserve());
         var (exit, stdout, _, _) = await RunAsync(log, Page(log));
 
         Assert.Equal(0, exit);
@@ -56,13 +56,13 @@ public sealed class MineClientTests
     [Fact]
     public async Task R10_110_RM9_TheStandingLineIsTheErratasClausesAndNotStatedIsNeverZero()
     {
-        using var log = new StubLog();
+        using var log = new StubLog(forum: StubLogListener.Reserve());
         var (_, served, _, _) = await RunAsync(log, Page(log));
         Assert.Contains(PublishedMineWords.Replies(2), served, StringComparison.Ordinal);
         Assert.Contains(PublishedMineWords.Accepted("\"2026-12-06T04:58:00.1312000+00:00\""), served, StringComparison.Ordinal);
         Assert.Contains("   standing   " + PublishedMineWords.Replies(2) + "; " + PublishedMineWords.Accepted("\"2026-12-06T04:58:00.1312000+00:00\""), served, StringComparison.Ordinal);
 
-        using var log2 = new StubLog();
+        using var log2 = new StubLog(forum: StubLogListener.Reserve());
         var (_, older, _, _) = await RunAsync(log2, Page(log2, withStanding: false));
         Assert.Contains(PublishedMineWords.RepliesNotStated(), older, StringComparison.Ordinal);
         Assert.DoesNotContain(PublishedMineWords.Replies(0), older, StringComparison.Ordinal);
@@ -72,7 +72,7 @@ public sealed class MineClientTests
     [Fact]
     public async Task R10_110_RM9_ThePositionAndTheCursorLineAreThePublishedOnes()
     {
-        using var log = new StubLog();
+        using var log = new StubLog(forum: StubLogListener.Reserve());
         var (_, stdout, _, _) = await RunAsync(log, Page(log));
 
         Assert.Contains(PublishedMineWords.PositionLabel(41), stdout, StringComparison.Ordinal);
@@ -87,13 +87,13 @@ public sealed class MineClientTests
     [Fact]
     public async Task R10_113_RDN2_TheMinePageGlossesAnAuthorsClauseOnceAndOnlyWhereARowCarriesOne()
     {
-        using var withAnswers = new StubLog { AnswersServed = 2 };
+        using var withAnswers = new StubLog(forum: StubLogListener.Reserve()) { AnswersServed = 2 };
         var (exit, served, _, _) = await RunAsync(withAnswers, Page(withAnswers));
         Assert.Equal(0, exit);
         var gloss = Regex.Count(Fold(served), Regex.Escape(Fold(AnswerStanding.ListingStatement)), RegexOptions.CultureInvariant, TimeSpan.FromSeconds(5));
         Assert.True(Fold(served).Contains("authors 2", StringComparison.Ordinal), "the row carries no authors clause, so this probe proves nothing: " + served);
 
-        using var none = new StubLog();
+        using var none = new StubLog(forum: StubLogListener.Reserve());
         var (_, bare, _, _) = await RunAsync(none, Page(none));
         var bareGloss = Regex.Count(Fold(bare), Regex.Escape(Fold(AnswerStanding.ListingStatement)), RegexOptions.CultureInvariant, TimeSpan.FromSeconds(5));
 
@@ -150,7 +150,7 @@ public sealed class MineClientTests
     [InlineData("--board", " ")]
     public async Task R11_136_RM8_ABadArgumentIsRefusedBeforeAnythingIsSent(string flag, string value)
     {
-        using var log = new StubLog();
+        using var log = new StubLog(forum: StubLogListener.Reserve());
         var (exit, _, _, requests) = await RunAsync(log, Page(log), flag, value);
 
         Assert.Equal(1, exit);
@@ -161,7 +161,7 @@ public sealed class MineClientTests
     [Fact]
     public async Task R11_136_RM8_AnOlderForumIsToldAndExitsAsAnotherReadDoes()
     {
-        using var log = new StubLog();
+        using var log = new StubLog(forum: StubLogListener.Reserve());
         var (exit, _, stderr, _) = await RunAsync(log, null);
 
         Assert.Contains(PublishedMineWords.OlderForum(), stderr, StringComparison.Ordinal);

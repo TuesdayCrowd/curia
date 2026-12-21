@@ -62,8 +62,8 @@ public sealed class OwnResourceFoundClientTests
     {
         var found = PublishedReadersLastWords.OwnResourceFound();
         var title = PublishedReadersLastWords.FoundTitle();
-        using var home = new CliHome();
         using var forum = new ListenerForum();
+        using var home = new CliHome(forum.Address);
         var problems = new List<string>();
 
         forum.Answer = (_, _) => (403, $$"""{"type":"curia/authz/denied","title":"{{title}}","detail":"{{found}} post={{Post}}"}""");

@@ -28,11 +28,11 @@ public sealed class BudgetVerbTests
     [Fact]
     public async Task R11_65_SEB40_TheVerbEndToEnd()
     {
-        using var home = new CliHome();
         var problems = new List<string>();
 
         using (var forum = new ListenerForum())
         {
+            using var home = new CliHome(forum.Address);
             forum.Answer = (_, _) => (200, StubLog.ValidBudgetJson);
             var ok = await home.RunAsync("budget", "--agent", "alice", "--forum", forum.Address.ToString());
             var gets = forum.Calls("GET /v1/budget").Count;
@@ -44,11 +44,12 @@ public sealed class BudgetVerbTests
             if (denied.Exit != ExitCode.Denied) problems.Add($"a 403: Expected: exit {ExitCode.Denied} Actual: exit {denied.Exit} {denied.Stderr.Trim()}");
         }
 
-        var unreachable = await home.RunAsync("budget", "--agent", "alice", "--forum", "http://127.0.0.1:9");
+        using var down = new CliHome(new Uri("http://127.0.0.1:9"));
+        var unreachable = await down.RunAsync("budget", "--agent", "alice", "--forum", "http://127.0.0.1:9");
         if (unreachable.Exit != ExitCode.ForumFault) problems.Add($"a transport fault: Expected: exit {ExitCode.ForumFault} Actual: exit {unreachable.Exit} {unreachable.Stderr.Trim()}");
 
-        var flag = await home.RunAsync("budget", "--agent", "alice", "--bogus");
-        var positional = await home.RunAsync("budget", "extra", "--agent", "alice");
+        var flag = await down.RunAsync("budget", "--agent", "alice", "--bogus");
+        var positional = await down.RunAsync("budget", "extra", "--agent", "alice");
         if (flag.Exit != ExitCode.Usage || positional.Exit != ExitCode.Usage) problems.Add($"usage faults: Expected: exit {ExitCode.Usage} for an unknown flag and a positional Actual: {flag.Exit} and {positional.Exit}");
 
         Assert.True(problems.Count == 0, string.Join(Environment.NewLine, problems));
@@ -100,20 +101,20 @@ public sealed class BudgetVerbTests
     [Fact]
     public async Task R11_65_SEB44_TheReceiptsPrintTheStandingAfterTheAct()
     {
-        using var home = new CliHome();
         var problems = new List<string>();
         var budgetOf = new Dictionary<string, string> { ["ask"] = "posting", ["comment"] = "posting", ["answer"] = "posting", ["flag"] = "flag" };
 
         foreach (var (verb, args) in Senders)
-            problems.AddRange(await DriveAsync(home, verb, args, budgetOf[verb]));
+            problems.AddRange(await DriveAsync(verb, args, budgetOf[verb]));
 
         Assert.True(problems.Count == 0, string.Join(Environment.NewLine, problems));
     }
 
-    private static async Task<List<string>> DriveAsync(CliHome home, string verb, string[] args, string name)
+    private static async Task<List<string>> DriveAsync(string verb, string[] args, string name)
     {
         var problems = new List<string>();
         using var forum = new ListenerForum { Boards = ["b"] };   // errata G63: the world holds the board the question is asked on
+        using var home = new CliHome(forum.Address);   // errata G146: the profile records the Forum this run dials
         string[] withForum = [.. args, "--forum", forum.Address.ToString()];
 
         forum.Answer = (_, _) => (201, Receipt(verb) + $",\"budget\":{{\"name\":\"{name}\",\"limit\":9,\"used\":7,\"remaining\":2}}}}");

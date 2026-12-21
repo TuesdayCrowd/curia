@@ -27,7 +27,7 @@ public sealed class NeverCompletedPagesTests : IDisposable
 
             var (exit, _, stderr) = await NeverCompletedKit.RunAsync(home, "budget", "--agent", "b");
 
-            Assert.True(NeverCompletedKit.Count(stderr, _kit.ExpectedFootnote(home)) == 1, $"{refusal.Name}: the footnote is not printed exactly once: {stderr}");
+            Assert.True(NeverCompletedKit.Count(stderr, _kit.ExpectedFootnote(home, stderr)) == 1, $"{refusal.Name}: the footnote is not printed exactly once: {stderr}");
             NeverCompletedKit.AssertNoRefusedWords(stderr);
             Assert.Equal(before, _kit.Reads("/v1/jwks"));
             Assert.Equal(8, exit);
@@ -78,7 +78,7 @@ public sealed class NeverCompletedPagesTests : IDisposable
 
         var (exit, _, stderr) = await NeverCompletedKit.RunAsync(home, [.. verb, "--agent", "b"]);
 
-        Assert.True(NeverCompletedKit.Count(stderr, _kit.ExpectedFootnote(home)) == 1, $"{verb[0]}: the footnote is not printed exactly once (exit {exit}): {stderr}");
+        Assert.True(NeverCompletedKit.Count(stderr, _kit.ExpectedFootnote(home, stderr)) == 1, $"{verb[0]}: the footnote is not printed exactly once (exit {exit}): {stderr}");
         NeverCompletedKit.AssertNoRefusedWords(stderr);
         Assert.Equal(0, _kit.Reads("/v1/jwks"));
         Assert.NotEqual(6, exit);
@@ -125,7 +125,7 @@ public sealed class NeverCompletedPagesTests : IDisposable
 
             var (exit, stdout, stderr) = await NeverCompletedKit.RunAsync(home, "keys", "--agent", "b");
 
-            Assert.Equal(_kit.ExpectedFootnote(home), stderr.TrimEnd('\n'));
+            Assert.Equal(_kit.ExpectedFootnote(home, stderr), stderr.TrimEnd('\n'));
             Assert.Equal(string.Empty, stdout);
             Assert.Equal(0, _kit.Reads("/v1/jwks"));
             Assert.Equal(8, exit);
