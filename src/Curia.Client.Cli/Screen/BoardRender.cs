@@ -45,12 +45,24 @@ internal static class BoardRender
     /// <summary>The rows the top of a screen of content takes: the title row, the standing warning (R10.49's whole sentence) and the pinned row of what was not checked.</summary>
     internal static int TopRows(int width) => 1 + StandingRows(width).Length + NotCheckedRows(width).Length;
 
-    private static int TopArea(CellGrid grid, string origin, string? trail, int width, string? right = null, bool pinnedNotChecked = true)
+    private static int TopArea(CellGrid grid, string origin, string? board, string? view, int width, string? right = null, bool pinnedNotChecked = true)
     {
         var x = grid.PutOwn(1, 0, "Cūria", new CellStyle(Tone.Accent, Bold: true));
         x = grid.PutOwn(x, 0, " · ", Dim);
         x = grid.PutUntrusted(x, 0, origin, Dim, Math.Max(4, width / 3));
-        if (trail is not null) x = grid.PutOwn(x, 0, " · " + trail, Dim);
+        if (view is not null)
+        {
+            x = grid.PutOwn(x, 0, " · ", Dim);
+            if (board is not null)
+            {
+                // The board's name is the Forum's: it is escaped and clipped to the rest of the row less the separator, the view's name and one column, so the view is never pushed out.
+                var room = Math.Max(4, width - x - 3 - view.Length - 1);
+                x = grid.PutUntrusted(x, 0, board, Dim, room);
+                x = grid.PutOwn(x, 0, " › ", Dim);
+            }
+
+            x = grid.PutOwn(x, 0, view, Dim);
+        }
         if (right is not null && x + right.Length + 3 < width) grid.PutOwn(width - right.Length - 1, 0, right, Dim);
 
         var y = 1;
@@ -113,7 +125,7 @@ internal static class BoardRender
         ArgumentNullException.ThrowIfNull(screen);
 
         var grid = new CellGrid(width, height);
-        var top = TopArea(grid, screen.Origin, null, width);
+        var top = TopArea(grid, screen.Origin, null, null, width);
         var panelHeight = PanelHeight(width, height);
         var mainX = 0;
         if (HasSidebar(width))
@@ -362,11 +374,14 @@ internal static class BoardRender
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(keys);
 
+        // A window narrower than the layout's minimum reaches here (the thread and details views have no other guard): say so, as the board view and the help do.
+        if (width < MinWidth) return TooSmallNotice(width, height);
+
         var body = height - TopRows(width) - 1;
         if (body < BoardCards.MinimumBody(document)) return TooSmallNotice(width, height, TopRows(width) + 1 + BoardCards.MinimumBody(document));
 
         var grid = new CellGrid(width, height);
-        var top = TopArea(grid, origin, board + " › " + view, width, order);
+        var top = TopArea(grid, origin, board, view, width, order);
         var window = BoardCards.Window(document, offset, body);
         var y = top;
         if (window.Pinned is { } span)
@@ -464,7 +479,7 @@ internal static class BoardRender
     internal static CellGrid Help(string origin, int width, int height)
     {
         var grid = new CellGrid(width, height);
-        var top = TopArea(grid, origin, "keys", width, null, pinnedNotChecked: false);
+        var top = TopArea(grid, origin, null, "keys", width, null, pinnedNotChecked: false);
         var inner = width - 6;
         var y = top + 2;
         grid.Box(0, top, width, Math.Min(height - top - 1, HelpKeys.Length + 5 + HelpProse.Sum(p => WordWrap(p, inner).Length + 1)), Tone.Border, ownTitle: "Keys");
