@@ -18,6 +18,14 @@ internal static class BoardLayoutWording
     /// <summary>The one sentence beside the warning: the check is per card, not per screen.</summary>
     internal const string StandingNote = "each card states what was checked and what was not";
 
+    /// <summary>
+    /// Errata G149 (R10.141 words): the board stub's sentence up to <c>run:</c>, with its window clause for <paramref name="rows"/> rows; the command is the card's next status row, not part of the sentence.
+    /// A card with content is a verified one and has no outcome word, so this span carries no claim about the signature; it says that the status row (the key clause, supersession) is not drawn, which is what the stub hides of a verified card.
+    /// </summary>
+    internal static string StubSentence(int rows) => StubBoard.Replace("<window>", UnshownWords.StubWindow(rows), StringComparison.Ordinal);
+
+    private const string StubBoard = "not drawn: this window is too small to draw this post under its header, and its status row (key, supersession) is not drawn either. <window> i opens it; to read it whole run:";
+
     internal const string FailedWords = "⚠ signature failed: content not shown";
 
     internal const string NotCheckedWords = "⚠ signature could not be checked: content not shown";

@@ -330,9 +330,9 @@ internal static class BoardRender
         return lines.ToImmutable();
     }
 
-    private static CardSpec SpecOf(BoardModel.Card card)
+    /// <summary>A card's title, the tone of its title and the tone of its border: what its edge says of its kind, read from the card's kind, acceptance and standing alone.</summary>
+    private static (string Title, Tone TitleTone, Tone Border) FrameOf(BoardModel.Card card)
     {
-        var verified = card.Standing == BoardModel.Standing.Verified;
         var title = card.Kind switch
         {
             BoardModel.CardKind.Question => BoardLayoutWording.QuestionTitle,
@@ -341,12 +341,19 @@ internal static class BoardRender
             BoardModel.CardKind.Revision => BoardLayoutWording.RevisionTitle,
             _ => BoardLayoutWording.AnswerTitle,
         };
-        var border = !verified ? Tone.Red : card.Accepted ? Tone.Accent : Tone.Border;
+        var border = card.Standing != BoardModel.Standing.Verified ? Tone.Red : card.Accepted ? Tone.Accent : Tone.Border;
+        return (title, card.Accepted ? Tone.Accent : Tone.Plain, border);
+    }
+
+    private static CardSpec SpecOf(BoardModel.Card card)
+    {
+        var verified = card.Standing == BoardModel.Standing.Verified;
+        var (title, titleTone, border) = FrameOf(card);
         var withTitle = card.Kind is BoardModel.CardKind.Question or BoardModel.CardKind.Revision;
         return new CardSpec(
             card.PostId,
             title,
-            card.Accepted ? Tone.Accent : Tone.Plain,
+            titleTone,
             string.Empty,
             Tone.Dim,
             border,
@@ -356,12 +363,92 @@ internal static class BoardRender
             AuthorWording.Row(card.Passage.Post.Provenance.Author, card.Passage.Post.Provenance.OwnerVerified));
     }
 
-    /// <summary>The whole thread as one tall grid, <paramref name="width"/> cells wide; the screen shows a window of it.</summary>
-    internal static CardDocument ThreadDocument(BoardModel.Thread thread, int width)
+    /// <summary>The whole thread as one tall grid, <paramref name="width"/> cells wide, every card laid as it is (no stub); the screen shows a window of it.</summary>
+    internal static CardDocument ThreadDocument(BoardModel.Thread thread, int width) =>
+        ThreadDocument(thread, ThreadCards(thread, width), width, int.MaxValue);
+
+    /// <summary>
+    /// A thread laid for one width, kept by the caller while the width stands (errata G149): every card laid as it is, the stub of every card that has content laid once, and the documents a height asks for. Which cards are stubs depends on the height, and
+    /// the document is built from these kept cards only where the set of stubs is another than the one held: the document with none and the document with all are one and the same (the all-stubs one declines), a set between is held for as long as the
+    /// heights asked for give it, and a card that is drawn as it is is copied into a document once for each change of the set, never laid again.
+    /// </summary>
+    internal sealed class ThreadLayout
+    {
+        private readonly int _width;
+        private readonly ImmutableArray<LaidCard> _cards;
+        private readonly LaidCard?[] _stubs;
+        private CardDocument? _full;
+        private (bool[] Mask, CardDocument Doc)? _held;
+
+        internal ThreadLayout(BoardModel.Thread thread, int width)
+        {
+            ArgumentNullException.ThrowIfNull(thread);
+
+            _width = width;
+            _cards = ThreadCards(thread, width);
+            _stubs = new LaidCard?[_cards.Length];
+            for (var i = 0; i < _cards.Length; i++)
+                if (_cards[i].ContentRows > 0) _stubs[i] = BoardCards.Lay(StubSpec(thread.Cards[i], _cards[i].HeaderRows, width), width, thread.Cards[i].Indent * 4);
+        }
+
+        /// <summary>The document for a window whose body is <paramref name="body"/> rows: <see cref="ThreadDocument(BoardModel.Thread, ImmutableArray{LaidCard}, int, int)"/>'s rule over the kept cards.</summary>
+        internal CardDocument Document(int body)
+        {
+            var mask = StubMask(_cards, body);
+            if (!mask.Any(m => m) || mask.All(m => m)) return _full ??= BoardCards.Assemble(_width, _cards);
+            if (_held is { } held && held.Mask.AsSpan().SequenceEqual(mask)) return held.Doc;
+
+            var cards = new List<LaidCard>(_cards.Length);
+            for (var i = 0; i < mask.Length; i++) cards.Add(mask[i] ? _stubs[i]! : _cards[i]);
+            var doc = BoardCards.Assemble(_width, cards);
+            _held = (mask, doc);
+            return doc;
+        }
+    }
+
+    /// <summary>Every card of <paramref name="thread"/> laid as it is at <paramref name="width"/>: the layout a window of any height starts from (errata G149), kept by the caller for a width.</summary>
+    internal static ImmutableArray<LaidCard> ThreadCards(BoardModel.Thread thread, int width)
     {
         ArgumentNullException.ThrowIfNull(thread);
 
-        return BoardCards.Assemble(width, [.. thread.Cards.Select(card => BoardCards.Lay(SpecOf(card), width, card.Indent * 4))]);
+        return [.. thread.Cards.Select(card => BoardCards.Lay(SpecOf(card), width, card.Indent * 4))];
+    }
+
+    /// <summary>
+    /// The thread as one tall grid for a window whose body is <paramref name="body"/> rows (errata G149, R10.141): a card that has content and whose header and eight rows of content (<c>HeaderRows + 9</c>, <see cref="BoardCards.MinimumBody"/>'s own
+    /// condition) the body does not hold is replaced by its stub; a card without content is never replaced. Whether a card is a stub depends on that card and the body alone. Where every card is such a card, the cards are assembled as they are and
+    /// <see cref="CardScreen"/> declines naming the smallest.
+    /// </summary>
+    internal static CardDocument ThreadDocument(BoardModel.Thread thread, ImmutableArray<LaidCard> laid, int width, int body)
+    {
+        ArgumentNullException.ThrowIfNull(thread);
+
+        var stubbed = StubMask(laid, body);
+        var every = laid.Length > 0 && stubbed.All(s => s);
+        var cards = new List<LaidCard>(laid.Length);
+        for (var i = 0; i < laid.Length; i++)
+            cards.Add(stubbed[i] && !every ? BoardCards.Lay(StubSpec(thread.Cards[i], laid[i].HeaderRows, width), width, thread.Cards[i].Indent * 4) : laid[i]);
+
+        return BoardCards.Assemble(width, cards);
+    }
+
+    /// <summary>Which cards are stubs in a window whose body is <paramref name="body"/> rows: a card that has content and whose header and eight rows of content the body does not hold (<c>HeaderRows + 9</c>, <see cref="BoardCards.MinimumBody"/>'s own condition). One card and the body decide each.</summary>
+    private static bool[] StubMask(ImmutableArray<LaidCard> laid, int body) => [.. laid.Select(card => card.ContentRows > 0 && card.HeaderRows + 9 > body)];
+
+    /// <summary>
+    /// The stub of a verified card the window cannot draw: its title and border as a card of its kind, no author row, no content and no failure sentence, and two status rows: this client's sentence with the rows that draw the card, then the command
+    /// alone (so no wrapper can break <c>curia read</c> from its id). It reads only the card's id, kind, acceptance and standing, and prints no served value but a store id through <see cref="ScreenCommand"/>.
+    /// </summary>
+    private static CardSpec StubSpec(BoardModel.Card card, int headerRows, int width)
+    {
+        var rows = TopRows(width) + 1 + headerRows + 9;
+        var (title, titleTone, border) = FrameOf(card);
+        var sentence = BoardLayoutWording.StubSentence(rows);
+        var status = ScreenCommand.IsStoreId(card.PostId)
+            ? new[] { new StatusRow("·", Tone.Plain, sentence, Tone.Plain), new StatusRow(" ", Tone.Plain, ScreenCommand.Read(card.PostId).Text, Tone.Plain) }
+            : [new StatusRow("·", Tone.Plain, sentence + " " + ScreenCommand.Read(card.PostId).Text, Tone.Plain)];
+
+        return new CardSpec(card.PostId, title, titleTone, string.Empty, Tone.Dim, border, [.. status], [], null);
     }
 
     /// <summary>

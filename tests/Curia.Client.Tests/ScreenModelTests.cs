@@ -10,6 +10,7 @@ using Curia.Client.Cli;
 using Curia.Domain.Content;
 using Curia.Domain.Primitives;
 using Curia.Domain.Serving;
+using Curia.Tests.Shared;
 using Xunit;
 
 namespace Curia.Client.Tests;
@@ -494,10 +495,19 @@ public sealed class ScreenModelTests
         Assert.Contains(at24.Rows, r => r.Text.StartsWith("#1 post ", StringComparison.Ordinal));
         Assert.Contains(at24.Rows, r => r.Text.StartsWith("signature ", StringComparison.Ordinal));
 
-        // One row short of the minimum: no content, and the sentence names what the window needs.
-        var small = Screen.ForPassages([passage], new ScreenSize(80, minimum - 1), 0);
+        // One row short of the minimum (errata G149, R10.141): no content, the warning is the screen's chrome, and the stub of the post states the rows that draw it, with the command on one row.
+        var smallDoc = Screen.LayoutPassages([passage], new ScreenSize(80, minimum - 1));
+        var small = smallDoc.At(0);
+        Assert.True(small.DrawsContent);
         Assert.DoesNotContain(small.Rows, r => r is ScreenRow.Content);
-        var sentence = string.Join("\n", Logicals(small.Rows));
+        StubProbe.AssertChrome(small);
+        var stub = StubReader.Block(smallDoc, small, 0)!.Value;
+        Assert.Equal(PublishedStubWords.ClassicSentence(marked: false, minimum) + " " + $"curia read '{passage.Post.PostId}'", PublishedStubWords.Joined(stub.Body, RowWrap.ContinuationPrefix));
+        Assert.Contains(stub.Body, r => r.EndsWith($"curia read '{passage.Post.PostId}'", StringComparison.Ordinal) && !r.Contains("whole with:", StringComparison.Ordinal));
+
+        // The decline's sentence stays what it was, at the greatest height below the minimum at which the screen declines (below the stub's own height), found by drawing downwards.
+        var declinesAt = Enumerable.Range(1, minimum - 1).Reverse().First(h => !Screen.ForPassages([passage], new ScreenSize(80, h), 0).DrawsContent);
+        var sentence = string.Join("\n", Logicals(Screen.ForPassages([passage], new ScreenSize(80, declinesAt), 0).Rows));
         Assert.Contains($"needs at least {minimum} rows and 72 columns", sentence, StringComparison.Ordinal);
         Assert.Contains("this window is too small to draw content under its header", sentence, StringComparison.Ordinal);
 
@@ -679,10 +689,26 @@ public sealed class ScreenModelTests
         Assert.True(bodyRows > 1, "the body did not wrap at 80 columns: the property is vacuous");
         Assert.Equal(6 + headerRows + bodyRows, noContent);
         Assert.True(Screen.ForPassages([forged], new ScreenSize(80, noContent), 0).DrawsContent);
-        Assert.False(Screen.ForPassages([forged], new ScreenSize(80, noContent - 1), 0).DrawsContent);
 
-        // Where any passage draws content, eight rows are still needed.
-        Assert.False(Screen.ForPassages([forged, verified], new ScreenSize(80, noContent), 0).DrawsContent);
+        // One row less (errata G149, R10.141): the screen still draws, as a stub of the passage under the standing warning: its first row ends in the word the header would end it with, and it states the rows that draw it.
+        var shortDoc = Screen.LayoutPassages([forged], new ScreenSize(80, noContent - 1));
+        var short1 = shortDoc.At(0);
+        Assert.True(short1.DrawsContent);
+        Assert.DoesNotContain(short1.Rows, r => r.Text.StartsWith("no content is shown", StringComparison.Ordinal));
+        Assert.DoesNotContain(short1.Rows, r => r is ScreenRow.Content);
+        var stub = StubReader.Block(shortDoc, short1, 0)!.Value;
+        Assert.EndsWith(PassageHeader.Tag(forged)!, stub.Header, StringComparison.Ordinal);
+        Assert.StartsWith("#1 post ", stub.Header, StringComparison.Ordinal);
+        Assert.Equal(PublishedStubWords.ClassicSentence(marked: true, noContent) + " " + $"curia read '{forged.Post.PostId}'", PublishedStubWords.Joined(stub.Body, RowWrap.ContinuationPrefix));
+
+        // Where any passage draws content, eight rows are still needed: at the forged post's own height the forged post is drawn whole and the verified one is a stub that states a larger figure.
+        var mixed = Screen.LayoutPassages([forged, verified], new ScreenSize(80, noContent));
+        var mixedFirst = mixed.At(0);
+        Assert.True(mixedFirst.DrawsContent);
+        Assert.Contains(mixedFirst.Rows, r => r.Text.StartsWith("no content is shown", StringComparison.Ordinal));
+        var verifiedStub = StubReader.Block(mixed, mixed.At(mixedFirst.PassageStarts[1]), 1)!.Value;
+        var figure = int.Parse(Regex.Match(PublishedStubWords.Joined(verifiedStub.Body, RowWrap.ContinuationPrefix), Regex.Escape(PublishedStubWords.WindowRows).Replace("<rows>", "(?<n>[0-9]+)", StringComparison.Ordinal), RegexOptions.CultureInvariant, TimeSpan.FromSeconds(5)).Groups["n"].Value, CultureInfo.InvariantCulture);
+        Assert.True(figure >= noContent + Screen.MinimumContentRows - 1, $"the verified post's stub states {figure}");
         Assert.True(Screen.MinimumHeightFor([forged, verified], 80) >= noContent + Screen.MinimumContentRows - 1);
     }
 
@@ -730,8 +756,15 @@ public sealed class ScreenModelTests
                 else
                     Assert.Equal(command.Replace(" ", string.Empty, StringComparison.Ordinal), string.Concat(body).Replace(RowWrap.ContinuationPrefix, string.Empty, StringComparison.Ordinal).Replace(" ", string.Empty, StringComparison.Ordinal)[^command.Replace(" ", string.Empty, StringComparison.Ordinal).Length..]);
 
-                // One row less is too small.
-                Assert.False(Screen.ForPassages([passage], new ScreenSize(width, minimum - 1), 0).DrawsContent, $"width {width}: {minimum - 1} rows drew");
+                // One row less (errata G149): the screen draws a stub of the passage, which states the rows that draw it and holds its command on one row wherever one row can hold it; the no-content row is not drawn.
+                var shortDoc = Screen.LayoutPassages([passage], new ScreenSize(width, minimum - 1));
+                var short1 = shortDoc.At(0);
+                Assert.True(short1.DrawsContent, $"width {width}: {minimum - 1} rows did not draw the stub");
+                Assert.DoesNotContain(short1.Rows, r => r.Text.StartsWith("no content is shown", StringComparison.Ordinal));
+                var stub = StubReader.Block(shortDoc, short1, 0)!.Value;
+                Assert.Equal(PublishedStubWords.ClassicSentence(marked: true, minimum) + " " + $"curia read '{id}'", PublishedStubWords.Joined(stub.Body, RowWrap.ContinuationPrefix));
+                if (CellWidth.Of(command) + RowWrap.ContinuationPrefix.Length <= width)
+                    Assert.True(stub.Body.Any(r => r.EndsWith(command, StringComparison.Ordinal) && CellWidth.Of(r) <= width), $"width {width}: the stub's command is cut across rows: {string.Join(" / ", stub.Body)}");
             }
         }
 
