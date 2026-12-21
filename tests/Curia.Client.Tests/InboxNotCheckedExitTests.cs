@@ -23,7 +23,7 @@ public sealed class InboxNotCheckedExitTests
 
     private static async Task<(int Exit, string Stdout)> RunAsync(bool titled, HttpStatusCode? faultOnRevision)
     {
-        using var log = new StubLog();
+        using var log = new StubLog(forum: StubLogListener.Reserve());
         var question = new PostDraft { Kind = PostKind.Question, Board = "b", Title = "A question", Body = "Body" };
         log.ServePost(Row, question, log.SignDraft(question), [new Successor(Digest, R1)]);
         log.ServePost(Plain, question, log.SignDraft(question), []);

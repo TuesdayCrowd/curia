@@ -51,6 +51,7 @@ internal sealed class StubLog : IDisposable
     internal const string LogKid = "log-1";
 
     internal static readonly Uri Forum = new("http://forum.test");
+    internal Uri ServedForum { get; }   // errata G146: the Forum the profile records: Forum, or a reserved listener address
 
     /// <summary>
     /// A string that appears only inside the log entry's payload, never in anything the serving
@@ -81,15 +82,17 @@ internal sealed class StubLog : IDisposable
         string? codeBlocksJson = null,
         string? tagsJson = null,
         StubLog? logKeyOf = null,
-        string signedAuthorSuffix = "")
+        string signedAuthorSuffix = "",
+        Uri? forum = null)
     {
+        ServedForum = forum ?? Forum;
         // Errata G140 (R6.81): the author this stub's agent signs as and every route serves, so that a fixture whose author is hostile text is a verified post with a hostile author, not a mismatch. The wire rewriting
         // of HostileSuffix/HostileMember then makes one served member hostile at a time, which a test that does so asks for.
         ServedAuthor = Author + signedAuthorSuffix;
         _root = Directory.CreateTempSubdirectory("curia-stub-log-").FullName;
 
         var store = new ProfileStore(_root);
-        using (var created = store.Create("alice", ServedAuthor, AgentKid, Forum).TryGetValue(out var first, out _)
+        using (var created = store.Create("alice", ServedAuthor, AgentKid, ServedForum).TryGetValue(out var first, out _)
             ? first!
             : throw new InvalidOperationException("the stub could not create an agent"))
         {
@@ -404,7 +407,7 @@ internal sealed class StubLog : IDisposable
     /// </summary>
     internal void LogThePostUnderAnotherKey()
     {
-        using var other = new ProfileStore(_root).Create("alice-other", ServedAuthor, "alice-2", Forum)
+        using var other = new ProfileStore(_root).Create("alice-other", ServedAuthor, "alice-2", ServedForum)
             .TryGetValue(out var agent, out _)
             ? agent!
             : throw new InvalidOperationException("the stub could not create a second key");
@@ -1693,7 +1696,7 @@ internal sealed class StubLog : IDisposable
     internal HttpClient RawClient()
     {
         _handler ??= new StubHandler(this);
-        return new HttpClient(_handler, disposeHandler: false) { BaseAddress = Forum };
+        return new HttpClient(_handler, disposeHandler: false) { BaseAddress = ServedForum };
     }
 
     internal ForumClient Client()
@@ -1701,8 +1704,8 @@ internal sealed class StubLog : IDisposable
         // One client for the stub's lifetime. Called more than once per test, and a fresh
         // HttpClient per call would abandon the previous one rather than replace it.
         _handler ??= new StubHandler(this);
-        _http ??= new HttpClient(_handler, disposeHandler: false) { BaseAddress = Forum };
-        return new ForumClient(_http, Forum);
+        _http ??= new HttpClient(_handler, disposeHandler: false) { BaseAddress = ServedForum };
+        return new ForumClient(_http, ServedForum);
     }
 
     public void Dispose()

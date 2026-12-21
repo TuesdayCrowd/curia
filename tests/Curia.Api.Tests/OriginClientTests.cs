@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 using Curia.Api.Tests.Fuzz;
+using Curia.Canon.Json;
 using Curia.Client;
 using Curia.Domain.Serving;
 using Curia.Mcp;
@@ -88,14 +89,16 @@ public sealed partial class OriginClientTests(KestrelForumFixture forum) : IClas
         var slug = "org11d-" + Guid.NewGuid().ToString("N")[..8];
         Assert.Equal(0, (await CuriaProcess.RunAsync(_home, Ct, "enrol", "--agent", slug, "--forum", Own)).Exit);
         var failures = new List<string>();
+        var other = "org11d-new-" + Guid.NewGuid().ToString("N")[..8];
 
+        // Errata G146 (R11.168): `slug` records the Forum's own origin, so a typed other name is refused locally (ORG11e below). The ask that meets the Forum's words runs as `other`, a profile the enrol row leaves recording the other name.
         var runs = new (string Page, string[] Args, int Exit)[]
         {
             ("other-search", ["search", "zebra", "--board", "org11d", "--forum", Another], 3),
             ("other-read", ["read", "sha256-absent", "--forum", Another], 3),
-            ("other-enrol", ["enrol", "--agent", "org11d-new-" + Guid.NewGuid().ToString("N")[..8], "--forum", Another], 3),
+            ("other-enrol", ["enrol", "--agent", other, "--forum", Another], 3),
             // exit 8, not 3: the ask first reads the board list, and a read it could not make is "NOT SENT ... run the command again" (a cold-read finding for CRO-a: that advice does not fit a name refusal).
-            ("other-ask", FirstAsk.Args(slug, "org11d", "A question asked under another name", "Does it say what refused it?", Another, makesBoard: true), 8),
+            ("other-ask", FirstAsk.Args(other, "org11d", "A question asked under another name", "Does it say what refused it?", Another, makesBoard: true), 8),
         };
         foreach (var (page, args, exit) in runs)
         {
@@ -124,5 +127,20 @@ public sealed partial class OriginClientTests(KestrelForumFixture forum) : IClas
         }
 
         NoFailures(failures, "item 374: every consumer of a Forum addressed by a name it does not serve is told in the Forum's own words");
+    }
+
+    /// <summary>ORG11e (errata G146, R11.168). A profile that records the Forum's own origin, asked to act at the same Forum under another name, is refused before any request: exit 2, the span of R10.139 words <c>Forum differs, verb</c>, and never the Forum's <c>host-not-served</c>.</summary>
+    [Fact]
+    public async Task R5_27_ORG11e_AProfileAskedToActUnderAnotherNameIsRefusedLocally()
+    {
+        forum.Clock.Advance(DateTimeOffset.UtcNow - forum.Now);
+        var slug = "org11e-" + Guid.NewGuid().ToString("N")[..8];
+        Assert.Equal(0, (await CuriaProcess.RunAsync(_home, Ct, "enrol", "--agent", slug, "--forum", Own)).Exit);
+
+        var result = await CuriaAsync("other-ask-refused", FirstAsk.Args(slug, "org11e", "A question asked under another name", "Is it refused before anything is sent?", Another, makesBoard: true));
+
+        Assert.Equal(2, result.Exit);
+        Assert.Contains(PublishedEnrolmentWords.ForumDiffersVerb.Replace("<typed origin>", DisplayLiteral.Of(Another), StringComparison.Ordinal).Replace("<slug>", DisplayLiteral.Of(slug), StringComparison.Ordinal).Replace("<recorded origin>", DisplayLiteral.Of(Own), StringComparison.Ordinal), result.Stderr, StringComparison.Ordinal);
+        Assert.DoesNotContain(HostRefusalType, result.Stderr, StringComparison.Ordinal);
     }
 }

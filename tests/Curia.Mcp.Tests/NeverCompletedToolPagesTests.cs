@@ -68,7 +68,7 @@ public sealed class NeverCompletedToolPagesTests : IDisposable
         GC.SuppressFinalize(this);
     }
 
-    private static readonly Uri Forum = new("http://forum.test/");
+    private static readonly Uri Forum = new("https://forum.test/");
 
     /// <summary>The profile <c>b</c>, left by the production enrolment meeting the refusal.</summary>
     private async Task<(RefusingForum Handler, McpProtocolSession Session)> LeftoverHostAsync((string Name, HttpStatusCode Status, string Type, bool AtNonce) refusal, string slug)
@@ -209,10 +209,12 @@ public sealed class NeverCompletedToolPagesTests : IDisposable
         var profile = new AgentProfile("b", AgentId, "b-1", "ES256", Forum);
         foreach (var surface in Enum.GetValues<ProfileSurface>())
         {
-            var printed = ProfileEnrolment.Footnote(surface, profile, surface == ProfileSurface.Command ? "/host/agents/b" : "/host/agents/b-plant");
+            var printed = ProfileEnrolment.Footnote(surface, profile, surface == ProfileSurface.Command ? "/host/agents/b" : "/host/agents/b-plant", "0f1e2d3c");
             var expected = surface switch
             {
-                ProfileSurface.Command => PublishedEnrolmentWords.Footnote.Replace("<command>", $"curia enrol --agent 'b' --agent-id '{AgentId}' --forum '{Forum}'", StringComparison.Ordinal).Replace("<directory>", "\"/host/agents/b\"", StringComparison.Ordinal),
+                ProfileSurface.Command => PublishedEnrolmentWords.Footnote
+                    .Replace("<next command>", PublishedEnrolmentWords.NextCommandNewIdentity.Replace("<command>", $"curia enrol --agent 'b-0f1e2d3c' --agent-id '{AgentId}-0f1e2d3c' --forum '{Forum.ToString().TrimEnd('/')}'", StringComparison.Ordinal), StringComparison.Ordinal)
+                    .Replace("<command>", $"curia enrol --agent 'b' --agent-id '{AgentId}' --forum '{Forum.ToString().TrimEnd('/')}'", StringComparison.Ordinal).Replace("<directory>", "\"/host/agents/b\"", StringComparison.Ordinal),
                 ProfileSurface.Tool => PublishedEnrolmentWords.FootnoteTool,
                 _ => throw new InvalidOperationException($"no span for {surface}"),
             };

@@ -23,7 +23,7 @@ public sealed class AnswersCountWordsTests
 
     private static async Task<(int Exit, string Stdout)> RunAsync(string kind, string standing)
     {
-        using var log = new StubLog();
+        using var log = new StubLog(forum: StubLogListener.Reserve());
         var node = JsonNode.Parse(log.PostJson())!.AsObject();
         node["kind"] = kind;
         node["parent"] = kind == "answer" ? "01QUESTION" : null;

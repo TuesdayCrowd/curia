@@ -116,8 +116,8 @@ public sealed class AcceptReceiptKindTests
             ("a replacement to another answer", false, Old, "other-answer"),
         };
 
-        using var home = new CliHome();
         using var forum = new ListenerForum();
+        using var home = new CliHome(forum.Address);
         var problems = new List<string>();
         foreach (var (name, replay, replaced, relation) in scenes)
         foreach (var (kind, textOf, postId) in new (string?, string?, string)[] { (answerWord, AnswerId, AnswerId), (revisionWord, Forged, RevisionId), (null, null, RevisionId), (answerWord, Forged, Forged) })

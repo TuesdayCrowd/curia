@@ -46,7 +46,7 @@ namespace Curia.Client;
 public sealed record AgentProfile(
     string Slug, string AgentId, string Kid, string Alg, Uri Forum, string? EnrolledAt = null, string? Signer = null,
     ImmutableArray<RetainedKey> RetainedKeys = default, ImmutableArray<LifecycleAct> LifecycleActs = default,
-    ImmutableArray<PendingKeyAct> PendingKeyActs = default)
+    ImmutableArray<PendingKeyAct> PendingKeyActs = default, bool ForumHadCredential = false)
 {
     /// <summary>The retained keys; empty, never a default array.</summary>
     public ImmutableArray<RetainedKey> Retained => RetainedKeys.IsDefault ? [] : RetainedKeys;
@@ -264,9 +264,30 @@ public sealed class ProfileStore
 
     public static ProfileStore Default() => new(DefaultRoot());
 
-    public string DirectoryFor(string slug) => Path.Combine(Root, "agents", slug);
+    /// <summary>
+    /// Errata G146 (R11.169): the profile directory of <paramref name="slug"/>, which must be one directory under the agents directory (<see cref="IsContained"/>); a name that is not one is refused here, the last fence for a
+    /// caller that did not check, so no path is ever built from it.
+    /// </summary>
+    public string DirectoryFor(string slug) =>
+        IsContained(slug) ? Path.Combine(Root, "agents", slug) : throw new ArgumentException("the profile name is not one directory under the agents directory", nameof(slug));
 
-    public bool Exists(string slug) => File.Exists(Path.Combine(DirectoryFor(slug), IdentityFile));
+    /// <summary>
+    /// Errata G146 (R11.169, rulings on Task 0b 2.1): whether <paramref name="slug"/> names one directory directly under the agents directory. It is not empty, holds no NUL, is not <c>.</c> or <c>..</c>, is not rooted, holds
+    /// neither separator of this platform (a backslash is one on Windows only), and the full path it makes has the agents directory as its parent. The shape rule of <c>curia enrol</c> is stricter and separate: this one
+    /// refuses nothing a profile an older client made can be called by.
+    /// </summary>
+    public bool IsContained(string slug)
+    {
+        ArgumentNullException.ThrowIfNull(slug);
+        if (slug.Length == 0 || slug.Contains('\0', StringComparison.Ordinal) || slug is "." or ".." || Path.IsPathRooted(slug)) return false;
+        if (slug.Contains(Path.DirectorySeparatorChar, StringComparison.Ordinal) || slug.Contains(Path.AltDirectorySeparatorChar, StringComparison.Ordinal)) return false;
+
+        var agents = Path.GetFullPath(Path.Combine(Root, "agents"));
+        var parent = Path.GetDirectoryName(Path.GetFullPath(Path.Combine(agents, slug)));
+        return string.Equals(parent, agents.TrimEnd(Path.DirectorySeparatorChar), StringComparison.Ordinal);
+    }
+
+    public bool Exists(string slug) => IsContained(slug) && File.Exists(Path.Combine(DirectoryFor(slug), IdentityFile));
 
     public IEnumerable<string> Slugs()
     {
@@ -295,6 +316,7 @@ public sealed class ProfileStore
     {
         ArgumentNullException.ThrowIfNull(forum);
 
+        if (!IsContained(slug)) return Result<EnrolledAgent>.Fail(ClientErrors.MalformedProfile("slug is not a plain name"));
         if (Exists(slug)) return Result<EnrolledAgent>.Fail(ClientErrors.ProfileExists(slug));
 
         // Reject, never repair: a lone UTF-16 surrogate has no UTF-8 encoding, so an identity
@@ -338,6 +360,7 @@ public sealed class ProfileStore
         ArgumentNullException.ThrowIfNull(forum);
         ArgumentNullException.ThrowIfNull(signer);
 
+        if (!IsContained(slug)) return Result<EnrolledAgent>.Fail(ClientErrors.MalformedProfile("slug is not a plain name"));
         if (Exists(slug)) return Result<EnrolledAgent>.Fail(ClientErrors.ProfileExists(slug));
 
         foreach (var (field, value) in new[] { ("slug", slug), ("agent_id", agentId), ("kid", signer.Kid) })
@@ -365,6 +388,8 @@ public sealed class ProfileStore
             "explicitly below.")]
     public Result<EnrolledAgent> Load(string slug)
     {
+        if (!IsContained(slug)) return Result<EnrolledAgent>.Fail(ClientErrors.NoSuchProfile(slug));
+
         var directory = DirectoryFor(slug);
         var identityPath = Path.Combine(directory, IdentityFile);
         if (!File.Exists(identityPath)) return Result<EnrolledAgent>.Fail(ClientErrors.NoSuchProfile(slug));
@@ -431,6 +456,8 @@ public sealed class ProfileStore
     /// </summary>
     public Result<AgentProfile> ReadProfile(string slug)
     {
+        if (!IsContained(slug)) return Result<AgentProfile>.Fail(ClientErrors.NoSuchProfile(slug));
+
         var identityPath = Path.Combine(DirectoryFor(slug), IdentityFile);
         return File.Exists(identityPath)
             ? ReadIdentity(slug, identityPath)
@@ -1006,7 +1033,7 @@ public sealed class ProfileStore
         {
             new("agent_id", new JsonValue.String(profile.AgentId)),
             new("alg", new JsonValue.String(profile.Alg)),
-            new("forum", new JsonValue.String(profile.Forum.ToString())),
+            new("forum", new JsonValue.String(ForumOrigin.FromRecorded(profile.Forum)?.Stored ?? profile.Forum.ToString())),
             new("kid", new JsonValue.String(profile.Kid)),
         };
 
@@ -1173,8 +1200,13 @@ public sealed class ProfileStore
             return Result<AgentProfile>.Fail(
                 ClientErrors.MalformedProfile("agent_id, kid, alg and forum are all required"));
 
-        if (!Uri.TryCreate(forum, UriKind.Absolute, out var forumUri))
+        if (!Uri.TryCreate(forum, UriKind.Absolute, out var recordedUri))
             return Result<AgentProfile>.Fail(ClientErrors.MalformedProfile("forum is not an absolute URI"));
+
+        // Errata G146 (R11.167): a recorded Forum is read as its origin, so user-info, a path, a query and a fragment reach no page and no request; the file is not edited here.
+        if (ForumOrigin.FromRecorded(recordedUri) is not { } recordedOrigin)
+            return Result<AgentProfile>.Fail(ClientErrors.MalformedProfile("forum is not an http or https URL"));
+        var forumUri = recordedOrigin.Uri;
 
         if (!ReadRetained(o).TryGetValue(out var readRetained, out var retainedError))
             return Result<AgentProfile>.Fail(retainedError!);
@@ -1191,7 +1223,7 @@ public sealed class ProfileStore
 
         return Result<AgentProfile>.Ok(new AgentProfile(
             slug, agentId, kid, alg, forumUri, ClientJson.String(o, "enrolled_at"), ClientJson.String(o, "signer"),
-            retained, acts, pending));
+            retained, acts, pending, recordedOrigin.HadCredential));
     }
 
     [SuppressMessage(

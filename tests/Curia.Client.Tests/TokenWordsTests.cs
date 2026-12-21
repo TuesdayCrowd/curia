@@ -51,7 +51,7 @@ public sealed partial class TokenWordsTests
 
     private static async Task<Run> RunAsync(string verb)
     {
-        using var log = new StubLog { TokenRefusalJson = TokenRefusalBody() };
+        using var log = new StubLog(forum: StubLogListener.Reserve()) { TokenRefusalJson = TokenRefusalBody() };
         using var listener = new StubLogListener(log);
         var run = await CliHome.RunInAsync(log.Store.Root, [.. ArgsFor(verb), "--forum", listener.Address.ToString()]);
         return new Run(run.Exit, Fold(run.Stdout + " " + run.Stderr), [.. log.Requests]);
