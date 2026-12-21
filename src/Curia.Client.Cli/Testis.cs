@@ -26,7 +26,7 @@ internal sealed record TestisResult(CheckOutcome Outcome, string Description);
 /// <param name="KeyAbsent">The key set names no key with the signature's <c>kid</c> (R6.81).</param>
 /// <param name="AuthorMismatch">The signed envelope names another author than the post is served as (R6.81).</param>
 /// <param name="KeyStandingReported">The signature verified and the key set reports the key declared compromised (a disputed or failed read, R6.57).</param>
-/// <param name="WindowNotEvaluable">The key declares a window and the post's <c>server_ts</c> will not parse.</param>
+/// <param name="WindowNotEvaluable">The key declares a window and the post's <c>server_ts</c> or a declared bound cannot be read as an instant with an offset.</param>
 /// <param name="KeysUnreachable">The author's key set could not be fetched: the verifier is not run.</param>
 /// <param name="SignedAuthor">The author the comparison read from the re-canonicalized bytes (null where the envelope names none); set for a mismatch only.</param>
 internal readonly record struct ClientFinding(

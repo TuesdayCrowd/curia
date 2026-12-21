@@ -130,6 +130,7 @@ public sealed class ServedColumnsLogLegTests : IDisposable
     [InlineData("1969-12-31T23:00:00.0000000+00:00")]
     [InlineData("1970-01-01T00:00:00.0000010+00:00")]
     [InlineData("not a timestamp")]
+    [InlineData("1970-01-01T00:00:00")]
     public async Task CL2_AServedInstantThatIsNotTheEntrysIsFailed(string served)
     {
         var log = Log(l => l.ServedServerTs = served);
@@ -154,15 +155,19 @@ public sealed class ServedColumnsLogLegTests : IDisposable
     }
 
     /// <summary>
-    /// CL2c (Gate B fix 6): an instant that carries no offset is read as UTC on both sides, so it is the same instant as the entry's on every machine; read as machine-local time it would differ by the machine's offset.
-    /// Run under two values of <c>TZ</c> (the red and green lines are in REDLINES.md).
+    /// CL2c (moved by errata G148, R6.31 (rev. 2): Gate B fix 6 of G145 read an instant that carries no offset as UTC on both sides; that reading is withdrawn). An instant that carries no offset is not read at all, so it is a difference from any instant, in both
+    /// argument orders, on every machine. The last four rows carry an offset on both sides, so that <c>false</c> above is never green only because a side could not be read: the same instant is the same instant in three spellings, and one microsecond is a difference.
     /// </summary>
     [Theory]
-    [InlineData("1970-01-01T00:00:00", "1970-01-01T00:00:00.000000Z", true)]
-    [InlineData("1970-01-01T00:00:00.0000009", "1970-01-01T00:00:00.000000+00:00", true)]
+    [InlineData("1970-01-01T00:00:00", "1970-01-01T00:00:00.000000Z", false)]
+    [InlineData("1970-01-01T00:00:00.0000009", "1970-01-01T00:00:00.000000+00:00", false)]
     [InlineData("1970-01-01T00:00:00", "1970-01-01T00:00:00.000001Z", false)]
-    [InlineData("1970-01-01T00:00:00", "1970-01-01T01:00:00.000000+01:00", true)]
-    public void CL2c_AnInstantWithNoOffsetIsReadAsUtcOnEveryMachine(string left, string right, bool same)
+    [InlineData("1970-01-01T00:00:00", "1970-01-01T01:00:00.000000+01:00", false)]
+    [InlineData("1970-01-01T00:00:00Z", "1970-01-01T00:00:00.000000Z", true)]
+    [InlineData("1970-01-01T00:00:00.0000000+00:00", "1970-01-01T00:00:00.000000Z", true)]
+    [InlineData("1970-01-01T01:00:00+01:00", "1970-01-01T00:00:00.000000Z", true)]
+    [InlineData("1970-01-01T00:00:00.000001Z", "1970-01-01T00:00:00.000000Z", false)]
+    public void CL2c_AnInstantWithNoOffsetIsADifferenceOnEveryMachine(string left, string right, bool same)
     {
         Assert.Equal(same, ServedColumns.SameInstant(left, right));
         Assert.Equal(same, ServedColumns.SameInstant(right, left));

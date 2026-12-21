@@ -37,9 +37,9 @@ public static class ServedValue
             ? Literal(value)
             : Statement("a board name", value?.Length ?? 0);
 
-    /// <summary>The one RFC 3339 form the Forum writes (a <c>ServerTimestamp</c> prints round-trip <c>o</c>); a general date parse would accept month names, day names and AM/PM.</summary>
+    /// <summary>An instant in the one grammar <see cref="ServedInstant"/> reads (errata G148: seconds, an optional fraction of one to seven digits and an offset, at most 33 ASCII characters); a general date parse would accept month names, day names and AM/PM.</summary>
     public static OwnText ServerTs(string? value) =>
-        value is not null && value.Length <= 64 && DateTimeOffset.TryParseExact(value, "o", CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out _)
+        value is not null && ServedInstant.TryParse(value, out _)
             ? Literal(value)
             : Statement("a timestamp", value?.Length ?? 0);
 

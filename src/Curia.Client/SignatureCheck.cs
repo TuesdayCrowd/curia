@@ -66,7 +66,7 @@ namespace Curia.Client;
 /// (R6.81): a failure that needs no key and no log, set before any key is looked up.
 /// </param>
 /// <param name="KeysUnreachable">Errata G143 (R11.164): the author's key set could not be fetched; set by <see cref="SignatureCheck.Unreachable"/> and nowhere else.</param>
-/// <param name="WindowNotEvaluable">Errata G143 (R11.164): the key declares a validity window and the post's <c>server_ts</c> will not parse; set at the one branch of <see cref="SignatureCheck.Verify"/> that finds it and nowhere else.</param>
+/// <param name="WindowNotEvaluable">Errata G143 (R11.164): the key declares a validity window and the post's <c>server_ts</c> or a declared bound cannot be read as an instant with an offset (errata G148); set at the one branch of <see cref="SignatureCheck.Verify"/> that finds it and nowhere else.</param>
 /// <param name="SignedAuthor">
 /// Errata G144 (R11.165): the <c>author</c> the signed envelope names, as the comparison read it from the bytes this client re-canonicalized; set at the one return of <see cref="SignatureCheck.Verify"/> that finds an
 /// author mismatch and nowhere else (null where the envelope names none), so a reader quoting it quotes the value the comparison used.
@@ -424,8 +424,9 @@ public static class SignatureCheck
     }
 
     /// <summary>
-    /// The key whose <c>kid</c> the signature names, if it was valid at the post's
-    /// <c>server_ts</c>.
+    /// The key whose <c>kid</c> the signature names, if it was valid at the post's <c>server_ts</c>. Errata G148 (R6.31 (rev. 2)), in this order: (1) each bound is absent (its member is not served: no bound), unreadable (served and not a string, empty, or not an instant
+    /// <see cref="ServedInstant"/> reads) or an instant; (2) any bound unreadable (<c>curia_not_before</c> first) is not evaluable <i>whatever the post's <c>server_ts</c></i>: a declared window is never read as none; (3) both bounds absent proceeds, whatever the instant;
+    /// (4) otherwise a <c>server_ts</c> that is not an instant is not evaluable; (5) otherwise the window decides, with the boundary and the sentences unchanged (<c>NotAfter</c> is exclusive, <c>NotBefore</c> inclusive).
     /// </summary>
     private static Result<PublicKeyMaterial> SelectKey(
         ImmutableArray<ForumJwk> jwks, string kid, string serverTs)
@@ -434,49 +435,42 @@ public static class SignatureCheck
         if (match is null)
             return Result<PublicKeyMaterial>.Fail(ClientErrors.NoKeyForPost($"kid={ServedValue.Bounded(kid)}"));
 
-        if (DateTimeOffset.TryParse(
-                serverTs, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var at))
+        // 1 and 2: the bounds. A member that is present is declared, whether or not its value can be read (trap 364).
+        var bounds = new[]
         {
-            return ValidityFailure(match, at) is { } failure
-                ? Result<PublicKeyMaterial>.Fail(ClientErrors.SignatureUnverified(failure))
-                : Material(match);
+            Bound("curia_not_before", match.NotBefore, match.NotBeforeNotAString),
+            Bound("curia_not_after", match.NotAfter, match.NotAfterNotAString),
+        };
+        if (bounds.FirstOrDefault(b => b.Unreadable) is { Member: { } member } unreadable)
+            return Result<PublicKeyMaterial>.Fail(ClientErrors.ValidityBoundNotReadable(InstantWords.BoundDetail(match.Kid, member, unreadable.Text, unreadable.NotAString)));
+
+        // 3: no bound declared: nothing to evaluate, and the instant is irrelevant (non-property (b) of errata G148).
+        if (bounds.All(b => b.Absent)) return Material(match);
+
+        // 4: a window is declared and readable; an instant that cannot be read cannot be set against it. The Forum chooses server_ts, so this used to be a check the Forum could switch off.
+        if (!ServedInstant.TryParse(serverTs, out var at))
+            return Result<PublicKeyMaterial>.Fail(ClientErrors.ValidityNotEvaluable(InstantWords.InstantDetail(match.Kid, match.NotBefore, match.NotAfter, serverTs)));
+
+        // 5: the window.
+        if (bounds[0].Instant is { } from && at < from)
+            return Result<PublicKeyMaterial>.Fail(ClientErrors.SignatureUnverified($"kid={ServedValue.Bounded(match.Kid)} was not yet valid at server_ts {at:o}"));
+
+        if (bounds[1].Instant is { } until && at >= until)
+            return Result<PublicKeyMaterial>.Fail(ClientErrors.SignatureUnverified($"kid={ServedValue.Bounded(match.Kid)} was no longer valid at server_ts {at:o}"));
+
+        return Material(match);
+
+        // One bound as served: absent (no member), unreadable (a member that is not a string, an empty string, or a string that is not an instant with an offset), or the instant. Local to this method so that
+        // the one place a key's window is read is the one caller of ServedInstant.TryParse for it (the fence's table of readers names SelectKey).
+        static BoundState Bound(string member, string? text, bool notAString)
+        {
+            if (text is null && !notAString) return new BoundState(member, true, false, null, false, null);
+            if (!notAString && ServedInstant.TryParse(text, out var instant)) return new BoundState(member, false, false, instant, false, text);
+            return new BoundState(member, false, true, null, notAString, text);
         }
-
-        // The timestamp did not parse. Whether that matters depends entirely on whether there is a
-        // window to evaluate: a key with neither bound has nothing R6.31 could check, so the
-        // unusable instant is irrelevant and the signature check proceeds. A key that DOES declare
-        // one cannot be evaluated at all, and this used to fall through to Material(match) --
-        // accepting a key retired in 2021 because the Forum served a server_ts that would not
-        // parse. The Forum chooses server_ts, so that was a check the Forum could switch off.
-        return HasValidityWindow(match)
-            ? Result<PublicKeyMaterial>.Fail(ClientErrors.ValidityNotEvaluable(
-                $"kid={ServedValue.Bounded(match.Kid)} is valid from {ServedValue.Bounded(match.NotBefore ?? "(unbounded)")} to "
-                + $"{ServedValue.Bounded(match.NotAfter ?? "(unbounded)")}, and the post's server_ts is "
-                + (string.IsNullOrEmpty(serverTs) ? "absent" : $"'{ServedValue.Bounded(serverTs)}', which is not a timestamp")))
-            : Material(match);
     }
 
-    /// <summary>Whether this key declares any bound at all — the only case where an unusable <c>server_ts</c> matters.</summary>
-    private static bool HasValidityWindow(ForumJwk key) =>
-        !string.IsNullOrEmpty(key.NotBefore) || !string.IsNullOrEmpty(key.NotAfter);
-
-    private static string? ValidityFailure(ForumJwk key, DateTimeOffset at)
-    {
-        if (Parse(key.NotBefore) is { } from && at < from)
-            return $"kid={ServedValue.Bounded(key.Kid)} was not yet valid at server_ts {at:o}";
-
-        if (Parse(key.NotAfter) is { } until && at >= until)
-            return $"kid={ServedValue.Bounded(key.Kid)} was no longer valid at server_ts {at:o}";
-
-        return null;
-
-        static DateTimeOffset? Parse(string? text) =>
-            text is not null
-            && DateTimeOffset.TryParse(
-                text, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var value)
-                ? value
-                : null;
-    }
+    private sealed record BoundState(string? Member, bool Absent, bool Unreadable, DateTimeOffset? Instant, bool NotAString, string? Text);
 
     /// <summary>
     /// JWK to key material. Errata D4's corrected mapping: <c>EC</c>/<c>x</c>+<c>y</c> for ES256

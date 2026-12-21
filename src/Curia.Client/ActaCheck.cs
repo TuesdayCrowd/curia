@@ -345,8 +345,10 @@ public static class ActaCheck
         return verdict.Verified
             ? Check.Verified(Text(
                 $"kid={Check.Quote(boundKid)} is the key the log bound to {Check.Quote(logged.Author)} at leaf {keyEntry.LogIndex}, before this post at leaf {logged.Index}, the post as the log holds it verifies under the key that leaf carries, and {keyCovers.Detail}"))
-            : Check.Failed(Text(
-                $"the post, as the log holds it, does not verify under the key the log bound to {Check.Quote(logged.Author)} at leaf {keyEntry.LogIndex}: {verdict.Detail}"));
+            : verdict.WindowNotEvaluable
+                ? Check.Failed(Text(InstantWords.LogRouteLine(Check.Quote(logged.Author), keyEntry.LogIndex)))
+                : Check.Failed(Text(
+                    $"the post, as the log holds it, does not verify under the key the log bound to {Check.Quote(logged.Author)} at leaf {keyEntry.LogIndex}: {verdict.Detail}"));
     }
 
     private const string PostAcceptedType = "post.accepted";
