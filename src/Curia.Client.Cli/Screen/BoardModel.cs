@@ -209,14 +209,14 @@ internal static class BoardModel
     }
 
     private static DateTimeOffset Instant(string serverTs) =>
-        DateTimeOffset.TryParse(serverTs, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var at) ? at : DateTimeOffset.MinValue;
+        ServedInstant.TryParse(serverTs, out var at) ? at : DateTimeOffset.MinValue;
 
     /// <summary>A relative age: <c>now</c>, <c>5m ago</c>, <c>3h ago</c>, <c>6d ago</c>, <c>2mo ago</c>, <c>1y ago</c>; <c>?</c> for an instant that does not parse.</summary>
     internal static string Age(string serverTs, DateTimeOffset now)
     {
         ArgumentNullException.ThrowIfNull(serverTs);
 
-        if (!DateTimeOffset.TryParse(serverTs, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var at)) return "?";
+        if (!ServedInstant.TryParse(serverTs, out var at)) return "?";
 
         var span = now - at;
         if (span < TimeSpan.FromMinutes(1)) return "now";

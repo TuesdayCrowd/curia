@@ -478,6 +478,19 @@ internal sealed class StubLog : IDisposable
     }
 
     /// <summary>
+    /// Errata G148 (PBL): rebuild the log's binding of alice's key so its JWK carries the member <paramref name="member"/> (<c>curia_not_before</c> or <c>curia_not_after</c>) set to <paramref name="value"/>, whatever JSON value that is
+    /// (a number, <c>null</c>, a string the client cannot read as an instant): the key route's own reading of a logged key's window.
+    /// </summary>
+    internal void LogTheBoundKeyWithAWindowMember(string member, JsonValue value)
+    {
+        var plain = PublicJwk.Of(new PublicKeyMaterial("ES256", AgentKid, PublicSubjectPublicKeyInfo())).TryGetValue(out var jwk, out _)
+            ? jwk!
+            : throw new InvalidOperationException("the stub's key has no public JWK");
+        KeyEntry = BuildKeyEntry(new JsonValue.Object([.. plain.Members, new(member, value)]));
+        RebuildKey();
+    }
+
+    /// <summary>
     /// Replace the binding with a pre-R4.34 <c>agent.enrolled</c> naming alice's <c>kid</c> and no key,
     /// as an identity enrolled before errata G16 has, and rebuild the tree around it.
     /// </summary>

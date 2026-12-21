@@ -365,10 +365,15 @@ internal static class Program
             Output.Line($"token     {session.TokenStatus()}");
 
             if (profile.EnrolledAt is { Length: > 0 } at
-                && DateTimeOffset.TryParse(at, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var when))
+                && ServedInstant.TryParse(at, out var when))
             {
                 var days = (int)(TimeProvider.System.GetUtcNow() - when).TotalDays;
                 Output.Line($"enrolled  {at}  ({days} day(s) ago)");
+            }
+            else if (profile.EnrolledAt is { Length: > 0 } unreadable)
+            {
+                // Errata G148: the value the Forum returned at enrolment, kept in the profile, that this client cannot read as an instant with an offset has no age; the line names the value (quoted, as every string hole is) and says nothing it cannot know.
+                Output.Line($"enrolled  {unreadable}");
             }
             else if (ProfileEnrolment.NeverCompleted(profile))
             {

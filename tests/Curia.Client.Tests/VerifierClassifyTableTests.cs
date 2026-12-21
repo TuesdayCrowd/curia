@@ -96,6 +96,12 @@ public sealed class VerifierClassifyTableTests
                 Assert.Equal(CheckOutcome.CouldNotCheck, verdict.Outcome);
                 Assert.True(verdict.WindowNotEvaluable);
                 break;
+            case "W bound":
+                // Errata G148: a bound the client cannot read (a string it refuses) is the same finding as a window it cannot evaluate: the key's validity could not be evaluated.
+                verdict = SignatureCheck.Verify(post, [.. signer.Jwks().Select(k => k with { NotAfter = "garbage" })]);
+                Assert.Equal(CheckOutcome.CouldNotCheck, verdict.Outcome);
+                Assert.True(verdict.WindowNotEvaluable);
+                break;
             case "U":
                 verdict = SignatureCheck.Unreachable(post, refusal);
                 Assert.Equal(CheckOutcome.CouldNotCheck, verdict.Outcome);
@@ -108,7 +114,7 @@ public sealed class VerifierClassifyTableTests
         return ClientFinding.Of(verdict);
     }
 
-    internal static readonly string[] States = ["V", "V*", "V* declared", "F signature", "F window", "F header", "M", "K", "W", "U"];
+    internal static readonly string[] States = ["V", "V*", "V* declared", "F signature", "F window", "F header", "M", "K", "W", "W bound", "U"];
     internal static readonly string[] Columns = ["exit 0", "exit 1 key-not-found", "exit 1 other", "exit 137"];
 
     public static TheoryData<string, string> Cells()
@@ -149,7 +155,7 @@ public sealed class VerifierClassifyTableTests
                 "F signature" or "F window" or "F header" => (CheckOutcome.Failed, PublishedVerifierWords.ClientFailed + " " + PublishedVerifierWords.OutputWithheld(Stdout.Length)),
                 "M" => (CheckOutcome.Failed, PublishedVerifierWords.Mismatch(Q("https://agents.example/alice"))),
                 "K" => (CheckOutcome.Failed, PublishedMissingKeyWords.VerifierDisagreement + " " + PublishedVerifierWords.OutputWithheld(Stdout.Length)),
-                "W" => (CheckOutcome.CouldNotCheck, PublishedVerifierWords.ClientCouldNotCheck + " " + PublishedVerifierWords.OutputWithheld(Stdout.Length)),
+                "W" or "W bound" => (CheckOutcome.CouldNotCheck, PublishedVerifierWords.ClientCouldNotCheck + " " + PublishedVerifierWords.OutputWithheld(Stdout.Length)),
                 _ => throw new ArgumentOutOfRangeException(nameof(state), state, null),
             };
         }
@@ -195,6 +201,7 @@ public sealed class VerifierClassifyTableTests
     [InlineData("M")]
     [InlineData("K")]
     [InlineData("W")]
+    [InlineData("W bound")]
     [InlineData("U")]
     public void UV12_ANonVerifiedFindingQuotesNoneOfTheVerifiersStdout(string state)
     {
@@ -347,6 +354,7 @@ public sealed class VerifierClassifyTableTests
     [InlineData("F header")]
     [InlineData("K")]
     [InlineData("W")]
+    [InlineData("W bound")]
     [InlineData("U")]
     public void R11_165_TheSignedAuthorIsNullInEveryStateButTheMismatch(string state) => Assert.Null(Finding(state).SignedAuthor);
 

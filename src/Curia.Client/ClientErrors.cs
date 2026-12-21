@@ -192,7 +192,7 @@ public static class ClientErrors
 
     /// <summary>
     /// R6.31/R6.52: key validity is evaluated <i>at the post's <c>server_ts</c></i>, so a document
-    /// that does not carry a usable one cannot be checked against a key that declares a window.
+    /// whose <c>server_ts</c> is not an instant with an offset (errata G148, <see cref="ServedInstant"/>) cannot be checked against a key that declares a window.
     ///
     /// <para>Its own slug because it is R6.52's third outcome rather than a failure: the signature
     /// may well be good, and this client cannot say. The Forum chooses <c>server_ts</c>, so a
@@ -202,7 +202,16 @@ public static class ClientErrors
     /// </summary>
     public static Error ValidityNotEvaluable(string detail) => new(
         "curia/client/validity-not-evaluable",
-        "The key declares a validity window and the post carries no usable server_ts, so validity at that instant could not be evaluated",
+        InstantWords.InstantTitle,
+        detail);
+
+    /// <summary>
+    /// Errata G148 (R6.31 (rev. 2)): a key that declares a validity bound this client could not read (a member that is not a string, an empty string, or a string that is not an instant with an offset), met with any <c>server_ts</c>: the key's validity could not
+    /// be evaluated. The same slug as <see cref="ValidityNotEvaluable"/> on purpose: <see cref="SignatureCheck.Verify"/> reads the cause from the slug, so both set <c>WindowNotEvaluable</c> and <c>CouldNotCheck</c> and no other flag moves; the title is the bound's.
+    /// </summary>
+    public static Error ValidityBoundNotReadable(string detail) => new(
+        "curia/client/validity-not-evaluable",
+        InstantWords.BoundTitle,
         detail);
 
     /// <summary>R6.81: the signed envelope names another author than the one the Forum served the post as. The detail carries both, and is quoted whole where it is described.</summary>

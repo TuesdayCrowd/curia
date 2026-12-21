@@ -64,14 +64,14 @@ internal static class ServedColumns
 
     /// <summary>
     /// The one other comparison (R11.166): two renderings of an instant are the same instant at microsecond precision. The Forum serves seven fractional digits and an offset, the log entry holds six and <c>Z</c>, for every
-    /// honest post, so a string comparison fails them all; a value that carries no offset is read as UTC, on both sides alike, so the result does not depend on the machine's zone; a value that does not parse is a difference, so the comparison cannot be switched off by serving one.
+    /// honest post, so a string comparison fails them all; each side is read by <see cref="ServedInstant.TryParse"/> (errata G148, R11.170), so the result does not depend on the machine's zone; a value that is not an instant with an offset, an offset-less one included, is a difference, so the comparison cannot be switched off by serving one.
     /// </summary>
     internal static bool SameInstant(string? left, string? right) =>
         TryMicroseconds(left, out var l) && TryMicroseconds(right, out var r) && l == r;
 
     private static bool TryMicroseconds(string? value, out long microseconds)
     {
-        if (value is not null && DateTimeOffset.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var at))
+        if (ServedInstant.TryParse(value, out var at))
         {
             microseconds = at.UtcTicks / 10;
             return true;

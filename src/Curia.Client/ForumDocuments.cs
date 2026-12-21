@@ -422,11 +422,16 @@ public sealed record ProvenancePost(
 /// The declaration's <c>from_index</c> (<c>curia_disputed_from</c>, R6.57): content under the key at a log index from
 /// here up to the declaration is disputed. The Forum's word; a reader recomputes it from the declaration.
 /// </param>
+/// <param name="NotBeforeNotAString">
+/// Errata G148 (R6.31 (rev. 2)): the <c>curia_not_before</c> member is present and is not a JSON string (a number, <c>null</c>, a boolean, an object or an array): a bound declared and unreadable, which <see cref="NotBefore"/> alone (null) cannot tell from an absent one.
+/// </param>
+/// <param name="NotAfterNotAString">As <paramref name="NotBeforeNotAString"/>, for <c>curia_not_after</c>.</param>
 public sealed record ForumJwk(
     string Kty, string? Crv, string Alg, string Kid, string X, string? Y,
     string? NotBefore, string? NotAfter, long? LogIndex = null,
     string? Status = null, long? RetiredLogIndex = null,
-    long? CompromisedLogIndex = null, long? DisputedFrom = null);
+    long? CompromisedLogIndex = null, long? DisputedFrom = null,
+    bool NotBeforeNotAString = false, bool NotAfterNotAString = false);
 
 /// <summary>
 /// An identity's key set as <c>GET /v1/jwks?agent=…</c> serves it, with what the lifecycle adds to it (errata G21).
@@ -861,7 +866,7 @@ internal static class ForumDocuments
         {
             null => Result<StatedInstant>.Ok(StatedInstant.NotStated),
             JsonValue.Null when nullAllowed => Result<StatedInstant>.Ok(StatedInstant.Null),
-            JsonValue.String { Value: var at } when IsInstant(at) => Result<StatedInstant>.Ok(StatedInstant.At(at)),
+            JsonValue.String { Value: var at } when IsInstant(at, out var parsed) => Result<StatedInstant>.Ok(StatedInstant.At(parsed.ToString("o", System.Globalization.CultureInfo.InvariantCulture))),
             _ => Result<StatedInstant>.Fail(ClientErrors.ResponseMalformed($"search page: {name} is not an instant{(nullAllowed ? " or null" : string.Empty)} (R9.53)")),
         };
 
@@ -1306,8 +1311,10 @@ internal static class ForumDocuments
             _ => null,
         };
 
-    private static bool IsInstant(string text) =>
-        DateTimeOffset.TryParse(text, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.RoundtripKind, out _);
+    private static bool IsInstant(string text) => IsInstant(text, out _);
+
+    private static bool IsInstant(string text, out DateTimeOffset instant) =>
+        ServedInstant.TryParse(text, out instant);
 
     /// <summary>
     /// R10.44's listing. A served flag carries a post, a kind and an instant and nothing else, so
@@ -1898,8 +1905,13 @@ internal static class ForumDocuments
                 ClientJson.String(k, "curia_not_before"), ClientJson.String(k, "curia_not_after"),
                 ClientJson.WholeNumber(k, "curia_log_index"),
                 ClientJson.String(k, "curia_status"), ClientJson.WholeNumber(k, "curia_retired_log_index"),
-                ClientJson.WholeNumber(k, "curia_compromised_log_index"), ClientJson.WholeNumber(k, "curia_disputed_from"))
+                ClientJson.WholeNumber(k, "curia_compromised_log_index"), ClientJson.WholeNumber(k, "curia_disputed_from"),
+                NotBeforeNotAString: NotAString(k, "curia_not_before"), NotAfterNotAString: NotAString(k, "curia_not_after"))
             : null;
+
+    /// <summary>Errata G148 (R6.31 (rev. 2)): a member that is present and is not a JSON string. Presence is known here and nowhere later, so a declared bound is never read as none.</summary>
+    private static bool NotAString(JsonValue.Object k, string name) =>
+        ClientJson.Member(k, name) is { } member && member is not JsonValue.String;
 
     /// <summary>
     /// Errata G115 (R9.93, R11.142): the operator's published contact. A value outside <see cref="OperatorContactForm"/>, a <c>form</c> that is not the form the value is, or a document that is not an object with both
