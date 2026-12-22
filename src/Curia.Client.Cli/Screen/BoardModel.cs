@@ -36,7 +36,27 @@ internal static class BoardModel
         bool Accepted,
         bool Revised,
         string Age,
-        DateTimeOffset ServerTs);
+        DateTimeOffset ServerTs)
+    {
+        /// <summary>The author's escape and its cells, built once (R10.143): they do not depend on the room. <see cref="BoardRender"/> uses it only while its source is this item's own author, so an item copied with another author never draws the old author's escape.</summary>
+        /// <remarks>Item's record equality compares Escaped by value and so is linear in the author; nothing compares items.</remarks>
+        internal AuthorEscape? Escaped { get; init; }
+    }
+
+    /// <summary>The escape of <paramref name="Source"/> (<see cref="ContentLayout.Escape"/>) and its cells (<see cref="CellWidth.Of(string)"/>), kept with the string they were made from.</summary>
+    internal sealed record AuthorEscape(string Source, string Text, int Cells);
+
+    /// <summary>
+    /// The escape of an author and its cells: a served U+2026 is written as the six characters \u2026 so that the client's mark is the one U+2026 the index draws in the author's cell; the untrusted writer's own width cut still draws that glyph
+    /// (R10.143, non-property (b)). The author only: <see cref="ContentLayout.Escape"/> is not changed, so no body changes.
+    /// </summary>
+    internal static AuthorEscape EscapeOf(string author)
+    {
+        ArgumentNullException.ThrowIfNull(author);
+
+        var text = ContentLayout.Escape(author).Replace("…", @"\u2026", StringComparison.Ordinal);
+        return new AuthorEscape(author, text, CellWidth.Of(text));
+    }
 
     /// <summary>What a card is: the question, an answer, a comment on a card, or a revision of one.</summary>
     internal enum CardKind
@@ -114,18 +134,22 @@ internal static class BoardModel
         var post = passage.Post;
         var standing = StandingOf(passage);
         var provenance = post.Provenance;
+        var author = provenance.Author;
 
         return new Item(
             post.PostId,
             standing,
             standing == Standing.Verified ? Read(passage)?.Title : null,
-            provenance.Author,
+            author,
             provenance.OwnerVerified,
             provenance.Answers?.Served,
             provenance.AcceptedAnswer is { IsNone: false },
             !provenance.SupersededBy.IsDefaultOrEmpty,
             Age(post.ServerTs, now),
-            Instant(post.ServerTs));
+            Instant(post.ServerTs))
+        {
+            Escaped = EscapeOf(author),
+        };
     }
 
     /// <summary>
@@ -153,10 +177,10 @@ internal static class BoardModel
 
             cards.Add(CardOf(passage, now, kind, accepted, indent, label));
             foreach (var revision in revisions.Where(r => !placed.Contains(r.Post.PostId) && Revises(r, passage)))
-                Block(revision, CardKind.Revision, false, indent, BoardLayoutWording.RevisionOf(passage.Post.PostId));
+                Block(revision, CardKind.Revision, false, indent, BoardLayoutWording.RevisionOf(ScreenCommand.Id(passage.Post.PostId)));
 
             foreach (var comment in comments.Where(c => !placed.Contains(c.Post.PostId) && string.Equals(c.Post.Parent, passage.Post.PostId, StringComparison.Ordinal)))
-                Block(comment, CardKind.Comment, false, 1, BoardLayoutWording.ReplyingTo(passage.Post.PostId));
+                Block(comment, CardKind.Comment, false, 1, BoardLayoutWording.ReplyingTo(ScreenCommand.Id(passage.Post.PostId)));
         }
 
         if (question is not null) Block(question, CardKind.Question, false, 0, null);
@@ -196,6 +220,9 @@ internal static class BoardModel
             kind == CardKind.Question ? provenance.Answers?.Served : null,
             provenance.SupersededBy.IsDefaultOrEmpty ? 0 : provenance.SupersededBy.Length);
     }
+
+    /// <summary>Whether <see cref="ShortName"/> returns something other than <paramref name="author"/>: the one test of whether the board's narrow shape marks a name as the end of an identifier (decided by the string, not by the width).</summary>
+    internal static bool IsShortened(string author) => !string.Equals(ShortName(author), author, StringComparison.Ordinal);
 
     /// <summary>The name after the last colon of an agent identifier: <c>agent:ex14-seed1</c> reads <c>ex14-seed1</c>. The result is still the Forum's text and is written through the grid's escaping.</summary>
     internal static string ShortName(string author)

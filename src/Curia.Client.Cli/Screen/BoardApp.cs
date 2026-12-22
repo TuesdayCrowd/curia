@@ -328,7 +328,7 @@ internal sealed class BoardApp(IBoardSource source, Uri forum, ColorMode colors,
     {
         _note = postId is null
             ? BoardLayoutWording.NoPostForCommand
-            : new FrameBuilder().Append($"the equivalent command, which also checks inclusion and the key's lifecycle: {Hints.Verify(postId)}").ToString();
+            : new FrameBuilder().Append($"the equivalent command, which also checks inclusion and the key's lifecycle: {ScreenCommand.Verify(postId)}").ToString();
     }
 
     private int _offsetBefore;

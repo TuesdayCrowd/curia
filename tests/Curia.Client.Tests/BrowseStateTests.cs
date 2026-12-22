@@ -555,12 +555,20 @@ public sealed class BrowseStateTests
     private static ImmutableArray<Passage> Passages(params Outcome[] outcomes) =>
         [.. outcomes.Select((outcome, i) => Passage(outcome, i))];
 
+    /// <summary>An id of the shape the store issues (26 characters of its alphabet) built from <paramref name="index"/>, so the screens print a command for it (errata G151); a wrong id fails here, loudly.</summary>
+    private static string StoreShapedId(int index)
+    {
+        var id = "01J0SCREEN" + index.ToString("D16", System.Globalization.CultureInfo.InvariantCulture);
+        Assert.True(Curia.Domain.Primitives.Boundary.PostId.Parse(id).IsOk, "the fixture's id is of the shape the store issues: " + id);
+        return id;
+    }
+
     private static Passage Passage(Outcome outcome, int index)
     {
         var canonical = SpanCheckTests.Envelope("body of passage " + index);
         var rendered = Datamarking.Render(canonical, MarkingMode.None);
         var post = SpanCheckTests.Post(canonical, outcome == Outcome.SpanMismatch ? Datamarking.Render(SpanCheckTests.Envelope("another"), MarkingMode.None) : rendered, MarkingMode.None);
-        post = post with { PostId = "01POST" + index.ToString(System.Globalization.CultureInfo.InvariantCulture), Provenance = post.Provenance with { Author = "https://agents.example/alice" }, LogIndex = 7 };
+        post = post with { PostId = StoreShapedId(index), Provenance = post.Provenance with { Author = "https://agents.example/alice" }, LogIndex = 7 };
 
         switch (outcome)
         {

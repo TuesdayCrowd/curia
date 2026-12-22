@@ -132,20 +132,26 @@ public sealed class BoardChromeForgeryTests : IDisposable
 
     // ---- BDL3: comments and revisions are cards -------------------------------------------------------------------------------
 
+    /// <summary>The thread's root and its accepted answer: ids of the shape the store issues (errata G151: a place label writes such an id bare and any other as the shape sentence), 26 characters of its alphabet.</summary>
+    private const string RootId = "01J0RRRRRRRRRRRRRRRRRRRRRR";
+
+    private const string AnswerId = "01J0AAAAAAAAAAAAAAAAAAAAAA";
+
     private ImmutableArray<Passage> ThreadWithEverything(out string rootId)
     {
-        rootId = "01ROOT";
-        var question = _fixture.Post("01ROOT", "question", "Which lock?", "Body of the question.", serverTs: "2026-12-10T10:00:00Z", provenance: p => p with
+        Assert.True(Curia.Domain.Primitives.Boundary.PostId.Parse(RootId).IsOk && Curia.Domain.Primitives.Boundary.PostId.Parse(AnswerId).IsOk, "the fixture's ids are of the shape the store issues");
+        rootId = RootId;
+        var question = _fixture.Post(RootId, "question", "Which lock?", "Body of the question.", serverTs: "2026-12-10T10:00:00Z", provenance: p => p with
         {
             SupersededBy = [new Successor("sha256:rev", "01REVISION")],
-            AcceptedAnswer = new AcceptedAnswerMember("sha256:ans", "01ANSWER", []),
+            AcceptedAnswer = new AcceptedAnswerMember("sha256:ans", AnswerId, []),
             Answers = new AnswersMember(1, 1),
         });
-        var answer = _fixture.Post("01ANSWER", "answer", "ans", "Use ArcSwap.", parent: "01ROOT", serverTs: "2026-12-10T11:00:00Z", accepted: true);
-        var onAnswer = _fixture.Post("01COMMENTA", "comment", "c1", "A comment on the answer.", parent: "01ANSWER", serverTs: "2026-12-10T12:00:00Z");
+        var answer = _fixture.Post(AnswerId, "answer", "ans", "Use ArcSwap.", parent: RootId, serverTs: "2026-12-10T11:00:00Z", accepted: true);
+        var onAnswer = _fixture.Post("01COMMENTA", "comment", "c1", "A comment on the answer.", parent: AnswerId, serverTs: "2026-12-10T12:00:00Z");
         var stray = _fixture.Post("01COMMENTX", "comment", "c2", "A comment that names another post.", parent: "01SOMEOTHERPOST", serverTs: "2026-12-10T13:00:00Z");
         // The revision's own parent field names a different post than the one it revises: the Forum's Revises member decides, never the parent.
-        var revision = _fixture.Post("01REVISION", "revision", "Which lock? (revised)", "Revised body.", parent: "01COMMENTX", serverTs: "2026-12-10T14:00:00Z", provenance: p => p with { Revises = new RevisesMember("question", "01ROOT") });
+        var revision = _fixture.Post("01REVISION", "revision", "Which lock? (revised)", "Revised body.", parent: "01COMMENTX", serverTs: "2026-12-10T14:00:00Z", provenance: p => p with { Revises = new RevisesMember("question", RootId) });
         return [question, answer, onAnswer, stray, revision];
     }
 
@@ -163,8 +169,8 @@ public sealed class BoardChromeForgeryTests : IDisposable
         Assert.Contains("A comment that names another post.", flat, StringComparison.Ordinal);
         Assert.DoesNotContain("are not shown in this layout", flat, StringComparison.Ordinal);
         Assert.Contains("superseded by 1 revision", flat, StringComparison.Ordinal);
-        Assert.Contains("revision of 01ROOT (the Forum's placement)", flat, StringComparison.Ordinal);
-        Assert.Contains("↳ replying to 01ANSWER (author's word)", flat, StringComparison.Ordinal);
+        Assert.Contains("revision of " + RootId + " (the Forum's placement)", flat, StringComparison.Ordinal);
+        Assert.Contains("↳ replying to " + AnswerId + " (author's word)", flat, StringComparison.Ordinal);
         Assert.Contains("parent not in this thread", flat, StringComparison.Ordinal);
 
         // Order: the revision card sits directly after its original; the comment sits directly after the card its parent names.

@@ -290,7 +290,7 @@ internal sealed class Screen
         var sentence = new FrameBuilder()
             .Append($"no content is shown: {new OwnText(outcome)}{new OwnText(UnshownWords.BrowseTail)}")
             .ToString();
-        var command = Hints.Read(passage.Post.PostId).Text;
+        var command = ScreenCommand.Read(passage.Post.PostId).Text;
 
         var rows = RowWrap.Frame(sentence, width).ToBuilder();
         if (CellWidth.Of(rows[^1]) + 1 + CellWidth.Of(command) <= width)
