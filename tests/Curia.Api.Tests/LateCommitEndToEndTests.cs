@@ -633,6 +633,15 @@ public sealed class LateCommitEndToEndTests : IClassFixture<LateCommitForumFixtu
     }
 
     /// <summary>
+    /// A check of the log against the vector index owed by an earlier test of the class is settled before a probe asserts that none is owed (errata G54, R8.83). LCB22's store throws on a revision, the confirm finds
+    /// nothing, and a check is owed (<c>IndexSweep.Owe</c>) at the clock of that moment; the next <c>T2Async</c> moves the shared clock 31 days, which makes the check due, and the hosted loop settles it on its next
+    /// real-time tick, up to a second later. A probe that read <c>vector_check_due_at</c> inside that second saw the earlier test's obligation. This is the call the loop makes, at the clock's now: where the check is due it
+    /// runs and clears the obligation (it began more than the settle window after the exit); where the loop has already run it, nothing is due and nothing is run.
+    /// </summary>
+    private async Task SettleOwedVectorCheckAsync() =>
+        await _forum.Services.GetRequiredService<Curia.Application.Retrieval.EmbeddingCatchUp>().RunOnceAsync(_forum.Services.GetRequiredService<IEventReader>(), _forum.Now, Ct);
+
+    /// <summary>
     /// LCB18. A refusal changes nothing it should not, and logs once. A digest refusal (the shape the other two share): the events count and the highest sequence are those of the holder's
     /// commit and nothing more (SQL), <c>budget.used</c> is unchanged by the refused request, neither <c>AppendConfirmed</c> nor <c>AppendNotConfirmed</c> is logged, and exactly one
     /// <c>AppendGuardRefused</c> is logged with the kind and the type from the words and no digest, no post id and none of the post's text (a sentinel in the body is in no captured byte).
@@ -647,6 +656,7 @@ public sealed class LateCommitEndToEndTests : IClassFixture<LateCommitForumFixtu
         var wire = sender.Agent.SignQuestion(board, canary + " " + RevisionProbe.Unrelated(), "About " + RevisionProbe.Unrelated(), _forum.Now);
         var late = LatePost(wire);
         var usedBefore = (await BudgetReadouts.ReadAsync(_forum, sender)).Entry("posting").GetProperty("used").GetInt32();
+        await SettleOwedVectorCheckAsync();
         var mark = _forum.Log.Mark();
         var dueBefore = await VectorCheckDueAsync();
 
