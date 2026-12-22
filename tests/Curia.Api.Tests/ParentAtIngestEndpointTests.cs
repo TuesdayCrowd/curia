@@ -49,6 +49,45 @@ public sealed class ParentAtIngestEndpointTests(ForumFixture forum) : IClassFixt
         return (long)(await count.ExecuteScalarAsync(ct))!;
     }
 
+    /// <summary>The highest <c>seq</c> in the log, or 0 for an empty log: the point a later read of <see cref="AppendedSinceAsync"/> counts from.</summary>
+    private async Task<long> MaxSeqAsync(CancellationToken ct)
+    {
+        await using var connection = new NpgsqlConnection(forum.ConnectionString);
+        await connection.OpenAsync(ct);
+        await using var max = new NpgsqlCommand("SELECT coalesce(max(seq), 0) FROM events", connection);
+        return (long)(await max.ExecuteScalarAsync(ct))!;
+    }
+
+    /// <summary>
+    /// A diagnostic and not a check, for <c>R8_70_TheParentIsJudgedBeforeTheDuplicateCheckAndScreening</c>. That test was seen red once, on 2026-12-22, as 130 accepted posts against a baseline of
+    /// 124, and has not been reproduced in about 40 runs (register item 490 (d)); what appended the six is not known. When the count differs, this names every event appended past the baseline
+    /// (its seq, type, the payload's kind and board, the author or actor and <c>server_ts</c>), at most 40 lines, so the next red says which writer it was.
+    /// </summary>
+    private async Task<string> AppendedSinceAsync(long seq, CancellationToken ct)
+    {
+        const int Cap = 40;
+        var lines = new List<string>();
+        var total = 0;
+        await using var connection = new NpgsqlConnection(forum.ConnectionString);
+        await connection.OpenAsync(ct);
+        await using var query = new NpgsqlCommand(
+            "SELECT seq, event_type, payload->>'kind', actor_id, payload->>'board', server_ts FROM events WHERE seq > @seq ORDER BY seq", connection);
+        query.Parameters.AddWithValue("seq", seq);
+        await using var reader = await query.ExecuteReaderAsync(ct);
+        while (await reader.ReadAsync(ct))
+        {
+            total++;
+            if (lines.Count == Cap) continue;
+            string Text(int i) => reader.IsDBNull(i) ? "(none)" : reader.GetString(i);
+            lines.Add($"  seq {reader.GetInt64(0)} {Text(1)} kind={Text(2)} actor={Text(3)} board={Text(4)} server_ts={await reader.GetFieldValueAsync<DateTimeOffset>(5, ct):O}");
+        }
+
+        var head = total == 0
+            ? $"no event was appended past seq {seq}, so the count moved without a new event at the end of the log."
+            : $"{total} event(s) appended past seq {seq}" + (total > Cap ? $" (the first {Cap} shown)" : string.Empty) + ":";
+        return "the count of accepted posts changed across a refused submission. " + head + Environment.NewLine + string.Join(Environment.NewLine, lines);
+    }
+
     private async Task<long> EmbeddingsAsync(CancellationToken ct)
     {
         await using var connection = new NpgsqlConnection(forum.ConnectionString);
@@ -304,13 +343,16 @@ public sealed class ParentAtIngestEndpointTests(ForumFixture forum) : IClassFixt
         var scene = await AcceptedAnswerScene.BuildAsync(forum, ct);
         var embeddings = await EmbeddingsAsync(ct);
         var posts = await PostsAsync(ct);
+        var baselineSeq = await MaxSeqAsync(ct);
 
         var (status, body) = await SubmitAsync(scene.Answerer, scene.Answerer.Agent.SignAnswer(scene.Board, $"The first way to settle {scene.Term}.", scene.Comment.PostId, forum.Now), ct);
 
         Assert.True(status == (HttpStatusCode)PublishedParentRule.Statuses().Refused, $"an identical answer under a comment answered {(int)status}: {body}");
         Assert.DoesNotContain("possible_duplicate", body, StringComparison.Ordinal);
         Assert.Equal(embeddings, await EmbeddingsAsync(ct));
-        Assert.Equal(posts, await PostsAsync(ct));
+        var postsAfter = await PostsAsync(ct);
+        if (postsAfter != posts) Assert.Fail($"{posts} accepted posts at the baseline, {postsAfter} after. " + await AppendedSinceAsync(baselineSeq, ct));
+        Assert.Equal(posts, postsAfter);
     }
 
     /// <summary>
