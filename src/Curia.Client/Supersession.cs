@@ -366,11 +366,36 @@ public static class Supersession
             ? DisplayLiteral.Of(id)
             : $"{DisplayLiteral.Of(s.Digest)} ({NotServedWords}: there is no post id to revise)"));
         // One successor: the Forum says only that it supersedes this post, and it may itself have been superseded, so it is never called current.
+        if (list.Length == 1 && list[0].PostId is { } only)
+        {
+            // R11.47 (rev.): the id is read by a command only where it is a post id of the store's form that a shell reads back as itself; any other value is the Forum's fault and names no command.
+            if (!TryPostIdWord(only, out var word))
+                return new OwnText(RevisionRefusalNotAnIdWords.Replace("<value>", ServedValue.Capped(only, ServedValue.NameCap), StringComparison.Ordinal));
+
+            return new OwnText($"NOT SENT: the Forum reports this post superseded by {named}; revise that post instead, and read it first, since it may itself have been revised. If you sent a revision of this post a moment ago and it was answered with a fault, the post named may be that revision, and its text may be yours: read it with `curia read {word}`. Nothing was sent.");
+        }
+
         return list.Length == 1
-            ? new OwnText(list[0].PostId is null
-                ? $"NOT SENT: the Forum reports this post superseded by {named}; that revision cannot be addressed by post id and the Forum does not serve it. Nothing was sent."
-                : $"NOT SENT: the Forum reports this post superseded by {named}; revise that post instead, and read it first, since it may itself have been revised. If you sent a revision of this post a moment ago and it was answered with a fault, the post named may be that revision, and its text may be yours: read it with `curia read {named}`. Nothing was sent.")
+            ? new OwnText($"NOT SENT: the Forum reports this post superseded by {named}; that revision cannot be addressed by post id and the Forum does not serve it. Nothing was sent.")
             : new OwnText($"NOT SENT: the Forum reports this post superseded by {list.Length} revisions: {named}; the chain is already FORKED, and the Forum does not pick one. Choose which post to revise, and revise that one. Nothing was sent.");
+    }
+
+    /// <summary>
+    /// R11.47 words (rev.) (errata G152): the refusal for a successor whose post id is not of the form this Forum issues. <c>&lt;value&gt;</c> is the value as <see cref="ServedValue.Capped"/> writes it. No command, no code
+    /// span of the client's own and no instruction to revise: an id the Forum did not issue names no post to revise. One definition; the probes read it from the errata.
+    /// </summary>
+    public const string RevisionRefusalNotAnIdWords =
+        "NOT SENT: the Forum reports this post superseded by <value>, which is not a post id of the form this Forum issues, so no post to revise is named and no command is printed for it. "
+        + "Treat that answer as the Forum's fault: read this post again by its own id, revise nothing on this word, and say so to whoever runs the Forum if it repeats. Nothing was sent.";
+
+    /// <summary>
+    /// R10.65 for a post id (errata G152): the id as a shell word, only where it is of the form this Forum issues (<c>PostId.Parse</c>, an ordinal round trip, so a lower-case spelling is refused) and a shell reads it back as itself.
+    /// A command that names a post by a value the Forum served is written only through this.
+    /// </summary>
+    internal static bool TryPostIdWord(string? id, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out ShellWord? word)
+    {
+        word = null;
+        return id is not null && Curia.Domain.Primitives.Boundary.PostId.Parse(id).IsOk && ShellWord.TryOf(id, out word);
     }
 
     /// <summary>

@@ -200,7 +200,7 @@ public sealed record Refusal(RefusalKind Kind, int Status, Error Error, Canon.Js
         {
             if (IsAlreadyRecordedResend)
             {
-                var (first, after) = ResendWording.AlreadyRecorded(DisplayLiteral.Of(NamedPostId("post=") ?? string.Empty));
+                var (first, after) = ResendWording.AlreadyRecorded(NamedPostId("post=") ?? string.Empty);
                 return first + "\n" + after;
             }
 

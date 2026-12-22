@@ -132,6 +132,14 @@ public static class CitationLines
     }
 
     /// <summary>
+    /// R10.95 words (rev.) (errata G152): the sentence an <c>unknown</c> line holds after its instant for a value that is not of the published digest form. One definition; the probes read it from the errata.
+    /// It names no command and repeats no value: the value is already on the line, as a display literal.
+    /// </summary>
+    private const string UnknownNotADigestWords =
+        "The Forum answered unknown for a value that is not of the form sha256:<64 lowercase hex>; it answers such a value malformed, so treat this answer as the Forum's fault. "
+        + "No command is printed for it, and nothing in that value is to be reused, even a part that looks like a digest. If you meant to cite a post, take its digest again from where you read the post, then drop this citation.";
+
+    /// <summary>
     /// R10.95 words (errata G58, G59): what an <c>unknown</c> line says after its digest. The Forum cannot tell a mistyped citation from an act a refusal printed that was not
     /// recorded, so the line says both readings: an act this host kept is sent again (the Forum records one act once), and a citation meant is spelled right and then dropped. It carries the reader's own
     /// instant (UTC to the second) and no wait: a resend is safe at any moment, so the answer is not a precondition. <b>What the reader can do is a fact of <paramref name="surface"/></b>: the command line
@@ -144,6 +152,9 @@ public static class CitationLines
             + ", by this client's clock). ";
         const string Recorded = "The Forum records one act once, and an act a refusal printed was not recorded as of that instant and may be recorded after it. ";
         const string Spelling = "If you meant to cite a post, check the spelling (sha256:<64 hex>), then drop the citation.";
+
+        // R10.95 (rev.): a command is printed only for a value of the published digest form, decided here; the Forum's word that a value is unknown does not choose a command (R10.65).
+        if (!IsDigestShape(asked)) return new(instant + UnknownNotADigestWords);
 
         if (surface == CitationSurface.McpReadOnly)
         {

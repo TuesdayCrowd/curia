@@ -20,13 +20,19 @@ public static class ResendWording
     /// <summary>R11.81 (a)'s sentence for a resend refused <c>curia/log/unreadable</c>: R11.72's sentence with its subject named, so that (a) is the only statement about the first send.</summary>
     public const string LogUnreadableOfAResend = "a fault of the Forum, not of the request. This resend recorded nothing: the request can be sent again later";
 
-    /// <summary>R11.81 (b): the first line of a resend answered <c>already-recorded</c>, and the sentence after it. <paramref name="postIdLiteral"/> is the Forum's post id as a display literal.</summary>
-    public static (string First, string After) AlreadyRecorded(string postIdLiteral)
+    /// <summary>
+    /// R11.81 (b), (rev.) (errata G152): the first line of a resend answered <c>already-recorded</c>, and the sentence after it. <paramref name="postId"/> is the Forum's value, raw: it is shown as a display literal cut at
+    /// <see cref="ServedValue.NameCap"/>, and is read by a command (<c>curia read '&lt;id&gt;'</c>) only where it is a post id of the store's form that a shell reads back as itself; any other value gets a sentence with no command.
+    /// </summary>
+    public static (string First, string After) AlreadyRecorded(string postId)
     {
-        ArgumentNullException.ThrowIfNull(postIdLiteral);
+        ArgumentNullException.ThrowIfNull(postId);
+        var shown = ServedValue.Capped(postId, ServedValue.NameCap);
         return (
-            "already recorded  " + postIdLiteral,
-            "The Forum already held this act, so this command recorded nothing: an earlier send of it was recorded as the post above. Whether that post is served is read with `curia read " + postIdLiteral + "` (`curia_read`). Do not send it again.");
+            "already recorded  " + shown,
+            Supersession.TryPostIdWord(postId, out var word)
+                ? "The Forum already held this act, so this command recorded nothing: an earlier send of it was recorded as the post above. Whether that post is served is read with `curia read " + word + "` (`curia_read`). Do not send it again."
+                : "The Forum already held this act, so this command recorded nothing: an earlier send of it was recorded under " + shown + ", which is not a post id of the form this Forum issues, so no command is printed for it; treat that answer as the Forum's fault and ask `curia recheck <digest>` (in `curia-mcp`, `curia_recheck`), with the digest of this act, whether it is recorded. Do not send it again.");
     }
 
     /// <summary>
