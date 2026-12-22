@@ -40,8 +40,11 @@ internal sealed class BoardApp(IBoardSource source, Uri forum, ColorMode colors,
 
     private BoardModel.Thread? _thread;
     private ImmutableArray<Passage> _threadPosts = [];
-    private (CardDocument Doc, int Width)? _document;
+    private (BoardRender.ThreadLayout Layout, int Width)? _laid;
     private int _offset;
+
+    /// <summary>The card Tab last selected, an index into the thread document's spans (card order and count do not change with the height); null until Tab and again after any other key that moves the window, so <c>i</c> and <c>!</c> then act on the card at the top.</summary>
+    private int? _focus;
 
     private Passage? _detailPassage;
     private (CardDocument Doc, int Width)? _detailDocument;
@@ -85,11 +88,12 @@ internal sealed class BoardApp(IBoardSource source, Uri forum, ColorMode colors,
         _before = Mode.Board;
         _offsetBefore = 0;
         _offset = 0;
+        _focus = null;
         if (first.Kind == ViewKind.Thread)
         {
             _threadPosts = result.Passages;
             _thread = BoardModel.ThreadOf(first.Id, _threadPosts, clock.GetUtcNow());
-            _document = null;
+            _laid = null;
             _mode = Mode.Thread;
         }
         else
@@ -137,15 +141,20 @@ internal sealed class BoardApp(IBoardSource source, Uri forum, ColorMode colors,
 
     private CellGrid CardsGrid(string origin, ScreenSize size, string view, (string Key, string Label)[] keys)
     {
-        var document = Document(size.Width);
+        var document = Document(size);
         _offset = Math.Clamp(_offset, 0, MaxOffset(size));
         var board = _boards.IsEmpty ? string.Empty : _boards[_board].Board;
         var order = _mode == Mode.Thread && _thread is { } thread && thread.Cards.Any(c => c.Accepted) ? BoardLayoutWording.ThreadOrder : null;
         return BoardRender.CardScreen(origin, board, view, document, _offset, _note, size.Width, size.Height, keys, order);
     }
 
-    private CardDocument Document(int width)
+    /// <summary>
+    /// The document on show at <paramref name="size"/>. The cards of a thread are laid once for a width and kept; which of them are stubs depends on the height (errata G149), so the document is assembled again, from the kept cards, only when
+    /// the height changes the set of stubs (<see cref="BoardRender.ThreadLayout"/>). The details of a post have no stub and are kept for a width.
+    /// </summary>
+    private CardDocument Document(ScreenSize size)
     {
+        var width = size.Width;
         if (_mode == Mode.Detail && _detailPassage is not null)
         {
             if (_detailDocument is { } held && held.Width == width) return held.Doc;
@@ -154,13 +163,17 @@ internal sealed class BoardApp(IBoardSource source, Uri forum, ColorMode colors,
             return _detailDocument.Value.Doc;
         }
 
-        if (_document is { } kept && kept.Width == width) return kept.Doc;
-
-        _document = (BoardRender.ThreadDocument(_thread!, width), width);
-        return _document.Value.Doc;
+        if (_laid is not { } laidAt || laidAt.Width != width) _laid = (new BoardRender.ThreadLayout(_thread!, width), width);
+        return _laid.Value.Layout.Document(BoardRender.BodyRows(width, size.Height));
     }
 
-    private int MaxOffset(ScreenSize size) => BoardCards.MaxOffset(Document(size.Width), BoardRender.BodyRows(size.Width, size.Height));
+    /// <summary>The sentence the status row says (it may be wider than the row), for the probes of what a key acted on.</summary>
+    internal string? Note => _note;
+
+    /// <summary>The document on show at <paramref name="size"/>, for the probes of what a resize reuses.</summary>
+    internal CardDocument DocumentAt(ScreenSize size) => Document(size);
+
+    private int MaxOffset(ScreenSize size) => BoardCards.MaxOffset(Document(size), BoardRender.BodyRows(size.Width, size.Height));
 
     // ---- keys ------------------------------------------------------------------------------
 
@@ -231,17 +244,12 @@ internal sealed class BoardApp(IBoardSource source, Uri forum, ColorMode colors,
             return None;
         }
 
-        if (IsUp(key)) _offset = Math.Max(0, _offset - 1);
-        else if (IsDown(key)) _offset = Math.Min(MaxOffset(size), _offset + 1);
-        else if (Page(key) != 0) _offset = Math.Clamp(_offset + (Page(key) * rows), 0, MaxOffset(size));
-        else if (key.Key == ConsoleKey.Home) _offset = 0;
-        else if (key.Key == ConsoleKey.End) _offset = MaxOffset(size);
-        else if (key.Key == ConsoleKey.Tab || key.KeyChar == '\t')
-        {
-            var starts = Document(size.Width).Starts;
-            if (!starts.IsDefaultOrEmpty)
-                _offset = Math.Min(MaxOffset(size), starts.FirstOrDefault(s => s > _offset, starts[0]));
-        }
+        if (IsUp(key)) Move(Math.Max(0, _offset - 1));
+        else if (IsDown(key)) Move(Math.Min(MaxOffset(size), _offset + 1));
+        else if (Page(key) != 0) Move(Math.Clamp(_offset + (Page(key) * rows), 0, MaxOffset(size)));
+        else if (key.Key == ConsoleKey.Home) Move(0);
+        else if (key.Key == ConsoleKey.End) Move(MaxOffset(size));
+        else if (key.Key == ConsoleKey.Tab || key.KeyChar == '\t') FocusNext(size);
         else if (key.KeyChar == 'r') return Reload();
         else if (key.KeyChar == 'n') _note = BoardLayoutWording.NextPageNone;
         else if (key.KeyChar == 'i') return Detail(CardAt(size), size);
@@ -251,13 +259,36 @@ internal sealed class BoardApp(IBoardSource source, Uri forum, ColorMode colors,
         return None;
     }
 
+    /// <summary>Any key but Tab that moves the window: the card at the top is again the one <c>i</c> and <c>!</c> act on.</summary>
+    private void Move(int offset)
+    {
+        _offset = offset;
+        _focus = null;
+    }
+
+    /// <summary>
+    /// Tab: the card after the focused one (after the card at the top where none is focused), the first after the last. The window moves to the card's start or to the largest offset, whichever is less; a card whose start is past the largest offset is selected all the same
+    /// (the screen draws no selection, so no byte of any screen moves).
+    /// </summary>
+    private void FocusNext(ScreenSize size)
+    {
+        var spans = Document(size).Spans;
+        if (spans.IsDefaultOrEmpty) return;
+
+        var current = Math.Min(_focus ?? Math.Max(0, spans.ToList().FindLastIndex(span => span.Start <= _offset)), spans.Length - 1);
+        _focus = (current + 1) % spans.Length;
+        _offset = Math.Min(MaxOffset(size), spans[_focus.Value].Start);
+    }
+
     private string? CardAt(ScreenSize size)
     {
         if (_thread is null || _thread.Cards.IsDefaultOrEmpty) return null;
 
-        var starts = Document(size.Width).Starts;
-        var at = starts.ToList().FindLastIndex(s => s <= _offset);
-        return Document(size.Width).Spans[Math.Max(0, at)].PostId;
+        var spans = Document(size).Spans;
+        if (_focus is { } focus) return spans[Math.Min(focus, spans.Length - 1)].PostId;
+
+        var at = spans.ToList().FindLastIndex(span => span.Start <= _offset);
+        return spans[Math.Max(0, at)].PostId;
     }
 
     private KeyMeaning InDetail(ConsoleKeyInfo key, bool back, ScreenSize size)
@@ -277,7 +308,7 @@ internal sealed class BoardApp(IBoardSource source, Uri forum, ColorMode colors,
         else if (key.Key == ConsoleKey.End) _offset = MaxOffset(size);
         else if (key.Key == ConsoleKey.Tab || key.KeyChar == '\t')
         {
-            var starts = Document(size.Width).Starts;
+            var starts = Document(size).Starts;
             if (!starts.IsDefaultOrEmpty) _offset = Math.Min(MaxOffset(size), starts.FirstOrDefault(s => s > _offset, starts[0]));
         }
         else if (key.KeyChar == '!') ShowCommand(_detailPassage?.Post.PostId);
@@ -427,6 +458,7 @@ internal sealed class BoardApp(IBoardSource source, Uri forum, ColorMode colors,
 
     private void Recompute(string? keep)
     {
+        _focus = null;
         var name = _boards.IsEmpty ? null : _boards[_board].Board;
         _items = name is not null && _loaded.TryGetValue(name, out var data) ? BoardModel.Questions(data.Posts, clock.GetUtcNow()) : [];
         _selected = keep is null ? Math.Min(_selected, Math.Max(0, _items.Length - 1)) : Math.Max(0, _items.ToList().FindIndex(i => i.PostId == keep));
@@ -440,7 +472,8 @@ internal sealed class BoardApp(IBoardSource source, Uri forum, ColorMode colors,
         Ledger.Add(result.Passages.Select(p => p.Outcome));
         _threadPosts = result.Passages;
         _thread = BoardModel.ThreadOf(root, _threadPosts, clock.GetUtcNow());
-        _document = null;
+        _laid = null;
+        _focus = null;
         if (_mode != Mode.Thread) _offset = 0;
         _mode = Mode.Thread;
         return null;

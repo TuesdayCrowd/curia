@@ -42,6 +42,27 @@ public static class UnshownWords
 
     public const string BrowseReasonDisputed = "the signature verifies but the Forum says its key was declared compromised from a log index at or before this post's";
 
+    /// <summary>
+    /// Errata G149 (R10.141 words): the six spans of a browse screen's stub, one definition each; <c>&lt;window&gt;</c> is <see cref="StubWindow"/> and <c>&lt;rows&gt;</c> an integer this client computed. A stub of a passage with no outcome word on its first row.
+    /// </summary>
+    public const string BrowseStubAccepted = "not drawn: this window is too small to draw this post under its header, which holds its signature line and what the Forum says of it. <window> Read it whole with:";
+
+    /// <summary>A stub of a passage whose first row ends in an outcome word: the reason it is marked is in the header it did not draw.</summary>
+    public const string BrowseStubMarked = "not drawn: this window is too small to draw this post under its header. The reason it is marked above is in that header. <window> Read it whole with:";
+
+    /// <summary>The rows clause of a stub: the window at this width that draws the passage.</summary>
+    public const string BrowseStubWindow = "At this width a window of <rows> rows or more draws it.";
+
+    /// <summary>The rows clause where the rows are over a thousand: no number is printed past 1000 (a hostile header's height does not choose the digits of this client's sentence).</summary>
+    public const string BrowseStubWindowOver = "At this width no window of 1000 rows or fewer draws it.";
+
+    /// <summary>What a stub and a decline say in place of a command for an id the store does not issue: nothing in it is a command.</summary>
+    public const string StubIdNotAStoreId = "(its id is not one the store issues, so no command is written)";
+
+    /// <summary>The rows clause for <paramref name="rows"/> rows, which this client computed from header rows: span 4, or span 5 where the rows are over a thousand.</summary>
+    public static string StubWindow(int rows) =>
+        rows > 1000 ? BrowseStubWindowOver : BrowseStubWindow.Replace("<rows>", rows.ToString(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal);
+
     public const string BrowseTail = ", so nothing it would cover is shown (R10.71). The signature line and the reason are in:";
 
     /// <summary>The tool-description sentence (<c>curia_read</c>, <c>curia_search</c>, <c>curia_ask</c>).</summary>

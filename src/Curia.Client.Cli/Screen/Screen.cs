@@ -24,10 +24,12 @@ internal readonly record struct ScreenSize(int Width, int Height);
 /// which is also failed for a span that does not render the canonical form: a passage whose signature held but whose span
 /// did not draws its canonical form under a header saying so (H4b).</para>
 ///
-/// <para><b>The minimum is computed.</b> Content is drawn only when the width is at least <see cref="MinimumWidth"/> and the
-/// window has the screen's chrome, the tallest header actually present (a 300-character author wraps and raises it) and
-/// <see cref="MinimumContentRows"/> rows besides (the tallest wrapped no-content row, where no passage draws content). Otherwise only this client's
-/// rows are drawn, saying how many rows and columns the window needs, with the line form's command.</para>
+/// <para><b>Whether a passage is drawn is decided for that passage (errata G149, R10.141).</b> A passage is drawn only when the width is at least
+/// <see cref="MinimumWidth"/> and the window holds the screen's chrome, that passage's own tallest header (a 300-character author wraps and raises
+/// it) and <see cref="MinimumContentRows"/> rows of its content, or, where it has none, the rows that say why: its own need. A passage whose own need the
+/// window does not hold is a stub (<see cref="StubBlock"/>), which counts toward no height and takes no part in choosing the header form, so no other
+/// passage, honest or hostile, decides it. A screen on which no passage is drawn draws its stubs under the chrome; it declines only below that, saying how
+/// many rows and columns the window needs to draw one passage, with the line form's command.</para>
 ///
 /// <para><b>Two header forms, one per document (spec 14.1).</b> The full form is used where the window holds the chrome, the
 /// tallest full header and the content rows; otherwise the compact form (<see cref="PassageHeader"/>), which leaves out only
@@ -65,7 +67,10 @@ internal sealed class Screen
     /// <summary>Every row, top to bottom: the title, the warning, the marking row, the window, the status row last.</summary>
     internal ImmutableArray<ScreenRow> Rows { get; }
 
-    /// <summary>Whether the window has room for content under the headers it shows.</summary>
+    /// <summary>
+    /// Whether the screen draws and is not a decline: a screen with a passage drawn, a screen of the stubs of passages the window cannot draw (R10.141), and a document of passages that have no content, all under the chrome. Its only
+    /// reader is <see cref="BrowseState"/>, which keeps the offset of a screen that draws and gives up the position of one that declines.
+    /// </summary>
     internal bool DrawsContent { get; }
 
     /// <summary>The first row of the document the window shows, after snapping.</summary>
@@ -150,7 +155,44 @@ internal sealed class Screen
 
         // Eight rows of content where any passage draws any; where none does, the tallest wrapped row that says why (spec 14.8 item 3).
         var contentRows = draws.Any(d => d) ? MinimumContentRows : Math.Max(1, bodies.Select(body => body.Length).DefaultIfEmpty(1).Max());
-        return Prepare(Blocks(compact: false), Blocks(compact: true), size, contentRows, firstPostId: passages.Count > 0 ? passages[0].Post.PostId : null);
+        return Prepare(
+            Blocks(compact: false),
+            Blocks(compact: true),
+            size,
+            contentRows,
+            firstPostId: passages.Count > 0 ? passages[0].Post.PostId : null,
+            eligibility: new Eligibility(draws, bodies, (i, rows) => StubBlock(passages[i], i + 1, rows, size.Width)));
+    }
+
+    /// <summary>
+    /// What <see cref="Prepare"/> needs to decide each passage on its own (errata G149): whether it draws content, the rows of its body, and a way to build its stub at the number of rows that draws it. Nothing in it reads
+    /// another passage.
+    /// </summary>
+    private sealed record Eligibility(bool[] Draws, ImmutableArray<ScreenRow>[] Bodies, Func<int, int, Block> StubOf);
+
+    /// <summary>
+    /// The stub of a passage the window cannot draw (R10.141): the first row of its header (<c>#n post</c>, its identifier through <see cref="ServedValue.PostId"/>, and the outcome word <see cref="PassageHeader.Tag"/> gives, the same
+    /// function the full header ends it with), one sentence of this client's own words with the number of rows that draw the passage at this width, and the command that shows it whole. It prints no other served value, and reads no other
+    /// member of the post. It has no content and no pinned header, so <see cref="Document.Resolve"/> treats it as it does a block that says why it has no content.
+    /// </summary>
+    internal static Block StubBlock(Passage passage, int number, int rows, int width)
+    {
+        ArgumentNullException.ThrowIfNull(passage);
+
+        var tag = PassageHeader.Tag(passage);
+        var first = new FrameBuilder().Append($"#{number} post {ServedValue.PostId(passage.Post.PostId)}").ToString();
+        if (tag is not null) first += new FrameBuilder().Append($"  {new OwnText(tag)}").ToString();
+        ImmutableArray<ScreenRow> header = [.. RowWrap.Frame(first, width).Select(row => (ScreenRow)new ScreenRow.Frame(row))];
+
+        var words = (tag is null ? UnshownWords.BrowseStubAccepted : UnshownWords.BrowseStubMarked).Replace("<window>", UnshownWords.StubWindow(rows), StringComparison.Ordinal);
+        var sentence = new FrameBuilder().Append($"{new OwnText(words)}").ToString();
+        var command = ScreenCommand.Read(passage.Post.PostId).Text;
+        var lines = RowWrap.Frame(sentence, width).ToBuilder();
+        if (CellWidth.Of(lines[^1]) + 1 + CellWidth.Of(command) <= width) lines[^1] = lines[^1] + " " + command;
+        else if (CellWidth.Of(RowWrap.ContinuationPrefix) + CellWidth.Of(command) <= width) lines.Add(RowWrap.ContinuationPrefix + command);
+        else lines.AddRange(RowWrap.Frame(RowWrap.ContinuationPrefix + command, width));
+
+        return new Block(header, [.. lines.Select(row => (ScreenRow)new ScreenRow.Frame(row))], false, new ScreenRow.Frame($"end of #{number.ToString(CultureInfo.InvariantCulture)}"), null);
     }
 
     /// <summary>A board: one index row per post, then its title as content, or why there is none (spec 4.4).</summary>
@@ -327,7 +369,11 @@ internal sealed class Screen
             return (requested, []);
         }
 
-        /// <summary>The first window that shows the document's last row (spec 14.3), not the last row alone.</summary>
+        /// <summary>
+        /// The first window that shows the document's last row (spec 14.3), not the last row alone. Errata G149 (R10.141, ruling S19.2): where that first window is inside a final block that holds no content, after its first row (a block one
+        /// row taller than the window, which a passage held at exactly its own need is), it would show the closing row alone, which a reader takes for an empty end after a failed post; the last page is then the block's first row. A final block that
+        /// holds content is unchanged, and so is a block that fits the window.
+        /// </summary>
         private int MaxOffset()
         {
             for (var candidate = Math.Max(0, _rows.Count - _window); candidate < _rows.Count; candidate++)
@@ -335,7 +381,7 @@ internal sealed class Screen
                 var (resolved, pin) = Resolve(candidate);
                 if (resolved != candidate || candidate + _window - pin.Length < _rows.Count) continue;
 
-                return candidate;
+                return candidate > _starts[^1] && !_blocks[^1].BodyIsContent ? _starts[^1] : candidate;
             }
 
             return 0;
@@ -362,7 +408,7 @@ internal sealed class Screen
         }
     }
 
-    private static Document Prepare(List<Block> full, List<Block> compact, ScreenSize size, int contentRows, string? firstPostId)
+    private static Document Prepare(List<Block> full, List<Block> compact, ScreenSize size, int contentRows, string? firstPostId, Eligibility? eligibility = null)
     {
         var title = Chrome(Title, size.Width);
         var warning = Chrome(Provenance.StandardWarning, size.Width);
@@ -372,6 +418,56 @@ internal sealed class Screen
         // The minimum is the compact form's; the full form is used where the window holds it with the content rows (spec 14.1).
         var minimum = chrome + Tallest(compact) + contentRows;
         var blocks = size.Height >= chrome + Tallest(full) + contentRows ? full : compact;
+        var declineNeeds = minimum;
+        var drawn = true;
+
+        if (eligibility is not null && compact.Count > 0)
+        {
+            // Errata G149 (R10.141): each passage is decided by its own need (the screen's chrome, its own tallest header in the compact form and its pinned form at the widest range, and eight rows of its content or the rows of its no-content
+            // body) and the window, and by nothing else: a passage the window does not hold is a stub, and a stub counts in neither the form nor any height.
+            var need = new int[compact.Count];
+            for (var i = 0; i < need.Length; i++)
+            {
+                var tallest = Math.Max(compact[i].Header.Length, compact[i].Pinned is null ? 0 : compact[i].Pinned!(Widest(compact[i])).Length);
+                need[i] = chrome + tallest + (eligibility.Draws[i] ? MinimumContentRows : eligibility.Bodies[i].Length);
+            }
+
+            minimum = need.Max();
+            declineNeeds = need.Min();
+            var held = Enumerable.Range(0, need.Length).Where(i => need[i] <= size.Height).ToList();
+            if (size.Width < MinimumWidth)
+            {
+                drawn = false;
+            }
+            else if (held.Count > 0)
+            {
+                var content = held.Any(i => eligibility.Draws[i]) ? MinimumContentRows : Math.Max(1, held.Max(i => eligibility.Bodies[i].Length));
+                var useFull = size.Height >= chrome + Tallest([.. held.Select(i => full[i])]) + content;
+                blocks = [.. Enumerable.Range(0, need.Length).Select(i => held.Contains(i) ? (useFull ? full[i] : compact[i]) : eligibility.StubOf(i, need[i]))];
+            }
+            else
+            {
+                // No passage is drawn: the stubs, under the chrome, where the window holds every one whole; otherwise the decline, naming the smallest own need.
+                var stubs = Enumerable.Range(0, need.Length).Select(i => eligibility.StubOf(i, need[i])).ToList();
+                if (size.Height - chrome >= stubs.Max(b => b.Header.Length + b.Body.Length))
+                {
+                    blocks = stubs;
+                }
+                else
+                {
+                    blocks = compact;
+                    drawn = false;
+                }
+            }
+        }
+        else if (eligibility is null)
+        {
+            drawn = size.Height >= minimum;
+        }
+        else
+        {
+            drawn = false;
+        }
 
         var document = new List<ScreenRow>();
         var starts = new List<int>();
@@ -383,9 +479,9 @@ internal sealed class Screen
             if (block.End is not null) document.Add(block.End);
         }
 
-        var fits = size.Width >= MinimumWidth && size.Height >= minimum && blocks.Count > 0;
+        var fits = size.Width >= MinimumWidth && drawn && blocks.Count > 0;
         if (!fits)
-            return new Document(blocks, document, starts, [], (title, warning, marking), TooSmall(size, title, firstPostId, blocks.Count > 0, minimum), minimum, 0, size.Width);
+            return new Document(blocks, document, starts, [], (title, warning, marking), TooSmall(size, title, firstPostId, blocks.Count > 0, declineNeeds), minimum, 0, size.Width);
 
         var window = size.Height - chrome;
 
@@ -422,7 +518,7 @@ internal sealed class Screen
     {
         var rows = ImmutableArray.CreateBuilder<ScreenRow>();
         rows.AddRange(title);
-        var command = firstPostId is null ? new OwnText("curia read") : Hints.Read(firstPostId);
+        var command = firstPostId is null ? new OwnText("curia read") : ScreenCommand.Read(firstPostId);
         var sentence = any
             ? new FrameBuilder().Append($"this window is too small to draw content under its header: it needs at least {minimum} rows and {MinimumWidth} columns at this width. Make it larger, or use the line form: {command}").ToString()
             : "there is nothing to show";

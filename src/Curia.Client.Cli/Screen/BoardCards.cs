@@ -172,12 +172,16 @@ internal static class BoardCards
         return Math.Max(0, document.Grid.Height - 1);
     }
 
-    /// <summary>The rows the window must have for any content to show: the tallest pinned header, its continued mark and eight rows of content (R10.72).</summary>
+    /// <summary>
+    /// The rows the window must have for any card's content to show: the smallest pinned header among the cards that have content, its continued mark and eight rows of content (R10.72, errata G149). A card whose own need the window does not hold
+    /// is a stub (<see cref="BoardRender.ThreadDocument(BoardModel.Thread, ImmutableArray{LaidCard}, int, int)"/>) and has no content here, so what is left to decline for is a document in which every card with content cannot be drawn, and its figure is
+    /// the smallest card's, a window in which one card draws.
+    /// </summary>
     internal static int MinimumBody(CardDocument document)
     {
         ArgumentNullException.ThrowIfNull(document);
 
-        var tallest = document.Spans.Where(s => s.ContentRows > 0).Select(s => s.HeaderRows).DefaultIfEmpty(0).Max();
-        return tallest == 0 ? 0 : tallest + 1 + 8;
+        var heads = document.Spans.Where(s => s.ContentRows > 0).Select(s => s.HeaderRows).ToList();
+        return heads.Count == 0 ? 0 : heads.Min() + 1 + 8;
     }
 }

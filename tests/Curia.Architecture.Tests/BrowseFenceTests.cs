@@ -21,7 +21,7 @@ public sealed class BrowseFenceTests
     /// <summary>The types of the screen and its command, by simple name; their nested and generated types are theirs.</summary>
     private static readonly string[] ScreenTypes =
     [
-        "Screen", "ScreenRow", "ScreenSize", "CellWidth", "ContentLayout", "PassageHeader", "RowWrap", "IndexRow",
+        "Screen", "ScreenCommand", "ScreenRow", "ScreenSize", "CellWidth", "ContentLayout", "PassageHeader", "RowWrap", "IndexRow",
         "Vt", "ScreenWriter", "ScreenFrame", "ScreenBytes", "ScreenDecision", "TerminalFacts",
         "BrowseCommand", "BrowseState", "BrowseView", "BrowseTransition", "BrowseSession", "OutcomeLedger", "LoadResult",
         "ViewSource", "ForumBrowseSource", "ScreenWrite", "OutcomeRule", "ViewKind", "ContinuedRange", "IBrowseSource",
