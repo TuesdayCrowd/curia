@@ -157,13 +157,17 @@ public sealed class RoleForumFixture : ForumFixture
         Assert.True(problems.Length == 0, "the role fixture's faults are not restored: " + problems);
     }
 
-    /// <summary>The users the database reports connected, by name, so a fact can say the host's connections are the role's and not the administrator's.</summary>
+    /// <summary>
+    /// The users the database reports connected through a client connection, by name, so a fact can say the host's connections are the role's and not the administrator's. Only client backends are
+    /// asked: <c>pg_stat_activity</c> also lists the server's own processes that attach to a database (an autovacuum worker is one, which can start in the middle of a run), and their <c>usename</c> is
+    /// null, since no user connected them.
+    /// </summary>
     internal async Task<string[]> ConnectedUsersAsync(CancellationToken ct)
     {
         await using var admin = new NpgsqlConnection(ConnectionString);
         await admin.OpenAsync(ct);
         await using var command = new NpgsqlCommand(
-            "SELECT DISTINCT usename FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid() ORDER BY usename;", admin);
+            "SELECT DISTINCT usename FROM pg_stat_activity WHERE datname = current_database() AND backend_type = 'client backend' AND pid <> pg_backend_pid() ORDER BY usename;", admin);
         var users = new List<string>();
         await using var reader = await command.ExecuteReaderAsync(ct);
         while (await reader.ReadAsync(ct)) users.Add(reader.GetString(0));
