@@ -16,6 +16,9 @@ internal static class ScreenCommand
     internal static OwnText Verify(string postId) =>
         IsStoreId(postId) ? Hints.Verify(postId) : new OwnText(UnshownWords.StubIdNotAStoreId);
 
+    /// <summary>The identifier as a label: bare for an identifier of the shape the store issues (nothing in 26 characters of a closed alphabet can be anything but an identifier), and the shape sentence of <see cref="ServedValue.PostId"/> for any other, so a label never carries a served identifier of another shape.</summary>
+    internal static string Id(string postId) => IsStoreId(postId) ? postId : ServedValue.PostId(postId).Text;
+
     /// <summary>Whether <paramref name="postId"/> is an identifier of the shape the store issues, the one test every screen's command and identifier goes through.</summary>
     internal static bool IsStoreId(string postId) => Curia.Domain.Primitives.Boundary.PostId.Parse(postId).IsOk;
 }

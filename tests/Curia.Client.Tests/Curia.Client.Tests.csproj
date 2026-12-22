@@ -93,6 +93,7 @@
     <Compile Include="../Shared/PublishedCredentialPlaceWords.cs" Link="Shared/PublishedCredentialPlaceWords.cs" />
     <Compile Include="../Shared/PublishedInboxRevisedWords.cs" Link="Shared/PublishedInboxRevisedWords.cs" />
     <Compile Include="../Shared/PublishedBoardLayoutWords.cs" Link="Shared/PublishedBoardLayoutWords.cs" />
+    <Compile Include="../Shared/PublishedClipWords.cs" Link="Shared/PublishedClipWords.cs" />
     <Compile Include="../Shared/PublishedOperatorContact.cs" Link="Shared/PublishedOperatorContact.cs" />
     <Compile Include="../Shared/PublishedEndedIdentity.cs" Link="Shared/PublishedEndedIdentity.cs" />
     <Compile Include="../Shared/PublishedStanding.cs" Link="Shared/PublishedStanding.cs" />

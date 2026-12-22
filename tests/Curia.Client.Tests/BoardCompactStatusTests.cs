@@ -140,21 +140,32 @@ public sealed partial class BoardCompactStatusTests : IDisposable
         return count;
     }
 
+    /// <summary>BDL12's ids: of the shape the store issues, so a place label writes each bare (errata G151) and the row counts are those of real ids.</summary>
+    private const string RootId = "01J0RRRRRRRRRRRRRRRRRRRRRR";
+
+    private const string AcceptedId = "01J0AAAAAAAAAAAAAAAAAAAAAA";
+
+    private const string Revision1Id = "01J0111111111111111111111A";
+
+    private const string Revision2Id = "01J0222222222222222222222A";
+
+    private const string Revision3Id = "01J0333333333333333333333A";
+
     [Theory]
-    [InlineData(80)]
     [InlineData(100)]
     [InlineData(120)]
     [InlineData(200)]
     public async Task BDL12_TheLongestStatusOfEachOutcomeIsOneRowOrTwo_NeverThree(int width)
     {
         var ct = TestContext.Current.CancellationToken;
-        var root = _fixture.Post("01ROOT", "question", "Root question", "Root body.", serverTs: "2026-12-10T10:00:00Z", provenance: p => p with { AcceptedAnswer = new AcceptedAnswerMember("sha256:a", "01ACC", []), Answers = new AnswersMember(3, 3) });
-        var accepted = _fixture.Post("01ACC", "answer", "x", "The accepted answer body.", parent: "01ROOT", serverTs: "2026-12-10T11:00:00Z", accepted: true, provenance: p => p with
+        Assert.All(new[] { RootId, AcceptedId, Revision1Id, Revision2Id, Revision3Id }, id => Assert.True(Curia.Domain.Primitives.Boundary.PostId.Parse(id).IsOk, "the fixture's ids are of the shape the store issues"));
+        var root = _fixture.Post(RootId, "question", "Root question", "Root body.", serverTs: "2026-12-10T10:00:00Z", provenance: p => p with { AcceptedAnswer = new AcceptedAnswerMember("sha256:a", AcceptedId, []), Answers = new AnswersMember(3, 3) });
+        var accepted = _fixture.Post(AcceptedId, "answer", "x", "The accepted answer body.", parent: RootId, serverTs: "2026-12-10T11:00:00Z", accepted: true, provenance: p => p with
         {
-            SupersededBy = [new Successor("sha256:r1", "01R1"), new Successor("sha256:r2", "01R2"), new Successor("sha256:r3", "01R3")],
+            SupersededBy = [new Successor("sha256:r1", Revision1Id), new Successor("sha256:r2", Revision2Id), new Successor("sha256:r3", Revision3Id)],
         });
-        var disputed = BoardProbeFixture.Disputed(_fixture.Post("01DISP", "comment", "c", "Disputed comment.", parent: "01ACC", serverTs: "2026-12-10T12:00:00Z"));
-        var failed = BoardProbeFixture.Tampered(_fixture.Post("01FAIL", "comment", "FAILEDTITLE", "Failed comment.", parent: "01ACC", serverTs: "2026-12-10T13:00:00Z"), "FAILEDTITLE");
+        var disputed = BoardProbeFixture.Disputed(_fixture.Post("01DISP", "comment", "c", "Disputed comment.", parent: AcceptedId, serverTs: "2026-12-10T12:00:00Z"));
+        var failed = BoardProbeFixture.Tampered(_fixture.Post("01FAIL", "comment", "FAILEDTITLE", "Failed comment.", parent: AcceptedId, serverTs: "2026-12-10T13:00:00Z"), "FAILEDTITLE");
         var rows = await ThreadRows([root, accepted, disputed, failed], width, ct);
 
         Assert.InRange(StatusRows(rows, "Accepted answer"), 1, 2);
@@ -171,6 +182,63 @@ public sealed partial class BoardCompactStatusTests : IDisposable
         var unread = _fixture.Post("01UNREAD", "question", "Unread", "Body.");
         var unreadRows = await ThreadRows([new Passage(unread.Post, SignatureCheck.Unreachable(unread.Post, new Refusal(RefusalKind.Transport, 0, new Error("t", "t", "t"))))], width, ct);
         Assert.InRange(StatusRows(unreadRows, "Question"), 1, 2);
+    }
+
+    /// <summary>The rows of status of the comment card whose top edge is row <paramref name="index"/>: the test's own loop (author row skipped, up to the first content row, failure sentence or bottom edge).</summary>
+    private static int CommentStatusRows(List<string> rows, int index)
+    {
+        var count = 0;
+        for (var i = index + 1 + (IsAuthorRow(rows[index + 1]) ? 1 : 0); i < rows.Count && !BoardProbeFixture.Gutter.IsMatch(rows[i]) && !rows[i].Contains("content not shown", StringComparison.Ordinal) && !rows[i].Contains('╰', StringComparison.Ordinal); i++) count++;
+        return count;
+    }
+
+    /// <summary>
+    /// BDL12 known limit (errata G151 non-property (l); lead (bk); defect D155): R10.121's "never three" does not hold at 80 columns for a disputed comment whose parent id is store-shaped: its status takes exactly three rows. A fix turns this red and the test is then deleted with the lead.
+    /// Not 1 to 3: every other card is held to two. The same holds for a verified reply under a parent id that is not store-shaped (the shape sentence is longer than a 26-cell id; <c>raw/pr3b-fix-status-shape-id.txt</c>: 3 rows at 80 columns, 2 at 100).
+    /// </summary>
+    [Fact]
+    public async Task BDL12_KnownLimit_At80ADisputedCommentUnderAStoreIdTakesThreeStatusRows()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var root = _fixture.Post(RootId, "question", "Root question", "Root body.", serverTs: "2026-12-10T10:00:00Z", provenance: p => p with { AcceptedAnswer = new AcceptedAnswerMember("sha256:a", AcceptedId, []), Answers = new AnswersMember(3, 3) });
+        var accepted = _fixture.Post(AcceptedId, "answer", "x", "The accepted answer body.", parent: RootId, serverTs: "2026-12-10T11:00:00Z", accepted: true, provenance: p => p with
+        {
+            SupersededBy = [new Successor("sha256:r1", Revision1Id), new Successor("sha256:r2", Revision2Id), new Successor("sha256:r3", Revision3Id)],
+        });
+        var disputed = BoardProbeFixture.Disputed(_fixture.Post("01DISP", "comment", "c", "Disputed comment.", parent: AcceptedId, serverTs: "2026-12-10T12:00:00Z"));
+        var failed = BoardProbeFixture.Tampered(_fixture.Post("01FAIL", "comment", "FAILEDTITLE", "Failed comment.", parent: AcceptedId, serverTs: "2026-12-10T13:00:00Z"), "FAILEDTITLE");
+        var rows = await ThreadRows([root, accepted, disputed, failed], 80, ct);
+
+        var comments = rows.Select((r, i) => (r, i)).Where(t => t.r.Contains('╭', StringComparison.Ordinal) && t.r.Contains("Comment", StringComparison.Ordinal)).ToList();
+        Assert.Equal(2, comments.Count);
+        Assert.Equal(3, CommentStatusRows(rows, comments[0].i));
+        Assert.InRange(CommentStatusRows(rows, comments[1].i), 1, 2);
+        Assert.InRange(StatusRows(rows, "Accepted answer"), 1, 2);
+        Assert.InRange(StatusRows(rows, "Question"), 1, 2);
+
+        var unread = _fixture.Post("01UNREAD", "question", "Unread", "Body.");
+        var unreadRows = await ThreadRows([new Passage(unread.Post, SignatureCheck.Unreachable(unread.Post, new Refusal(RefusalKind.Transport, 0, new Error("t", "t", "t"))))], 80, ct);
+        Assert.InRange(StatusRows(unreadRows, "Question"), 1, 2);
+
+        // (iv) a verified reply under a parent id the store does not issue (400 characters): the shape sentence makes it three rows too.
+        var longId = new string('x', 400);
+        var longRoot = _fixture.Post(longId, "question", "Root question", "Root body.", serverTs: "2026-12-10T10:00:00Z");
+        var reply = _fixture.Post("01J0CCCCCCCCCCCCCCCCCCCCCC", "comment", "c", "A verified reply.", parent: longId, serverTs: "2026-12-10T12:00:00Z");
+        var replyRows = await ThreadRows([longRoot, reply], 80, ct);
+        var replyAt = replyRows.FindIndex(r => r.Contains('╭', StringComparison.Ordinal) && r.Contains("Comment", StringComparison.Ordinal));
+        Assert.Equal(3, CommentStatusRows(replyRows, replyAt));
+    }
+
+    /// <summary>The neighbour of the known limit (raw/pr3b-fix-status-shape-id.txt): at 100 columns the same verified reply under a 400-character parent takes two status rows (R10.121 holds there).</summary>
+    [Fact]
+    public async Task BDL12_At100AVerifiedReplyUnderANonStoreParentTakesTwoStatusRows()
+    {
+        var longId = new string('x', 400);
+        var longRoot = _fixture.Post(longId, "question", "Root question", "Root body.", serverTs: "2026-12-10T10:00:00Z");
+        var reply = _fixture.Post("01J0CCCCCCCCCCCCCCCCCCCCCC", "comment", "c", "A verified reply.", parent: longId, serverTs: "2026-12-10T12:00:00Z");
+        var rows = await ThreadRows([longRoot, reply], 100, TestContext.Current.CancellationToken);
+        var at = rows.FindIndex(r => r.Contains('╭', StringComparison.Ordinal) && r.Contains("Comment", StringComparison.Ordinal));
+        Assert.Equal(2, CommentStatusRows(rows, at));
     }
 
     [Fact]

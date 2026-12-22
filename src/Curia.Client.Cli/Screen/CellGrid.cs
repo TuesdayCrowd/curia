@@ -107,6 +107,61 @@ internal sealed class CellGrid
         return clusters.ToImmutable();
     }
 
+    /// <summary>
+    /// The head and the tail of already-escaped text for a clip (R10.143): the longest run of whole clusters from its start that fits <paramref name="headCells"/> cells, and the longest from its end that fits <paramref name="tailCells"/>. A cluster is a
+    /// scalar that is not a combining mark and the marks that follow it, so no part begins with a mark and the escape (which keeps a mark only after a base) leaves each part as it is. A cluster that does not fit is left out whole. The tail is found by
+    /// walking back from the end, so the work is the cells asked for and not the length of the text. It takes escaped text only: an unpaired surrogate makes <c>Rune.GetRuneAt</c> throw.
+    /// </summary>
+    internal static (string Head, string Tail) Cut(string escaped, int headCells, int tailCells)
+    {
+        ArgumentNullException.ThrowIfNull(escaped);
+
+        var headEnd = 0;
+        var used = 0;
+        var at = 0;
+        while (at < escaped.Length)
+        {
+            var end = at + Rune.GetRuneAt(escaped, at).Utf16SequenceLength;
+            while (end < escaped.Length && IsMark(Rune.GetRuneAt(escaped, end))) end += Rune.GetRuneAt(escaped, end).Utf16SequenceLength;
+            var width = CellsOf(escaped.AsSpan(at, end - at));
+            if (used + width > headCells) break;
+            used += width;
+            headEnd = end;
+            at = end;
+        }
+
+        var tailStart = escaped.Length;
+        used = 0;
+        var back = escaped.Length;
+        while (back > 0)
+        {
+            var start = back;
+            while (start > 0)
+            {
+                Rune.DecodeLastFromUtf16(escaped.AsSpan(0, start), out var rune, out var length);
+                start -= length;
+                if (!IsMark(rune)) break;
+            }
+
+            var width = CellsOf(escaped.AsSpan(start, back - start));
+            if (used + width > tailCells) break;
+            used += width;
+            tailStart = start;
+            back = start;
+        }
+
+        return (escaped[..headEnd], escaped[tailStart..]);
+    }
+
+    private static int CellsOf(ReadOnlySpan<char> text)
+    {
+        var width = 0;
+        foreach (var rune in text.EnumerateRunes()) width += CellWidth.Of(rune);
+        return width;
+    }
+
+    private static bool IsMark(Rune rune) => Rune.GetUnicodeCategory(rune) is UnicodeCategory.NonSpacingMark or UnicodeCategory.EnclosingMark;
+
     /// <summary>Blanks <paramref name="count"/> whole rows from <paramref name="y"/>: what a screen shows where it declines to draw a card's content.</summary>
     internal void ClearRows(int y, int count)
     {

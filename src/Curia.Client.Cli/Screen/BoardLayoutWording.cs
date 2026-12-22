@@ -67,6 +67,24 @@ internal static class BoardLayoutWording
 
     internal const string NoTitle = "(no title)";
 
+    /// <summary>
+    /// The client's mark for a clipped identifier on the board's index (R10.143): U+2026, drawn only by the client's own writer, in amber. It stands in the middle of a clipped identifier where the panel has room, and before the last segment where it has not.
+    /// </summary>
+    internal const string ClipMark = "…";
+
+    /// <summary>
+    /// The panel room (the cells from the title column to the panel's inner edge) from which the index draws a clipped identifier as its head, the mark and its tail (R10.143; the wide shape), and below which it draws the mark and the last segment (the narrow shape). The shape is the
+    /// screen's and never the row's. <b>67 = 49 + 18.</b> The worst honest row is the answers clause <c>12 answers  ·  </c> (15 cells) then the owner-NOT-verified mark (21), the separator (5) and the longest age <c>BoardModel.Age</c> writes, <c>24mo ago</c> or <c>100y ago</c> (8): 49 cells; the name keeps 18, the least at which the
+    /// middle clip shows <c>https://</c> and three more cells (<c>t</c> 6, <c>h</c> 11). The panel's room is not monotone in the window's width: a 24-column sidebar appears at 90 columns, so the shape follows the panel (wide at 75 to 89 and 100 to 160 columns, narrow at 60 to 74 and 90 to 99). Not tuned to a width.
+    /// </summary>
+    internal const int WideAuthorMinPanelRoom = 67;
+
+    /// <summary>The one-row legend of the clip's mark, drawn at the right of the board index's footer whenever the index draws the mark (R10.143 words). Empty would draw the owner legend as before.</summary>
+    internal const string ClipLegend = "… can mean clipped; alike rows can be 2 authors";
+
+    /// <summary>The board's help on the clip's mark (R10.143 words, the one span the probe reads from the errata): what the mark can mean, that two cards that read alike can be two authors, and where the whole identifier is shown.</summary>
+    internal const string ClipHelp = "A … in an author's name can mean the identifier is clipped to fit, so two cards that read alike can be two different authors; enter opens the thread and i the details, and both show the identifier whole.";
+
     /// <summary>The right-hand note of the card that states the outcome, by outcome, so a disputed post is never called not verified.</summary>
     internal const string NoteVerified = "✓ signature verified";
 

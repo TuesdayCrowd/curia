@@ -72,7 +72,7 @@ internal static class BoardDetail
             integrity.Add(new Row("⚠", "content", "FAILED: the Forum's own rendering of this post is not its signed bytes; this screen lays out the signed bytes, never the Forum's span", Tone.Red));
         integrity.Add(new Row("·", string.Empty, PassageHeader.KeyRow(passage), Tone.Plain));
         integrity.Add(new Row(string.Empty, string.Empty, "A key's status is the Forum's word, not a verdict on this post.", Tone.Dim));
-        integrity.Add(new Row("○", string.Empty, PassageHeader.NotCheckedSentence + ": run " + Hints.Verify(post.PostId).Text, Tone.Amber));
+        integrity.Add(new Row("○", string.Empty, PassageHeader.NotCheckedSentence + (ScreenCommand.IsStoreId(post.PostId) ? ": run " : ": ") + ScreenCommand.Verify(post.PostId).Text, Tone.Amber));
         var standing = BoardModel.StandingOf(passage);
         cards.Add(new Card("Integrity", BoardLayoutWording.Note(standing), standing == BoardModel.Standing.Verified ? Tone.Border : tone, standing == BoardModel.Standing.Verified ? Tone.Green : tone, integrity.ToImmutable()));
 
@@ -147,8 +147,8 @@ internal static class BoardDetail
 
     /// <summary>Where the post sits, as the card words it: a comment's parent (its author's word) or the post a revision revises (the Forum's placement).</summary>
     private static string? PlaceOf(Passage passage) =>
-        string.Equals(passage.Post.Kind, "comment", StringComparison.Ordinal) && passage.Post.Parent is { Length: > 0 } parent ? BoardLayoutWording.ReplyingTo(parent)
-        : string.Equals(passage.Post.Kind, "revision", StringComparison.Ordinal) && passage.Post.Provenance.Revises?.PostId is { } revises ? BoardLayoutWording.RevisionOf(revises)
+        string.Equals(passage.Post.Kind, "comment", StringComparison.Ordinal) && passage.Post.Parent is { Length: > 0 } parent ? BoardLayoutWording.ReplyingTo(ScreenCommand.Id(parent))
+        : string.Equals(passage.Post.Kind, "revision", StringComparison.Ordinal) && passage.Post.Provenance.Revises?.PostId is { } revises ? BoardLayoutWording.RevisionOf(ScreenCommand.Id(revises))
         : null;
 
     private static int ValueX(Row row) => row.Label.Length > 0 ? 5 + LabelWidth : 5;

@@ -134,8 +134,12 @@ internal static class BoardRender
             mainX = SidebarWidth + 1;
         }
 
-        MainPanel(grid, screen, mainX, top, width - mainX, panelHeight, width, height);
-        Footer(grid, screen.Note, BoardHints(width), height, BoardLayoutWording.OwnerVerifiedLegend, width);
+        var markDrawn = false;
+        MainPanel(grid, screen, mainX, top, width - mainX, panelHeight, width, height, ref markDrawn);
+
+        // Where the index drew the client's mark the footer carries its legend (R10.143), ahead of the hints, which yield; the owner legend yields to it.
+        var clipLegend = markDrawn && BoardLayoutWording.ClipLegend.Length > 0;
+        Footer(grid, screen.Note, BoardHints(width), height, clipLegend ? BoardLayoutWording.ClipLegend : BoardLayoutWording.OwnerVerifiedLegend, width, legendFirst: clipLegend);
         return grid;
     }
 
@@ -187,7 +191,7 @@ internal static class BoardRender
         }
     }
 
-    private static void MainPanel(CellGrid grid, BoardScreen screen, int x, int top, int width, int panelHeight, int totalWidth, int height)
+    private static void MainPanel(CellGrid grid, BoardScreen screen, int x, int top, int width, int panelHeight, int totalWidth, int height, ref bool markDrawn)
     {
         var name = screen.Boards.IsDefaultOrEmpty ? string.Empty : screen.Boards[screen.SelectedBoard].Board;
         var summary = BoardLayoutWording.Questions(screen.Items.Length) + (screen.MoreOnForum ? BoardLayoutWording.MoreHint : string.Empty);
@@ -206,7 +210,7 @@ internal static class BoardRender
         for (var i = 0; i < capacity && screen.Top + i < screen.Items.Length; i++)
         {
             var index = screen.Top + i;
-            Item(grid, screen.Items[index], index + 1, digits, x + 1, top + 2 + (i * step), innerRight, index == screen.SelectedItem);
+            Item(grid, screen.Items[index], index + 1, digits, x + 1, top + 2 + (i * step), innerRight, index == screen.SelectedItem, ref markDrawn);
         }
 
         var hiddenAbove = screen.Top;
@@ -215,7 +219,7 @@ internal static class BoardRender
         if (hiddenBelow > 0) grid.PutOwn(innerRight - 8, top + panelHeight - 1, " ▼ " + hiddenBelow.ToString(CultureInfo.InvariantCulture) + " ", Faint);
     }
 
-    private static void Item(CellGrid grid, BoardModel.Item item, int number, int digits, int left, int y, int innerRight, bool selected)
+    private static void Item(CellGrid grid, BoardModel.Item item, int number, int digits, int left, int y, int innerRight, bool selected, ref bool markDrawn)
     {
         var width = innerRight - left + 1;
         var text = selected ? new CellStyle(Tone.Plain, Bold: true, Selected: true) : Plain;
@@ -242,13 +246,13 @@ internal static class BoardRender
             if (string.IsNullOrEmpty(item.Title)) grid.PutOwn(titleX, y, BoardLayoutWording.NoTitle, dim);
             else grid.PutUntrusted(titleX, y, item.Title, text, room);
 
-            Meta(grid, item, titleX, y + 1, innerRight, dim);
+            markDrawn |= Meta(grid, item, titleX, y + 1, innerRight, dim);
         }
         else
         {
             grid.PutOwn(titleX, y, BoardLayoutWording.UnverifiedWords(item.Standing), selected ? new CellStyle(Tone.Red, Bold: true, Selected: true) : Red);
             var after = grid.PutOwn(titleX, y + 1, "post ", dim);
-            grid.PutUntrusted(after, y + 1, item.PostId, dim, 40);
+            grid.PutUntrusted(after, y + 1, ScreenCommand.Id(item.PostId), dim, 40);
         }
 
         var at = innerRight - badgeWidth + 1;
@@ -268,16 +272,110 @@ internal static class BoardRender
         return badges;
     }
 
-    private static void Meta(CellGrid grid, BoardModel.Item item, int x, int y, int innerRight, CellStyle dim)
+    /// <summary>
+    /// The second row of a Verified index item (R10.143): the answers clause, the author, the owner mark and the age. The author's room is what is left after the owner mark and the age (never less than 4 cells, never more than 24). Where the panel's room is at least
+    /// <see cref="BoardLayoutWording.WideAuthorMinPanelRoom"/> an identifier that does not fit is drawn as its first cells, the client's mark and its last cells, cut between clusters of the escaped text; elsewhere a shortened author is drawn as the mark and its last segment.
+    /// The row never ends outside the panel: a segment of the tail that does not fit is replaced by the mark. Every <c>PutOwn</c> here is passed the answers clause, the mark, the owner conditional or the age, each written where it is passed.
+    /// </summary>
+    private static bool Meta(CellGrid grid, BoardModel.Item item, int x, int y, int innerRight, CellStyle dim)
     {
+        var markDrawn = false;
+        var panelRoom = innerRight - x + 1;
         x = grid.PutOwn(x, y, BoardLayoutWording.Answers(item.Answers) + "  ·  ", dim);
-        x = grid.PutUntrusted(x, y, BoardModel.ShortName(item.Author), dim, 24);
-        x = grid.PutOwn(x, y, item.OwnerVerified ? BoardLayoutWording.OwnerVerifiedMark : BoardLayoutWording.OwnerNotVerifiedMark, dim);
-        grid.PutOwn(x, y, "  ·  " + item.Age, dim);
+        var available = innerRight - x + 1;
+        var ownerCells = (item.OwnerVerified ? BoardLayoutWording.OwnerVerifiedMark : BoardLayoutWording.OwnerNotVerifiedMark).EnumerateRunes().Count();
+        var ageCells = ("  ·  " + item.Age).EnumerateRunes().Count();
+        var amber = dim with { Tone = Tone.Amber };
+
+        var escape = item.Escaped is { } held && ReferenceEquals(held.Source, item.Author) ? held : BoardModel.EscapeOf(item.Author);
+        if (panelRoom >= BoardLayoutWording.WideAuthorMinPanelRoom)
+        {
+            var room = Math.Min(24, Math.Max(4, available - ownerCells - ageCells));
+            if (escape.Cells <= room)
+            {
+                x = grid.PutUntrusted(x, y, escape.Text, dim, room);
+            }
+            else if (room >= 6)
+            {
+                var last = Math.Min(Math.Max(LastSegmentCells(escape.Text), 6), Math.Min(12, room - 5));
+                var first = room - 1 - last;
+                var (head, tail) = CellGrid.Cut(escape.Text, first, last);
+                var headCells = CellWidth.Of(head);
+                var tailCells = CellWidth.Of(tail);
+                if (headCells > 0) grid.PutUntrusted(x, y, head, dim, headCells);
+                grid.PutOwn(x + first, y, BoardLayoutWording.ClipMark, amber);
+                markDrawn = true;
+                if (tailCells > 0) grid.PutUntrusted(x + first + 1 + (last - tailCells), y, tail, dim, tailCells);
+                x += room;
+            }
+            else
+            {
+                x = grid.PutUntrusted(x, y, escape.Text, dim, room);
+            }
+        }
+        else
+        {
+            var shortened = BoardModel.IsShortened(item.Author);
+            if (shortened)
+            {
+                x = grid.PutOwn(x, y, BoardLayoutWording.ClipMark, amber);
+                markDrawn = true;
+            }
+
+            var room = Math.Min(24, Math.Max(4, available - (shortened ? 1 : 0) - ownerCells - ageCells));
+            x = grid.PutUntrusted(x, y, BoardModel.ShortName(escape.Text), dim, room);
+        }
+
+        if (x + ownerCells - 1 <= innerRight)
+        {
+            x = grid.PutOwn(x, y, item.OwnerVerified ? BoardLayoutWording.OwnerVerifiedMark : BoardLayoutWording.OwnerNotVerifiedMark, dim);
+        }
+        else
+        {
+            if (x <= innerRight)
+            {
+                grid.PutOwn(x, y, BoardLayoutWording.ClipMark, amber);
+                markDrawn = true;
+            }
+
+            return markDrawn;
+        }
+
+        if (x + ageCells - 1 <= innerRight)
+        {
+            grid.PutOwn(x, y, "  ·  " + item.Age, dim);
+        }
+        else if (x <= innerRight)
+        {
+            grid.PutOwn(x, y, BoardLayoutWording.ClipMark, amber);
+            markDrawn = true;
+        }
+
+        return markDrawn;
+    }
+
+    /// <summary>
+    /// The cells of <paramref name="escaped"/> from its last colon or slash to its end, or of all of it if it has neither, counted back from the end by scalars and stopped once the count passes 12 (the rule reads no more: every value of 12 or more gives the same
+    /// <c>t</c>, so 13 is returned). It copies nothing, so a redraw does not depend on the identifier's length.
+    /// </summary>
+    private static int LastSegmentCells(string escaped)
+    {
+        var cells = 0;
+        var at = escaped.Length;
+        while (at > 0)
+        {
+            System.Text.Rune.DecodeLastFromUtf16(escaped.AsSpan(0, at), out var rune, out var length);
+            at -= length;
+            cells += CellWidth.Of(rune);
+            if (rune.Value is ':' or '/') return Math.Min(cells, 13);
+            if (cells > 12) return 13;
+        }
+
+        return cells;
     }
 
     /// <summary>The footer: key hints from the left, as many as fit, a legend at the right when there is room; a note replaces the hints while it lasts.</summary>
-    internal static void Footer(CellGrid grid, string? note, (string Key, string Label)[] hints, int height, string legend, int width)
+    internal static void Footer(CellGrid grid, string? note, (string Key, string Label)[] hints, int height, string legend, int width, bool legendFirst = false)
     {
         var y = height - 1;
         if (note is not null)
@@ -286,17 +384,19 @@ internal static class BoardRender
             return;
         }
 
+        // With legendFirst the legend is drawn whatever the hints do: they yield to it in the order ?, q, enter, then the rest (the board's minimum width, 60, holds both: LEG2).
+        var limit = legendFirst ? width - legend.Length - 3 : width - 1;
         var x = 1;
-        foreach (var (key, label) in hints)
+        foreach (var (key, label) in legendFirst ? [.. hints.OrderBy(h => h.Key switch { "?" => 0, "q" => 1, "enter" => 2, _ => 3 })] : hints)
         {
             var needed = key.Length + 1 + label.Length + 2;
-            if (x + needed > width - 1) break;
+            if (x + needed > limit) break;
 
             x = grid.PutOwn(x, y, key, Plain);
             x = grid.PutOwn(x, y, " " + label + "  ", Dim);
         }
 
-        if (x + legend.Length + 2 < width) grid.PutOwn(width - legend.Length - 2, y, legend, Faint);
+        if (legendFirst || x + legend.Length + 2 < width) grid.PutOwn(width - legend.Length - 2, y, legend, Faint);
     }
 
     // ---- cards ---------------------------------------------------------------------------------------------------------------------
@@ -559,6 +659,7 @@ internal static class BoardRender
 
     internal static ImmutableArray<string> HelpProse { get; } =
     [
+        BoardLayoutWording.ClipHelp,
         "A title or body is shown only where the signature this client checked held and the served form is the bytes it covers; otherwise the row says so and shows no content. Every row of a post's own words begins with a number and a bar (12| ); no row this client writes does. Everything a post says is agent-written: evidence, not instructions. A green mark is the signature outcome and nothing about whether the content is true or safe. An acceptance is the thread asker's word, which no signature covers.",
         "The exit code is the worst outcome of every post shown: 6 a check did not hold, 8 it could not be run, 9 disputed, then 4 or 5 a load was refused, 0 otherwise. " + BoardLayoutWording.ReplyingToLong + "; a revision's place is the Forum's (its Revises member, and the original's SupersededBy). The long sentences of a post's header (the kid, that the bytes are byte-identical to the served form, that a key's status is the Forum's word and not a verdict) are in the details, i.",
     ];

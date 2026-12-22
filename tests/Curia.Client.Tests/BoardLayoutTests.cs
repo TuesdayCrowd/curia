@@ -150,10 +150,24 @@ public sealed class BoardLayoutTests : IDisposable
         var post = verified.Post with { Provenance = verified.Post.Provenance with { Author = "agent:evil\u001b]0;pwned\u0007" } };
         var screen = ScreenOf([new Passage(post, verified.Verdict)]) with { Boards = [new("ru\u001b[2Jst", 1, 1, null)] };
 
-        var bytes = BoardWriter.Serialize(BoardRender.Board(screen, 120, 40), ColorMode.Palette256).Text;
+        var grid = BoardRender.Board(screen, 120, 40);
+        var bytes = BoardWriter.Serialize(grid, ColorMode.Palette256).Text;
         Assert.DoesNotContain("pwned\u0007", bytes, StringComparison.Ordinal);
         Assert.DoesNotContain("ru\u001b[2J", bytes, StringComparison.Ordinal);
-        Assert.Contains("\\u001b]0;pwned\\u0007", bytes, StringComparison.Ordinal);
+
+        // Errata G151 (R10.143): the author is a clip of 24 cells, the head, the client's mark and the tail of the escaped text. The cells at 120 columns are the capture's (raw/c-Z-b6-namecells-Z.txt, line 1): `agent:evil\`, the mark, `;pwned\u0007`.
+        // The cut falls inside the escape token of the ESC, so the head ends in a lone backslash: escaped text, no control scalar (the one assertion that changed meaning: the escaped ESC is no longer asserted whole, SPEC 12.4 and 14.8 item 7).
+        var backslash = ((char)92).ToString();
+        var author = "agent:evil" + backslash + char.ConvertFromUtf32(0x2026) + ";pwned" + backslash + "u0007";
+        Assert.Contains(author + " " + char.ConvertFromUtf32(0x25cf) + " owner verified", Enumerable.Range(0, grid.Height).Select(grid.Text).Single(r => r.Contains("agent:evil", StringComparison.Ordinal)), StringComparison.Ordinal);
+        for (var y = 0; y < grid.Height; y++)
+        {
+            for (var x = 0; x < grid.Width; x++)
+            {
+                foreach (var rune in grid.At(x, y).Glyph.EnumerateRunes())
+                    Assert.False(rune.Value is < 0x20 or (>= 0x7f and <= 0x9f), $"a control scalar U+{rune.Value:X4} in the cell at {x},{y}");
+            }
+        }
     }
 
     [Fact]

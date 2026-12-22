@@ -235,7 +235,7 @@ internal sealed class BrowseState(IBrowseSource source)
 
         // The topmost passage: the one the window's first row is in.
         var passage = Current.Passages[PassageAt(Current, size)];
-        Note = new OwnText(new FrameBuilder().Append($"the equivalent command, which also checks inclusion and the key's lifecycle: {Hints.Verify(passage.Post.PostId)}").ToString());
+        Note = new OwnText(new FrameBuilder().Append($"the equivalent command, which also checks inclusion and the key's lifecycle: {ScreenCommand.Verify(passage.Post.PostId)}").ToString());
         return null;
     }
 

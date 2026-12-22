@@ -232,20 +232,29 @@ public sealed class StubWordsTests
         Assert.DoesNotContain(block.Body, r => r.Contains("curia read", StringComparison.Ordinal));
     }
 
-    /// <summary>DR2: a screen reaches <c>Hints.Read</c> or <c>Hints.Verify</c> only through the door, except at the four sites the next change converts, each named.</summary>
+    /// <summary>DR2: a screen reaches <c>Hints.Read</c> or <c>Hints.Verify</c> only through the door (errata G151: the four sites are converted, so the scan over <c>Screen/</c> finds nothing).</summary>
     [Fact]
-    public void DR2_NoScreenFileCallsHintsReadOrVerifyExceptTheFourSitesTheNextChangeConverts()
+    public void DR2_NoScreenFileCallsHintsReadOrVerifyOutsideTheDoor()
     {
-        var screenDir = Path.Combine(Root(), "src", "Curia.Client.Cli", "Screen");
-        var found = Directory.EnumerateFiles(screenDir, "*.cs")
-            .Where(f => Path.GetFileName(f) != "ScreenCommand.cs")
-            .Select(f => (File: Path.GetFileName(f), Count: CallsOfHintsReadOrVerify(File.ReadAllText(f))))
-            .Where(x => x.Count > 0)
-            .OrderBy(x => x.File, StringComparer.Ordinal)
-            .ToArray();
+        Assert.Empty(ScanForHintsCalls(Path.Combine(Root(), "src", "Curia.Client.Cli", "Screen")));
+    }
 
-        // Each is a site R10.141 leaves: BoardApp's and BrowseState's `!` note (Hints.Verify), BoardDetail's integrity row (Hints.Verify), Screen's no-content row (Hints.Read). The list shrinks to empty when they are converted.
-        Assert.Equal([("BoardApp.cs", 1), ("BoardDetail.cs", 1), ("BrowseState.cs", 1), ("Screen.cs", 1)], found);
+    /// <summary>DR2's canary: the same scan function over a temporary directory holding one planted <c>Hints.Verify(x).Text</c> finds exactly that one, so an empty answer over <c>Screen/</c> is not an answer from a scan that finds nothing.</summary>
+    [Fact]
+    public void DR2_Canary_TheScanFindsExactlyOnePlantedCall()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "curia-dr2-canary-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            File.WriteAllText(Path.Combine(dir, "Planted.cs"), "class P { string M(string x) => Hints.Verify(x).Text; }\n");
+            File.WriteAllText(Path.Combine(dir, "ScreenCommand.cs"), "class D { string M(string x) => Hints.Verify(x).Text; }\n");
+            Assert.Equal([("Planted.cs", 1)], ScanForHintsCalls(dir));
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
     }
 
     [Fact]
@@ -253,11 +262,21 @@ public sealed class StubWordsTests
     {
         Assert.Equal(1, CallsOfHintsReadOrVerify("var c = Hints.Read(post.PostId).Text;"));
         Assert.Equal(1, CallsOfHintsReadOrVerify("x = $\"{Hints.Verify(id)}\";"));
+        Assert.Equal(1, CallsOfHintsReadOrVerify("var c = Hints . Read (post.PostId).Text;"));
+        Assert.Equal(1, CallsOfHintsReadOrVerify("using static Curia.Client.Hints;"));
         Assert.Equal(0, CallsOfHintsReadOrVerify("var c = ScreenCommand.Read(post.PostId).Text; // Hints.Withheld"));
     }
 
+    private static (string File, int Count)[] ScanForHintsCalls(string directory) =>
+        [.. Directory.EnumerateFiles(directory, "*.cs")
+            .Where(f => Path.GetFileName(f) != "ScreenCommand.cs")
+            .Select(f => (File: Path.GetFileName(f), Count: CallsOfHintsReadOrVerify(File.ReadAllText(f))))
+            .Where(x => x.Count > 0)
+            .OrderBy(x => x.File, StringComparer.Ordinal)];
+
     private static int CallsOfHintsReadOrVerify(string source) =>
-        Regex.Count(source, @"\bHints\.(Read|Verify)\(", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(5));
+        Regex.Count(source, @"\bHints\s*\.\s*(Read|Verify)\s*\(", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(5))
+        + Regex.Count(source, @"\busing\s+static\s+[\w.]*\bHints\s*;", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(5));
 
     // ---- IND5: the stub's height --------------------------------------------------------------------------------------------------
 

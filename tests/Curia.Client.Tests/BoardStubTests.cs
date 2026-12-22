@@ -171,20 +171,27 @@ public sealed class BoardStubTests : IDisposable
     }
 
     /// <summary>
-    /// IND2c, a recorded known limitation (PR-3b flips it): a thread whose root's served id is 400 characters. The root is eligible (its header holds no id, so it has none in a place label) and is drawn; the reply carries the 400-character id in its place label, is a
-    /// stub, and states the 27 rows the base build named for the thread. The thread declines only where every card with content is a stub.
+    /// IND2c (flipped by errata G151, R10.141 rev. 2): a thread whose root's served id is 400 characters. A place label writes an id that is not store-shaped as the shape sentence, so the reply no longer carries 400 characters in its place label: the root and the
+    /// reply are drawn, the reply is no stub, and the label reads <c>↳ replying to (not shown: not a post id; length 400) (author's word)</c>. The thread's rows (the screen down to the last card's bottom edge, that row counted) are the captures' (<c>raw/o3-inproc-full.txt</c>): 20 at 80x24, 18 at 100x30 and 20 at 80x60, with no stub.
     /// </summary>
     [Fact]
-    public async Task IND2c_KnownLimitation_ARootWith400CharId_DrawsAndItsReplyIsAStubStating27()
+    public async Task IND2c_ARootWith400CharId_DrawsAndItsReplyIsDrawnWithTheShapeSentenceInItsPlaceLabel()
     {
         var longId = new string('x', 400);
         var thread = new[] { Make(_fx, 'Q', "honest", id: longId), Make(_fx, 'c', "honest", parentId: longId) };
         Assert.Equal(27, BoardOracle.Decline("ID400", "x", new ScreenSize(80, 24)));
 
-        var state = await StateAsync(_fx, thread, new ScreenSize(80, 24));
-        Assert.Equal("draw", state.Kind);
-        Assert.Equal(["drawn", "stub"], state.Cards);
-        Assert.Equal(ExpectedStub('c', 27), Inner(state.Rows[1]));
+        foreach (var (size, rows) in new[] { (new ScreenSize(80, 24), 20), (new ScreenSize(100, 30), 18), (new ScreenSize(80, 60), 20) })
+        {
+            var state = await StateAsync(_fx, thread, size);
+            Assert.Equal("draw", state.Kind);
+            Assert.Equal(["drawn", "drawn"], state.Cards);
+            Assert.Contains("↳ replying to (not shown: not a post id; length 400) (author's word)", Inner(state.Rows[1]), StringComparison.Ordinal);
+
+            var app = await BoardProbeFixture.ThreadAppAsync([thread[0].Passage], [.. thread.Select(c => c.Passage)], size, TestContext.Current.CancellationToken);
+            var screen = BoardProbeFixture.Rows(app.Grid(size)).ToList();
+            Assert.Equal(rows, screen.FindLastIndex(r => r.Contains('╰', StringComparison.Ordinal)) + 1);
+        }
     }
 
     /// <summary>
