@@ -43,6 +43,7 @@ public sealed class ClassCWritePathTests(PassThroughGateForumFixture forum) : IC
     [Fact]
     public async Task RS4_ASubmissionOfAnyKindReadsNoLogWholeAndNamesThePlansItReads()
     {
+        await forum.CoverLedgerAsync(Ct);
         var counter = new Counter();
         await using var host = forum.WithWebHostBuilder(builder => builder.ConfigureTestServices(services => services.CountRequestReads(counter)));
         using var client = host.CreateClient();
