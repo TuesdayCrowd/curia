@@ -276,7 +276,7 @@ public sealed partial class ResendWordsTests
         if (!Fold(revised.Summary).EndsWith(last, StringComparison.Ordinal)) problems.Add($"already-revised does not end \"{last}\" (it ends \"{Fold(revised.Summary)[^40..]}\")");
 
         using var log = new StubLog();
-        log.SupersededBy = [new Successor("sha256:" + new string('7', 64), "01REVISIONID00000000000001")];
+        log.SupersededBy = [new Successor("sha256:" + new string('7', 64), HostileDigestValues.StoreId)];
         var read = await log.Client().GetPostAsync(StubLog.PostId, MarkingMode.None, Ct);
         Assert.True(read.TryGetValue(out var post, out var readRefusal), readRefusal?.Summary);
         var (refusalText, _) = Program.ReviseRefusal(post! with { Provenance = post!.Provenance with { Author = "https://x/b" } }, "https://x/b");

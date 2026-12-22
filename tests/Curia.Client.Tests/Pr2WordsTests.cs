@@ -107,9 +107,13 @@ public sealed partial class Pr2WordsTests : IDisposable
         Assert.EndsWith(AuthorWording.AuthorsWord, PublishedPr2Words.ThreadPointer(), StringComparison.Ordinal);
         Assert.EndsWith(AuthorWording.AuthorsWord, PublishedBoardLayoutWords.Span("A comment's place:"), StringComparison.Ordinal);
         var standing = new MineStanding(0, null);
-        var pointer = PublishedPr2Words.ThreadPointer().Replace("<command>", command, StringComparison.Ordinal).Replace("<id>", "\"01QUESTION\"", StringComparison.Ordinal);
+        // R10.125 (rev.): on the command line the id is a post id of the store's form and the shell word; the tool form keeps the display literal.
+        ArgumentNullException.ThrowIfNull(command);
+        var shell = command.StartsWith("curia ", StringComparison.Ordinal);
+        var parent = HostileDigestValues.StoreId;
+        var pointer = PublishedPr2Words.ThreadPointer().Replace("<command>", command, StringComparison.Ordinal).Replace("<id>", shell ? "'" + parent + "'" : "\"" + parent + "\"", StringComparison.Ordinal);
 
-        Assert.Contains(pointer, MineWording.StandingLine(standing, Served("answer", "01QUESTION"), command).Text, StringComparison.Ordinal);
+        Assert.Contains(pointer, MineWording.StandingLine(standing, Served("answer", parent), command).Text, StringComparison.Ordinal);
         foreach (var kind in new[] { "question", "comment", "finding" })
             Assert.DoesNotContain("others' answers", MineWording.StandingLine(standing, Served(kind, "01QUESTION"), command).Text, StringComparison.Ordinal);
 

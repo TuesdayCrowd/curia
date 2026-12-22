@@ -23,7 +23,7 @@ public sealed partial class ResendVerbTests
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private const string RecordedPostId = "01TESTRECEIPTPOST000000000A";
+    private const string RecordedPostId = HostileDigestValues.StoreId;
 
     private static string Fold(string text) => CliRun.Fold(text);
 
@@ -80,7 +80,7 @@ public sealed partial class ResendVerbTests
 
         var (firstLine, after) = PublishedResendWords.AlreadyRecordedWords;
         var expectedFirst = Fold(firstLine.Replace("<post id>", DisplayLiteral(RecordedPostId), StringComparison.Ordinal));
-        var expectedAfter = Fold(after.Replace("<post id>", DisplayLiteral(RecordedPostId), StringComparison.Ordinal));
+        var expectedAfter = Fold(PublishedRecheckFormWords.ResendSentenceForAnId.Replace("<id>", RecordedPostId, StringComparison.Ordinal));  // R11.81 (rev.): the command is the shell word, single-quoted
         var problems = new List<string>();
         if (run.Exit != 0) problems.Add($"exit {run.Exit}, expected 0");
         if (!Fold(run.Stdout).TrimStart().StartsWith("already recorded", StringComparison.Ordinal)) problems.Add($"the first word is not \"already recorded\" (stdout: \"{Fold(run.Stdout)}\")");

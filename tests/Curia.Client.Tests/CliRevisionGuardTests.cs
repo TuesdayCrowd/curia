@@ -24,7 +24,7 @@ public sealed class CliRevisionGuardTests : IDisposable
 {
     private static readonly string SuccessorDigest = "sha256:" + new string('7', 64);
     private static readonly string OtherDigest = "sha256:" + new string('8', 64);
-    private const string SuccessorId = "01REVISIONID00000000000001";
+    private const string SuccessorId = HostileDigestValues.StoreId;
     private const string OtherSuccessorId = "01REVISIONID00000000000002";
     private const string Agent = "https://x/b";
     private const string Stranger = "https://x/a";

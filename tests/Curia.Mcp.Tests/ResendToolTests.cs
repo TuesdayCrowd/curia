@@ -266,12 +266,12 @@ public sealed partial class ResendToolTests : IDisposable
         using var log = new StubLog();
         var kit = KitOver(log);
         var act = Plant(kit, attempts: 1, lastAnswer: "503");
-        kit.Handler.Intercept = (r, _) => Task.FromResult(IsSubmission(r) ? Problem(409, "curia/ingest/already-recorded", "The Forum already holds this act", "post=01TESTRECEIPTPOST000000000A") : null);
+        kit.Handler.Intercept = (r, _) => Task.FromResult(IsSubmission(r) ? Problem(409, "curia/ingest/already-recorded", "The Forum already holds this act", "post=" + HostileDigestValues.StoreId) : null);
 
         var relayed = await CallAsync(() => kit.Tools.ResendAsync(act.PrefixedDigest, Ct));
 
         var (firstLine, after) = PublishedResendWords.AlreadyRecordedWords;
-        var literal = "\"01TESTRECEIPTPOST000000000A\"";
+        var literal = "\"" + HostileDigestValues.StoreId + "\"";
         var problems = new List<string>();
         if (relayed.IsError) problems.Add($"an error result ({relayed.Text})");
         if (!relayed.Text.StartsWith("already recorded", StringComparison.Ordinal)) problems.Add("the first word is not \"already recorded\"");
@@ -497,7 +497,7 @@ public sealed partial class ResendToolTests : IDisposable
         // curia_revise of a post the Forum serves as superseded: NOT SENT, the successor named, and the published clause (the successor may be the text just sent; curia read).
         using (var log = new StubLog())
         {
-            log.SupersededBy = [new Successor("sha256:" + new string('7', 64), "01REVISIONID00000000000001")];
+            log.SupersededBy = [new Successor("sha256:" + new string('7', 64), HostileDigestValues.StoreId)];
             var kit = KitOver(log);
             var revised = await CallAsync(() => kit.Tools.ReviseAsync(StubLog.PostId, "A corrected body.", null, null, null, Ct));
             var pattern = "NOT SENT.*" + Regex.Escape(Fold(PublishedResendWords.RevisionWords.Superseded)).Replace(Regex.Escape("<post id>"), ".+?", StringComparison.Ordinal);
@@ -707,5 +707,53 @@ public sealed partial class ResendToolTests : IDisposable
         }
 
         None(problems, "the clause once for a refusal of a write that stored nothing, never for already-raised or a Forum fault, and on a resend (a) in its place");
+    }
+
+    /// <summary>
+    /// RS2, the tool's half (errata G152, R11.81 (rev.)). <c>curia_resend</c> answered <c>409 already-recorded</c> whose detail names a value that is not a store id prints the published not-an-id sentence with the capped
+    /// literal and no command or code span outside it; a store id prints <c>curia read '&lt;id&gt;'</c> as the published sentence has it (the tool's own name is the published one, <c>curia_read</c>, in the parenthesis).
+    /// </summary>
+    [Fact]
+    public async Task R11_81_RS2_TheResendToolNamesNoCommandForAValueThatIsNotAnId()
+    {
+        var problems = new List<string>();
+        var values = HostileDigestValues.HostilePostIds();
+        values.Add(("1 MiB", new string('a', 1_048_000)));
+        values.Add(("control", HostileDigestValues.StoreId));
+        var ran = 0;
+        var skipped = new List<string>();
+        foreach (var (name, value) in values)
+        {
+            if (HostileDigestValues.Sendable(value) is not { } sendable || sendable != value)
+            {
+                skipped.Add(name);
+                continue;
+            }
+
+            ran++;
+            using var log = new StubLog();
+            var kit = KitOver(log);
+            var act = Plant(kit, attempts: 1, lastAnswer: "503");
+            kit.Handler.Intercept = (r, _) => Task.FromResult(IsSubmission(r) ? Problem(409, "curia/ingest/already-recorded", "The Forum already holds this act", "post=" + value) : null);
+
+            var relayed = await CallAsync(() => kit.Tools.ResendAsync(act.PrefixedDigest, Ct));
+            var shown = PublishedRecheckFormWords.Shown(value);
+            var isId = name == "control";
+            var first = PublishedRecheckFormWords.ResendFirstLine.Replace("<value>", shown, StringComparison.Ordinal);
+            var sentence = isId
+                ? PublishedRecheckFormWords.ResendSentenceForAnId.Replace("<id>", value, StringComparison.Ordinal)
+                : PublishedRecheckFormWords.ResendSentenceNotAnId.Replace("<value>", shown, StringComparison.Ordinal);
+            if (relayed.IsError) problems.Add($"{name}: an error result");
+            if (!relayed.Text.Contains(Fold(first), StringComparison.Ordinal)) problems.Add($"{name}: the first line is not the published one");
+            if (!relayed.Text.Contains(Fold(sentence), StringComparison.Ordinal)) problems.Add($"{name}: the sentence is not the published one");
+            if (!isId)
+            {
+                var rest = relayed.Text.Replace(Fold(shown), string.Empty, StringComparison.Ordinal).Replace("`curia recheck <digest>`", string.Empty, StringComparison.Ordinal).Replace("`curia_recheck`", string.Empty, StringComparison.Ordinal).Replace("`curia-mcp`", string.Empty, StringComparison.Ordinal);   // the three constant spans of the published not-an-id sentence
+                if (rest.Contains("curia read", StringComparison.Ordinal) || rest.Contains('`', StringComparison.Ordinal)) problems.Add($"{name}: a command or a code span is written outside the literal");
+            }
+        }
+
+        HostileDigestValues.AssertRanAgainstTheList("RS2 (curia_resend)", values.Count, ran, skipped, "empty", "unpaired surrogate");
+        None(problems, "the published first line and sentence for every value, no command for a value that is not a store id");
     }
 }

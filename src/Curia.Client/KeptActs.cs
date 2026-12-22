@@ -4,6 +4,7 @@ using System.Text;
 using Curia.Canon;
 using Curia.Canon.Canonical;
 using Curia.Canon.Json;
+using Curia.Domain.Content;
 using Curia.Domain.Primitives;
 
 namespace Curia.Client;
@@ -535,6 +536,7 @@ public sealed class KeptActs
 
         if (ClientJson.String(o, "digest") is not { } digest || !IsPublishedForm(digest)) return Bad("its header names no digest");
         if (ClientJson.String(o, "kind") is not { } kind || ClientJson.String(o, "board") is not { } board) return Bad("its header names no kind or board");
+        if (!PostKinds.TryParse(kind, out _)) return Bad("its header names no kind this client writes");
         if (ClientJson.String(o, "forum") is not { } forum || ClientJson.String(o, "author") is not { } author) return Bad("its header names no Forum or author");
         if (!Instant(ClientJson.String(o, "kept_at")).TryGetValue(out var keptAt, out _)) return Bad("its header has no readable kept_at");
         if (ClientJson.WholeNumber(o, "attempts") is not (>= 0 and <= int.MaxValue and var attempts)) return Bad("its header has no readable attempts");

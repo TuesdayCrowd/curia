@@ -206,4 +206,35 @@ public sealed class MineToolTests : IDisposable
         Assert.Contains(PublishedAnswersCountWords.NotStated(), answered.Text, StringComparison.Ordinal);
         Assert.DoesNotContain(PublishedAnswersCountWords.Count(0), answered.Text, StringComparison.Ordinal);
     }
+
+    /// <summary>
+    /// RS3, the tool's half (errata G152, R10.125 (rev.)). <c>curia_mine</c> over an answer whose parent is <c>$(touch pwned)</c> or a 4 KiB value prints the not-a-form pointer (the capped literal, no tool call named
+    /// and no <c>curia thread</c>); over a parent that is a store id it prints <c>curia_read "&lt;id&gt;"</c>, the pointer it printed before (the control).
+    /// </summary>
+    [Fact]
+    public async Task R10_125_RS3_TheMineToolNamesAToolCallOnlyForAStoreId()
+    {
+        var problems = new List<string>();
+        foreach (var (name, parent) in new[] { ("command substitution", "$(touch pwned)"), ("4 KiB", new string('a', 4096)), ("lower-case id", "01m0572TG0RAWZ1W6J2SZ5ZQ4E"), ("control", HostileDigestValues.StoreId) })
+        {
+            var draft = new PostDraft { Kind = PostKind.Answer, Board = "b", Title = null, Body = "An answer I wrote.", Parent = parent };
+            var signed = _log.SignDraft(draft);
+            _log.ServePost("01MINEANSWER000000000000A1", draft, signed);
+            var node = JsonNode.Parse(_log.ServedPosts["01MINEANSWER000000000000A1"])!.AsObject();
+            _log.MineJson = "{\"posts\":[" + node.ToJsonString() + "],\"corpus_bound\":41,\"standing\":{\"01MINEANSWER000000000000A1\":{\"replies\":2,\"answers_on_question\":3}}}";
+            await using var session = await SessionAsync(Tools());
+
+            var answer = await session.CallAsync("curia_mine", []);
+            var shown = PublishedRecheckFormWords.Shown(parent);
+            var expected = name == "control"
+                ? PublishedRecheckFormWords.ToolPointerForAnId.Replace("<id>", parent, StringComparison.Ordinal)
+                : PublishedRecheckFormWords.PointerNotAnId.Replace("<value>", shown, StringComparison.Ordinal);
+            if (answer.IsError) problems.Add($"{name}: an error");
+            if (!answer.Text.Contains(expected, StringComparison.Ordinal)) problems.Add($"{name}: the pointer is not the published one");
+            if (name != "control" && answer.Text.Replace(shown, string.Empty, StringComparison.Ordinal).Contains("others' answers are in the thread: ", StringComparison.Ordinal)) problems.Add($"{name}: a thread pointer with a command is printed");
+            if (answer.Text.Contains("curia thread", StringComparison.Ordinal)) problems.Add($"{name}: curia thread is printed");
+        }
+
+        Assert.True(problems.Count == 0, $"{problems.Count} problem(s): {string.Join("; ", problems.Take(6))}");
+    }
 }

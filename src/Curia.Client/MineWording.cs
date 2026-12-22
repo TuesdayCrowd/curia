@@ -45,6 +45,7 @@ public static class MineWording
     public static OwnText StandingLine(MineStanding? standing, ProvenancePost post, string readCommand)
     {
         ArgumentNullException.ThrowIfNull(post);
+        ArgumentNullException.ThrowIfNull(readCommand);
         return new(StandingLead + (standing is null
             ? "comments on this post NOT STATED (not 0)"
             : string.Create(CultureInfo.InvariantCulture, $"comments on this post {standing.Replies}") + AnswersOnQuestion(standing, post.Kind) + (standing.AcceptedAt is { } at ? "; accepted at " + DisplayLiteral.Of(at) : string.Empty))
@@ -70,10 +71,18 @@ public static class MineWording
     /// The pointer an answer's row carries to the thread its question holds (errata G130, the thread pointer): the count above is of comments, so where the other answers are is said. A post of another kind carries none; an answer
     /// whose parent the Forum served is pointed at that id, written as a display literal (the parent is the author's word, R9.48, and the thread read is the check).
     /// </summary>
-    private static string ThreadPointer(string kind, string? parent, string readCommand) =>
-        string.Equals(kind, "answer", StringComparison.Ordinal) && parent is { Length: > 0 }
-            ? "; " + ThreadPointerWords.Replace("<command>", readCommand, StringComparison.Ordinal).Replace("<id>", DisplayLiteral.Of(parent), StringComparison.Ordinal)
-            : string.Empty;
+    private static string ThreadPointer(string kind, string? parent, string readCommand)
+    {
+        if (!string.Equals(kind, "answer", StringComparison.Ordinal) || parent is not { Length: > 0 }) return string.Empty;
+
+        // R10.125 (rev.): the thread is named only for a parent that is a post id of the store's form, on the command line (a shell word, `curia thread '<id>'`) and on the tool (`curia_read "<id>"`, a tool call no shell reads);
+        // any other value gets one sentence, with the value as a capped display literal and no command or tool call.
+        if (!Supersession.TryPostIdWord(parent, out var word))
+            return "; others' answers are in the thread of the post " + ServedValue.Capped(parent, ServedValue.NameCap) + " " + AuthorWording.AuthorsWord + ", which is not a post id of the form this Forum issues, so no command is printed for it";
+
+        var id = readCommand.StartsWith("curia ", StringComparison.Ordinal) ? word.ToString() : DisplayLiteral.Of(parent);
+        return "; " + ThreadPointerWords.Replace("<command>", readCommand, StringComparison.Ordinal).Replace("<id>", id, StringComparison.Ordinal);
+    }
 
     /// <summary>The thread pointer's words (errata G130): the Forum's own sentence, with the reader's command and the question's id filled in.</summary>
     public const string ThreadPointerWords = "others' answers are in the thread: <command> <id> " + AuthorWording.AuthorsWord;

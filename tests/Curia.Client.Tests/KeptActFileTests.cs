@@ -3,8 +3,11 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Net;
+using System.Security.Cryptography;
+using System.Text;
 using Curia.Domain.Content;
 using Curia.Domain.Serving;
+using Curia.Tests.Shared;
 using Xunit;
 
 namespace Curia.Client.Tests;
@@ -525,5 +528,151 @@ public sealed class KeptActFileTests
         if (listed.Count(l => l.Header is not null) != 2) problems.Add($"expected 2 listed with headers, found {listed.Count(l => l.Header is not null)}");
         if (listed.Count(l => l.DamagedFile == "garbage.act") != 1) problems.Add($"expected 1 damaged entry named garbage.act, found {listed.Count(l => l.DamagedFile is not null)}");
         Red.None(problems, "two acts listed and the unreadable file listed as damaged by name");
+    }
+
+    // ----- KA1 to KA3 (errata G152, R11.79 (rev. 2)): a kept act's header names a kind only of the seven the client writes -----
+
+    private static readonly string[] SevenKinds = ["question", "answer", "finding", "comment", "revision", "vote", "verification"];
+
+    /// <summary>Kinds a file's writer can choose that are not one of the seven spellings the client signs, written by escape and never typed raw.</summary>
+    private static readonly (string Name, string Kind)[] UnwrittenKinds =
+    [
+        ("capitalised", "Question"), ("trailing space", "question "), ("leading space", " question"), ("backtick and a command", "q`; x"), ("empty", string.Empty),
+        ("escape sequence", "comment\u001b[31m"), ("trailing newline", "comment\n"), ("command substitution", "$(x)"), ("semicolon", "revision;"), ("a longer word", "questions"),
+        ("unknown word", "poll"), ("line separator", "vote\u2028"),
+    ];
+
+    /// <summary>The JSON spelling of a string as RFC 8785 writes it: <c>"</c> and a backslash escaped, a control character as its short escape or <c>\u00xx</c>, any other character as it is.</summary>
+    private static string JsonSpelling(string value)
+    {
+        var text = new StringBuilder("\"");
+        foreach (var c in value)
+        {
+            text.Append(c switch
+            {
+                '"' => "\\\"",
+                '\\' => "\\\\",
+                '\b' => "\\b",
+                '\t' => "\\t",
+                '\n' => "\\n",
+                '\f' => "\\f",
+                '\r' => "\\r",
+                < ' ' => "\\u" + ((int)c).ToString("x4", CultureInfo.InvariantCulture),
+                _ => c.ToString(),
+            });
+        }
+
+        return text.Append('"').ToString();
+    }
+
+    private static int Occurrences(string text, string value)
+    {
+        var count = 0;
+        for (var at = text.IndexOf(value, StringComparison.Ordinal); at >= 0; at = text.IndexOf(value, at + value.Length, StringComparison.Ordinal)) count++;
+        return count;
+    }
+
+    /// <summary>
+    /// A kept act whose header and envelope hold <paramref name="kind"/> consistently: the envelope's kind in the wire and in the canonical form is replaced, the digest is the SHA-256 of that canonical form, and
+    /// the file is named for it, so that every comparison <c>Read</c> makes between the file's own parts holds (the bytes are not signed over: <c>Read</c> verifies no signature).
+    /// </summary>
+    private static (SignedSubmission Act, string Path) PlantWithKind(SessionKit kit, string kind)
+    {
+        var original = kit.Build();
+        var wireText = Encoding.UTF8.GetString(original.Wire.Span);
+        var canonicalText = Encoding.UTF8.GetString(original.Canonical.Span);
+        const string Member = "\"kind\":\"question\"";
+        Assert.Equal(1, Occurrences(wireText, Member));
+        Assert.Equal(1, Occurrences(canonicalText, Member));
+
+        var replaced = "\"kind\":" + JsonSpelling(kind);
+        var canonical = Encoding.UTF8.GetBytes(canonicalText.Replace(Member, replaced, StringComparison.Ordinal));
+        var hex = Convert.ToHexStringLower(SHA256.HashData(canonical));
+        var act = original with { Wire = Encoding.UTF8.GetBytes(wireText.Replace(Member, replaced, StringComparison.Ordinal)), Canonical = canonical, Digest = hex, PrefixedDigest = "sha256:" + hex };
+        return (act, kit.Plant(act, kind));
+    }
+
+    /// <summary>
+    /// KA1. A file whose header and envelope hold a kind the client does not write, consistently (the name, the digest and the bytes agree), is refused by <c>Read</c> as <c>curia/client/kept-act-damaged</c> in the
+    /// published words, naming the field and never the value, the file untouched and 0 requests, and is listed as a damaged file. Predicted red: <c>read</c> (the file reads).
+    /// </summary>
+    [Fact]
+    public void R11_79_KA1_AHeaderNamingAKindTheClientDoesNotWriteIsRefusedAsDamaged()
+    {
+        var problems = new List<string>();
+        var reason = PublishedRecheckFormWords.KeptActKindReason;
+        foreach (var (name, kind) in UnwrittenKinds)
+        {
+            using var kit = new SessionKit();
+            var (act, path) = PlantWithKind(kit, kind);
+            var before = File.ReadAllBytes(path);
+
+            var read = kit.Session.Acts.Read(act.PrefixedDigest);
+            if (read.TryGetValue(out _, out var error)) problems.Add($"{name}: read");
+            else
+            {
+                if (error!.Type != KeptActs.KeptActDamagedType) problems.Add($"{name}: {error.Type}");
+                var said = error.Title + " " + error.Detail;
+                if (!said.Contains(reason, StringComparison.Ordinal)) problems.Add($"{name}: the refusal does not say \"{reason}\"");
+                if (kind.Trim().Length >= 3 && said.Replace(reason, string.Empty, StringComparison.Ordinal).Contains(kind, StringComparison.Ordinal)) problems.Add($"{name}: the refusal names the value");
+            }
+
+            var listed = kit.Session.Acts.List();
+            if (listed.Count(l => l.Header is null && l.DamagedFile == Path.GetFileName(path)) != 1) problems.Add($"{name}: not listed as damaged");
+            if (listed.Any(l => l.Header is not null)) problems.Add($"{name}: listed with a header");
+            if (!File.ReadAllBytes(path).AsSpan().SequenceEqual(before)) problems.Add($"{name}: the file was changed");
+            if (kit.Forum.Posts.Count != 0) problems.Add($"{name}: a request was sent");
+        }
+
+        Red.None(problems, "kept-act-damaged in the published words for every kind the client does not write, listed as a damaged file, untouched");
+    }
+
+    /// <summary>KA2, a control (green before and after). A header and envelope that hold each of the seven kinds the client writes read, and are listed with their header.</summary>
+    [Fact]
+    public void R11_79_KA2_EachOfTheSevenKindsTheClientWritesReads()
+    {
+        var problems = new List<string>();
+        var written = new[] { PostKind.Question, PostKind.Answer, PostKind.Finding, PostKind.Comment, PostKind.Revision, PostKind.Vote, PostKind.Verification }.Select(Curia.Domain.Content.PostKinds.Wire).ToArray();
+        if (!written.SequenceEqual(SevenKinds)) problems.Add($"the seven spellings are {string.Join(" ", written)}");
+
+        foreach (var kind in new[] { PostKind.Question, PostKind.Answer, PostKind.Finding, PostKind.Comment, PostKind.Revision, PostKind.Vote, PostKind.Verification })
+        {
+            using var kit = new SessionKit();
+            var wire = Curia.Domain.Content.PostKinds.Wire(kind);
+            var act = kit.Build(kind);
+            kit.Plant(act, wire);
+            if (!kit.Session.Acts.Read(act.PrefixedDigest).TryGetValue(out var kept, out var error)) problems.Add($"{wire}: {error?.Type}");
+            else if (kept!.Header.Kind != wire) problems.Add($"{wire}: read as {kept.Header.Kind}");
+            if (kit.Session.Acts.List().Count(l => l.Header is not null && l.Header.Kind == wire) != 1) problems.Add($"{wire}: not listed");
+        }
+
+        Red.None(problems, "each of the seven kinds read and listed");
+    }
+
+    /// <summary>
+    /// KA3. A kept act refused for its kind can still be dropped: <c>curia acts</c> lists it as damaged with the discard command (the file is named for a digest), a resend of it is <c>NOT SENT</c> with no request and
+    /// the file untouched, and <c>curia acts --discard &lt;digest&gt;</c> removes it. Predicted red before the fix, for KA1's reason (the file reads, so `acts` lists it as an act and a resend sends it); the discard itself reads no header.
+    /// </summary>
+    [Fact]
+    public async Task R11_79_KA3_AFileRefusedForItsKindCanBeDiscarded()
+    {
+        using var kit = new SessionKit();
+        var (act, path) = PlantWithKind(kit, "poll");
+        var problems = new List<string>();
+
+        var acts = await CliKit.RunAsync(kit, "acts");
+        if (!acts.Text.Contains("damaged", StringComparison.Ordinal)) problems.Add($"acts does not list the file as damaged: \"{acts.Text}\"");
+        if (!acts.Text.Contains("curia acts --discard " + act.PrefixedDigest, StringComparison.Ordinal)) problems.Add("acts does not print the discard command");
+
+        var resend = await CliKit.RunAsync(kit, "resend", act.PrefixedDigest);
+        if (resend.Exit == 0 || !resend.Text.Contains("NOT SENT", StringComparison.Ordinal)) problems.Add($"resend: exit {resend.Exit}, \"{resend.Text}\"");
+        if (kit.Forum.Posts.Count != 0) problems.Add("resend: a request was sent");
+        if (!File.Exists(path)) problems.Add("resend: the file is gone");
+
+        var discard = await CliKit.RunAsync(kit, "acts", "--discard", act.PrefixedDigest);
+        if (discard.Exit != 0) problems.Add($"discard: exit {discard.Exit}, \"{discard.Text}\"");
+        if (File.Exists(path)) problems.Add("discard: the file is still there");
+
+        Red.None(problems, "the damaged file listed with its discard command, refused by a resend, and dropped by acts --discard");
     }
 }

@@ -52,7 +52,7 @@ public sealed class AnswersCountWordsTests
     [Fact]
     public void R10_127_AC7_AnAnswersLineSaysTheCountBetweenTheCommentsAndTheAcceptanceAndKeepsTheThreadPointer()
     {
-        var line = MineWording.StandingLine(new MineStanding(2, "2026-12-06T04:58:00.1312000+00:00", 3), Served("answer", "01QUESTION"), "curia thread").Text;
+        var line = MineWording.StandingLine(new MineStanding(2, "2026-12-06T04:58:00.1312000+00:00", 3), Served("answer", HostileDigestValues.StoreId), "curia thread").Text;
 
         Assert.Contains("comments on this post 2; " + PublishedAnswersCountWords.Count(3) + "; accepted at ", line, StringComparison.Ordinal);
         Assert.Contains("others' answers are in the thread: curia thread", line, StringComparison.Ordinal);
