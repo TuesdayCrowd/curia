@@ -38,6 +38,7 @@
     <Compile Include="../Shared/VerifierFindings.cs" Link="Shared/VerifierFindings.cs" />
     <Compile Include="../Shared/PublishedUnshownWords.cs" Link="Shared/PublishedUnshownWords.cs" />
     <Compile Include="../Shared/PublishedStubWords.cs" Link="Shared/PublishedStubWords.cs" />
+    <Compile Include="../Shared/PublishedHeaderListWords.cs" Link="Shared/PublishedHeaderListWords.cs" />
     <Compile Include="../Shared/PublishedInstantWords.cs" Link="Shared/PublishedInstantWords.cs" />
     <Compile Include="../Shared/PublishedSweepWords.cs" Link="Shared/PublishedSweepWords.cs" />
     <Compile Include="../Shared/PublishedBoardListWords.cs" Link="Shared/PublishedBoardListWords.cs" />

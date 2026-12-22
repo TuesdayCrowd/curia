@@ -364,22 +364,22 @@ public sealed class StubWordsTests
 
     // ---- IND12: the rows clause ----------------------------------------------------------------------------------------------------
 
-    private static Passage WithContradictions(int count)
+    // Errata G150 (R10.142): no count of list entries grows a header any more, so the tall header of this probe is a served warning of `length` characters, a column the stage does not bound.
+    private static Passage WithWarning(int length)
     {
         var passage = F.Make("honest.V.question");
-        var list = ImmutableArray.CreateRange(Enumerable.Range(0, count).Select(i => "c" + i.ToString("D5", CultureInfo.InvariantCulture)));
-        return passage with { Post = passage.Post with { Provenance = passage.Post.Provenance with { Contradictions = list } } };
+        return passage with { Post = passage.Post with { Provenance = passage.Post.Provenance with { Warning = new string('w', length) } } };
     }
 
     private static bool StubAtThousand(int count) =>
-        StubFixtures.StateOf([WithContradictions(count)], new ScreenSize(80, 1000)).Kind == "stubsonly";
+        StubFixtures.StateOf([WithWarning(count)], new ScreenSize(80, 1000)).Kind == "stubsonly";
 
     /// <summary>IND12: a stub whose header is over a thousand rows prints the over-a-thousand clause and no number of four digits or more; one just under it prints its number.</summary>
     [Fact]
     public void IND12_TheRowsClauseIsTheOverAThousandSpanWhereTheHeaderIsTallerThanAThousandRows()
     {
-        var low = 2000;
-        var high = 30_000;
+        var low = 20_000;
+        var high = 400_000;
         Assert.False(StubAtThousand(low));
         Assert.True(StubAtThousand(high));
         while (high - low > 1)
@@ -390,14 +390,14 @@ public sealed class StubWordsTests
         }
 
         // `high` is the smallest count whose header does not fit a window of 1000 rows; `low` is the largest that does.
-        var over = WithContradictions(high);
+        var over = WithWarning(high);
         var doc = Screen.LayoutPassages([over], new ScreenSize(80, 1000));
         var block = StubReader.Block(doc, doc.At(0), 0)!.Value;
         var text = PublishedStubWords.Joined(block.Body, RowWrap.ContinuationPrefix);
         Assert.Equal(PublishedStubWords.ClassicSentence(false, 1001) + " " + $"curia read '{over.Post.PostId}'", text);
         Assert.DoesNotMatch(new Regex(@"\d{4,}", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(5)), text.Replace(over.Post.PostId, string.Empty, StringComparison.Ordinal).Replace(PublishedStubWords.WindowOver, string.Empty, StringComparison.Ordinal));
 
-        var under = WithContradictions(low);
+        var under = WithWarning(low);
         var need = 1000;
         while (StubFixtures.StateOf([under], new ScreenSize(80, need - 1)).Kind == "draw") need--;
         var below = Screen.LayoutPassages([under], new ScreenSize(80, need - 1));

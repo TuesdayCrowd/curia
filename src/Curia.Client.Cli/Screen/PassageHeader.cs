@@ -58,7 +58,7 @@ internal static class PassageHeader
         ArgumentNullException.ThrowIfNull(passage);
 
         var rows = ImmutableArray.CreateBuilder<ScreenRow>();
-        foreach (var logical in Logical(passage, number, continued, compact))
+        foreach (var logical in Logical(passage, number, width, continued, compact))
         {
             foreach (var row in RowWrap.Frame(logical, width)) rows.Add(new ScreenRow.Frame(row));
         }
@@ -122,7 +122,7 @@ internal static class PassageHeader
         return Row($"key {kid}: {new OwnText("marked")} {status} {new OwnText(AsTheForumSays)}") + thisPost;
     }
 
-    private static List<string> Logical(Passage passage, int number, ContinuedRange? continued, bool compact)
+    private static List<string> Logical(Passage passage, int number, int width, ContinuedRange? continued, bool compact)
     {
         var post = passage.Post;
         var provenance = post.Provenance;
@@ -173,16 +173,17 @@ internal static class PassageHeader
         if (!verdict.KindDiffers && post.Accepted) h6 += Row($"; {new OwnText(Passage.AcceptedStatementFor(post.Kind))}");
         if (Supersession.Row(provenance.SupersededBy) is { } superseded) h6 += Row($"; {superseded}");
         if (!verdict.KindDiffers && AnswerStanding.Row(post.Kind, provenance.AcceptedAnswer, provenance.Answers) is { } answers) h6 += Row($"; {answers}");
-        if (!provenance.Contradictions.IsDefaultOrEmpty) h6 += Row($"; {new OwnText("CONTRADICTED by")} {Literals(provenance.Contradictions)}");
-        if (!provenance.Reproductions.IsDefaultOrEmpty) h6 += Row($"; {new OwnText("reproduced by")} {Literals(provenance.Reproductions)}");
+
+        // What follows the two lists in H6, built first: the lists are decided against the row they would end (errata G150, R10.142).
+        var tail = string.Empty;
         if (!provenance.RiskFlags.IsDefaultOrEmpty)
         {
             foreach (var flag in provenance.RiskFlags.Distinct(StringComparer.Ordinal))
-                h6 += Row($"; risk {flag} x{provenance.RiskFlags.Count(f => string.Equals(f, flag, StringComparison.Ordinal))}");
+                tail += Row($"; risk {flag} x{provenance.RiskFlags.Count(f => string.Equals(f, flag, StringComparison.Ordinal))}");
         }
 
-        if (provenance.DisputedByLogIndex is { } disputedBy) h6 += Row($"; {new OwnText("marked disputed by log index")} {disputedBy}");
-        rows.Add(h6);
+        if (provenance.DisputedByLogIndex is { } disputedBy) tail += Row($"; {new OwnText("marked disputed by log index")} {disputedBy}");
+        rows.Add(h6 + ListClauses(provenance.Contradictions, provenance.Reproductions, h6, tail, width) + tail);
 
         // Passage.Standing's rule for the warning: this client's own sentence is on the screen's chrome; a different one
         // served is quoted here, beneath a line saying so.
@@ -194,6 +195,72 @@ internal static class PassageHeader
 
     private static OwnText Literals(ImmutableArray<string> values) =>
         new(string.Join(", ", values.Select(DisplayLiteral.Of)));
+
+    /// <summary>
+    /// The words of the two list clauses (errata G150, R10.142 words): the spans the probes read from the errata. <c>&lt;N&gt;</c> and <c>&lt;M&gt;</c> are the decimal count of the entries this client was served, digits only; no served string reaches a
+    /// span. The digest form's labels are the first words of the count spans.
+    /// </summary>
+    internal static class ListWords
+    {
+        /// <summary>The words before a contradiction list's entries and before its count.</summary>
+        internal const string ContradictionsLabel = "CONTRADICTED by";
+
+        /// <summary>The words before a reproduction list's entries and before its count.</summary>
+        internal const string ReproductionsLabel = "reproduced by";
+
+        /// <summary>Span 1: the contradictions' count clause.</summary>
+        internal const string ContradictionCount = ContradictionsLabel + " <N> served";
+
+        /// <summary>Span 2: the reproductions' count clause.</summary>
+        internal const string ReproductionCount = ReproductionsLabel + " <M> served";
+
+        /// <summary>Span 3: what joins a clause to the row, the two characters semicolon and space.</summary>
+        internal const string Joining = "; ";
+    }
+
+    /// <summary>
+    /// Errata G150 (R10.142): the two lists' clauses of H6, which add at most one row to H6 without them. With <c>K</c> the number of entries in the two lists and <c>w</c> the width, a header cannot carry more than <c>2w/74</c> digests
+    /// (a digest literal is 73 cells and its separator one more, and the lists add at most one row): over that number, or if any entry is not a digest, each non-empty list is the count of entries this client was served and no entry is read, measured
+    /// or framed; otherwise the digests are kept only where framing H6 with them and without them differs by at most one row. The two lists are decided together, so a flood in one cannot change the other's shape.
+    /// </summary>
+    private static string ListClauses(ImmutableArray<string> contradictions, ImmutableArray<string> reproductions, string head, string tail, int width)
+    {
+        var c = contradictions.IsDefault ? 0 : contradictions.Length;
+        var r = reproductions.IsDefault ? 0 : reproductions.Length;
+        if (c + r == 0) return string.Empty;
+
+        if (DrawsEntries(contradictions, reproductions, c + r, head, tail, width, out var entries)) return entries;
+
+        var counts = string.Empty;
+        if (c > 0) counts += Row($"{new OwnText(ListWords.Joining)}{new OwnText(ListWords.ContradictionCount.Replace("<N>", c.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal))}");
+        if (r > 0) counts += Row($"{new OwnText(ListWords.Joining)}{new OwnText(ListWords.ReproductionCount.Replace("<M>", r.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal))}");
+        return counts;
+    }
+
+    private static bool DrawsEntries(ImmutableArray<string> contradictions, ImmutableArray<string> reproductions, int entries, string head, string tail, int width, out string clauses)
+    {
+        clauses = string.Empty;
+        if (entries > 2 * width / 74) return false;
+        if (!contradictions.IsDefault && !contradictions.All(IsDigest)) return false;
+        if (!reproductions.IsDefault && !reproductions.All(IsDigest)) return false;
+
+        if (!contradictions.IsDefaultOrEmpty) clauses += Row($"{new OwnText(ListWords.Joining)}{new OwnText(ListWords.ContradictionsLabel)} {Literals(contradictions)}");
+        if (!reproductions.IsDefaultOrEmpty) clauses += Row($"{new OwnText(ListWords.Joining)}{new OwnText(ListWords.ReproductionsLabel)} {Literals(reproductions)}");
+        return RowWrap.Frame(head + clauses + tail, width).Length - RowWrap.Frame(head + tail, width).Length <= 1;
+    }
+
+    /// <summary>A digest in the wire's spelling: exactly 71 characters, <c>sha256:</c> and 64 lower-case hex digits (the length first, so a long entry is rejected on its length and not read).</summary>
+    private static bool IsDigest(string value)
+    {
+        if (value.Length != 71 || !value.StartsWith("sha256:", StringComparison.Ordinal)) return false;
+
+        foreach (var ch in value.AsSpan(7))
+        {
+            if (!char.IsAsciiHexDigitLower(ch)) return false;
+        }
+
+        return true;
+    }
 
     private static string Row(FrameText text) => text.ToString();
 }
