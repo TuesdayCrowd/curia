@@ -28,7 +28,7 @@ is the owner's to merge, and so are the privacy rules and anything destructive.
 ## Where it stands
 
 **Phases 1, 2 and 3 are closed** (Phase 3's five stages were merged as PRs #61–#65), and every Part G entry through
-**errata G152** is merged. This section is a map, not the record. **For what works and
+**errata G153** is merged. This section is a map, not the record. **For what works and
 what is open, read the errata's per-entry Status lines and `IMPLEMENTATION_PLAN.md`'s register. Do not
 read it here.** Each entry's Status names its probes, falsification rows, live run, cold read, and
 what was not run.
@@ -205,7 +205,7 @@ settles as a driving adapter reaching the application layer *across the network*
 `Curia.Client` rather than in process. Eleven test assemblies, `Curia.Mcp.Tests` included.
 `Curia.Domain.Primitives/Boundary` holds R11.34's boundary types (`StorableText`'s one rule and the
 types a port takes; `Rationale` lives in `Curia.Domain.Moderation`), and `Curia.Architecture.Tests`
-holds their fences (`PortStringFenceTests`, `JsonReaderFenceTests`, `ConsoleCollectionFenceTests`) beside CS-7's and CS-15's.
+holds their fences (`PortStringFenceTests`, `JsonReaderFenceTests`, `ConsoleCollectionFenceTests`) beside CS-7's and CS-15's. `OwnWordsFenceTests` (errata G153) reads every `OwnText`, `PutOwn` and `Box` own-argument in the IL of the twelve `src` assemblies against the 41 reasoned rows of `OwnWordsRows.tsv`; a new own sentence is a constant or a row, never a pass-through. The 14 `guard-il` rows' guards are held by hostile-value probes (`OwnWordsHostileValueTests` and the tool side), and `PrintedCommandCensusTests` reads the source of the three client assemblies (every hit a constant, a door, a shell word or a row of `PrintedCommandExceptions.tsv`) with `PrintedCommandFeedTests` as its second artifact.
 
 **Planned and not built**: `Curia.Issuer` (the issuer is co-hosted inside `Curia.Api`) and
 `Curia.Gateway` (R7.1's edge half, which needs a deployment story this project does not have).

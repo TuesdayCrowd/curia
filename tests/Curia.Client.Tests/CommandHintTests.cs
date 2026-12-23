@@ -15,6 +15,7 @@ namespace Curia.Client.Tests;
     "Naming",
     "CA1707:Identifiers should not contain underscores",
     Justification = "Test names carry the requirement IDs they enforce verbatim.")]
+// Errata G153 (R10.144): OwnWordsFenceTests holds what reaches an OwnText, including a printed command's `command` argument, by IL; this fact holds the hints' own output for the values it feeds.
 public sealed class CommandHintTests : IDisposable
 {
     private const string PostId = "01M0572TG0RAWZ1W6J2SZ5ZQ4E";

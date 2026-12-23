@@ -27,6 +27,7 @@ namespace Curia.Architecture.Tests;
     "Naming",
     "CA1707:Identifiers should not contain underscores",
     Justification = "Test names carry the requirement IDs they enforce verbatim.")]
+// Errata G153 (R10.144): OwnWordsFenceTests reads what this fact cannot (a constant argument is one thing; a helper's parameter or a field that only ever receives closed forms is another, and a method group is not a call); this fact reads [ConstantExpected] parameters and nothing else.
 public sealed class ConstantArgumentTests
 {
     private const string ConstantExpected = "System.Diagnostics.CodeAnalysis.ConstantExpectedAttribute";
