@@ -22,7 +22,7 @@ public static class EndedIdentityWording
     {
         ArgumentNullException.ThrowIfNull(keySet);
         var keys = SigningKeyStanding.Sorted(keySet).ToList();
-        return keys.Count > 0 && keys.All(k => k.Status is "retired" or "compromised");
+        return keys.Count > 0 && keys.All(k => !KeyLifecycleMembers.IsFlagged(k) && k.Status is "retired" or "compromised");
     }
 
     /// <summary>Writes the three sentences into <paramref name="frame"/>, one line each, when <see cref="Applies"/>.</summary>

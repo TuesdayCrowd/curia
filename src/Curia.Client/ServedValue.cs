@@ -84,6 +84,35 @@ public static class ServedValue
         return DisplayLiteral.Of(value[..keep]) + string.Create(CultureInfo.InvariantCulture, $" (characters not shown: {value.Length - keep})");
     }
 
+    /// <summary>Whether a kid is within the bytes a Forum admits one at (<see cref="Curia.Domain.Primitives.Boundary.Kid.MaxUtf8Bytes"/>).</summary>
+    public static bool WithinKidBound(string value)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        return System.Text.Encoding.UTF8.GetByteCount(value) <= Curia.Domain.Primitives.Boundary.Kid.MaxUtf8Bytes;
+    }
+
+    /// <summary>A kid on a key page or a key act: whole as a display literal up to the bound, and beyond it cut to <see cref="NameCap"/> code units with the rest counted.</summary>
+    public static OwnText Kid(string? value)
+    {
+        if (value is null) return Literal(string.Empty);
+        if (WithinKidBound(value)) return Literal(value);
+
+        var keep = NameCap;
+        if (char.IsHighSurrogate(value[keep - 1])) keep--;
+        return new OwnText(DisplayLiteral.Of(value[..keep]) + KeyLifecycleWords.KidBeyondBound(value.Length - keep));
+    }
+
+    /// <summary><see cref="Kid"/> without the quoting, for a row its own writer escapes.</summary>
+    public static string KidBounded(string? value)
+    {
+        if (value is null) return string.Empty;
+        if (WithinKidBound(value)) return value;
+
+        var keep = NameCap;
+        if (char.IsHighSurrogate(value[keep - 1])) keep--;
+        return value[..keep] + KeyLifecycleWords.KidBeyondBound(value.Length - keep);
+    }
+
     /// <summary>A value composed into a signature line's detail, at <see cref="NameCap"/> and without display-literal quoting (the detail is quoted whole by its writer).</summary>
     public static string Bounded(string? value)
     {

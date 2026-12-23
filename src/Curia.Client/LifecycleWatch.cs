@@ -15,7 +15,11 @@ namespace Curia.Client;
 /// True for the operator's compromise declaration (R6.57) that the key set names as ending a key of this identity (errata G111, R11.138): never <see cref="Foreign"/>, because a declaration is by construction not an
 /// act of this profile, and never a <c>MISSING</c> act. The page says what was declared; it does not say "an entry this profile did not make".
 /// </param>
-public sealed record LifecycleFinding(bool Foreign, string Kind, long LogIndex, bool Declared = false);
+/// <param name="Unmatched">
+/// True for an entry the Forum publishes that could not be compared because a log index of the key set could not be read (errata G154, R6.84 (c)): not <see cref="Foreign"/> and not a <c>MISSING</c> act, and
+/// said as not compared wherever a foreign entry would have been.
+/// </param>
+public sealed record LifecycleFinding(bool Foreign, string Kind, long LogIndex, bool Declared = false, bool Unmatched = false);
 
 /// <summary>
 /// R4.39's comparison: an identity's published lifecycle against the acts its own profile made. A key held
@@ -47,6 +51,11 @@ public static class LifecycleWatch
 
         if (keySet.Lifecycle is not { } lifecycle) return [];
 
+        // Errata G154 (R6.84): nothing is compared from a member this client could not read, and an entry it may have accounted for is said to be not compared rather than called foreign.
+        var unreadBinding = keySet.Keys.Any(KeyLifecycleMembers.HasUnreadableBinding);
+        var unreadIndex = keySet.Keys.Any(KeyLifecycleMembers.HasUnreadableIndex);
+        keySet = Readable(keySet);
+
         var findings = ImmutableArray.CreateBuilder<LifecycleFinding>();
 
         // An act in force is the profile's own at its index, as a 201 answered it. An act recorded as not in force (R11.98) is the profile's own there only where the key set binds (a rotation) or
@@ -60,12 +69,14 @@ public static class LifecycleWatch
                 recorded.Add(at);
 
         var bindings = keySet.Keys.Where(k => k.LogIndex is not null).Select(k => k.LogIndex!.Value).ToList();
-        if (bindings.Count > 0)
+        // Where a binding could not be read, the least readable one is not known to be the enrolment's: nothing at or below it is skipped (every entry, where none can be read).
+        if (bindings.Count > 0 || unreadBinding)
         {
-            var enrolment = bindings.Min();
-            foreach (var index in lifecycle.Where(i => i > enrolment).Order())
+            var enrolment = bindings.Count > 0 ? bindings.Min() : long.MaxValue;
+            foreach (var index in lifecycle.Order())
             {
-                if (recorded.Contains(index)) continue;
+                var atOrBelow = index <= enrolment;
+                if ((atOrBelow && !unreadBinding) || recorded.Contains(index)) continue;
 
                 // R11.138: an entry some key's curia_compromised_log_index names, and that the published lifecycle holds, is the operator's declaration. A row the Forum skips is in no lifecycle and never reaches here.
                 if (keySet.Keys.Any(k => k.CompromisedLogIndex == index) && !keySet.Keys.Any(k => k.LogIndex == index || k.RetiredLogIndex == index))
@@ -77,7 +88,8 @@ public static class LifecycleWatch
                 var kind = keySet.Keys.Any(k => k.LogIndex == index) ? LifecycleAct.Rotation
                     : keySet.Keys.Any(k => k.RetiredLogIndex == index) ? LifecycleAct.Retirement
                     : "lifecycle entry";
-                findings.Add(new LifecycleFinding(Foreign: true, kind, index));
+                var unmatched = atOrBelow || (unreadIndex && kind == "lifecycle entry");
+                findings.Add(new LifecycleFinding(Foreign: !unmatched, kind, index, Unmatched: unmatched));
             }
         }
 
@@ -88,6 +100,8 @@ public static class LifecycleWatch
 
         return findings.ToImmutable();
     }
+
+    private static KeySetDocument Readable(KeySetDocument keySet) => keySet with { Keys = [.. keySet.Keys.Select(KeyLifecycleMembers.WithReadableIndices)] };
 
     /// <summary>
     /// The acts the profile recorded as not in force (R11.98) that the Forum now acts on (R11.96 (add.)): the published lifecycle holds the act's index and the key set binds (a rotation) or retires (a
@@ -101,6 +115,7 @@ public static class LifecycleWatch
         if (keySet.Lifecycle is not { } lifecycle) return [];
 
         var published = lifecycle.ToHashSet();
+        keySet = Readable(keySet);
         return [.. profile.Acts.Where(a => !a.InForce && published.Contains(a.LogIndex) && Holds(keySet, a) && !Ended(profile, keySet, a)).OrderBy(a => a.LogIndex)];
     }
 

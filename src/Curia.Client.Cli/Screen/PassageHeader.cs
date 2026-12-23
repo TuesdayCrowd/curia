@@ -95,7 +95,7 @@ internal static class PassageHeader
         ArgumentNullException.ThrowIfNull(passage);
 
         var verdict = passage.Verdict;
-        var kid = verdict.Kid;
+        var kid = ServedValue.Kid(verdict.Kid);
         var at = passage.Post.LogIndex is { } index
             ? index.ToString(CultureInfo.InvariantCulture)
             : "not stated";
@@ -159,7 +159,7 @@ internal static class PassageHeader
         // H3: the digest computed here; the Forum's, only when it differs (the same comparison Passage.Render makes). The
         // compact form leaves out the first row, and never the second: that one is a warning.
         if (!compact)
-            rows.Add(Row($"digest {new OwnText(verdict.PrefixedDigest ?? "(not computed)")}  {new OwnText("(computed here)")}  kid {verdict.Kid}"));
+            rows.Add(Row($"digest {new OwnText(verdict.PrefixedDigest ?? "(not computed)")}  {new OwnText("(computed here)")}  kid {ServedValue.Kid(verdict.Kid)}"));
         if (verdict.PrefixedDigest is { } computed && !string.Equals(post.Digest, computed, StringComparison.Ordinal))
             rows.Add(Row($"the Forum reported a different value for digest: {post.Digest}"));
 

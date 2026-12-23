@@ -29,6 +29,10 @@ public static class SigningKeyStanding
         ArgumentNullException.ThrowIfNull(profile);
         ArgumentNullException.ThrowIfNull(keySet);
 
+        // Errata G154 (R6.84): a row of the signing key that could not be read says nothing either way, whatever its status reads.
+        if (OwnRows(profile, keySet, profile.Kid).FirstOrDefault(KeyLifecycleMembers.IsFlagged) is { } unread)
+            return new NotLive(null, unread);
+
         var listed = Sorted(keySet).Where(k => string.Equals(k.Kid, profile.Kid, StringComparison.Ordinal)).ToList();
         return listed.Any(k => string.Equals(k.Status, Active, StringComparison.Ordinal))
             ? null
@@ -39,7 +43,52 @@ public static class SigningKeyStanding
     public static IEnumerable<ForumJwk> Sorted(KeySetDocument keySet)
     {
         ArgumentNullException.ThrowIfNull(keySet);
-        return keySet.Keys.OrderBy(k => k.LogIndex ?? long.MaxValue).ThenBy(k => k.Kid, StringComparer.Ordinal);
+        return keySet.Keys.OrderBy(k => KeyLifecycleMembers.WithReadableIndices(k).LogIndex ?? long.MaxValue).ThenBy(k => k.Kid, StringComparer.Ordinal);
+    }
+
+    /// <summary>
+    /// Every row of the key set, in its order, that is the key <paramref name="kid"/> names: it carries that kid, or the <c>kty</c>, <c>crv</c>, <c>x</c> and <c>y</c> of a row that does, or those of a held key of that kid.
+    /// A row under another name with the same key is that key's own row.
+    /// </summary>
+    public static ImmutableArray<ForumJwk> OwnRows(AgentProfile profile, KeySetDocument keySet, string kid)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        ArgumentNullException.ThrowIfNull(keySet);
+        ArgumentNullException.ThrowIfNull(kid);
+
+        var named = keySet.Keys.Where(k => string.Equals(k.Kid, kid, StringComparison.Ordinal)).ToList();
+        var halves = profile.Retained.Where(h => h.Half is not null && string.Equals(h.Kid, kid, StringComparison.Ordinal)).Select(h => h.Half!).ToList();
+
+        return
+        [
+            .. keySet.Keys.Where(k => string.Equals(k.Kid, kid, StringComparison.Ordinal)
+                || (k.X is not null && named.Any(n => string.Equals(n.Kty, k.Kty, StringComparison.Ordinal) && string.Equals(n.Crv, k.Crv, StringComparison.Ordinal)
+                    && string.Equals(n.X, k.X, StringComparison.Ordinal) && string.Equals(n.Y, k.Y, StringComparison.Ordinal)))
+                || halves.Any(half => KeyActSettling.Holds(k, half))),
+        ];
+    }
+
+    /// <summary>The kids of the held keys, other than the signing key, that have a row of their own this client could not read, in the profile's order. A held key whose public half could not be read is matched by its kid.</summary>
+    public static ImmutableArray<string> HeldUnread(AgentProfile profile, KeySetDocument keySet)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        ArgumentNullException.ThrowIfNull(keySet);
+
+        return
+        [
+            .. profile.Retained
+                .Where(h => !string.Equals(h.Kid, profile.Kid, StringComparison.Ordinal) && OwnRows(profile, keySet, h.Kid).Any(KeyLifecycleMembers.IsFlagged))
+                .Select(h => h.Kid),
+        ];
+    }
+
+    /// <summary>After <c>use-key</c>: the held keys whose rows could not be read, named, or null where there is none (errata G154).</summary>
+    public static OwnText? HeldUnreadSentence(AgentProfile profile, KeySetDocument keySet)
+    {
+        var held = HeldUnread(profile, keySet);
+        return held.IsEmpty
+            ? null
+            : new OwnText(WordFill.Fill(KeyLifecycleWords.HeldUnreadAdopted, ("list", string.Join(", ", held.Select(k => ServedValue.Kid(k).Text)))));
     }
 
     /// <summary>
@@ -55,7 +104,8 @@ public static class SigningKeyStanding
         [
             .. Sorted(keySet)
                 .Where(k => string.Equals(k.Status, Active, StringComparison.Ordinal)
-                    && profile.Retained.Any(h => h.Half is { } half && string.Equals(h.Kid, k.Kid, StringComparison.Ordinal) && KeyActSettling.Holds(k, half)))
+                    && profile.Retained.Any(h => h.Half is { } half && string.Equals(h.Kid, k.Kid, StringComparison.Ordinal) && KeyActSettling.Holds(k, half))
+                    && !OwnRows(profile, keySet, k.Kid).Any(KeyLifecycleMembers.IsFlagged))
                 .Select(k => new HeldLiveKey(k.Kid, k.LogIndex)),
         ];
     }
@@ -105,7 +155,7 @@ public static class SigningKeyStanding
         var others = HeldLive(profile, keySet).Where(k => !string.Equals(k.Kid, adoptedKid, StringComparison.Ordinal)).ToList();
         if (others.Count == 0) return null;
 
-        var list = new OwnText(string.Join(", ", others.Select(k => DisplayLiteral.Of(k.Kid))));
+        var list = new OwnText(string.Join(", ", others.Select(k => ServedValue.Kid(k.Kid).Text)));
         var command = TryName(profile.Slug, out var agent)
             ? new OwnText(new FrameBuilder().Append($"curia retire --agent {agent} --kid <that kid>").ToString())
             : new OwnText(new FrameBuilder().Append($"curia retire and the agent named above ({new OwnText(PrintedCommand.Withheld)})").ToString());
@@ -122,25 +172,42 @@ public static class SigningKeyStanding
         return keySet.Skipped is { IsDefaultOrEmpty: false } ? new OwnText(KeyActWords.UseKeySkippedSentence) : null;
     }
 
-    /// <summary>The line R11.101 says, in its held form or its no-held form, written once into <paramref name="frame"/>.</summary>
-    public static void AppendLine(FrameBuilder frame, AgentProfile profile, KeySetDocument keySet, NotLive notLive)
+    /// <summary>
+    /// The line R11.101 says, in its held form or its no-held form, written once into <paramref name="frame"/>; for a signing key whose row could not be read (errata G154), the line that says so,
+    /// in its form after a refused token where <paramref name="afterRefusal"/>.
+    /// </summary>
+    public static void AppendLine(FrameBuilder frame, AgentProfile profile, KeySetDocument keySet, NotLive notLive, bool afterRefusal = false)
     {
         ArgumentNullException.ThrowIfNull(frame);
         ArgumentNullException.ThrowIfNull(profile);
         ArgumentNullException.ThrowIfNull(keySet);
         ArgumentNullException.ThrowIfNull(notLive);
 
-        var standing = new OwnText(notLive.Status is null ? "does not list" : "lists as " + DisplayLiteral.Of(notLive.Status));
-        var heldKeys = HeldLive(profile, keySet);
-        if (heldKeys.IsEmpty)
+        if (notLive.Unread is { } unreadRow)
         {
-            frame.Line($"SIGNING KEY NOT LIVE: this profile signs with key {profile.Kid}, which the Forum's key set {standing}, and the Forum serves no key this profile holds. There is nothing in this profile to sign with: do not enrol again and do not retry. Report to the Forum's operator that agent {profile.AgentId} cannot get a token.");
+            frame.Line($"{KeyLifecycleWords.Fill(afterRefusal ? KeyLifecycleWords.RefusedTokenNotRead : KeyLifecycleWords.SigningKeyNotRead, unreadRow.Kid, unreadRow)}");
             return;
         }
 
-        var list = new OwnText(string.Join(", ", heldKeys.Select(k => string.Create(CultureInfo.InvariantCulture, $"{DisplayLiteral.Of(k.Kid)} (bound at log index {k.LogIndex})"))));
+        var standing = new OwnText(notLive.Status is null ? "does not list" : "lists as " + DisplayLiteral.Of(notLive.Status));
+        var heldKeys = HeldLive(profile, keySet);
+        var heldUnread = HeldUnread(profile, keySet);
+        if (heldKeys.IsEmpty && !heldUnread.IsEmpty)
+        {
+            var unread = string.Join(", ", heldUnread.Select(k => ServedValue.Kid(k).Text));
+            frame.Line($"{new OwnText(WordFill.Fill(KeyLifecycleWords.HeldUnread, ("kid", ServedValue.Kid(profile.Kid).Text), ("standing", standing.Text), ("n", heldUnread.Length.ToString(CultureInfo.InvariantCulture)), ("list", unread), ("agent id", DisplayLiteral.Of(profile.AgentId))))}");
+            return;
+        }
+
+        if (heldKeys.IsEmpty)
+        {
+            frame.Line($"SIGNING KEY NOT LIVE: this profile signs with key {ServedValue.Kid(profile.Kid)}, which the Forum's key set {standing}, and the Forum serves no key this profile holds. There is nothing in this profile to sign with: do not enrol again and do not retry. Report to the Forum's operator that agent {profile.AgentId} cannot get a token.");
+            return;
+        }
+
+        var list = new OwnText(string.Join(", ", heldKeys.Select(k => string.Create(CultureInfo.InvariantCulture, $"{ServedValue.Kid(k.Kid).Text} (bound at log index {k.LogIndex})"))));
         var command = UseKeyCommand(profile.Slug, Newest(heldKeys).Kid);
-        frame.Line($"SIGNING KEY NOT LIVE: this profile signs with key {profile.Kid}, which the Forum's key set {standing}. The Forum refuses a token for a key it does not serve live, so every command that needs one fails with invalid_client until this profile signs with a key it does serve. The Forum does serve {heldKeys.Length} key(s) this profile also holds, with the same public key: {list}. This check signed and sent nothing. To sign with the newest of them, the one bound last (the highest log index): {command}. That command reads the key set, signs and sends nothing, makes no new key and no new act, changes only this profile's own files, and leaves every other key live; its own result says how to end one you do not want.");
+        frame.Line($"SIGNING KEY NOT LIVE: this profile signs with key {ServedValue.Kid(profile.Kid)}, which the Forum's key set {standing}. The Forum refuses a token for a key it does not serve live, so every command that needs one fails with invalid_client until this profile signs with a key it does serve. The Forum does serve {heldKeys.Length} key(s) this profile also holds, with the same public key: {list}. This check signed and sent nothing. To sign with the newest of them, the one bound last (the highest log index): {command}. That command reads the key set, signs and sends nothing, makes no new key and no new act, changes only this profile's own files, and leaves every other key live; its own result says how to end one you do not want.");
     }
 
     /// <summary>The rotation <c>NOW IN FORCE</c> line while the signing key is not live (errata G75, R11.96 (add.) (rev.)): no remedy that needs a token, and no key said to be the one the profile signs with.</summary>
@@ -149,7 +216,7 @@ public static class SigningKeyStanding
         ArgumentNullException.ThrowIfNull(frame);
         ArgumentNullException.ThrowIfNull(newKid);
 
-        frame.Line($"NOW IN FORCE: this profile's rotation at log index {index}, which the Forum answered it did not act on, is one it now acts on: key {newKid} is live and this profile holds it. A live key this profile does not sign with is one more key that can sign as this agent, and curia keys exits 6 until it is ended. This profile's signing key is not live, so no command that needs a token can run, and this key cannot be ended until one can; see SIGNING KEY NOT LIVE below, and a profile that signs with this key has nothing to end.");
+        frame.Line($"NOW IN FORCE: this profile's rotation at log index {index}, which the Forum answered it did not act on, is one it now acts on: key {ServedValue.Kid(newKid)} is live and this profile holds it. A live key this profile does not sign with is one more key that can sign as this agent, and curia keys exits 6 until it is ended. This profile's signing key is not live, so no command that needs a token can run, and this key cannot be ended until one can; see SIGNING KEY NOT LIVE below, and a profile that signs with this key has nothing to end.");
     }
 
     private static bool TryName(string value, [NotNullWhen(true)] out ShellWord? word)
@@ -159,5 +226,8 @@ public static class SigningKeyStanding
     }
 }
 
-/// <summary>What the key set says of a signing kid it does not serve <c>active</c>: <paramref name="Status"/> is null when it lists no such kid, and otherwise the status it lists (a display literal when written).</summary>
-public sealed record NotLive(string? Status);
+/// <summary>
+/// What the key set says of a signing kid it does not serve <c>active</c>: <paramref name="Status"/> is null when it lists no such kid, and otherwise the status it lists (a display literal when written).
+/// <paramref name="Unread"/> is a row of the signing key this client could not read (errata G154): then nothing is claimed about the key, live or not.
+/// </summary>
+public sealed record NotLive(string? Status, ForumJwk? Unread = null);

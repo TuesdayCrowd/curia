@@ -849,13 +849,17 @@ public sealed class ProfileStore
         var previousRotationInForce = previousRotation is null || lifecycle is null || lifecycle.Contains(previousRotation.LogIndex);
 
         // The chosen key's own rotation act is the Forum's at the index the key set names (R11.101); a key bound at the enrolment's index is the enrolment's and has no rotation to record.
-        var served = keySet.Keys.FirstOrDefault(k => string.Equals(k.Kid, kid, StringComparison.Ordinal) && string.Equals(k.Status, "active", StringComparison.Ordinal));
+        // Errata G154 (R6.84): no index is taken from a member this client could not read.
+        var rows = keySet.Keys.Select(KeyLifecycleMembers.WithReadableIndices).ToList();
+        var served = rows.FirstOrDefault(k => string.Equals(k.Kid, kid, StringComparison.Ordinal) && string.Equals(k.Status, "active", StringComparison.Ordinal));
         if (served?.LogIndex is { } index)
         {
             var at = acts.FindIndex(a => a.Kind == LifecycleAct.Rotation && string.Equals(a.Kid, kid, StringComparison.Ordinal));
             if (at >= 0)
                 acts[at] = acts[at] with { LogIndex = index, InForce = true };
-            else if (keySet.Keys.Where(k => k.LogIndex is not null).Select(k => k.LogIndex!.Value).DefaultIfEmpty(index).Min() < index)
+            // Where a binding could not be read, the least readable one is not known to be the enrolment's (errata G154). The adopted key may then be the enrolment's, and the profile holds one rotation act it did
+            // not make, at an index the lifecycle holds: LifecycleWatch counts it as recorded and nothing reports it. Recording none would leave an owner a FOREIGN report of their own rotation, which no verb clears.
+            else if (rows.Where(k => k.LogIndex is not null).Select(k => k.LogIndex!.Value).DefaultIfEmpty(index).Min() < index || keySet.Keys.Any(KeyLifecycleMembers.HasUnreadableBinding))
                 acts.Add(new LifecycleAct(LifecycleAct.Rotation, kid, index));
         }
 

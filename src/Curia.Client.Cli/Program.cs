@@ -311,7 +311,8 @@ internal static class Program
     {
         var read = await client.GetKeySetAsync(profile.AgentId, ct).ConfigureAwait(false);
         if (!read.TryGetValue(out var keySet, out _)) return null;
-        if (SigningKeyStanding.Read(profile, keySet) is not { } notLive) return null;
+        // Errata G154 (R6.84): a row that could not be read does not say the profile's key is not live.
+        if (SigningKeyStanding.Read(profile, keySet) is not { Unread: null } notLive) return null;
 
         var standing = new OwnText(notLive.Status is null ? "does not list it" : "lists it as " + DisplayLiteral.Of(notLive.Status));
         var frame = new FrameBuilder();
@@ -861,9 +862,11 @@ internal static class Program
         var post = await client.GetPostAsync(args.Positional[0], marking, ct).ConfigureAwait(false);
         if (!post.TryGetValue(out var value, out var refusal)) return Output.Fail(refusal);
 
-        var code = await RenderAsync(client, [value], forum, watch, ct).ConfigureAwait(false);
+        var (code, outcomes) = await RenderOutcomesAsync(client, [value], forum, watch, ct).ConfigureAwait(false);
+
+        // Register item 493 (o): a cheap re-check would answer "unchanged" to a post this client did not verify, so only a verified one is told of it; the tag is printed either way.
         if (value.EntityTag is { Length: > 0 } tag)
-            Output.Line($"etag       {tag}   {Hints.ReCheck(args.Positional[0], tag)}");
+            Output.Line($"etag       {tag}   {(outcomes is [CheckOutcome.Verified] ? Hints.ReCheck(args.Positional[0], tag) : Hints.Read(args.Positional[0]))}");
         return code;
     }
 
@@ -1690,6 +1693,11 @@ internal static class Program
     /// entry in it is reported after the passages and ends the exit in 6 (R4.39).</para>
     /// </summary>
     internal static async Task<int> RenderAsync(
+        ForumClient client, ImmutableArray<ProvenancePost> posts, Uri forum, ForeignWatch? watch, CancellationToken ct) =>
+        (await RenderOutcomesAsync(client, posts, forum, watch, ct).ConfigureAwait(false)).Exit;
+
+    /// <summary><see cref="RenderAsync"/>, with each passage's outcome beside the exit.</summary>
+    private static async Task<(int Exit, CheckOutcome[] Outcomes)> RenderOutcomesAsync(
         ForumClient client, ImmutableArray<ProvenancePost> posts, Uri forum, ForeignWatch? watch, CancellationToken ct)
     {
         var (passages, outcomes) = await VerifyAllAsync(client, posts, ct, watch).ConfigureAwait(false);
@@ -1698,7 +1706,7 @@ internal static class Program
 
         Output.Passages(new Reading(passages, contract));
 
-        return ForeignOr(watch, ExitCode.ForOutcomes(outcomes));
+        return (ForeignOr(watch, ExitCode.ForOutcomes(outcomes)), outcomes);
     }
 
     /// <summary>
@@ -1707,13 +1715,16 @@ internal static class Program
     /// </summary>
     private static int ForeignOr(ForeignWatch? watch, int exit)
     {
-        if (watch is null || (watch.Foreign.Count == 0 && watch.Declared.Count == 0)) return exit;
+        if (watch is null || (watch.Foreign.Count == 0 && watch.Declared.Count == 0 && watch.Unmatched.Count == 0)) return exit;
 
         var frame = new FrameBuilder();
         if (watch.Foreign.Count > 0) KeysReport.AppendForeign(frame, watch.Foreign);
+        KeysReport.AppendNotCompared(frame, watch.Unmatched);
         if (watch.Declared.Count > 0 && watch.DeclaredFrom is { } declaredFrom) DeclaredWording.Append(frame, watch.Profile, declaredFrom, watch.Declared);
         Output.Error(frame);
-        return ExitCode.Unverified;
+
+        // Errata G154: an entry that could not be compared, with no finding, is a check not made.
+        return watch.Foreign.Count > 0 || watch.Declared.Count > 0 || exit == ExitCode.Unverified ? ExitCode.Unverified : ExitCode.ForumFault;
     }
 
     /// <summary>
@@ -2328,6 +2339,7 @@ internal static class Program
             KeysVerdict.Findings => ExitCode.Unverified,
             KeysVerdict.CouldNotCompare => Output.CouldNotCompare(reading),
             KeysVerdict.Unknown => ExitCode.ForumFault,
+            KeysVerdict.NotRead => ExitCode.ForumFault,
             KeysVerdict.Clean => ExitCode.Ok,
             _ => ExitCode.Ok,
         };
@@ -2377,19 +2389,23 @@ internal static class Program
 
         // R11.101: the signing key is not one the Forum serves live. Said after any FOREIGN and SKIPPED line, from the signing kid and keys[] alone; the key set was read, so this is a claim about it.
         var notLive = SigningKeyStanding.Read(profile, keySet);
-        if (foreign.Count == 0 && declared.Count == 0 && !skipped && notLive is null) return code;
+        var unmatched = findings.Any(f => f.Unmatched);
+        if (foreign.Count == 0 && declared.Count == 0 && !unmatched && !skipped && notLive is null) return code;
 
         if (foreign.Count > 0) KeysReport.AppendForeign(frame, foreign);
+        KeysReport.AppendNotCompared(frame, findings);
 
         // R11.138: a declaration is the operator's act, said here from the one definition `curia keys` uses, before SIGNING KEY NOT LIVE.
         if (declared.Count > 0) DeclaredWording.Append(frame, profile, keySet, declared);
-        if (notLive is not null) SigningKeyStanding.AppendLine(frame, profile, keySet, notLive);
+        if (notLive is not null) SigningKeyStanding.AppendLine(frame, profile, keySet, notLive, afterRefusal: true);
 
         // Errata G115 (R10.115): the footnote's one line on reaching the operator, read once.
         var contact = await OperatorContactWording.ReadLineAsync(client, ct).ConfigureAwait(false);
         frame.Line($"{new OwnText(contact.Text)}");
         Output.Error(frame);
-        return ExitCode.Unverified;
+
+        // Errata G154 (R6.84): a signing key that could not be read, with no other finding, is a check not made and not a finding.
+        return foreign.Count > 0 || declared.Count > 0 || skipped || notLive is { Unread: null } ? ExitCode.Unverified : ExitCode.ForumFault;
     }
 
     /// <summary>
@@ -2490,6 +2506,10 @@ internal static class Program
         if (!profile.Retained.Any(k => k.Half is not null && string.Equals(k.Kid, kid, StringComparison.Ordinal)))
             return Output.Fail($"error: this profile holds no key {kid} it can sign with; nothing was changed.", ExitCode.Unverified);
 
+        // Errata G154 (R6.84): a key with a row of its own that could not be read is not adopted, whatever its other rows say.
+        if (SigningKeyStanding.OwnRows(profile, keySet, kid).FirstOrDefault(k => !k.LifecycleUnreadable.IsDefaultOrEmpty) is { } unread)
+            return Output.Fail($"{KeyLifecycleWords.Fill(KeyLifecycleWords.UseKeyRefusal, unread.Kid, unread)}", ExitCode.ForumFault);
+
         var listed = keySet.Keys.Where(k => string.Equals(k.Kid, kid, StringComparison.Ordinal)).ToList();
         var servedLive = SigningKeyStanding.HeldLive(profile, keySet).Any(k => string.Equals(k.Kid, kid, StringComparison.Ordinal));
         if (!servedLive)
@@ -2508,6 +2528,9 @@ internal static class Program
         Output.Line($"This profile now signs with key {adopted!.Kid}. Nothing was signed or sent. The next command that needs a token asks the Forum for one.");
         if (SigningKeyStanding.OthersSentence(profile, keySet, adopted.Kid) is { } others)
             Output.Line($"{others}");
+        // Errata G154: a key left behind whose row could not be read is named too. The adopted profile is read again from disk, because only a read fills in the public half of the key it just left.
+        if (SigningKeyStanding.HeldUnreadSentence(FreshProfile(store, adopted), keySet) is { } heldUnread)
+            Output.Line($"{heldUnread}");
         if (SigningKeyStanding.SkippedSentence(keySet) is { } skipped)
             Output.Line($"{skipped}");
         return ExitCode.Ok;
@@ -2541,7 +2564,7 @@ internal static class Program
         if (settled is { } settleExit) return settleExit;
         profile = current;
 
-        var (stopped, prev, keySet) = await ReadLifecycleAsync(client, profile, after: null, ct).ConfigureAwait(false);
+        var (stopped, prev, keySet) = await ReadLifecycleAsync(client, profile, after: null, retiringKid: null, ct).ConfigureAwait(false);
         if (stopped is { } exit) return exit;
 
         using var generated = signerCommand is null ? ECDsa.Create(ECCurve.NamedCurves.nistP256) : null;
@@ -2567,7 +2590,7 @@ internal static class Program
                 // R11.106: the key itself, not its name. A courtesy before anything is signed; the route (R4.45) is the control.
                 if (ListedKeyOf(external, keySet!) is { } listed)
                 {
-                    Output.Error(KeyActWords.KeyAlreadyBound(listed.Kid, listed.Status ?? "NOT STATED"));
+                    Output.Error(KeyActWords.KeyAlreadyBound(listed.Kid, listed.Status));
                     return ExitCode.Usage;
                 }
 
@@ -2603,7 +2626,7 @@ internal static class Program
 
                 if (refusal.Error.Type == LifecycleMoved && attempt == 0)
                 {
-                    (stopped, prev, keySet) = await ReadLifecycleAsync(client, FreshProfile(store, profile), after: prev, ct).ConfigureAwait(false);
+                    (stopped, prev, keySet) = await ReadLifecycleAsync(client, FreshProfile(store, profile), after: prev, retiringKid: null, ct).ConfigureAwait(false);
                     if (stopped is { } retryExit)
                     {
                         DropPending(store, profile, LifecycleAct.Rotation, next.Kid);
@@ -2694,9 +2717,19 @@ internal static class Program
             {
                 var stopped = new FrameBuilder();
                 if (foreign.Count > 0) KeysReport.AppendForeign(stopped, foreign);
+                KeysReport.AppendNotCompared(stopped, settled);
                 if (declared.Count > 0) DeclaredWording.Append(stopped, profile, keySet, declared);
                 Output.Error(stopped);
                 return (ExitCode.Unverified, profile);
+            }
+
+            // Errata G154 (R6.84 (c)): a row that could hold the act and could not be read removes nothing, releases nothing and sends nothing, inside the window or out of it.
+            if (readings.FirstOrDefault(r => r.State == KeyActState.Unread) is { State: KeyActState.Unread } unreadReading)
+            {
+                var row = KeyActSettling.UnreadRow(profile, unreadReading.Act, keySet)!;
+                Output.Error(new FrameBuilder().Line($"{KeyLifecycleWords.Fill(KeyLifecycleWords.KeyActRefusal, row.Kid, row)}"));
+                Output.Error(KeyActWords.KeptAsItWas(unreadReading.Act));
+                return (ExitCode.ForumFault, profile);
             }
 
             foreach (var reading in readings)
@@ -2706,6 +2739,13 @@ internal static class Program
                     Output.Error(KeyActWords.RefusedInsideWindow(reading.Act, profile.Slug));
                     return (ExitCode.ForumFault, profile);
                 }
+            }
+
+            // Errata G154 (R11.99 (settling) (add.)): over a key set that compares nothing, no act is dropped or released.
+            if (readings.FirstOrDefault(r => r.State == KeyActState.NotCompared) is { State: KeyActState.NotCompared } notCompared)
+            {
+                Output.Error(KeyActWords.RefusedNotCompared(notCompared.Act));
+                return (ExitCode.ForumFault, profile);
             }
 
             foreach (var reading in readings)
@@ -2828,8 +2868,11 @@ internal static class Program
             return ExitCode.Ok;
         }
 
-        var (stopped, prev, keySet) = await ReadLifecycleAsync(client, profile, after: null, ct).ConfigureAwait(false);
+        var (stopped, prev, keySet) = await ReadLifecycleAsync(client, profile, after: null, retiringKid: kid, ct).ConfigureAwait(false);
         if (stopped is { } exit) return exit;
+
+        // Errata G154 (R6.84 (c) (retire)): a retirement is sent over an entry that could not be compared, and says so before it sends; a retry says it again only where its own key set changes the line.
+        var saidNotCompared = SayNotCompared(profile, keySet!, said: "");
 
         if (!store.LoadRetained(profile, kid).TryGetValue(out var retiring, out var loadError))
             return Output.Fail($"error: {loadError!.Title}{Detail(loadError.Detail)}", ExitCode.Local);
@@ -2879,13 +2922,14 @@ internal static class Program
 
                 if (refusal.Error.Type == LifecycleMoved && attempt == 0)
                 {
-                    (stopped, prev, keySet) = await ReadLifecycleAsync(client, FreshProfile(store, profile), after: prev, ct).ConfigureAwait(false);
+                    (stopped, prev, keySet) = await ReadLifecycleAsync(client, FreshProfile(store, profile), after: prev, retiringKid: kid, ct).ConfigureAwait(false);
                     if (stopped is { } retryExit)
                     {
                         DropPending(store, profile, LifecycleAct.Retirement, kid);
                         return retryExit;
                     }
 
+                    saidNotCompared = SayNotCompared(FreshProfile(store, profile), keySet!, saidNotCompared);
                     continue;
                 }
 
@@ -2992,18 +3036,20 @@ internal static class Program
     /// compared when the verb began.
     /// </summary>
     private static async Task<(int? Stopped, long Prev, KeySetDocument? KeySet)> ReadLifecycleAsync(
-        ForumClient client, AgentProfile profile, long? after, CancellationToken ct)
+        ForumClient client, AgentProfile profile, long? after, string? retiringKid, CancellationToken ct)
     {
         var read = await client.GetKeySetAsync(profile.AgentId, ct).ConfigureAwait(false);
         if (!read.TryGetValue(out var keySet, out var refusal)) return (Output.Fail(refusal), 0, null);
 
-        var compared = LifecycleWatch.Compare(profile, keySet).Where(f => (f.Foreign || f.Declared) && (after is null || f.LogIndex > after)).ToList();
+        var findings = LifecycleWatch.Compare(profile, keySet);
+        var compared = findings.Where(f => (f.Foreign || f.Declared) && (after is null || f.LogIndex > after)).ToList();
         var foreign = compared.Where(f => f.Foreign).ToList();
         var declared = compared.Where(f => f.Declared).ToList();
         if (foreign.Count > 0 || declared.Count > 0)
         {
             var stopped = new FrameBuilder();
             if (foreign.Count > 0) KeysReport.AppendForeign(stopped, foreign);
+            KeysReport.AppendNotCompared(stopped, findings);
             if (declared.Count > 0) DeclaredWording.Append(stopped, profile, keySet, declared);
             Output.Error(stopped);
             return (ExitCode.Unverified, 0, null);
@@ -3015,6 +3061,10 @@ internal static class Program
             return (Output.Fail($"error: {absent.Title}", ExitCode.ForumFault), 0, null);
         }
 
+        // Errata G154 (R6.84): a key row this client could not read cannot be compared with this profile's acts, and is said before "names no key's binding", which would be false of it.
+        if (UnreadRowStopping(profile, keySet, retiringKid) is { } unread)
+            return (Output.Fail($"{KeyLifecycleWords.Fill(KeyLifecycleWords.KeyActRefusal, unread.Kid, unread)}", ExitCode.ForumFault), 0, null);
+
         // A lifecycle with no key naming its binding leaves the foreign scan nothing to compare against: no finding
         // is then not a clean comparison, so no act is signed over it (cybersecurity F-A).
         if (!keySet.Keys.Any(k => k.LogIndex is not null))
@@ -3024,6 +3074,41 @@ internal static class Program
         }
 
         return (null, lifecycle.Max(), keySet);
+    }
+
+    /// <summary>Writes the NOT COMPARED line of <paramref name="keySet"/> (errata G154, R6.84 (c) (retire)) unless it is empty or the line already <paramref name="said"/>; returns the line last written.</summary>
+    private static string SayNotCompared(AgentProfile profile, KeySetDocument keySet, string said)
+    {
+        var frame = new FrameBuilder();
+        KeysReport.AppendNotCompared(frame, LifecycleWatch.Compare(profile, keySet));
+        var line = frame.ToString();
+        if (line.Length == 0 || string.Equals(line, said, StringComparison.Ordinal)) return said;
+
+        Output.Error(frame);
+        return line;
+    }
+
+    /// <summary>
+    /// The unreadable key row that stops an act, or null. A rotation (<paramref name="retiringKid"/> null) is stopped by any: the signing key's own row is named first, then a held key's, then the first in the key set's order.
+    /// A retirement is stopped by a row of the retiring key's own, so another key's unreadable row does not stop its owner ending a key; and by any where no row's binding can be read.
+    /// </summary>
+    private static ForumJwk? UnreadRowStopping(AgentProfile profile, KeySetDocument keySet, string? retiringKid)
+    {
+        static bool Unread(ForumJwk key) => !key.LifecycleUnreadable.IsDefaultOrEmpty;
+
+        var first = keySet.Keys.FirstOrDefault(Unread);
+        if (first is null) return null;
+
+        if (retiringKid is not null)
+        {
+            return SigningKeyStanding.OwnRows(profile, keySet, retiringKid).FirstOrDefault(Unread)
+                ?? (keySet.Keys.Any(k => KeyLifecycleMembers.WithReadableIndices(k).LogIndex is not null) ? null : first);
+        }
+
+        var held = profile.Retained.SelectMany(h => SigningKeyStanding.OwnRows(profile, keySet, h.Kid)).Where(Unread).ToHashSet();
+        return SigningKeyStanding.OwnRows(profile, keySet, profile.Kid).FirstOrDefault(Unread)
+            ?? keySet.Keys.FirstOrDefault(held.Contains)
+            ?? first;
     }
 
     // ---- shared -------------------------------------------------------------------------

@@ -21,6 +21,9 @@ public enum KeysVerdict
     /// waiting and asking again is the remedy. A finding wins over it.
     /// </summary>
     Unknown,
+
+    /// <summary>A key row had a lifecycle member this client could not read (errata G154, R6.84): exit 8, with no line on standard error, because the page's own lines say it. A finding wins over it.</summary>
+    NotRead,
 }
 
 /// <summary>
@@ -71,11 +74,17 @@ public static class KeysReport
         frame.Line(KeyActWords.KeysFirstLine);
         foreach (var key in SigningKeyStanding.Sorted(keySet))
         {
-            // The status is the Forum's word: its own four are written as they are, and any other is quoted.
+            // Errata G154 (R6.84): a row with a member this client could not read says that, and nothing of the key's standing. The status is the Forum's word: its own four are written as they are, and an absent one as the empty literal.
+            if (KeyLifecycleMembers.IsFlagged(key))
+            {
+                frame.Line($"{KeyLifecycleWords.Fill(KeyLifecycleWords.KeysLine, key.Kid, key)}");
+                continue;
+            }
+
             if (KeyStatusWords.IsKnown(key.Status))
-                frame.Line($"key {key.Kid} {new OwnText(key.Status!)}, bound at log index {key.LogIndex}{RetiredAt(key)}");
+                frame.Line($"key {ServedValue.Kid(key.Kid)} {new OwnText(key.Status!)}, bound at log index {key.LogIndex}{RetiredAt(key)}");
             else
-                frame.Line($"key {key.Kid} {key.Status}, bound at log index {key.LogIndex}{RetiredAt(key)}");
+                frame.Line($"key {ServedValue.Kid(key.Kid)} {key.Status}, bound at log index {key.LogIndex}{RetiredAt(key)}");
         }
 
         long? last = keySet.Lifecycle is { IsEmpty: false } lifecycle ? lifecycle.Max() : null;
@@ -87,7 +96,9 @@ public static class KeysReport
         // A row the Forum skips is in no published lifecycle, so an act this profile recorded at its index would read MISSING; the SKIPPED line replaces it (R11.96).
         var skippedAt = (keySet.Skipped ?? []).Select(r => r.LogIndex).ToHashSet();
         var findings = LifecycleWatch.Compare(profile, keySet);
-        foreach (var missing in findings.Where(f => !f.Foreign && !f.Declared && !skippedAt.Contains(f.LogIndex)))
+        // Errata G154: an entry that could not be compared is neither a missing act nor a finding.
+        var missingActs = findings.Where(f => !f.Foreign && !f.Declared && !f.Unmatched && !skippedAt.Contains(f.LogIndex)).ToList();
+        foreach (var missing in missingActs)
             frame.Line($"MISSING: this profile's {new OwnText(missing.Kind)} at log index {missing.LogIndex} is not in the lifecycle the Forum publishes");
 
         // An act this profile recorded as not in force that the Forum now acts on (R11.96 (add.)): said, and never changed by this read (R11.98).
@@ -95,7 +106,7 @@ public static class KeysReport
         var notLive = SigningKeyStanding.Read(profile, keySet);
         foreach (var act in nowInForce)
         {
-            if (act.Kind == LifecycleAct.Rotation && notLive is not null)
+            if (act.Kind == LifecycleAct.Rotation && notLive is { Unread: null })
                 SigningKeyStanding.AppendRotationNowInForce(frame, act.LogIndex, act.Kid);
             else if (act.Kind == LifecycleAct.Rotation)
                 frame.Line($"NOW IN FORCE: this profile's rotation at log index {act.LogIndex}, which the Forum answered it did not act on, is one it now acts on: key {act.Kid} is live and this profile holds it, but signs with {profile.Kid}. A live key this profile does not sign with is one more key that can sign as this agent, and curia keys exits 6 until it is ended. To sign with a new key instead, end this one and rotate again. End it with: {NotInForceReport.RetireCommand(profile.Slug, act.Kid)}");
@@ -118,10 +129,16 @@ public static class KeysReport
                 case KeyActState.NotRecorded:
                     frame.Append($"{new OwnText(KeyActWords.NotRecorded(reading.Act).ToString())}");
                     break;
+                case KeyActState.Unread:
+                    frame.Append($"{new OwnText(KeyActWords.NotChecked(reading.Act).ToString())}");
+                    break;
+                case KeyActState.NotCompared:
+                    frame.Append($"{new OwnText(KeyActWords.NotCompared(reading.Act).ToString())}");
+                    break;
                 case KeyActState.Held:
                     break;
                 default:
-                    throw new ArgumentOutOfRangeException(nameof(profile), reading.State, "R11.99 has four states.");
+                    throw new ArgumentOutOfRangeException(nameof(profile), reading.State, "R11.99 has six states.");
             }
         }
 
@@ -131,6 +148,9 @@ public static class KeysReport
         var declared = findings.Where(f => f.Declared).ToList();
         var text = new System.Text.StringBuilder(frame.ToString());
         if (foreign.Count > 0) text.Append(ForeignLines(foreign).ToString());
+        var notCompared = new FrameBuilder();
+        AppendNotCompared(notCompared, findings);
+        text.Append(notCompared.ToString());
 
         // R11.138: the operator's compromise declaration is said as the operator's act, after any FOREIGN line and before SIGNING KEY NOT LIVE, from the key set's own numbers.
         if (declared.Count > 0)
@@ -155,14 +175,16 @@ public static class KeysReport
         if (operatorContact is not null) text.Append(new FrameBuilder().Line($"{new OwnText(operatorContact.Text)}").ToString());
 
         // R11.132: a page that exits 6 because it names a row or key the Forum does not act on ends with why it stays 6.
-        if (foreign.Count > 0 || declared.Count > 0 || notLive is not null || (keySet.Skipped is { IsEmpty: false }) || (keySet.SkippedTotal ?? 0) > 0 || findings.Any(f => !f.Foreign && !f.Declared && !skippedAt.Contains(f.LogIndex)))
+        if (foreign.Count > 0 || declared.Count > 0 || notLive is { Unread: null } || (keySet.Skipped is { IsEmpty: false }) || (keySet.SkippedTotal ?? 0) > 0 || missingActs.Count > 0)
             text.Append(new FrameBuilder().Line($"{new OwnText(SkippedWording.ExitSix)}").ToString());
 
-        var disagreed = findings.Any(f => f.Foreign || f.Declared || !skippedAt.Contains(f.LogIndex)) || (keySet.SkippedTotal ?? 0) > 0 || !nowInForce.IsEmpty || pending.Any(p => p.State == KeyActState.Recorded) || notLive is not null;
+        var disagreed = foreign.Count > 0 || declared.Count > 0 || missingActs.Count > 0 || (keySet.SkippedTotal ?? 0) > 0 || !nowInForce.IsEmpty || pending.Any(p => p.State == KeyActState.Recorded) || notLive is { Unread: null };
         if (disagreed) return new KeysReading(text.ToString(), KeysVerdict.Findings, null);
 
         // No finding is a clean comparison only if one could be made: a lifecycle to read and a key naming its binding.
         if (last is null) return new KeysReading(text.ToString(), KeysVerdict.CouldNotCompare, "could not compare: the Forum's key set names no lifecycle");
+        // Errata G154 (R6.84): a row that could not be read is a comparison not made of that key.
+        if (keySet.Keys.Any(KeyLifecycleMembers.IsFlagged)) return new KeysReading(text.ToString(), KeysVerdict.NotRead, null);
         if (!keySet.Keys.Any(k => k.LogIndex is not null))
             return new KeysReading(text.ToString(), KeysVerdict.CouldNotCompare, "could not compare: no key names its binding");
 
@@ -217,6 +239,25 @@ public static class KeysReport
     private static string KnownType(string served) => KnownTypes.Contains(served) ? served : DisplayLiteral.Of(served);
 
     private static string KnownPredicate(string served) => SkippedWording.Known.Contains(served) ? served : DisplayLiteral.Of(served);
+
+    /// <summary>The most indices <see cref="AppendNotCompared"/> lists before it counts the rest.</summary>
+    private const int NotComparedListed = 8;
+
+    /// <summary>
+    /// The one line that says which entries of the lifecycle could not be compared (errata G154, R6.84 (c)), from the findings that are <see cref="LifecycleFinding.Unmatched"/>; nothing where none is.
+    /// </summary>
+    public static void AppendNotCompared(FrameBuilder frame, IReadOnlyList<LifecycleFinding> findings)
+    {
+        ArgumentNullException.ThrowIfNull(frame);
+        ArgumentNullException.ThrowIfNull(findings);
+
+        var indices = findings.Where(f => f.Unmatched).Select(f => f.LogIndex).Distinct().Order().ToList();
+        if (indices.Count == 0) return;
+
+        var list = string.Join(", ", indices.Take(NotComparedListed).Select(i => i.ToString(CultureInfo.InvariantCulture)));
+        if (indices.Count > NotComparedListed) list += string.Create(CultureInfo.InvariantCulture, $" and {indices.Count - NotComparedListed} more");
+        frame.Line($"{new OwnText(WordFill.Fill(KeyLifecycleWords.NotCompared, ("list", list)))}");
+    }
 
     /// <summary>
     /// The lines that report entries in an identity's lifecycle that its profile did not make: one each, and then where to go (spec section 4.9; the operator runbook, R12.11, takes the first index as the

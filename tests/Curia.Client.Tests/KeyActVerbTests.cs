@@ -134,7 +134,9 @@ public sealed class KeyActVerbTests
 
         var (_, stdout, _) = await KeyActRig.CaptureAsync(() => Program.ShowKeysAsync(rig.Client, rig.Profile(), Ct));
 
-        Assert.Contains("key \"a\\\"b\\u000aFOREIGN: forged\" \"active\\u000aok\", bound at log index 1", stdout, StringComparison.Ordinal);
+        // Errata G154 (R6.84): a status the client does not know makes the row not read, and its bytes are not printed at all; the kid stays quoted.
+        Assert.Contains("key \"a\\\"b\\u000aFOREIGN: forged\" NOT READ: the Forum's key set states curia_status (", stdout, StringComparison.Ordinal);
+        Assert.DoesNotContain("active\\u000aok", stdout, StringComparison.Ordinal);
         Assert.Contains("lifecycle kinds this Forum enables: \"rot\\\"ation\"", stdout, StringComparison.Ordinal);
         Assert.DoesNotContain("\nFOREIGN", stdout, StringComparison.Ordinal);
     }

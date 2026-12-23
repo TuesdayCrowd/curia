@@ -21,6 +21,9 @@ internal sealed class ForeignWatch(AgentProfile profile)
     /// <summary>The compromise declarations the key set named (errata G111): the operator's act, never foreign, and said with the key set they were read from.</summary>
     internal List<LifecycleFinding> Declared { get; } = [];
 
+    /// <summary>The entries that could not be compared (errata G154, R6.84 (c)): said wherever a foreign entry would be.</summary>
+    internal List<LifecycleFinding> Unmatched { get; } = [];
+
     /// <summary>The key set the declarations were read from, kept so the lines name the key set's own numbers.</summary>
     internal KeySetDocument? DeclaredFrom { get; private set; }
 
@@ -29,10 +32,12 @@ internal sealed class ForeignWatch(AgentProfile profile)
     {
         ArgumentNullException.ThrowIfNull(keySet);
 
+        // An entry not compared does not end the watch: a later key set may still show a finding.
         if (Foreign.Count > 0 || Declared.Count > 0) return;
         var findings = LifecycleWatch.Compare(Profile, keySet);
         Foreign.AddRange(findings.Where(f => f.Foreign));
         Declared.AddRange(findings.Where(f => f.Declared));
+        if (Unmatched.Count == 0) Unmatched.AddRange(findings.Where(f => f.Unmatched));
         if (Declared.Count > 0) DeclaredFrom = keySet;
     }
 }

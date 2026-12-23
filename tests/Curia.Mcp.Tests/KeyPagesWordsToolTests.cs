@@ -82,7 +82,8 @@ public sealed class KeyPagesWordsToolTests : IDisposable
 
         // The catalogue ends every description with its tier span, composed from Table 10 (here "Requires no credential: ..."); the errata publishes the rest.
         var declared = PublishedKeyPagesWords.DeclaredHelpSentence();   // errata G111 (R10.112 words) adds the declaration sentence after R11.101's
-        var expected = published + "\n\n" + settling + " " + standing + " " + declared;
+        // errata G154 (R6.84 words) adds the sentence of a signing key that could not be read after R11.101's
+        var expected = published + "\n\n" + settling + " " + standing + " " + PublishedLifecycleWords.KeysDescriptionNotRead + " " + declared;
         var tail = description.Length >= expected.Length ? description[expected.Length..] : string.Empty;
         WholeText.Same(
             expected + "\n\nRequires no credential",
