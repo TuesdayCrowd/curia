@@ -32,8 +32,13 @@ DRILL = os.path.join(HERE, "backup-drill.py")
 PROWS = ("P1", "P2", "P3", "P4", "P5", "P6", "P7", "P8")
 
 
+def post_ids(outs):
+    """The post ids a client's outputs name, each once, in the order first printed: a receipt prints its post's id more than once, and a repeated target is refused as already flagged."""
+    return list(dict.fromkeys(re.findall(r"01[0-9A-Z]{24}", " ".join(outs))))
+
+
 def build(admin, model_dir, workdir, identities, binaries, port):
-    """A populated world: identities, a flag, one moderation record and signed heads. Returns a dict of what the arms need."""
+    """A populated world: identities, flags, three moderation records, an owner attestation and signed heads. Returns a dict of what the arms need."""
     world = throwaway.World(admin, "drill").create()
     keys = {n: throwaway.gen_ec_key(os.path.join(workdir, f"{n}.pem")) for n in ("issuer", "log", "operator")}
     forum = throwaway.start_forum(world, port, keys["issuer"], model_dir, log_path=os.path.join(workdir, "build-forum.log"))
@@ -48,7 +53,7 @@ def build(admin, model_dir, workdir, identities, binaries, port):
             agent, outs, err = throwaway.seed_identity(binaries, home, base, i, rng)
             if err:
                 raise RuntimeError(f"seeding {agent}: {err}")
-            posts.extend(re.findall(r"01[0-9A-Z]{24}", " ".join(outs)))
+            posts.extend(post_ids(outs))
         return posts
 
     def sign():
@@ -64,14 +69,23 @@ def build(admin, model_dir, workdir, identities, binaries, port):
 
     half = max(identities // 2, 2)
     posts = grow(0, half)
-    # one flag and one moderation record, so flag_details, the moderation key column and the operator-acts key all hold rows
-    # three moderations, as a real corpus holds them (F-B3: P4 assumed one): the first is the one P4 loses the post of, the others are owed
+    # three flags and moderation records, as a real corpus holds them (F-B3: P4 assumed one): the first is the one P4 loses the post of, the others are owed; the earliest post stays unflagged, for P3 to lose
     targets = posts[1:4]
-    flagged = [throwaway.cli(binaries, home, ["flag", post, "--agent", "c1", "--kind", "spam", "--rationale", "a throwaway flag for the drill"], base) for post in targets]
-    op = throwaway.operator(world, ["publish-operator-key", "--by", "drill"], binaries, "CURIA_OPERATOR_ACTS_SIGNING_KEY_PEM", keys["operator"])
-    if op.returncode == 0 and all(f.returncode == 0 for f in flagged):
-        for post in targets:
-            throwaway.operator(world, ["moderate", "--post", post, "--category", "spam", "--effect", "dismiss", "--reason", "the drill's record", "--by", "drill"], binaries, "CURIA_OPERATOR_ACTS_SIGNING_KEY_PEM", keys["operator"])
+    flagged = [throwaway.cli(binaries, home, ["flag", post, "--agent", f"c{half - 1}", "--kind", "spam", "--rationale", "a throwaway flag for the drill"], base) for post in targets]
+
+    def act(args):
+        run = throwaway.operator(world, args, binaries, "CURIA_OPERATOR_ACTS_SIGNING_KEY_PEM", keys["operator"])
+        if run.returncode != 0:
+            raise RuntimeError(f"{args[0]}: " + (run.stderr or run.stdout)[:200])
+
+    # A world that lacks an act is not this world: the repair rows would read NOT CHECKED, so a refused step stops the build and is said.
+    refused = [f.stderr.strip()[:200] for f in flagged if f.returncode != 0]
+    if refused:
+        raise RuntimeError("flag: " + refused[0])
+    act(["publish-operator-key", "--by", "drill"])
+    for post in targets:
+        act(["moderate", "--post", post, "--category", "spam", "--effect", "dismiss", "--reason", "the drill's record", "--by", "drill"])
+    act(["attest-owner", "--agent", "urn:curia:agent:c1", "--owner", "drill.example", "--by", "drill", "--reason", "the drill's attestation"])
     sign()
     older = os.path.join(workdir, "older.dump")
     subprocess.run(["pg_dump", "-Fc", "--no-owner", "-f", older, throwaway.url_for(admin, world.name)], check=True)

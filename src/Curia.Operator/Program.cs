@@ -214,7 +214,9 @@ public static class OperatorCommands
 
               Errata G126, R6.79: given the obligations.json of each repair this log went through (repeat the flag, once per repair), a skipped act-broken-link row that a done obligation of the same type and subject
               explains is printed "superseded  log_index=<i>  type=<t>  aggregate=<id>  by obligation <n>", and a skipped broken-link row of an agent's lifecycle whose enrolment root was lost, named by the repair's
-              kept-not-honoured obligation, is printed "orphaned  ..." the same way; each obligation explains at most one row, the first line then reads "honoured <h>  skipped <n>  superseded <u>  orphaned <o>", and only
+              kept-not-honoured obligation, is printed "orphaned  ..." the same way. Errata G161: a skipped act that a done, moot obligation of the same type and subject explains (the repair wrote the row and owes
+              nothing for it, because the post or agent it names is not in the log) is printed "moot  ..." the same way. Each obligation explains at most one row, the first line then reads
+              "honoured <h>  skipped <n>  superseded <u>  orphaned <o>", with "  moot <m>" after it when there is a moot row, and only
               the rows nothing explains count toward exit 7. Without the flag the report and the exit are unchanged. Reads the whole log and verifies every identity's lifecycle rows by R6.64 and every
               operator-act row (owner attestations and moderation records) by R6.67, the procedures
               the Forum decides by. It reads no key and writes nothing. Prints
@@ -1035,6 +1037,9 @@ public static class OperatorCommands
             var firstLine = $"honoured {verified.AllHonouredCount().ToString(CultureInfo.InvariantCulture)}  skipped {skipped.Length.ToString(CultureInfo.InvariantCulture)}";
             if (reconciled is not null)
                 firstLine += $"  superseded {reconciled.Superseded.Length.ToString(CultureInfo.InvariantCulture)}  orphaned {reconciled.Orphaned.Length.ToString(CultureInfo.InvariantCulture)}";
+            // Errata G161: the third word is said only when there is a moot row, so a report without one reads as it did (R6.79).
+            if (reconciled is { Moot.IsEmpty: false })
+                firstLine += $"  moot {reconciled.Moot.Length.ToString(CultureInfo.InvariantCulture)}";
             await stdout.WriteLineAsync(firstLine).ConfigureAwait(false);
 
             foreach (var row in skipped.Take(AuditListed))
@@ -1049,7 +1054,7 @@ public static class OperatorCommands
 
             if (reconciled is not null)
             {
-                foreach (var (kind, rows, note) in new[] { ("superseded", reconciled.Superseded, RestoreRepairReadsCleanWording.Superseded), ("orphaned", reconciled.Orphaned, RestoreRepairReadsCleanWording.Orphaned) })
+                foreach (var (kind, rows, note) in new[] { ("superseded", reconciled.Superseded, RestoreRepairReadsCleanWording.Superseded), ("orphaned", reconciled.Orphaned, RestoreRepairReadsCleanWording.Orphaned), ("moot", reconciled.Moot, RestoreRepairMootAuditWording.MootRow) })
                 {
                     foreach (var explained in rows.Take(AuditListed))
                         await stdout.WriteLineAsync(

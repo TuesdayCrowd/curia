@@ -304,10 +304,23 @@ public sealed class GapClosureTests
         Assert.False(ActOf(plan, "agent.key-retired").Moot, "an obligation with no subject rule is owed, never moot");
     }
 
+    /// <summary>
+    /// The attestation vector with its minimal enrolment row (index 0) given the <c>reason</c> every row <c>EnrollAgent</c> writes carries: without it the standing holds no enrolment and <c>attest-owner</c>
+    /// refuses the agent, so the vector's own row is not a subject the verb accepts (errata G161).
+    /// </summary>
+    private static List<AppendedEvent> AttestationOfAnEnrolledAgent()
+    {
+        var rows = Vector("attestation-honoured");
+        var root = rows[0];
+        var payload = new JsonValue.Object([.. ((JsonValue.Object)root.Event.Payload).Members, new(AgentStandingProjector.ReasonField, new JsonValue.String("enrolled for a test"))]);
+        rows[0] = LogEvents.At(0, root.AggregateId.Value, root.ServerTimestamp.Value, root.Event.Id.Value, root.Event.Type.Value, root.AggregateId.Value, payload);
+        return rows;
+    }
+
     [Fact]
     public void MOO11_AnActTheRepairedLogSkipsBecauseItsKeyRowWasLostIsOwedBehindTheKeyPublication()
     {
-        var rows = Vector("attestation-honoured");
+        var rows = AttestationOfAnEnrolledAgent();
         var plan = Plan(Proven(rows, 2));
 
         Assert.Contains(plan.Proven.Rows, r => r.Event.Type.Value == "agent.owner-attested");
@@ -347,5 +360,54 @@ public sealed class GapClosureTests
 
         Assert.DoesNotContain(plan.Obligations, o => o.Why == RowFateKind.ActNotInForce);
         Assert.All(plan.Fates, f => Assert.NotEqual(RowFateKind.ActNotInForce, f.Kind));
+    }
+
+    // ---- errata G161, R6.78 (rev. 2): an act the repair writes and the folds skip is moot too when its subject is lost (ROM1, ROM2, ROM4, ROM5) ----
+
+    private static Obligation[] ActsOf(ClosurePlan plan, string type) => [.. plan.Obligations.Where(o => o.EventType == type).OrderBy(o => o.OldIndex)];
+
+    [Fact]
+    public void ROM1_BothModerationsOfAPostWhoseRootIsLostAreMootTheOneHeldBackAndTheOneWrittenAndSkipped()
+    {
+        // rows: enrolled 0, key-bound 1, operator key 2, post 3, withhold 4 (prev 3), restore 5 (prev 4). The post root is lost.
+        var acts = ActsOf(Plan(Proven(Vector("moderation-withhold-then-restore"), 3)), "moderation.applied");
+
+        Assert.Equal([RowFateKind.NamesALostEntry, RowFateKind.ActNotInForce], acts.Select(a => a.Why));
+        Assert.Equal([true, true], acts.Select(a => a.Moot));
+    }
+
+    [Fact]
+    public void ROM2_BothAttestationsOfAnAgentWhoseEnrolmentRootIsLostAreMoot()
+    {
+        // rows: enrolled 0, key-bound 1, operator key 2, attestation 3 (prev 0), attestation 4 (prev 3). The enrolment root is lost.
+        var acts = ActsOf(Plan(Proven(Vector("second-owner-is-honoured-and-does-not-rebind"), 0)), "agent.owner-attested");
+
+        Assert.Equal([RowFateKind.NamesALostEntry, RowFateKind.ActNotInForce], acts.Select(a => a.Why));
+        Assert.Equal([true, true], acts.Select(a => a.Moot));
+    }
+
+    [Fact]
+    public async Task ROM4_WithTheOperatorKeyRowLostAndThePostKeptTheActIsOwedBehindTheKey()
+    {
+        var plan = Plan(Proven(await ModerationWithARealPostAsync(), 2));
+
+        var act = ActOf(plan, "moderation.applied");
+        Assert.Equal(RowFateKind.ActNotInForce, act.Why);
+        Assert.False(act.Moot);
+        Assert.Equal(LogEntries.OperatorKeyType, plan.Obligations[0].EventType);
+        Assert.Equal(1, act.AfterOrdinal);
+    }
+
+    [Fact]
+    public void ROM5_WithTheKeyRowAndThePostRootLostTheWrittenActIsMootAndTheKeyIsStillOwed()
+    {
+        var plan = Plan(Proven(Vector("moderation-withhold-then-restore"), 2, 3));
+
+        var acts = ActsOf(plan, "moderation.applied");
+        Assert.All(acts, a => Assert.True(a.Moot));
+        Assert.Contains(acts, a => a.Why == RowFateKind.ActNotInForce);
+        var key = Assert.Single(plan.Obligations, o => o.Signer == ObligationSigner.KeyPublication);
+        Assert.Equal(LogEntries.OperatorKeyType, key.EventType);
+        Assert.False(key.Moot);
     }
 }
