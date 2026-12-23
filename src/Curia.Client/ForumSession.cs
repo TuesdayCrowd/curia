@@ -352,12 +352,25 @@ public sealed class ForumSession
         var result = await WriteAsync(
             path,
             System.Text.Encoding.UTF8.GetBytes(request.Body()),
-            ForumDocuments.ReadKeyActReceipt,
+            KeyReceiptFor(request.Statement),
             ct,
             proofTarget: KeyActUrls.ProofTarget(_client.UrlFor(path)),
             trace: trace).ConfigureAwait(false);
 
         return ClassifiedSend(result, trace);
+    }
+
+    /// <summary>
+    /// Errata G159 (R11.177): the reader of a rotation's or a retirement's receipt, which is believed only where it names the <c>agent_id</c> and <c>kid</c> of the statement sent. They are read back from
+    /// the signed statement and not from the profile: the statement is NFC, and the Forum echoes the statement.
+    /// </summary>
+    private static Func<JsonValue.Object, Result<KeyActReceipt>> KeyReceiptFor(string statement)
+    {
+        var sent = JsonReader.Parse(System.Text.Encoding.UTF8.GetBytes(statement), ClientJson.Limits).TryGetValue(out var parsed, out _) ? parsed as JsonValue.Object : null;
+        var agentId = sent is null ? null : ClientJson.String(sent, "agent_id");
+        var kid = sent is null ? null : ClientJson.String(sent, "kid");
+
+        return answer => ForumDocuments.ReadKeyActReceipt(answer).Bind(receipt => ForumClient.AsSent(receipt, receipt.AgentId, receipt.Kid, agentId, kid));
     }
 
     /// <summary>
@@ -393,7 +406,7 @@ public sealed class ForumSession
         var result = await WriteAsync(
             path,
             System.Text.Encoding.UTF8.GetBytes(request.Body()),
-            ForumDocuments.ReadKeyActReceipt,
+            KeyReceiptFor(request.Statement),
             ct,
             proofTarget: KeyActUrls.ProofTarget(_client.UrlFor(path)),
             trace: trace).ConfigureAwait(false);

@@ -185,6 +185,14 @@ public static class ClientErrors
         "The Forum's response could not be parsed",
         detail);
 
+    internal const string ReceiptMismatchType = "curia/client/receipt-mismatch";
+
+    /// <summary>Errata G159 (R11.177): a receipt for a key act or an enrolment whose <paramref name="member"/> is not the one sent. The served value is not named: whoever answered chose it.</summary>
+    internal static Error ReceiptMismatch(string member) => new(
+        ReceiptMismatchType,
+        "The Forum's receipt does not name what was sent",
+        $"its {member} is not the one sent");
+
     public static Error SignatureUnverified(string detail) => new(
         "curia/client/signature-unverified",
         "The served post's signature does not verify against the author's published keys",

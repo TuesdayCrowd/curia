@@ -224,9 +224,16 @@ public sealed class RedirectTests
     {
         "GET /v1/jwks" => new Answered(404, """{"type":"curia/request/no-such-agent","title":"No such agent"}""", ContentType: "application/problem+json"),
         "GET /v1/enroll/nonce" => new Answered(200, """{"nonce":"rd5-nonce","expires_at":"2099-01-01T00:00:00.0000000+00:00"}"""),
-        "POST /v1/agents" => new Answered(201, $$"""{"agent_id":"{{Enrolled}}","kid":"redirect-probe-1","enrolled_at":"2026-01-01T00:00:00Z","owner_verified":false}"""),
+        "POST /v1/agents" => new Answered(201, $$"""{"agent_id":"{{Enrolled}}","kid":{{SentKid(r.Body)}},"enrolled_at":"2026-01-01T00:00:00Z","owner_verified":false}"""),
         _ => null,
     };
+
+    /// <summary>The <c>kid</c> an enrolment body carries, as JSON: the Forum echoes it (errata G159).</summary>
+    private static string SentKid(string body)
+    {
+        using var document = System.Text.Json.JsonDocument.Parse(body);
+        return System.Text.Json.JsonSerializer.Serialize(document.RootElement.GetProperty("kid").GetString());
+    }
 
     [Theory]
     [InlineData("GET /v1/enroll/nonce", false)]

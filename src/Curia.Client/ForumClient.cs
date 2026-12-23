@@ -94,13 +94,28 @@ public sealed class ForumClient
             new("proof", proof.AsJson()),
         ]);
 
-        var sent = await SendJsonAsync("/v1/agents", body, ForumDocuments.ReadEnrollment, ct).ConfigureAwait(false);
+        // Errata G159 (R11.177): the receipt is believed only where it names the identity and the key put in the body.
+        var sent = await SendJsonAsync(
+            "/v1/agents",
+            body,
+            o => ForumDocuments.ReadEnrollment(o).Bind(r => AsSent(r, r.AgentId, r.Kid, agent.Profile.AgentId, agent.Profile.Kid)),
+            ct).ConfigureAwait(false);
 
         // Errata G157 (R11.175): the enrollment was sent, and a redirect says nothing of whether it was recorded.
         return sent.TryGetValue(out _, out var refused) || refused!.Redirect is not { } moved
             ? sent
             : ForumResult<EnrollmentReceipt>.Refused(refused with { Redirect = moved with { Unknown = true, Enrolment = true } });
     }
+
+    /// <summary>
+    /// Errata G159 (R11.177): <paramref name="receipt"/> where the identity and the key it names are, ordinally, those sent; otherwise a receipt the client could not read. A sent value that is null
+    /// (a statement that could not be read back) equals nothing served.
+    /// </summary>
+    internal static Result<T> AsSent<T>(T receipt, string servedAgentId, string servedKid, string? sentAgentId, string? sentKid)
+        where T : class =>
+        !string.Equals(servedAgentId, sentAgentId, StringComparison.Ordinal) ? Result<T>.Fail(ClientErrors.ReceiptMismatch("agent_id"))
+        : !string.Equals(servedKid, sentKid, StringComparison.Ordinal) ? Result<T>.Fail(ClientErrors.ReceiptMismatch("kid"))
+        : Result<T>.Ok(receipt);
 
     public async Task<ForumResult<ProvenancePost>> GetPostAsync(
         string postId, MarkingMode marking, CancellationToken ct)

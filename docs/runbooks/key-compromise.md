@@ -55,6 +55,13 @@ the Forum does not check; do not tell the owner it is honoured.
    the build's approval record does not approve is refused before any verb runs, `sign-head` and
    `publish-declaration-key` included (exit 3, `curia/lifecycle/kind-not-approved`), because the
    tool and the Forum read the one setting; while the guard is on, leave it unset.
+   **Before the owner lifts it, for this or any other kind,** two things hold: the check that reads every
+   listed lifecycle entry up to the head is merged (register item 493 (a), "the walk"; it is not built),
+   and the owner has answered this question. No answer means no lift, and no agent's words answer it:
+   > Before the guard is lifted: do you accept, for the closed beta, that `curia verify` can still say
+   > VERIFIED for a post whose author's key was declared compromised, if the Forum leaves the declaration
+   > out of what it serves or answers from before it, even to one reader only? The first rotation,
+   > retirement or declaration appended after the lift cannot be taken back.
 2. `CURIA_EVENTS_POSTGRES` is set, and `CURIA_DECLARATION_SIGNING_KEY_PEM` holds the declaration
    key (errata G67, R6.62): a P-256 key held by a person, generated like the log key
    (`openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256`) and never held by an
@@ -174,6 +181,11 @@ exist and the stop never fires on one. The lift waits for the Forum's own check 
    and the lifecycle; if not, it is refused, which is the cost in section 0.
 6. A post under an ended key is refused by the Forum (403); omit this from the check unless a
    throwaway identity is available. Do not test it on the owner's.
+
+**What a verified answer does not show.** A `VERIFIED` from `curia verify` or `curia_verify` does not show that the author's key was never declared compromised. For a declaration made after a post, they rely on
+the key's row or the post's dispute mark to point to it, and do not search the rest of the key set's list. A Forum that names it in neither, whether by skipping it, dropping it, or
+answering from before it was made, even to one reader only, is not caught. A declaration that the key's row names but the entries read do not show can also be passed over. `curia read`,
+`curia thread`, `curia browse` and the MCP read tools do not check the key set or the mark against the log: they repeat what the Forum says.
 
 ## 7. Whom to tell, and with what
 
