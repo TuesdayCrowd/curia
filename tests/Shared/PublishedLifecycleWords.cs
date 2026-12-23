@@ -39,6 +39,44 @@ internal static class PublishedLifecycleWords
 
     internal static string MarkNotBacked => Words("Mark not backed");
 
+    internal static string KeysLine => Words("Keys line");
+
+    internal static string UseKeyRefusal => Words("Use-key refusal");
+
+    internal static string KeyActRefusal => Words("Key-act refusal");
+
+    internal static string SigningKeyNotRead => Words("Signing key not read");
+
+    internal static string RefusedTokenNotRead => Words("Refused-token page, signing key not read");
+
+    internal static string KidBeyondBound => Words("Kid beyond bound");
+
+    internal static string HeldUnread => Words("Held keys not read");
+
+    internal static string HostHeldUnread => Words("Held keys not read, tool page");
+
+    internal static string HostHeldUnreadRemedy => Words("Held keys not read, tool remedy");
+
+    internal static string KeysDescriptionNotRead => Words("Keys description, signing key not read");
+
+    internal static string KeptRotationKept => Words("Kept rotation, nothing removed");
+
+    internal static string KeptRetirementKept => Words("Kept retirement, nothing removed");
+
+    internal static string KeptRotationNotChecked => Words("Kept rotation, not checked");
+
+    internal static string KeptRetirementNotChecked => Words("Kept retirement, not checked");
+
+    internal static string KeptRotationNotCompared => Words("Kept rotation, not compared");
+
+    internal static string KeptRetirementNotCompared => Words("Kept retirement, not compared");
+
+    internal static string KeptWhomToTell => Words("Kept act, whom to tell");
+
+    internal static string NotCompared => Words("Entry not compared");
+
+    internal static string HeldUnreadAdopted => Words("Held keys after adoption");
+
     internal static string Closing => Span("R10.145 words.", "Closing");
 
     internal static string ToolDescriptionTail => Span("R10.145 words.", "Tool description tail");
@@ -47,8 +85,23 @@ internal static class PublishedLifecycleWords
     internal static string SignatureLine(string kid, string entries) =>
         $"curia/client/key-lifecycle-not-readable: {Title} ({Curia.Canon.Json.DisplayLiteral.Of(Fill(Detail, ("<kid>", Curia.Canon.Json.DisplayLiteral.Of(kid)), ("<entries>", entries)))})";
 
-    internal static string Fill(string template, params (string Name, string Value)[] values) =>
-        values.Aggregate(template, (text, v) => text.Replace(v.Name, v.Value, StringComparison.Ordinal));
+    /// <summary>One pass over the template, so a value that looks like a placeholder is written as it is.</summary>
+    internal static string Fill(string template, params (string Name, string Value)[] values)
+    {
+        var text = new System.Text.StringBuilder();
+        for (var i = 0; i < template.Length;)
+        {
+            var hole = Array.FindIndex(values, v => template.AsSpan(i).StartsWith(v.Name, StringComparison.Ordinal));
+            if (hole < 0) text.Append(template[i++]);
+            else
+            {
+                text.Append(values[hole].Value);
+                i += values[hole].Name.Length;
+            }
+        }
+
+        return text.ToString();
+    }
 
     internal static string Invariant(long value) => value.ToString(CultureInfo.InvariantCulture);
 

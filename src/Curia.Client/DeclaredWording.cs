@@ -54,7 +54,7 @@ public static class DeclaredWording
 
         foreach (var declaration in declared.Where(d => d.Declared).OrderBy(d => d.LogIndex))
         {
-            var keys = SigningKeyStanding.Sorted(keySet).Where(k => k.CompromisedLogIndex == declaration.LogIndex).ToImmutableArray();
+            var keys = SigningKeyStanding.Sorted(keySet).Select(KeyLifecycleMembers.WithReadableIndices).Where(k => k.CompromisedLogIndex == declaration.LogIndex).ToImmutableArray();
             var from = StartOf(keys);
             frame.Line($"{new OwnText(Line(keys, from, declaration.LogIndex))}");
             frame.Line($"{new OwnText(from is { } start ? Consequence.Replace("<from>", start.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal) : ConsequenceNotStated)}");
@@ -62,23 +62,26 @@ public static class DeclaredWording
 
         if (declared.All(d => !d.Declared)) return;
 
-        var live = SigningKeyStanding.Sorted(keySet).Where(k => string.Equals(k.Status, "active", StringComparison.Ordinal)).ToList();
-        frame.Line($"{new OwnText(live.Count == 0 ? NoLiveKey : LiveKeys.Replace("<kids>", string.Join(", ", live.Select(k => DisplayLiteral.Of(k.Kid))), StringComparison.Ordinal))}");
+        // Errata G154 (R6.84): a row that could not be read is left out of the live keys, and with none left the page does not say there is none.
+        var live = SigningKeyStanding.Sorted(keySet).Where(k => !KeyLifecycleMembers.IsFlagged(k) && string.Equals(k.Status, "active", StringComparison.Ordinal)).ToList();
+        if (live.Count > 0 || !keySet.Keys.Any(KeyLifecycleMembers.IsFlagged))
+            frame.Line($"{new OwnText(live.Count == 0 ? NoLiveKey : LiveKeys.Replace("<kids>", string.Join(", ", live.Select(k => ServedValue.Kid(k.Kid).Text)), StringComparison.Ordinal))}");
 
         EndedIdentityWording.Append(frame, keySet);
 
         if (SigningKeyStanding.Read(profile, keySet) is null)
-            frame.Line($"{new OwnText(CanSign.Replace("<kid>", DisplayLiteral.Of(profile.Kid), StringComparison.Ordinal))}");
+            frame.Line($"{new OwnText(CanSign.Replace("<kid>", ServedValue.Kid(profile.Kid).Text, StringComparison.Ordinal))}");
     }
 
     /// <summary>The declaration line for the keys it names, the start it states (null: the key set does not state it) and its index.</summary>
     public static string Line(ImmutableArray<ForumJwk> keys, long? from, long index) =>
-        LineTemplate
-            .Replace("<keys>", keys.Length == 1
-                ? OneKey.Replace("<kid>", DisplayLiteral.Of(keys[0].Kid), StringComparison.Ordinal)
-                : "keys " + string.Join(", ", keys.Select(k => DisplayLiteral.Of(k.Kid))), StringComparison.Ordinal)
-            .Replace("<from>", from is { } start ? start.ToString(CultureInfo.InvariantCulture) : NotStated, StringComparison.Ordinal)
-            .Replace("<index>", index.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal);
+        WordFill.Fill(
+            LineTemplate,
+            ("keys", keys.Length == 1
+                ? WordFill.Fill(OneKey, ("kid", ServedValue.Kid(keys[0].Kid).Text))
+                : "keys " + string.Join(", ", keys.Select(k => ServedValue.Kid(k.Kid).Text))),
+            ("from", from is { } start ? start.ToString(CultureInfo.InvariantCulture) : NotStated),
+            ("index", index.ToString(CultureInfo.InvariantCulture)));
 
     /// <summary>
     /// The index the declaration starts from, as every key it names states it; null when any does not state it or they do not agree (a declaration has one start, so a key set whose keys disagree is not read as

@@ -1,4 +1,5 @@
 using System.Globalization;
+using Curia.Canon.Json;
 
 namespace Curia.Client;
 
@@ -179,8 +180,8 @@ public static class KeyActWords
     /// R11.106 words, the refusal: the first line <c>curia rotate --signer</c> prints when the key set lists the signer's key. <paramref name="kid"/> and <paramref name="status"/> are the Forum's words, written as display
     /// literals (R10.65); the rest is the errata's text.
     /// </summary>
-    public static FrameBuilder KeyAlreadyBound(string kid, string status) =>
-        new FrameBuilder().Line($"error: the signer's key is the key the Forum's key set lists as {kid}, {status}: a rotation needs a key that was never bound to this identity under any name, and the Forum refuses this one under any kid. Nothing was signed or sent; make or obtain a new key.");
+    public static FrameBuilder KeyAlreadyBound(string kid, string? status) =>
+        new FrameBuilder().Line($"error: the signer's key is the key the Forum's key set lists as {ServedValue.Kid(kid)}, {(status is null ? new OwnText(DisplayLiteral.Of("NOT STATED")) : ServedValue.KeyStatus(status))}: a rotation needs a key that was never bound to this identity under any name, and the Forum refuses this one under any kid. Nothing was signed or sent; make or obtain a new key.");
 
     /// <summary>R11.105 words, the first line of <c>curia keys</c> and <c>curia_keys</c>.</summary>
     public const string KeysFirstLine = "these lines are the Forum's word: its key set as served; only a signed head, checked by curia verify <post-id> [--forum <url>] (the tool curia_verify takes a post id), anchors a key's binding";
@@ -190,4 +191,29 @@ public static class KeyActWords
 
     /// <summary>R11.100 words, the description's added sentence: <c>curia_keys</c>'s description carries it.</summary>
     public const string KeysDescriptionSentence = "A RECORDED, UNKNOWN or NOT RECORDED line is an act this host sent and kept as not yet known: the Forum's key set settles it, curia rotate or curia retire (never this tool) completes it, and this report writes nothing.";
+
+    /// <summary>What a kept act's record is after a refusal over a row that could not be read (errata G154, R11.99 (settling) (add.)): kept as it was.</summary>
+    public static FrameBuilder KeptAsItWas(PendingKeyAct act) =>
+        Kept(act, KeyLifecycleWords.KeptRotationKept, KeyLifecycleWords.KeptRetirementKept);
+
+    /// <summary>The key page's line for a kept act that could not be checked (R11.100 (add.)).</summary>
+    public static FrameBuilder NotChecked(PendingKeyAct act) =>
+        Kept(act, KeyLifecycleWords.KeptRotationNotChecked, KeyLifecycleWords.KeptRetirementNotChecked);
+
+    /// <summary>The key page's line for a kept act over a key set that compares nothing (errata G154, R11.100 (add.)).</summary>
+    public static FrameBuilder NotCompared(PendingKeyAct act) =>
+        Kept(act, KeyLifecycleWords.KeptRotationNotCompared, KeyLifecycleWords.KeptRetirementNotCompared);
+
+    /// <summary>The same where a key act is refused for it, with whom to tell.</summary>
+    public static FrameBuilder RefusedNotCompared(PendingKeyAct act) =>
+        NotCompared(act).Line($"{new OwnText(KeyLifecycleWords.KeptWhomToTell)}");
+
+    private static FrameBuilder Kept(PendingKeyAct act, string rotation, string retirement)
+    {
+        ArgumentNullException.ThrowIfNull(act);
+
+        var (template, name) = act.Kind == LifecycleAct.Rotation ? (rotation, "new kid") : (retirement, "kid");
+        var line = new OwnText(WordFill.Fill(template, (name, ServedValue.Kid(act.Kid).Text), ("sent", Instant(act.SentAt).Text)));
+        return new FrameBuilder().Line($"{line}");
+    }
 }

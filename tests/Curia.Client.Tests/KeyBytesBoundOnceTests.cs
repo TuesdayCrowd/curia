@@ -69,10 +69,10 @@ public sealed class KeyBytesBoundOnceTests
     /// refusal is by the listed key, not by a status it recognises. Nothing is signed, nothing is sent, the profile is left alone. Red on the tree: <c>Expected: 1  Actual: 0</c> (the exit): the verb proceeds.
     /// </summary>
     [Theory]
-    [InlineData("retired")]
-    [InlineData("compromised")]
-    [InlineData("quarantined")]
-    public async Task KBO15_ASignerWhoseKeyTheKeySetListsIsRefusedBeforeAnythingIsSigned(string status)
+    [InlineData("retired", 1)]
+    [InlineData("compromised", 1)]
+    [InlineData("quarantined", 8)]
+    public async Task KBO15_ASignerWhoseKeyTheKeySetListsIsRefusedBeforeAnythingIsSigned(string status, int expected)
     {
         var (rig, signer) = await ListedAfterARotationAsync(status);
         using (rig)
@@ -80,8 +80,9 @@ public sealed class KeyBytesBoundOnceTests
         {
             var ran = await RotateWithAsync(rig, signer);
 
+            // Errata G154 (R6.84): a standing the client does not know is a row it could not read, so the act is refused as a check not made (8) before the courtesy (1) is reached; nothing is signed or sent either way.
             Assert.Equal(
-                $"exit {ExitCode.Usage}; lifecycle requests 0; signatures 0; profile unchanged: True",
+                $"exit {expected}; lifecycle requests 0; signatures 0; profile unchanged: True",
                 $"exit {ran.Exit}; lifecycle requests {ran.LifecyclePosts}; signatures {ran.Signatures}; profile unchanged: {ran.ProfileBefore == ran.ProfileAfter}");
         }
     }
@@ -140,7 +141,7 @@ public sealed class KeyBytesBoundOnceTests
     /// </summary>
     [Theory]
     [InlineData("retired-elsewhere", "retired")]
-    [InlineData("evil\u001b[31m\nFOREIGN: forged", "retired\u001b[0m")]
+    [InlineData("evil\u001b[31m\nFOREIGN: forged", "retired")]
     public async Task KBO16_TheRefusalIsTheErratasLineWithTheForumsWordsAsDisplayLiterals(string listedKid, string status)
     {
         using var rig = KeyActRig.Create();

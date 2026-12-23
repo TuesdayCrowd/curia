@@ -69,18 +69,36 @@ public static class RefusedTokenPage
         if (declared.Count > 0) DeclaredWording.Append(frame, profile, keySet, declared);
         if (notLive is null) return frame.ToString();
 
+        // Errata G154 (R6.84): nothing is claimed about a key whose row could not be read, so no meaning of a key that is not live and no remedy for one.
+        if (notLive.Unread is { } unreadRow)
+        {
+            frame.Line($"{KeyLifecycleWords.Fill(KeyLifecycleWords.RefusedTokenNotRead, unreadRow.Kid, unreadRow)}");
+            frame.Line($"{new OwnText(NoToken)} {new OwnText(Closing)}");
+            return frame.ToString();
+        }
+
         var standing = new OwnText(notLive.Status is null ? "does not list" : "lists as " + DisplayLiteral.Of(notLive.Status));
         var held = SigningKeyStanding.HeldLive(profile, keySet);
+        var heldUnread = SigningKeyStanding.HeldUnread(profile, keySet);
+        if (held.IsEmpty && !heldUnread.IsEmpty)
+        {
+            var unread = string.Join(", ", heldUnread.Select(k => ServedValue.Kid(k).Text));
+            frame.Line($"{new OwnText(WordFill.Fill(KeyLifecycleWords.HostHeldUnread, ("kid", ServedValue.Kid(profile.Kid).Text), ("standing", standing.Text), ("n", heldUnread.Length.ToString(CultureInfo.InvariantCulture)), ("list", unread)))}");
+            frame.Line($"{new OwnText(Meaning)}");
+            frame.Line($"{new OwnText(KeyLifecycleWords.HostHeldUnreadRemedy)} {new OwnText(NoToken)} {new OwnText(Closing)}");
+            return frame.ToString();
+        }
+
         if (held.IsEmpty)
         {
-            frame.Line($"{new OwnText(NoneHeld.Replace("<kid>", DisplayLiteral.Of(profile.Kid), StringComparison.Ordinal).Replace("<standing>", standing.Text, StringComparison.Ordinal))}");
+            frame.Line($"{new OwnText(WordFill.Fill(NoneHeld, ("kid", ServedValue.Kid(profile.Kid).Text), ("standing", standing.Text)))}");
             frame.Line($"{new OwnText(Meaning)}");
             frame.Line($"{new OwnText(RemedyNone)} {new OwnText(NoToken)} {new OwnText(Closing)}");
             return frame.ToString();
         }
 
-        var list = string.Join(", ", held.Select(k => string.Create(CultureInfo.InvariantCulture, $"{DisplayLiteral.Of(k.Kid)} (bound at log index {k.LogIndex})")));
-        frame.Line($"{new OwnText(Held.Replace("<kid>", DisplayLiteral.Of(profile.Kid), StringComparison.Ordinal).Replace("<standing>", standing.Text, StringComparison.Ordinal).Replace("<n>", held.Length.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal).Replace("<list>", list, StringComparison.Ordinal))}");
+        var list = string.Join(", ", held.Select(k => string.Create(CultureInfo.InvariantCulture, $"{ServedValue.Kid(k.Kid).Text} (bound at log index {k.LogIndex})")));
+        frame.Line($"{new OwnText(WordFill.Fill(Held, ("kid", ServedValue.Kid(profile.Kid).Text), ("standing", standing.Text), ("n", held.Length.ToString(CultureInfo.InvariantCulture)), ("list", list)))}");
         frame.Line($"{new OwnText(Meaning)}");
         frame.Line($"{new OwnText(RemedyHeld)} {new OwnText(NoToken)} {new OwnText(Closing)}");
         return frame.ToString();

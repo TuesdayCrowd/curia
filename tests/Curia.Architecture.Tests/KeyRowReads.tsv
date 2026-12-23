@@ -1,0 +1,38 @@
+# Errata G154 (R6.84): every method of the three client assemblies that reads a lifecycle member of a key row, from the IL (KeyRowReadsFenceTests, P-CENSUS).
+# columns: type::method, member, whether that method asks which members could not be read, and why not where it does not.
+Curia.Client.Cli.Program::ReadLifecycleAsync	LogIndex	no	runs after UnreadRowStopping returned null, which refuses a set where rows are flagged and no row's binding can be read
+Curia.Client.Cli.Program::RotateKeyAsync	Status	no	the courtesy is reached only after ReadLifecycleAsync, which refuses a rotation over any flagged row
+Curia.Client.Cli.Program::UnreadRowStopping	LogIndex	yes
+Curia.Client.Cli.Program::UseKeyAsync	Status	yes
+Curia.Client.DeclaredWording::Append	CompromisedLogIndex	yes
+Curia.Client.DeclaredWording::Append	Status	yes
+Curia.Client.DeclaredWording::StartOf	DisputedFrom	no	its rows are passed by Append through WithReadableIndices
+Curia.Client.EndedIdentityWording::Applies	Status	yes
+Curia.Client.KeyActSettling::ComparesNothing	LogIndex	yes
+Curia.Client.KeyActSettling::RecordedAt	LogIndex	yes
+Curia.Client.KeyActSettling::RecordedAt	RetiredLogIndex	yes
+Curia.Client.KeyLifecycleMembers::WithReadableIndices	CompromisedLogIndex	yes
+Curia.Client.KeyLifecycleMembers::WithReadableIndices	DisputedFrom	yes
+Curia.Client.KeyLifecycleMembers::WithReadableIndices	LogIndex	yes
+Curia.Client.KeyLifecycleMembers::WithReadableIndices	RetiredLogIndex	yes
+Curia.Client.KeysReport::Of	LogIndex	yes
+Curia.Client.KeysReport::Of	Status	yes
+Curia.Client.KeysReport::RetiredAt	RetiredLogIndex	no	called only for a row Of has already found not flagged
+Curia.Client.LifecycleWatch::Compare	CompromisedLogIndex	yes
+Curia.Client.LifecycleWatch::Compare	LogIndex	yes
+Curia.Client.LifecycleWatch::Compare	RetiredLogIndex	yes
+Curia.Client.LifecycleWatch::Ended	RetiredLogIndex	no	NowInForce replaces the key set with its readable rows before it calls this
+Curia.Client.LifecycleWatch::Holds	LogIndex	no	Compare and NowInForce replace the key set with its readable rows before they call this
+Curia.Client.LifecycleWatch::Holds	RetiredLogIndex	no	Compare and NowInForce replace the key set with its readable rows before they call this
+Curia.Client.PostVerifier::KeyBindingCoreAsync	LogIndex	yes
+Curia.Client.PostVerifier::LifecycleAsync	CompromisedLogIndex	yes
+Curia.Client.ProfileStore::AdoptKey	LogIndex	yes
+Curia.Client.ProfileStore::AdoptKey	Status	yes
+Curia.Client.SignatureCheck::Verify	CompromisedLogIndex	no	the key lookup refuses a flagged row (not evaluable) before these reads, and the verdict carries no lifecycle of one
+Curia.Client.SignatureCheck::Verify	DisputedFrom	no	the key lookup refuses a flagged row (not evaluable) before these reads, and the verdict carries no lifecycle of one
+Curia.Client.SignatureCheck::Verify	RetiredLogIndex	no	the key lookup refuses a flagged row (not evaluable) before these reads, and the verdict carries no lifecycle of one
+Curia.Client.SignatureCheck::Verify	Status	no	the key lookup refuses a flagged row (not evaluable) before these reads, and the verdict carries no lifecycle of one
+Curia.Client.SigningKeyStanding::HeldLive	LogIndex	yes
+Curia.Client.SigningKeyStanding::HeldLive	Status	yes
+Curia.Client.SigningKeyStanding::Read	Status	yes
+Curia.Client.SigningKeyStanding::Sorted	LogIndex	yes

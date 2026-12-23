@@ -64,7 +64,7 @@ internal static class BoardDetail
         // H3, H4, H4b, H5: the digest, the signature, what was not checked, the key.
         var integrity = ImmutableArray.CreateBuilder<Row>();
         var computed = passage.Verdict.PrefixedDigest;
-        integrity.Add(new Row(computed is null ? "⚠" : "✓", "digest", (computed ?? "(not computed)") + "   (computed here)   kid " + passage.Verdict.Kid, computed is null ? Tone.Amber : Tone.Plain));
+        integrity.Add(new Row(computed is null ? "⚠" : "✓", "digest", (computed ?? "(not computed)") + "   (computed here)   kid " + ServedValue.KidBounded(passage.Verdict.Kid), computed is null ? Tone.Amber : Tone.Plain));
         if (computed is not null && !string.Equals(post.Digest, computed, StringComparison.Ordinal))
             integrity.Add(new Row("⚠", string.Empty, "the Forum reported a different value for digest: " + post.Digest, Tone.Red));
         integrity.Add(new Row(outcome == CheckOutcome.Verified ? "✓" : "⚠", "signature", passage.DescribeRead, tone));
