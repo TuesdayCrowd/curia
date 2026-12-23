@@ -96,6 +96,7 @@
     <Compile Include="../Shared/PublishedClipWords.cs" Link="Shared/PublishedClipWords.cs" />
     <Compile Include="../Shared/PublishedRecheckFormWords.cs" Link="Shared/PublishedRecheckFormWords.cs" />
     <Compile Include="../Shared/HostileDigestValues.cs" Link="Shared/HostileDigestValues.cs" />
+    <Compile Include="../Shared/OwnWordsHostile.cs" Link="Shared/OwnWordsHostile.cs" />
     <Compile Include="../Shared/PublishedOperatorContact.cs" Link="Shared/PublishedOperatorContact.cs" />
     <Compile Include="../Shared/PublishedEndedIdentity.cs" Link="Shared/PublishedEndedIdentity.cs" />
     <Compile Include="../Shared/PublishedStanding.cs" Link="Shared/PublishedStanding.cs" />

@@ -13,6 +13,7 @@ namespace Curia.Architecture.Tests;
 /// in <c>BoardTopRowTests</c> (RP5), a different artifact.
 /// </summary>
 [SuppressMessage("Naming", "CA1707:Identifiers should not contain underscores", Justification = "Test names carry the requirement IDs they enforce verbatim.")]
+// Errata G153 (R10.144): OwnWordsFenceTests reads every OwnText made and every PutOwn and Box own-argument in IL, in every assembly, through locals, helpers and the call form; this fact reads the source of Screen/ alone.
 public sealed partial class ScreenOwnTextFenceTests
 {
     private const string ScreenDirectory = "src/Curia.Client.Cli/Screen";
