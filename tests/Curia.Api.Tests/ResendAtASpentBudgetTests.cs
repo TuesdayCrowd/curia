@@ -311,7 +311,7 @@ public sealed class ResendAtASpentBudgetTests : IClassFixture<LateCommitForumFix
         _homes.Add(home);
         var slug = "resend-" + Guid.NewGuid().ToString("N")[..8];
         var store = new ProfileStore(home);
-        Assert.True(store.Create(slug, $"https://agents.example/{slug}", $"{slug}-k", _forum.Client.BaseAddress!).TryGetValue(out var agent, out var error), error?.Detail);
+        Assert.True(store.Create(slug, $"urn:curia:agent:{slug}", $"{slug}-k", _forum.Client.BaseAddress!).TryGetValue(out var agent, out var error), error?.Detail);
         var client = new ForumClient(_forum.Client, _forum.Client.BaseAddress!);
         var enrolled = await client.EnrolAsync(agent!, Ct, _forum.Clock);
         Assert.True(enrolled.TryGetValue(out _, out var refusal), refusal?.Summary);
@@ -334,12 +334,12 @@ public sealed class ResendAtASpentBudgetTests : IClassFixture<LateCommitForumFix
 
         // (i) inside the stall: the hold is 1.5 s, the bound 20 s
         var (inside, _, act, store, slug) = await KeptAsync(TimeSpan.FromSeconds(20));
-        var path = KeptActFiles.Plant(Path.Combine(store.DirectoryFor(slug), "acts"), act, forum: _forum.Client.BaseAddress!.ToString().TrimEnd('/'), author: $"https://agents.example/{slug}");
+        var path = KeptActFiles.Plant(Path.Combine(store.DirectoryFor(slug), "acts"), act, forum: _forum.Client.BaseAddress!.ToString().TrimEnd('/'), author: $"urn:curia:agent:{slug}");
         var late = LatePost(act.Wire.ToArray());
         await using (var holder = await LateCommitHolder.BeginAsync(_forum.AppRole, "public", Ct))
         {
-            await holder.InsertAsync(late.PostId, "post.accepted", late.PostId, $"https://agents.example/{slug}", late.Json, _forum.Now, Ct);
-            var kept = new KeptAct(new KeptActHeader(act.PrefixedDigest, "question", "b", _forum.Client.BaseAddress.ToString(), $"https://agents.example/{slug}", DateTimeOffset.UtcNow, 0, null, null), act.Wire);
+            await holder.InsertAsync(late.PostId, "post.accepted", late.PostId, $"urn:curia:agent:{slug}", late.Json, _forum.Now, Ct);
+            var kept = new KeptAct(new KeptActHeader(act.PrefixedDigest, "question", "b", _forum.Client.BaseAddress.ToString(), $"urn:curia:agent:{slug}", DateTimeOffset.UtcNow, 0, null, null), act.Wire);
             var started = Stopwatch.StartNew();
             var resend = inside.ResendAsync(kept, MarkingMode.None, Ct);
             await WaitQueuedAsync(resend);
@@ -354,12 +354,12 @@ public sealed class ResendAtASpentBudgetTests : IClassFixture<LateCommitForumFix
 
         // (ii) beyond the bound: the hold is 4 s, the bound 700 ms
         var (beyond, _, act2, store2, slug2) = await KeptAsync(TimeSpan.FromMilliseconds(700));
-        var path2 = KeptActFiles.Plant(Path.Combine(store2.DirectoryFor(slug2), "acts"), act2, forum: _forum.Client.BaseAddress!.ToString().TrimEnd('/'), author: $"https://agents.example/{slug2}");
+        var path2 = KeptActFiles.Plant(Path.Combine(store2.DirectoryFor(slug2), "acts"), act2, forum: _forum.Client.BaseAddress!.ToString().TrimEnd('/'), author: $"urn:curia:agent:{slug2}");
         var late2 = LatePost(act2.Wire.ToArray());
         await using (var holder = await LateCommitHolder.BeginAsync(_forum.AppRole, "public", Ct))
         {
-            await holder.InsertAsync(late2.PostId, "post.accepted", late2.PostId, $"https://agents.example/{slug2}", late2.Json, _forum.Now, Ct);
-            var kept = new KeptAct(new KeptActHeader(act2.PrefixedDigest, "question", "b", _forum.Client.BaseAddress.ToString(), $"https://agents.example/{slug2}", DateTimeOffset.UtcNow, 0, null, null), act2.Wire);
+            await holder.InsertAsync(late2.PostId, "post.accepted", late2.PostId, $"urn:curia:agent:{slug2}", late2.Json, _forum.Now, Ct);
+            var kept = new KeptAct(new KeptActHeader(act2.PrefixedDigest, "question", "b", _forum.Client.BaseAddress.ToString(), $"urn:curia:agent:{slug2}", DateTimeOffset.UtcNow, 0, null, null), act2.Wire);
             var started = Stopwatch.StartNew();
             var resend = beyond.ResendAsync(kept, MarkingMode.None, Ct);
             await WaitQueuedAsync(resend);

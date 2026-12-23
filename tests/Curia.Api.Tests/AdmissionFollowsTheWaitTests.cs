@@ -45,7 +45,7 @@ public sealed class AdmissionFollowsTheWaitTests(ParkingEmbedderForumFixture for
     private static ForumAgent NewAgent(string stem)
     {
         var suffix = ParkScene.Suffix();
-        return ForumAgent.Create($"https://agents.example/{stem}-{suffix}", $"{stem}-{suffix}");
+        return ForumAgent.Create($"urn:curia:agent:{stem}-{suffix}", $"{stem}-{suffix}");
     }
 
     private async Task<(HttpStatusCode Status, string Body)> PostAsync(Party party, byte[] wire, CancellationToken ct)

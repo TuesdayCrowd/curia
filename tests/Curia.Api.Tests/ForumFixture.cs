@@ -455,6 +455,20 @@ public class ForumFixture : WebApplicationFactory<Program>, IAsyncLifetime
     }
 
     /// <summary>
+    /// Seeds <paramref name="agentId"/> as enrolled, past the enrollment use case: the store registers the key and the log
+    /// records it. For an identity whose name the test needs as written, whatever the route admits.
+    /// </summary>
+    internal async Task SeedEnrolledAsync(string agentId, string kid, byte[] publicKey, CancellationToken ct)
+    {
+        static T Require<T>(Result<T> result) =>
+            result.Match(v => v, e => throw new InvalidOperationException($"{e.Type}: {e.Title} ({e.Detail})"));
+
+        var key = new PublicKeyMaterial("ES256", kid, publicKey);
+        Require(await Services.GetRequiredService<IAuthorKeyRegistry>().EnrollAsync(Typed.Agent(agentId), key, Now, ct));
+        Require(await Services.GetRequiredService<EnrollAgent>().RecordAsync(Typed.Agent(agentId), key, ct));
+    }
+
+    /// <summary>
     /// Appends an <c>agent.key-bound</c> for <paramref name="agentId"/>'s <c>ES256</c> key at the end of
     /// its stream, now, through the host's own event store, with exactly the members
     /// <c>EnrollAgent</c> writes (R4.34). For an identity that has already posted, this is the binding

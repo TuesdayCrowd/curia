@@ -269,14 +269,14 @@ public sealed class EnrolNextCommandTests
         using var world = new EnrolWorld();
         using var signer = TestSigner.Create("held-kid-g146");
         world.Forum(A).Closed = true;
-        var (made, _, madeError) = await world.RunAsync(null, "enrol", "--agent", "g", "--agent-id", "https://agents.example/g", "--forum", A, "--signer", signer.Command);
+        var (made, _, madeError) = await world.RunAsync(null, "enrol", "--agent", "g", "--agent-id", "urn:curia:agent:g", "--forum", A, "--signer", signer.Command);
         Assert.Equal(4, made);
-        Assert.Contains(Fill(PublishedEnrolmentWords.NextCommandSigner, ("command", Recorded("g", "https://agents.example/g", A, signer: true))), madeError, StringComparison.Ordinal);
+        Assert.Contains(Fill(PublishedEnrolmentWords.NextCommandSigner, ("command", Recorded("g", "urn:curia:agent:g", A, signer: true))), madeError, StringComparison.Ordinal);
         world.Forum(A).Closed = false;
         world.Seen.Clear();
 
         // A typed Forum that differs: the continuation command carries the signer placeholder, and the new-name sentence is New name, signer.
-        var (exit, _, stderr) = await world.RunAsync(null, "enrol", "--agent", "g", "--agent-id", "https://agents.example/g", "--forum", B, "--signer", signer.Command);
+        var (exit, _, stderr) = await world.RunAsync(null, "enrol", "--agent", "g", "--agent-id", "urn:curia:agent:g", "--forum", B, "--signer", signer.Command);
         Assert.Equal(2, exit);
         Assert.Contains(PublishedEnrolmentWords.NewNameSigner, stderr, StringComparison.Ordinal);
         Assert.DoesNotContain("--agent 'g-", stderr, StringComparison.Ordinal);

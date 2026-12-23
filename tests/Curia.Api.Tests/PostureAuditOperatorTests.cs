@@ -51,7 +51,7 @@ public sealed class PostureAuditOperatorTests
         await using var disposeOfTheFixture = f;
         var audit = await api.OperatorAsync(Ct, "lifecycle-audit");
         Assert.True(audit.Exit == 0 && !audit.Out.Contains("stored-posture", StringComparison.Ordinal) && !audit.Out.Contains("moderated-author", StringComparison.Ordinal), $"exit {audit.Exit}: {audit.Out}{audit.Err}");
-        Assert.Matches(@"moderated-posts  max 1  agent=""https?://", audit.Out);
+        Assert.Matches(@"moderated-posts  max 1  agent=""urn:curia:agent:", audit.Out);
         Assert.DoesNotContain("WARNING", audit.Out, StringComparison.Ordinal);
 
         var signed = await SignAsync(api, LogSigningKey.GeneratePem(), ifGrown: true);

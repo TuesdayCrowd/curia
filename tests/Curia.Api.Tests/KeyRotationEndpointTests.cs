@@ -33,7 +33,7 @@ internal static class KeyActRequests
 {
     internal const string TokenEndpoint = "http://localhost/oauth/token";
 
-    internal static string Unique(string stem) => $"https://agents.example/{stem}-{Guid.NewGuid().ToString("N")[..8]}";
+    internal static string Unique(string stem) => $"urn:curia:agent:{stem}-{Guid.NewGuid().ToString("N")[..8]}";
 
     /// <summary>
     /// The route for an agent whose identifier is a URL, as the client sends it (the client's rule: an
@@ -776,7 +776,7 @@ public sealed class KeyRotationRefusalTests(ForumFixture forum) : IClassFixture<
         var (agent, dpop, token, enrolled) = await EnrolledAsync(client, ct);
         var next = KeyActRequests.KeyPair.New(NewKid());
         var prev = await KeyActRequests.LatestLifecycleAsync(client, agent.AgentId, ct);
-        var statement = KeyActRequests.RotationStatement("https://agents.example/someone-else", agent.Kid, next, prev);
+        var statement = KeyActRequests.RotationStatement("urn:curia:agent:someone-else", agent.Kid, next, prev);
 
         using var response = await RotateAsync(client, dpop, token, agent.AgentId, RotationBodyOf(statement, enrolled, next), ct);
 

@@ -92,9 +92,10 @@ public sealed class KeyRouteIdentityTests(KeyRouteKestrelFixture forum) : IClass
 {
     private string Origin => forum.Client.BaseAddress!.GetLeftPart(UriPartial.Authority);
 
-    private async Task<(ForumAgent Agent, DpopClient Dpop, string Token)> EnrolledAsync(HttpClient client, string agentId, CancellationToken ct)
+    private async Task<(ForumAgent Agent, DpopClient Dpop, string Token)> EnrolledAsync(HttpClient client, string agentId, CancellationToken ct, bool seed = false)
     {
         var agent = ForumAgent.Create(agentId, "k-" + Guid.NewGuid().ToString("N")[..8]);
+        if (seed) await forum.SeedEnrolledAsync(agent.AgentId, agent.Kid, Convert.FromBase64String(agent.PublicKeyBase64), ct);
         var (dpop, token) = await agent.AuthenticateAsync(client, Origin + "/oauth/token", forum.Now, ct);
         return (agent, dpop, token);
     }
@@ -126,7 +127,7 @@ public sealed class KeyRouteIdentityTests(KeyRouteKestrelFixture forum) : IClass
     {
         var ct = TestContext.Current.CancellationToken;
         var client = forum.Client;
-        var (agent, dpop, token) = await EnrolledAsync(client, KeyActRequests.Unique(stem), ct);
+        var (agent, dpop, token) = await EnrolledAsync(client, KeyActRequests.Unique(stem), ct, seed: true);
         var next = KeyActRequests.KeyPair.New("next-" + Guid.NewGuid().ToString("N")[..8]);
 
         using var rotated = await RotateAsync(client, agent, dpop, token, next, await KeyActRequests.LatestLifecycleAsync(client, agent.AgentId, ct), ct);
@@ -168,8 +169,8 @@ public sealed class KeyRouteIdentityTests(KeyRouteKestrelFixture forum) : IClass
         var ct = TestContext.Current.CancellationToken;
         var client = forum.Client;
         var suffix = Guid.NewGuid().ToString("N")[..8];
-        var (a, aDpop, aToken) = await EnrolledAsync(client, $"https://agents.example/a/b-{suffix}", ct);
-        var (b, bDpop, bToken) = await EnrolledAsync(client, $"https://agents.example/a%2Fb-{suffix}", ct);
+        var (a, aDpop, aToken) = await EnrolledAsync(client, $"urn:curia:agent:a/b-{suffix}", ct, seed: true);
+        var (b, bDpop, bToken) = await EnrolledAsync(client, $"urn:curia:agent:a%2Fb-{suffix}", ct, seed: true);
         Assert.Equal(KeyActRequests.RotateHtu(a.AgentId, Origin), KeyActRequests.RotateHtu(b.AgentId, Origin));
         Assert.NotEqual(KeyActRequests.RotateUrl(a.AgentId, Origin), KeyActRequests.RotateUrl(b.AgentId, Origin));
 

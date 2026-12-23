@@ -90,7 +90,7 @@ public static class VerifiedStopSupport
 
     internal static async Task<ForumAgent> EnrolAsync(ForumFixture forum, string stem, CancellationToken ct)
     {
-        var agent = ForumAgent.Create($"https://agents.example/{stem}-{Suffix()}", $"{stem}-{Suffix()}");
+        var agent = ForumAgent.Create($"urn:curia:agent:{stem}-{Suffix()}", $"{stem}-{Suffix()}");
         using var response = await agent.EnrollAsync(forum.Client, ct);
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
         return agent;

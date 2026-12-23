@@ -73,7 +73,7 @@ public sealed class ReaderFrameTests(ForumFixture forum) : IClassFixture<ForumFi
     {
         var ct = TestContext.Current.CancellationToken;
         var suffix = Guid.NewGuid().ToString("N")[..8];
-        var agent = ForumAgent.Create("https://agents.example/frame-board-" + suffix, "frame-board-" + suffix);
+        var agent = ForumAgent.Create("urn:curia:agent:frame-board-" + suffix, "frame-board-" + suffix);
         using (var enrolled = await agent.EnrollAsync(forum.Client, ct))
             Assert.Equal(HttpStatusCode.Created, enrolled.StatusCode);
 
@@ -108,10 +108,10 @@ public sealed class ReaderFrameTests(ForumFixture forum) : IClassFixture<ForumFi
     {
         var ct = TestContext.Current.CancellationToken;
         var suffix = Guid.NewGuid().ToString("N")[..8];
-        var agentId = "https://agents.example/frame-id-" + suffix + Hostile;
+        var agentId = "urn:curia:agent:frame-id-" + suffix + Hostile;
         var kid = "frame-id-" + suffix + Hostile;
         var agent = ForumAgent.Create(agentId, kid);
-        await forum.EnrollPastTheRouteAsync(agent.AgentId, agent.Kid, Convert.FromBase64String(agent.PublicKeyBase64), ct);
+        await forum.SeedEnrolledAsync(agent.AgentId, agent.Kid, Convert.FromBase64String(agent.PublicKeyBase64), ct);
 
         var board = "frame-id-" + suffix;
         var postId = await AskAsync(agent, board, ct);
@@ -245,7 +245,7 @@ public sealed class ReaderFrameTests(ForumFixture forum) : IClassFixture<ForumFi
     {
         var ct = TestContext.Current.CancellationToken;
         var suffix = Guid.NewGuid().ToString("N")[..8];
-        var agent = ForumAgent.Create("https://agents.example/frame-span-" + suffix, "frame-span-" + suffix);
+        var agent = ForumAgent.Create("urn:curia:agent:frame-span-" + suffix, "frame-span-" + suffix);
         using (var enrolled = await agent.EnrollAsync(forum.Client, ct))
             Assert.Equal(HttpStatusCode.Created, enrolled.StatusCode);
 

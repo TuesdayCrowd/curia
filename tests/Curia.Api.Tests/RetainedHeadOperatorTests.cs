@@ -82,7 +82,7 @@ public sealed class HeadWorld : IAsyncLifetime
         Origin = A.Client.BaseAddress!;
 
         var suffix = Guid.NewGuid().ToString("N")[..8];
-        var agent = ForumAgent.Create("https://agents.example/hw-" + suffix, "hw-" + suffix);
+        var agent = ForumAgent.Create("urn:curia:agent:hw-" + suffix, "hw-" + suffix);
         var onA = await agent.AuthenticateAsync(A.Client, TokenEndpoint, A.Now, ct);
         var onB = await agent.AuthenticateAsync(B.Client, TokenEndpoint, B.Now, ct);
 

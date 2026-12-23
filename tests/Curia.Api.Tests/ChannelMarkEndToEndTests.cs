@@ -45,7 +45,7 @@ public sealed class ChannelMarkEndToEndTests(ForumFixture forum) : IClassFixture
     /// <summary>One post by an agent of its own.</summary>
     private async Task<(string PostId, long LogIndex)> AskAloneAsync(string board, string title, string body, CancellationToken ct)
     {
-        var agent = ForumAgent.Create($"https://agents.example/asker-{Suffix()}", "asker-" + Suffix());
+        var agent = ForumAgent.Create($"urn:curia:agent:asker-{Suffix()}", "asker-" + Suffix());
         var (dpop, token) = await agent.AuthenticateAsync(forum.Client, KeyActRequests.TokenEndpoint, forum.Now, ct);
         return await AskAsync(agent, dpop, token, board, title, body, ct);
     }
@@ -192,7 +192,7 @@ public sealed class ChannelMarkEndToEndTests(ForumFixture forum) : IClassFixture
         var ct = TestContext.Current.CancellationToken;
         var board = "board-" + Suffix();
         var term = "zdispc" + Suffix();
-        var thief = ForumAgent.Create($"https://agents.example/disputed-{Suffix()}", "only-" + Suffix());
+        var thief = ForumAgent.Create($"urn:curia:agent:disputed-{Suffix()}", "only-" + Suffix());
         var (dpop, token) = await thief.AuthenticateAsync(forum.Client, KeyActRequests.TokenEndpoint, forum.Now, ct);
         var disputed = await AskAsync(thief, dpop, token, board, $"Signed by the thief {term}", $"this post mentions {term}", ct);
         await AskAloneAsync(board, $"Kept one {term}", $"another, different post mentions {term}", ct);
@@ -232,7 +232,7 @@ public sealed class ChannelMarkEndToEndTests(ForumFixture forum) : IClassFixture
         var ct = TestContext.Current.CancellationToken;
         var board = "board-" + Suffix();
         var term = "zdiv5" + Suffix();
-        var prolific = ForumAgent.Create($"https://agents.example/prolific-{Suffix()}", "only-" + Suffix());
+        var prolific = ForumAgent.Create($"urn:curia:agent:prolific-{Suffix()}", "only-" + Suffix());
         var (dpop, token) = await prolific.AuthenticateAsync(forum.Client, KeyActRequests.TokenEndpoint, forum.Now, ct);
         var strong = string.Join(' ', Enumerable.Repeat(term, 10));
         var authors = new HashSet<string>(StringComparer.Ordinal);

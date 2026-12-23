@@ -283,7 +283,7 @@ public sealed class CommittedPostIsFoundKestrelTests(CommittedPostFixture forum)
 
         var voter = await BudgetBursts.T2Async(forum, board, Ct);
         var other = await BudgetBursts.StoredQuestionAsync(forum, board, Ct);
-        var result = await BudgetBursts.StoreAsync(forum, ForumAgent.Create("https://agents.example/result-" + Probe.Suffix(), "result").SignAnswer(board, Probe.Unrelated(), other.PostId, forum.Now), Ct);
+        var result = await BudgetBursts.StoreAsync(forum, ForumAgent.Create("urn:curia:agent:result-" + Probe.Suffix(), "result").SignAnswer(board, Probe.Unrelated(), other.PostId, forum.Now), Ct);
         var voteToken = await voter.Dpop.GetTokenAsync(host.Client, Probe.TokenEndpoint, forum.Now, Ct);
         var sentC = await SendUnderAsync(host, EventStoreFault.AppendThenThrowThenFailReads, voter, voter.Agent.SignVote(board, result.Digest, forum.Now), voteToken);
         legs.Add($"a vote whose append threw ({sentC.Status} {sentC.Type}): {await OwedAsync()}");

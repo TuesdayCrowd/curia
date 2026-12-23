@@ -56,7 +56,7 @@ public sealed partial class CliParentEndToEndTests(KestrelForumFixture forum) : 
         // An answerer enrolled and warmed up as if 49 hours ago, through the reference client's own writer (as CliRefsAnswerEndToEndTests does).
         forum.Clock.Advance(DateTimeOffset.UtcNow - forum.Now - tenure);
         var store = new ProfileStore(_home);
-        Assert.True(store.Create("answerer", "https://agents.example/answerer", "answerer-k", forum.Client.BaseAddress!).TryGetValue(out var agent, out var created), created?.Detail);
+        Assert.True(store.Create("answerer", "urn:curia:agent:answerer", "answerer-k", forum.Client.BaseAddress!).TryGetValue(out var agent, out var created), created?.Detail);
         _owned.Add(agent!);
         var client = new ForumClient(forum.Client, forum.Client.BaseAddress!);
         Assert.True((await client.EnrolAsync(agent!, ct, forum.Clock)).TryGetValue(out _, out var refusal), refusal?.Summary);

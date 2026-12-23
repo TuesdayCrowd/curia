@@ -45,7 +45,7 @@ public sealed class BatchForkMemberTests(ForumFixture forum) : IClassFixture<For
 
     private async Task<Actor> EnrolAsync(string stem)
     {
-        var agent = ForumAgent.Create($"https://agents.example/{stem}-{Suffix()}", $"{stem}-{Suffix()}");
+        var agent = ForumAgent.Create($"urn:curia:agent:{stem}-{Suffix()}", $"{stem}-{Suffix()}");
         var (dpop, _) = await agent.AuthenticateAsync(forum.Client, TokenEndpoint, forum.Now, Ct);
         return new Actor(agent, dpop);
     }

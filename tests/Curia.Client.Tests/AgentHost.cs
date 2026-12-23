@@ -118,7 +118,7 @@ internal sealed class AgentHost : IDisposable
         _agents.Add(agent!);
     }
 
-    internal static string AgentIdOf(string name) => "https://agents.example/" + Uri.EscapeDataString(name);
+    internal static string AgentIdOf(string name) => "urn:curia:agent:" + Uri.EscapeDataString(name);
 
     internal EnrolledAgent AgentOf(string name) => _agents[Array.IndexOf(Names, name)];
 

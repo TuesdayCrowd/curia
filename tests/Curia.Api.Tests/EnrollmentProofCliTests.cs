@@ -40,10 +40,10 @@ public sealed class EnrollmentProofCliTests(KestrelForumFixture forum) : IClassF
         var address = forum.Client.BaseAddress!.GetLeftPart(UriPartial.Authority);
         var before = await EventTypesAsync(Ct);
 
-        var run = await CuriaProcess.RunAsync(_home, Ct, "enrol", "--agent", "epp18", "--agent-id", "https://agents.example/epp18", "--forum", address);
+        var run = await CuriaProcess.RunAsync(_home, Ct, "enrol", "--agent", "epp18", "--agent-id", "urn:curia:agent:epp18", "--forum", address);
         Assert.True(run.Exit == 0, $"curia enrol failed: exit {run.Exit}\n{run.Stdout}{run.Stderr}");
 
-        Assert.NotNull(await JwksAsync(forum.Client, "https://agents.example/epp18", Ct));
+        Assert.NotNull(await JwksAsync(forum.Client, "urn:curia:agent:epp18", Ct));
 
         var after = await EventTypesAsync(Ct);
         var appended = after.Skip(before.Count).ToList();

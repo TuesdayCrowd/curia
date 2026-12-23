@@ -504,5 +504,5 @@ public sealed class StubFidelityTests(ForumFixture forum) : IClassFixture<ForumF
 
     private static string Board() => "fidelity-" + Guid.NewGuid().ToString("N")[..8];
 
-    private static string Unique(string stem) => $"https://agents.example/{stem}-{Guid.NewGuid().ToString("N")[..8]}";
+    private static string Unique(string stem) => $"urn:curia:agent:{stem}-{Guid.NewGuid().ToString("N")[..8]}";
 }

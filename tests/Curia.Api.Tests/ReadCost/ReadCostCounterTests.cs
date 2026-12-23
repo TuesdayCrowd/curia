@@ -88,8 +88,8 @@ public sealed class ReadCostCounterTests(ForumFixture forum) : IClassFixture<For
             await using (var fill = new NpgsqlCommand(
                 $"""
                 INSERT INTO events (event_id, event_type, aggregate_id, actor_id, payload)
-                SELECT 'rc6-flood-' || g, 'agent.enrolled', 'https://agents.example/rc6-flood-' || g, 'https://agents.example/rc6-flood-' || g,
-                       jsonb_build_object('agent_id', 'https://agents.example/rc6-flood-' || g, 'kid', 'rc6k' || g, 'reason', 'flood')
+                SELECT 'rc6-flood-' || g, 'agent.enrolled', 'urn:curia:agent:rc6-flood-' || g, 'urn:curia:agent:rc6-flood-' || g,
+                       jsonb_build_object('agent_id', 'urn:curia:agent:rc6-flood-' || g, 'kid', 'rc6k' || g, 'reason', 'flood')
                 FROM generate_series(1, {Flood.ToString(CultureInfo.InvariantCulture)}) g;
                 """, connection))
                 await fill.ExecuteNonQueryAsync(Ct);

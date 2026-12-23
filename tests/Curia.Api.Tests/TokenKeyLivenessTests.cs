@@ -46,7 +46,7 @@ public sealed class UnreadableLivenessForumFixture : ForumFixture
 [Collection("forum")]
 public sealed class TokenKeyLivenessTests(ForumFixture forum) : IClassFixture<ForumFixture>
 {
-    private static string Unique(string stem) => $"https://agents.example/{stem}-{Guid.NewGuid().ToString("N")[..8]}";
+    private static string Unique(string stem) => $"urn:curia:agent:{stem}-{Guid.NewGuid().ToString("N")[..8]}";
 
     internal static byte[] FlagBody() =>
         Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new { kind = "spam", rationale = "this is spam" }));

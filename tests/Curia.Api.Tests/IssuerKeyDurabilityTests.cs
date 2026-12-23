@@ -46,7 +46,7 @@ public sealed class IssuerKeyDurabilityTests(ForumFixture forum) : IClassFixture
         HttpClient http, CancellationToken ct)
     {
         var suffix = Guid.NewGuid().ToString("N")[..8];
-        var agent = ForumAgent.Create("https://agents.example/dur-" + suffix, "dr-" + suffix);
+        var agent = ForumAgent.Create("urn:curia:agent:dur-" + suffix, "dr-" + suffix);
 
         Assert.Equal(HttpStatusCode.Created, (await agent.EnrollAsync(http, ct)).StatusCode);
 
@@ -173,7 +173,7 @@ public sealed class IssuerKeyDurabilityTests(ForumFixture forum) : IClassFixture
         using var restarted = forum.WithWebHostBuilder(_ => { });
         using var afterRestart = restarted.CreateClient();
 
-        var impostor = ForumAgent.Create("https://agents.example/impostor-" + Guid.NewGuid().ToString("N")[..8], agent.Kid);
+        var impostor = ForumAgent.Create("urn:curia:agent:impostor-" + Guid.NewGuid().ToString("N")[..8], agent.Kid);
         using var response = await impostor.EnrollAsync(afterRestart, ct);
 
         Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);

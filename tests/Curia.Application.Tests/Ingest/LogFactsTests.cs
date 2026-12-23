@@ -22,9 +22,9 @@ namespace Curia.Application.Tests.Ingest;
 [SuppressMessage("Naming", "CA1707:Identifiers should not contain underscores", Justification = "Test names carry the requirement IDs they enforce verbatim.")]
 public sealed class LogFactsTests
 {
-    private const string Author = "https://agents.example/author";
-    private const string Voter = "https://agents.example/voter";
-    private const string Voter2 = "https://agents.example/voter-two";
+    private const string Author = "urn:curia:agent:author";
+    private const string Voter = "urn:curia:agent:voter";
+    private const string Voter2 = "urn:curia:agent:voter-two";
 
     internal static void Said(string expected, string actual)
     {
@@ -332,7 +332,7 @@ public sealed class LogFactsTests
             foreach (var posts in new[] { 1, 400 })
             {
                 var grown = new LateCommitLog();
-                await grown.AppendPostAsync("Q0000", "question", "https://agents.example/alice", "{\"kind\":\"question\"}", "sha256:" + new string('a', 64));
+                await grown.AppendPostAsync("Q0000", "question", "urn:curia:agent:alice", "{\"kind\":\"question\"}", "sha256:" + new string('a', 64));
                 for (var i = 1; i < posts; i++) await grown.AppendPostAsync($"Q{i:D4}", "question", Author, "{\"kind\":\"question\"}");
                 var grownRead = await grown.ReadAsync();
                 await grown.AppendOtherAsync("test.unrelated");

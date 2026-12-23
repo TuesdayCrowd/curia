@@ -295,7 +295,7 @@ public sealed class NameMatchesNothingEndToEndTests(PassThroughGateForumFixture 
         var suffix = Guid.NewGuid().ToString("N")[..8];
         var board = Board();
         var term = "znmn48" + suffix;
-        var thief = ForumAgent.Create("https://agents.example/nmn48-" + suffix, "only-" + suffix);
+        var thief = ForumAgent.Create("urn:curia:agent:nmn48-" + suffix, "only-" + suffix);
         var (dpop, token) = await thief.AuthenticateAsync(forum.Client, "http://localhost/oauth/token", forum.Now, Ct);
         using var created = await dpop.PostAsync(forum.Client, "http://localhost/v1/posts", token, thief.SignQuestion(board, "this post mentions " + term, "Signed by the thief " + term, forum.Now), forum.Now, Ct);
         var createdText = await created.Content.ReadAsStringAsync(Ct);
@@ -375,10 +375,10 @@ public sealed class NameMatchesNothingEndToEndTests(PassThroughGateForumFixture 
         Assert.True(values.Count > 10, $"NOT REACHED: the closed set rendered only {values.Count} values for a query part");
 
         var onePost = System.Collections.Immutable.ImmutableArray.Create(new PostView(
-            "01JNMN44POST", "{}", "sig", "sha-256:nmn44", "https://agents.example/nmn44", "rust", "question", null,
+            "01JNMN44POST", "{}", "sig", "sha-256:nmn44", "urn:curia:agent:nmn44", "rust", "question", null,
             Curia.Domain.Primitives.ServerTimestamp.At(new DateTimeOffset(2026, 11, 5, 12, 0, 0, TimeSpan.Zero)), []));
         var oneSearchable = System.Collections.Immutable.ImmutableArray.Create(new Curia.Domain.Search.SearchablePost(
-            "01JNMN44POST", "sha-256:nmn44", "rust", Curia.Domain.Content.PostKind.Question, "A title", "A body", [], "https://agents.example/nmn44", 1));
+            "01JNMN44POST", "sha-256:nmn44", "rust", Curia.Domain.Content.PostKind.Question, "A title", "A body", [], "urn:curia:agent:nmn44", 1));
 
         var failures = new List<string>();
         foreach (var value in values)

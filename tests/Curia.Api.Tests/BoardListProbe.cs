@@ -59,7 +59,7 @@ internal static class BoardListProbe
     /// <summary>Stores <paramref name="count"/> questions on <paramref name="board"/>, by <paramref name="authors"/> distinct authors (round robin), and returns the post ids.</summary>
     internal static async Task<List<ScenePost>> StoreAsync(ForumFixture forum, string board, int count, int authors, CancellationToken ct)
     {
-        var agents = Enumerable.Range(0, authors).Select(_ => ForumAgent.Create("https://agents.example/lob-" + Guid.NewGuid().ToString("N")[..8], "lob")).ToArray();
+        var agents = Enumerable.Range(0, authors).Select(_ => ForumAgent.Create("urn:curia:agent:lob-" + Guid.NewGuid().ToString("N")[..8], "lob")).ToArray();
         var stored = new List<ScenePost>();
         for (var i = 0; i < count; i++)
             stored.Add(await BudgetBursts.StoreAsync(forum, agents[i % authors].SignQuestion(board, RevisionProbe.Unrelated(), "About " + RevisionProbe.Unrelated(), forum.Now), ct));
@@ -70,7 +70,7 @@ internal static class BoardListProbe
     /// <summary>A vote on <paramref name="board"/> targeting <paramref name="digest"/>, stored directly.</summary>
     internal static async Task<ScenePost> StoreVoteAsync(ForumFixture forum, string board, string digest, CancellationToken ct)
     {
-        var voter = ForumAgent.Create("https://agents.example/lob-voter-" + Guid.NewGuid().ToString("N")[..8], "lob");
+        var voter = ForumAgent.Create("urn:curia:agent:lob-voter-" + Guid.NewGuid().ToString("N")[..8], "lob");
         return await BudgetBursts.StoreAsync(forum, voter.SignVote(board, digest, forum.Now), ct);
     }
 

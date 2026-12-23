@@ -87,7 +87,7 @@ internal static class EnrollProofProbe
     internal static ForumAgent NewAgent(string stem)
     {
         var suffix = Guid.NewGuid().ToString("N")[..10];
-        return ForumAgent.Create($"https://agents.example/{stem}-{suffix}", $"{stem}-{suffix}");
+        return ForumAgent.Create($"urn:curia:agent:{stem}-{suffix}", $"{stem}-{suffix}");
     }
 
     /// <summary>The rows of <c>events</c> (all of them), read as the provisioning role.</summary>

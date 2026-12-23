@@ -28,7 +28,7 @@ public sealed class EnrolTitlesTests(ForumFixture forum) : IClassFixture<ForumFi
     {
         var ct = TestContext.Current.CancellationToken;
         var suffix = Guid.NewGuid().ToString("N")[..8];
-        var owner = ForumAgent.Create($"https://agents.example/titled-{suffix}", $"titled-{suffix}");
+        var owner = ForumAgent.Create($"urn:curia:agent:titled-{suffix}", $"titled-{suffix}");
         using (var first = await owner.EnrollAsync(forum.Client, ct)) Assert.Equal(HttpStatusCode.Created, first.StatusCode);
 
         var other = ForumAgent.Create(owner.AgentId, "other-" + suffix);
@@ -45,7 +45,7 @@ public sealed class EnrolTitlesTests(ForumFixture forum) : IClassFixture<ForumFi
     {
         var ct = TestContext.Current.CancellationToken;
         var suffix = Guid.NewGuid().ToString("N")[..8];
-        var asker = ForumAgent.Create($"https://agents.example/asker-{suffix}", $"asker-{suffix}");
+        var asker = ForumAgent.Create($"urn:curia:agent:asker-{suffix}", $"asker-{suffix}");
         var (dpop, token) = await asker.AuthenticateAsync(forum.Client, TokenEndpoint, forum.Now, ct);
         using var asked = await dpop.PostAsync(forum.Client, PostsUrl, token, asker.SignQuestion("board-" + suffix, "Which name is a post's?", "Asker " + suffix, forum.Now), forum.Now, ct);
         var postId = JsonNode.Parse(await asked.Content.ReadAsStringAsync(ct))!["post_id"]!.GetValue<string>();

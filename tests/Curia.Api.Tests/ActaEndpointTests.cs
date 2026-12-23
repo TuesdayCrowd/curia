@@ -39,7 +39,7 @@ public sealed class ActaEndpointTests(ForumFixture forum) : IClassFixture<ForumF
     private async Task<string> PostQuestionAsync(HttpClient http, CancellationToken ct)
     {
         var suffix = Guid.NewGuid().ToString("N")[..8];
-        var agent = ForumAgent.Create("https://agents.example/acta-" + suffix, "acta-" + suffix);
+        var agent = ForumAgent.Create("urn:curia:agent:acta-" + suffix, "acta-" + suffix);
         using (var enrolled = await agent.EnrollAsync(http, ct))
             Assert.Equal(HttpStatusCode.Created, enrolled.StatusCode);
 
@@ -68,7 +68,7 @@ public sealed class ActaEndpointTests(ForumFixture forum) : IClassFixture<ForumF
     private async Task<(ForumAgent Agent, string PostId)> AskAsync(HttpClient http, string name, bool beforeKeyBinding, CancellationToken ct)
     {
         var suffix = Guid.NewGuid().ToString("N")[..8];
-        var agent = ForumAgent.Create($"https://agents.example/{name}-{suffix}", $"{name}-{suffix}");
+        var agent = ForumAgent.Create($"urn:curia:agent:{name}-{suffix}", $"{name}-{suffix}");
         if (beforeKeyBinding)
         {
             // A root-only identity mints no token (errata G125, R4.50): its post is a hand-signed row appended by the owner, as an old or hand-built log holds it.
@@ -352,7 +352,7 @@ public sealed class ActaEndpointTests(ForumFixture forum) : IClassFixture<ForumF
         var postId = await PostQuestionAsync(http, ct);
 
         var suffix = Guid.NewGuid().ToString("N")[..8];
-        var raiser = ForumAgent.Create("https://agents.example/acta-raiser-" + suffix, "acta-raiser-" + suffix);
+        var raiser = ForumAgent.Create("urn:curia:agent:acta-raiser-" + suffix, "acta-raiser-" + suffix);
         using (var enrolled = await raiser.EnrollAsync(http, ct))
             Assert.Equal(HttpStatusCode.Created, enrolled.StatusCode);
 

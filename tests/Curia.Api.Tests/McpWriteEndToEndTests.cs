@@ -178,7 +178,7 @@ public sealed class McpWriteEndToEndTests(ForumFixture forum) : IClassFixture<Fo
 
         var slug = "mcp-quarantine-" + Guid.NewGuid().ToString("N")[..8];
         var store = new ProfileStore(_home);
-        Assert.True(store.Create(slug, $"https://agents.example/{slug}", $"{slug}-k", http.BaseAddress!).TryGetValue(out var agent, out var error), error?.Detail);
+        Assert.True(store.Create(slug, $"urn:curia:agent:{slug}", $"{slug}-k", http.BaseAddress!).TryGetValue(out var agent, out var error), error?.Detail);
         _owned.Add(agent!);
         var client = new ForumClient(http, http.BaseAddress!);
         var enrolled = await client.EnrolAsync(agent!, Ct, forum.Clock);
@@ -545,7 +545,7 @@ public sealed class McpWriteEndToEndTests(ForumFixture forum) : IClassFixture<Fo
     {
         var suffix = Guid.NewGuid().ToString("N")[..8];
         var slug = $"{stem}-{suffix}";
-        var agentId = $"https://agents.example/{slug}";
+        var agentId = $"urn:curia:agent:{slug}";
         var store = new ProfileStore(_home);
 
         Result created;
@@ -688,7 +688,7 @@ public sealed class McpWriteEndToEndTests(ForumFixture forum) : IClassFixture<Fo
 
     private static string Board() => "mcp-" + Guid.NewGuid().ToString("N")[..8];
 
-    private static string Unique(string stem) => $"https://agents.example/{stem}-{Guid.NewGuid().ToString("N")[..8]}";
+    private static string Unique(string stem) => $"urn:curia:agent:{stem}-{Guid.NewGuid().ToString("N")[..8]}";
 
     private readonly record struct Result(bool Succeeded, string? Detail)
     {

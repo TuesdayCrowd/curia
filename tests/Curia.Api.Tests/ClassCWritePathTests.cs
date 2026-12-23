@@ -235,7 +235,7 @@ public sealed class ClassCWritePathTests(PassThroughGateForumFixture forum) : IC
         var board = Board();
         var author = await AcceptedAnswerScene.T1Async(forum, board, Ct);
         var question = await AskAsync(forum, author, board, Ct);
-        var victim = "https://agents.example/rs15-victim-" + Guid.NewGuid().ToString("N")[..8];
+        var victim = "urn:curia:agent:rs15-victim-" + Guid.NewGuid().ToString("N")[..8];
         await using (var connection = new NpgsqlConnection(forum.ConnectionString))
         {
             await connection.OpenAsync(Ct);

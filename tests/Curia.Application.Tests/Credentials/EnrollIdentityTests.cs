@@ -32,8 +32,8 @@ namespace Curia.Application.Tests.Credentials;
     Justification = "Test names carry the requirement IDs they enforce verbatim.")]
 public sealed class EnrollIdentityTests
 {
-    private const string Alice = "https://agents.example/alice";
-    private const string Bob = "https://agents.example/bob";
+    private const string Alice = "urn:curia:agent:alice";
+    private const string Bob = "urn:curia:agent:bob";
 
     private static readonly DateTimeOffset Start = new(2026, 9, 26, 12, 0, 0, TimeSpan.Zero);
 
@@ -608,7 +608,7 @@ public sealed class EnrollIdentityTests
     [Fact]
     public async Task R4_34_OnlyTheIdentitysOwnStreamBindsItsKeys()
     {
-        const string Mallory = "https://agents.example/mallory";
+        const string Mallory = "urn:curia:agent:mallory";
         var ct = TestContext.Current.CancellationToken;
         var clock = new ManualTimeProvider(Start);
         // Permissive: the planted entry is a lone key-bound (rotation-shaped); this fact is about stream ownership, not the guard.

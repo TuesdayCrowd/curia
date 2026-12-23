@@ -155,7 +155,7 @@ public sealed partial class SearchFloorReadersEndToEndTests(KestrelForumFixture 
     private async Task<EnrolledAgent> EnrolAsync(string slug)
     {
         Assert.True(
-            new ProfileStore(_home).Create(slug, $"https://agents.example/{slug}", $"{slug}-k", forum.Client.BaseAddress!).TryGetValue(out var agent, out var error),
+            new ProfileStore(_home).Create(slug, $"urn:curia:agent:{slug}", $"{slug}-k", forum.Client.BaseAddress!).TryGetValue(out var agent, out var error),
             error?.Detail);
         _owned.Add(agent!);
 

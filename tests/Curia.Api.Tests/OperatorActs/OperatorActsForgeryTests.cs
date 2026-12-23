@@ -418,7 +418,7 @@ public sealed class OperatorActsForgeryTests(ForumFixture forum) : IClassFixture
         var api = Api;
 
         // (ii) a root planted before the identity enrols: its genuine enrolment is 409 (item 293, squatting).
-        var squatted = ForumAgent.Create($"https://agents.example/planted-{OperatorActsApi.Suffix()}", "k-" + OperatorActsApi.Suffix());
+        var squatted = ForumAgent.Create($"urn:curia:agent:planted-{OperatorActsApi.Suffix()}", "k-" + OperatorActsApi.Suffix());
         var planted = $"{{\"agent_id\":\"{squatted.AgentId}\",\"kid\":\"other\",\"reason\":\"Enrollment accepted: agent key registered with the Registrar\"}}";
         await api.InsertRowAsync("agent.enrolled", squatted.AgentId, planted, squatted.AgentId, forum.Now - TimeSpan.FromHours(72), Ct);
         WholeText.Same("409 curia/enroll/already-enrolled", (await api.EnrollBodyMemberAsync(squatted, "none", Ct)));

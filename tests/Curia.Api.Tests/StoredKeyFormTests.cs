@@ -59,14 +59,14 @@ public sealed class StoredKeyFormTests(ForumFixture forum) : IClassFixture<Forum
     /// <summary>An identity enrolled as before errata G16: the log names its <c>kid</c> and binds no key (errata G125, R4.50), so the Forum refuses every key it presents.</summary>
     private async Task<ForumAgent> EnrolledBeforeKeyBindingAsync(string name, CancellationToken ct)
     {
-        var agent = ForumAgent.Create($"https://agents.example/{name}", name);
+        var agent = ForumAgent.Create($"urn:curia:agent:{name}", name);
         await forum.EnrollBeforeKeyBindingAsync(agent.AgentId, agent.Kid, agent.AssertionKey.ExportSubjectPublicKeyInfo(), ct);
         return agent;
     }
 
     private async Task<ForumAgent> EnrolledAsync(string name, CancellationToken ct)
     {
-        var agent = ForumAgent.Create($"https://agents.example/{name}", name);
+        var agent = ForumAgent.Create($"urn:curia:agent:{name}", name);
         using var enrolled = await agent.EnrollAsync(forum.Client, ct);
         Assert.True(enrolled.StatusCode == HttpStatusCode.Created, $"{name} was not enrolled, so this test proves nothing: {(int)enrolled.StatusCode}");
         return agent;
@@ -155,7 +155,7 @@ public sealed class StoredKeyFormTests(ForumFixture forum) : IClassFixture<Forum
         await using var captured = new CapturedForum(forum);
         var client = captured.Client;
         var suffix = Suffix();
-        var victim = ForumAgent.Create($"https://agents.example/stored-victim-{suffix}", $"stored-victim-{suffix}");
+        var victim = ForumAgent.Create($"urn:curia:agent:stored-victim-{suffix}", $"stored-victim-{suffix}");
         var (dpop, token) = await victim.AuthenticateAsync(client, TokenEndpoint, forum.Now, ct);
 
         var impostor = ForumAgent.Create(victim.AgentId, victim.Kid);

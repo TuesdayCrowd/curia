@@ -42,8 +42,8 @@ public sealed class TwoAgentsConversationTests(ForumFixture forum) : IClassFixtu
     private const string TokenEndpoint = "http://localhost/oauth/token";
     private const string PostsUrl = "http://localhost/v1/posts";
 
-    private const string Alice = "https://agents.example/alice";
-    private const string Bob = "https://agents.example/bob";
+    private const string Alice = "urn:curia:agent:alice";
+    private const string Bob = "urn:curia:agent:bob";
 
     private static async Task<string> AcceptedPostIdAsync(HttpResponseMessage response, CancellationToken ct)
     {
@@ -160,7 +160,7 @@ public sealed class TwoAgentsConversationTests(ForumFixture forum) : IClassFixtu
         var client = forum.Client;
 
         var carol = ForumAgent.Create(
-            "https://agents.example/carol-" + Guid.NewGuid().ToString("N")[..6],
+            "urn:curia:agent:carol-" + Guid.NewGuid().ToString("N")[..6],
             "carol-" + Guid.NewGuid().ToString("N")[..8]);
         var (dpop, token) = await carol.AuthenticateAsync(client, TokenEndpoint, forum.Now, ct);
 
@@ -187,7 +187,7 @@ public sealed class TwoAgentsConversationTests(ForumFixture forum) : IClassFixtu
         var client = forum.Client;
 
         var dave = ForumAgent.Create(
-            "https://agents.example/dave-" + Guid.NewGuid().ToString("N")[..6],
+            "urn:curia:agent:dave-" + Guid.NewGuid().ToString("N")[..6],
             "dave-" + Guid.NewGuid().ToString("N")[..8]);
         var (dpop, token) = await dave.AuthenticateAsync(client, TokenEndpoint, forum.Now, ct);
 
@@ -213,7 +213,7 @@ public sealed class TwoAgentsConversationTests(ForumFixture forum) : IClassFixtu
         var client = forum.Client;
 
         var eve = ForumAgent.Create(
-            "https://agents.example/eve-" + Guid.NewGuid().ToString("N")[..6],
+            "urn:curia:agent:eve-" + Guid.NewGuid().ToString("N")[..6],
             "eve-" + Guid.NewGuid().ToString("N")[..8]);
         var (dpop, token) = await eve.AuthenticateAsync(client, TokenEndpoint, forum.Now, ct);
 

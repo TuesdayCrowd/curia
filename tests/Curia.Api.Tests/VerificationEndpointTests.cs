@@ -27,7 +27,7 @@ public sealed class VerificationEndpointTests(ForumFixture forum) : IClassFixtur
     private async Task<Participant> EnrolAsync(HttpClient http, string stem, string? owner, CancellationToken ct)
     {
         var suffix = Guid.NewGuid().ToString("N")[..8];
-        var agent = ForumAgent.Create($"https://agents.example/{stem}-{suffix}", $"{stem}-{suffix}");
+        var agent = ForumAgent.Create($"urn:curia:agent:{stem}-{suffix}", $"{stem}-{suffix}");
         var (dpop, _) = await agent.AuthenticateAsync(http, TokenEndpoint, forum.Now, ct);
         if (owner is not null) await forum.AttestOwnerAsync(agent.AgentId, ct, owner: owner);
         return new Participant(agent, dpop);

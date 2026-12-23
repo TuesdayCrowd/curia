@@ -27,7 +27,7 @@ namespace Curia.Api.Tests;
 [Collection("forum")]
 public sealed class CompromiseDeclarationTests(ForumFixture forum) : IClassFixture<ForumFixture>
 {
-    private static string Unique(string stem) => $"https://agents.example/{stem}-{Guid.NewGuid().ToString("N")[..8]}";
+    private static string Unique(string stem) => $"urn:curia:agent:{stem}-{Guid.NewGuid().ToString("N")[..8]}";
 
     private static string Suffix() => Guid.NewGuid().ToString("N")[..8];
 
@@ -504,7 +504,7 @@ public sealed class CompromiseDeclarationGuardTests(GuardedForumFixture forum) :
         var probes = new Probes();
         var rows = await CompromiseDeclarationTests.EventCountAsync(forum.ConnectionString, ct);
 
-        var refused = await RunGuardedAsync(probes, Compromise("https://agents.example/guarded-" + Suffix(), "k-" + Suffix()), ct);
+        var refused = await RunGuardedAsync(probes, Compromise("urn:curia:agent:guarded-" + Suffix(), "k-" + Suffix()), ct);
 
         Assert.Equal(
             $"{ExitCode.LifecycleNotEnabled}; 0; 0; {rows}",
@@ -517,7 +517,7 @@ public sealed class CompromiseDeclarationGuardTests(GuardedForumFixture forum) :
         // The positive control for the fact above: same verb, permissive gate, the real signing seam.
         var ct = TestContext.Current.CancellationToken;
         var client = forum.Client;
-        var agent = ForumAgent.Create("https://agents.example/control-" + Suffix(), "only-" + Suffix());
+        var agent = ForumAgent.Create("urn:curia:agent:control-" + Suffix(), "only-" + Suffix());
         await agent.AuthenticateAsync(client, KeyActRequests.TokenEndpoint, forum.Now, ct);
         var boundAt = await KeyActRequests.LatestLifecycleAsync(client, agent.AgentId, ct);
         var declarationPem = DeclarationSigningKey.GeneratePem();
@@ -545,7 +545,7 @@ public sealed class CompromiseDeclarationGuardTests(GuardedForumFixture forum) :
         var probes = new Probes();
         var rows = await CompromiseDeclarationTests.EventCountAsync(forum.ConnectionString, ct);
 
-        var refused = await RunGuardedAsync(probes, Compromise("https://agents.example/guarded-" + Suffix(), "k-" + Suffix()), ct);
+        var refused = await RunGuardedAsync(probes, Compromise("urn:curia:agent:guarded-" + Suffix(), "k-" + Suffix()), ct);
 
         Assert.Equal(
             $"{ExitCode.LifecycleNotEnabled}; True; True; {rows}",

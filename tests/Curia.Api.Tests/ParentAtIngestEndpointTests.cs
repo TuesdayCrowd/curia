@@ -171,6 +171,7 @@ public sealed class ParentAtIngestEndpointTests(ForumFixture forum) : IClassFixt
             default:
                 parent = "01" + Guid.NewGuid().ToString("N")[..24].ToUpperInvariant();
                 var enrolled = ForumAgent.Create(parent, "shaped-" + Suffix());
+                await forum.SeedEnrolledAsync(enrolled.AgentId, enrolled.Kid, Convert.FromBase64String(enrolled.PublicKeyBase64), ct);
                 using (var enrolment = await enrolled.EnrollAsync(forum.Client, ct))
                     Assert.True(enrolment.StatusCode == HttpStatusCode.Created, await enrolment.Content.ReadAsStringAsync(ct));
                 break;

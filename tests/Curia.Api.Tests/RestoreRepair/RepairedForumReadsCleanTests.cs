@@ -342,7 +342,7 @@ public sealed class RepairedForumReadsCleanTests
     {
         var other = await VerifiedStopSupport.NewAsync();
         var forum = await VerifiedStopSupport.NewAsync();
-        var agent = ForumAgent.Create($"https://agents.example/rfc-{Guid.NewGuid():N}"[..48], "rfc-" + Guid.NewGuid().ToString("N")[..8]);
+        var agent = ForumAgent.Create($"urn:curia:agent:rfc-{Guid.NewGuid():N}"[..48], "rfc-" + Guid.NewGuid().ToString("N")[..8]);
         using (var first = await agent.EnrollAsync(other.Client, Ct)) Assert.Equal(System.Net.HttpStatusCode.Created, first.StatusCode);
         using (var second = await agent.EnrollAsync(forum.Client, Ct)) Assert.Equal(System.Net.HttpStatusCode.Created, second.StatusCode);
         var signed = await VerifiedStopSupport.OperatorAsync(other, Ct, ["attest-owner", "--agent", agent.AgentId, "--owner", Owner, "--by", "ops", "--reason", "rfc"]);

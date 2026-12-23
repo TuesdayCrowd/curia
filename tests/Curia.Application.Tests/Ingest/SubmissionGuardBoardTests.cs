@@ -16,7 +16,7 @@ namespace Curia.Application.Tests.Ingest;
 [SuppressMessage("Naming", "CA1707:Identifiers should not contain underscores", Justification = "Test names carry the requirement IDs they enforce verbatim.")]
 public sealed class SubmissionGuardBoardTests
 {
-    private const string Author = "https://agents.example/alice";
+    private const string Author = "urn:curia:agent:alice";
     private const string ParentId = "01HZZZZZZZZZZZZZZZZZZZZZZZ";
     private static readonly string OriginalDigest = "sha256:" + new string('a', 64);
 

@@ -28,7 +28,7 @@ namespace Curia.Application.Tests.Credentials;
     Justification = "Test names carry the requirement IDs they enforce verbatim.")]
 public sealed class KeyLifecycleTests
 {
-    private const string Alice = "https://agents.example/alice";
+    private const string Alice = "urn:curia:agent:alice";
 
     private static readonly DateTimeOffset Start = new(2026, 9, 26, 12, 0, 0, TimeSpan.Zero);
 
@@ -356,7 +356,7 @@ public sealed class KeyLifecycleTests
     {
         var first = TestKeys.Es256("alice-1");
         JsonValue payload = namesAnotherAgent
-            ? Obj(("agent_id", Str("https://agents.example/bob")), ("kid", Str("alice-1")), ("prev", Num(1)))
+            ? Obj(("agent_id", Str("urn:curia:agent:bob")), ("kid", Str("alice-1")), ("prev", Num(1)))
             : Obj(("kid", Str("alice-1")), ("prev", Num(1)));
         var events = await StreamOfAsync(Alice, (Enrolled, EnrolledPayload(Alice, "alice-1")), (KeyBound, BindingPayload(Alice, first)), (type, payload));
 
@@ -488,7 +488,7 @@ public sealed class KeyLifecycleTests
     [Fact]
     public async Task R4_38_AnotherIdentitysEntryInAWiderReadIsNotThisLifecycles()
     {
-        const string Bob = "https://agents.example/bob";
+        const string Bob = "urn:curia:agent:bob";
         var (events, _) = await EnrolledAsync(Alice, TestKeys.Es256("alice-1"));
         Require(await new EnrollAgent(events, TestVerifier.Es256, new ManualTimeProvider(Start)).RecordAsync(Typed.Agent(Bob), TestKeys.Es256("bob-1"), TestContext.Current.CancellationToken));
 

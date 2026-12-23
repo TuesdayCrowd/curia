@@ -33,7 +33,7 @@ internal sealed class ParkScene(ParkingEmbedderForumFixture forum)
     /// <summary>An agent at T0 and one question by it, on <paramref name="board"/>.</summary>
     internal async Task<Seeded> AskAsync(string board, string title, string body, CancellationToken ct, string[]? tags = null)
     {
-        var agent = ForumAgent.Create($"https://agents.example/park-{Suffix()}", "park-" + Suffix());
+        var agent = ForumAgent.Create($"urn:curia:agent:park-{Suffix()}", "park-" + Suffix());
         var (dpop, token) = await agent.AuthenticateAsync(forum.Client, KeyActRequests.TokenEndpoint, forum.Now, ct);
         using var response = await dpop.PostAsync(forum.Client, PostsUrl, token, agent.SignQuestion(board, body, title, forum.Now, tags), forum.Now, ct);
         var text = await response.Content.ReadAsStringAsync(ct);

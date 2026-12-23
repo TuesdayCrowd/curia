@@ -153,7 +153,7 @@ public sealed class ProxyForwardingTests(ForwardedForumFixture forum) : IClassFi
     {
         await forum.ForwardAsync(new RecipeForwarder.Options(EnrolmentAllow: ListedLoopback));
         using var client = forum.ClientOfForwarder();
-        var agent = ForumAgent.Create($"https://agents.example/pxy-{Suffix()}", $"k-{Suffix()}");
+        var agent = ForumAgent.Create($"urn:curia:agent:pxy-{Suffix()}", $"k-{Suffix()}");
         var tokenEndpoint = forum.PublicOrigin + "/oauth/token";
         string? failure = null;
         HttpStatusCode status = default;
@@ -314,7 +314,7 @@ public sealed class ProxyForwardingTests(ForwardedForumFixture forum) : IClassFi
     private static string WellFormedEnrolment()
     {
         using var key = System.Security.Cryptography.ECDsa.Create(System.Security.Cryptography.ECCurve.NamedCurves.nistP256);
-        return JsonSerializer.Serialize(new { agent_id = "https://agents.example/pxy-edge", alg = "ES256", kid = "pxy-edge", public_key = Convert.ToBase64String(key.ExportSubjectPublicKeyInfo()) });
+        return JsonSerializer.Serialize(new { agent_id = "urn:curia:agent:pxy-edge", alg = "ES256", kid = "pxy-edge", public_key = Convert.ToBase64String(key.ExportSubjectPublicKeyInfo()) });
     }
 
     private static async Task<(HttpStatusCode Status, string? Type, string? ContentType)> PostEnrolmentAsync(HttpClient client, string path, string? body = null)

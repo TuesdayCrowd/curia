@@ -76,7 +76,7 @@ internal static class FuzzRun
     {
         ArgumentNullException.ThrowIfNull(forum);
         var suffix = Guid.NewGuid().ToString("N")[..8];
-        var agent = ForumAgent.Create("https://agents.example/surface-" + suffix, "surface-" + suffix);
+        var agent = ForumAgent.Create("urn:curia:agent:surface-" + suffix, "surface-" + suffix);
         var (dpop, _) = await agent.AuthenticateAsync(client, TokenEndpoint, forum.Now, ct);
         await forum.AttestOwnerAsync(agent.AgentId, ct, owner);
 

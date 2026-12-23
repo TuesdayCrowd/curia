@@ -129,7 +129,7 @@ public sealed class EnrolForumTests
     public async Task EF7_AnAbsentAgentIdOrKidIsTheProfilesAndAnAbsentSignerIsStillRefused()
     {
         using var world = new EnrolWorld();
-        const string typed = "https://agents.example/typed";
+        const string typed = "urn:curia:agent:typed";
         await LeftoverAtAAsync(world, "t", typed);
 
         var (exit, _, stderr) = await world.RunAsync(null, "enrol", "--agent", "t");
@@ -138,12 +138,12 @@ public sealed class EnrolForumTests
 
         using var signer = TestSigner.Create("held-kid");
         world.Forum(A).Closed = true;
-        var (held, _, heldError) = await world.RunAsync(null, "enrol", "--agent", "g", "--agent-id", "https://agents.example/g", "--forum", A, "--signer", signer.Command);
+        var (held, _, heldError) = await world.RunAsync(null, "enrol", "--agent", "g", "--agent-id", "urn:curia:agent:g", "--forum", A, "--signer", signer.Command);
         Assert.True(held == 4, heldError);
         world.Forum(A).Closed = false;
         world.Seen.Clear();
 
-        var (refused, _, refusal) = await world.RunAsync(null, "enrol", "--agent", "g", "--agent-id", "https://agents.example/g", "--forum", A);
+        var (refused, _, refusal) = await world.RunAsync(null, "enrol", "--agent", "g", "--agent-id", "urn:curia:agent:g", "--forum", A);
         Assert.Equal(2, refused);
         Assert.Contains("cannot be applied to it", refusal, StringComparison.Ordinal);
         Assert.Empty(world.Seen);

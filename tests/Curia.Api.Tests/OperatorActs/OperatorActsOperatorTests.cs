@@ -173,7 +173,7 @@ public sealed class OperatorActsOperatorTests(ForumFixture forum) : IClassFixtur
     public async Task OAS21g_ALifecycleOnlyAuditPrintsTheBytesItPrintedBefore()
     {
         await using var own = await VerifiedStopSupport.NewAsync();
-        const string Agent = "https://agents.example/golden-agent";
+        const string Agent = "urn:curia:agent:golden-agent";
         const string Kid = "golden-kid-1";
         const string Jwk = "{\"alg\":\"ES256\",\"crv\":\"P-256\",\"kid\":\"" + Kid + "\",\"kty\":\"EC\",\"use\":\"sig\",\"x\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\",\"y\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\"}";
         await VerifiedStopSupport.InsertRowAsync(own, "agent.enrolled", Agent, $"{{\"agent_id\":\"{Agent}\",\"kid\":\"{Kid}\",\"reason\":\"golden\"}}", Ct);
@@ -188,7 +188,7 @@ public sealed class OperatorActsOperatorTests(ForumFixture forum) : IClassFixtur
         OperatorActsApi.Log($"OAS21g golden: exit {run.Exit}; stdout[{run.Out.Replace("\n", "|")}]; stderr[{run.Err.Replace("\n", "|")}]");
 
         WholeText.Same(
-            "exit 7\nstdout[honoured 2  skipped 1\nskipped  log_index=2  type=agent.key-retired  aggregate=\"https://agents.example/golden-agent\"  predicate=lifecycle-typ-mismatch\n]\nstderr[]",
+            "exit 7\nstdout[honoured 2  skipped 1\nskipped  log_index=2  type=agent.key-retired  aggregate=\"urn:curia:agent:golden-agent\"  predicate=lifecycle-typ-mismatch\n]\nstderr[]",
             $"exit {run.Exit}\nstdout[{run.Out}]\nstderr[{run.Err}]");
     }
 

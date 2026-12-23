@@ -280,7 +280,7 @@ public sealed class RequestSurfaceTests(ForumFixture forum) : IClassFixture<Foru
 
         // The token endpoint refuses a proof whose key is no point on the curve: it builds the key.
         var suffix = Guid.NewGuid().ToString("N")[..8];
-        var agent = ForumAgent.Create("https://agents.example/off-curve-" + suffix, "off-curve-" + suffix);
+        var agent = ForumAgent.Create("urn:curia:agent:off-curve-" + suffix, "off-curve-" + suffix);
         var (dpop, issuedToken) = await agent.AuthenticateAsync(client, TokenEndpoint, forum.Now, ct);
         using var form = new FormUrlEncodedContent(new Dictionary<string, string>
         {
@@ -370,7 +370,7 @@ public sealed class RequestSurfaceTests(ForumFixture forum) : IClassFixture<Foru
     private string ValidTokenRequestProof()
     {
         var suffix = Guid.NewGuid().ToString("N")[..8];
-        var agent = ForumAgent.Create("https://agents.example/proof-" + suffix, "proof-" + suffix);
+        var agent = ForumAgent.Create("urn:curia:agent:proof-" + suffix, "proof-" + suffix);
         return DpopClient.For(agent, agent.AssertionKey).Proof("POST", TokenEndpoint, forum.Now);
     }
 
@@ -565,7 +565,7 @@ public sealed class RequestSurfaceTests(ForumFixture forum) : IClassFixture<Foru
         var routes = SurfaceInventory.Routes(forum);
 
         var suffix = Guid.NewGuid().ToString("N")[..8];
-        var agent = ForumAgent.Create("https://agents.example/numeric-date-" + suffix, "numeric-date-" + suffix);
+        var agent = ForumAgent.Create("urn:curia:agent:numeric-date-" + suffix, "numeric-date-" + suffix);
         var (dpop, token) = await agent.AuthenticateAsync(client, TokenEndpoint, forum.Now, ct);
 
         var now = forum.Now.ToUnixTimeSeconds();
@@ -650,7 +650,7 @@ public sealed class RequestSurfaceTests(ForumFixture forum) : IClassFixture<Foru
         await using var captured = new CapturedForum(forum);
         var client = captured.Client;
         var suffix = Guid.NewGuid().ToString("N")[..8];
-        var agent = ForumAgent.Create("https://agents.example/signed-string-" + suffix, "signed-string-" + suffix);
+        var agent = ForumAgent.Create("urn:curia:agent:signed-string-" + suffix, "signed-string-" + suffix);
         var (dpop, token) = await agent.AuthenticateAsync(client, TokenEndpoint, forum.Now, ct);
 
         void Edit(JsonObject payload)
@@ -785,7 +785,7 @@ public sealed class RequestSurfaceTests(ForumFixture forum) : IClassFixture<Foru
         var ct = TestContext.Current.CancellationToken;
         var client = forum.Client;
         var suffix = Guid.NewGuid().ToString("N")[..8];
-        var agent = ForumAgent.Create("https://agents.example/signature-header-" + suffix, "signature-header-" + suffix);
+        var agent = ForumAgent.Create("urn:curia:agent:signature-header-" + suffix, "signature-header-" + suffix);
         var (dpop, token) = await agent.AuthenticateAsync(client, TokenEndpoint, forum.Now, ct);
 
         async Task<(HttpStatusCode Status, string Body)> SendAsync(string header)
@@ -831,7 +831,7 @@ public sealed class RequestSurfaceTests(ForumFixture forum) : IClassFixture<Foru
         var ct = TestContext.Current.CancellationToken;
         var client = forum.Client;
         var suffix = Guid.NewGuid().ToString("N")[..8];
-        var agent = ForumAgent.Create("https://agents.example/unstorable-" + suffix, "unstorable-" + suffix);
+        var agent = ForumAgent.Create("urn:curia:agent:unstorable-" + suffix, "unstorable-" + suffix);
         var (dpop, token) = await agent.AuthenticateAsync(client, TokenEndpoint, forum.Now, ct);
         var log = forum.Services.GetRequiredService<Curia.Application.Ports.IEventReader>();
 
@@ -862,7 +862,7 @@ public sealed class RequestSurfaceTests(ForumFixture forum) : IClassFixture<Foru
         var ct = TestContext.Current.CancellationToken;
         var client = forum.Client;
         var suffix = Guid.NewGuid().ToString("N")[..8];
-        var agent = ForumAgent.Create("https://agents.example/nul-body-" + suffix, "nul-body-" + suffix);
+        var agent = ForumAgent.Create("urn:curia:agent:nul-body-" + suffix, "nul-body-" + suffix);
         var (dpop, token) = await agent.AuthenticateAsync(client, TokenEndpoint, forum.Now, ct);
 
         using var response = await dpop.PostAsync(

@@ -86,7 +86,7 @@ public sealed partial class BoardGrammarCliEndToEndTests(KestrelForumFixture for
 
     private async Task<ForumAgent> EnrolHandAsync(string stem)
     {
-        var agent = ForumAgent.Create($"https://agents.example/{stem}-{Suffix()}", $"{stem}-{Suffix()}");
+        var agent = ForumAgent.Create($"urn:curia:agent:{stem}-{Suffix()}", $"{stem}-{Suffix()}");
         using var response = await agent.EnrollAsync(forum.Client, Ct);
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
         return agent;

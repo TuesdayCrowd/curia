@@ -239,7 +239,7 @@ internal static class BudgetReadouts
     internal static async Task SeedAcceptsAsync(ForumFixture forum, string agentId, string board, IReadOnlyList<DateTimeOffset> instants)
     {
         if (instants.Count == 0) return;
-        var other = ForumAgent.Create("https://agents.example/thread-" + Guid.NewGuid().ToString("N")[..8], "thread");
+        var other = ForumAgent.Create("urn:curia:agent:thread-" + Guid.NewGuid().ToString("N")[..8], "thread");
         var question = await BudgetBursts.StoreAsync(forum, other.SignQuestion(board, Probe.Unrelated(), "Thread " + Probe.Unrelated(), forum.Now), TestContext.Current.CancellationToken);
         var answer = await BudgetBursts.StoreAsync(forum, other.SignAnswer(board, Probe.Unrelated(), question.PostId, forum.Now), TestContext.Current.CancellationToken);
         await forum.AppendStoredAcceptanceAsync(question.PostId, answer.PostId, agentId, TestContext.Current.CancellationToken);

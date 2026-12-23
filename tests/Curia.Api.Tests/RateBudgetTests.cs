@@ -34,7 +34,7 @@ public sealed class RateBudgetTests(ForumFixture forum) : IClassFixture<ForumFix
         var ct = TestContext.Current.CancellationToken;
         var http = forum.Client;
         var suffix = Guid.NewGuid().ToString("N")[..8];
-        var agent = ForumAgent.Create("https://agents.example/budget-" + suffix, "bk-" + suffix);
+        var agent = ForumAgent.Create("urn:curia:agent:budget-" + suffix, "bk-" + suffix);
         var (dpop, token) = await agent.AuthenticateAsync(http, TokenEndpoint, forum.Now, ct);
         var board = "board-" + suffix;
 
@@ -68,7 +68,7 @@ public sealed class RateBudgetTests(ForumFixture forum) : IClassFixture<ForumFix
         var ct = TestContext.Current.CancellationToken;
         var http = forum.Client;
         var suffix = Guid.NewGuid().ToString("N")[..8];
-        var agent = ForumAgent.Create("https://agents.example/window-" + suffix, "wk-" + suffix);
+        var agent = ForumAgent.Create("urn:curia:agent:window-" + suffix, "wk-" + suffix);
         var (dpop, token) = await agent.AuthenticateAsync(http, TokenEndpoint, forum.Now, ct);
         var board = "board-" + suffix;
 

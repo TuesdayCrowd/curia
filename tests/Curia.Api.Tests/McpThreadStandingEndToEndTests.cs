@@ -77,7 +77,7 @@ public sealed partial class McpThreadStandingEndToEndTests(KestrelForumFixture f
         // The helper is enrolled and warmed up as if forty-nine hours ago, through the reference client's own writer, then the clock comes forward.
         forum.Clock.Advance(DateTimeOffset.UtcNow - forum.Now - Tenure);
         var store = new ProfileStore(_home);
-        Assert.True(store.Create("helper-" + suffix, $"https://agents.example/helper-{suffix}", $"helper-{suffix}-k", forum.Client.BaseAddress!).TryGetValue(out var helper, out var created), created?.Detail);
+        Assert.True(store.Create("helper-" + suffix, $"urn:curia:agent:helper-{suffix}", $"helper-{suffix}-k", forum.Client.BaseAddress!).TryGetValue(out var helper, out var created), created?.Detail);
         _owned.Add(helper!);
         var client = new ForumClient(forum.Client, forum.Client.BaseAddress!);
         Assert.True((await client.EnrolAsync(helper!, Ct, forum.Clock)).TryGetValue(out _, out var refusal), refusal?.Summary);
@@ -256,7 +256,7 @@ public sealed partial class McpThreadStandingEndToEndTests(KestrelForumFixture f
         var postsUrl = Address + "/v1/posts";
 
         forum.Clock.Advance(DateTimeOffset.UtcNow - forum.Now - Tenure);
-        var helper = ForumAgent.Create($"https://agents.example/signer-{suffix}", $"signer-{suffix}");
+        var helper = ForumAgent.Create($"urn:curia:agent:signer-{suffix}", $"signer-{suffix}");
         var (dpop, _) = await helper.AuthenticateAsync(forum.Client, tokenEndpoint, forum.Now, Ct);
         await forum.AttestOwnerAsync(helper.AgentId, Ct, owner: "owner:" + helper.Kid);
         for (var i = 0; i < TierPolicy.T1MinimumCleanQuestions; i++)

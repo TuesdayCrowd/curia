@@ -26,9 +26,9 @@ namespace Curia.Application.Tests.Ingest;
 [SuppressMessage("Naming", "CA1707:Identifiers should not contain underscores", Justification = "Test names carry the requirement IDs they enforce verbatim.")]
 public sealed class GuardFilterTests
 {
-    private const string Sub = "https://agents.example/alice";
-    private const string Other = "https://agents.example/other";
-    private const string Third = "https://agents.example/third";
+    private const string Sub = "urn:curia:agent:alice";
+    private const string Other = "urn:curia:agent:other";
+    private const string Third = "urn:curia:agent:third";
     private static readonly string OriginalDigest = "sha256:" + new string('a', 64);
 
     private static void Said(string expected, string actual) => LogFactsTests.Said(expected, actual);

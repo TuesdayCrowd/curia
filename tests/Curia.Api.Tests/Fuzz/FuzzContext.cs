@@ -131,9 +131,9 @@ internal sealed class FuzzContext : IDisposable
     internal static FuzzContext Offline(ForumFixture forum)
     {
         var context = new FuzzContext(forum, null);
-        context.Seed = new FuzzAgent(ForumAgent.Create("https://agents.example/offline-seed", "offline-seed"));
-        context.Agent = new FuzzAgent(ForumAgent.Create("https://agents.example/offline-agent", "offline-agent"));
-        context.Second = new FuzzAgent(ForumAgent.Create("https://agents.example/offline-second", "offline-second"));
+        context.Seed = new FuzzAgent(ForumAgent.Create("urn:curia:agent:offline-seed", "offline-seed"));
+        context.Agent = new FuzzAgent(ForumAgent.Create("urn:curia:agent:offline-agent", "offline-agent"));
+        context.Second = new FuzzAgent(ForumAgent.Create("urn:curia:agent:offline-second", "offline-second"));
         return context;
     }
 
@@ -145,7 +145,7 @@ internal sealed class FuzzContext : IDisposable
         var context = new FuzzContext(forum, client);
         var suffix = Guid.NewGuid().ToString("N")[..8];
 
-        context.Seed = new FuzzAgent(ForumAgent.Create("https://agents.example/fuzz-seed-" + suffix, "fuzz-seed-" + suffix));
+        context.Seed = new FuzzAgent(ForumAgent.Create("urn:curia:agent:fuzz-seed-" + suffix, "fuzz-seed-" + suffix));
         using (var enrolled = await context.Seed.Agent.EnrollAsync(client, ct))
             Require(enrolled.StatusCode == HttpStatusCode.Created, $"the seed agent did not enroll ({(int)enrolled.StatusCode})");
 

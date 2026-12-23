@@ -27,7 +27,7 @@ internal sealed record AcceptedAnswerScene(
 
     internal static async Task<SceneActor> EnrolAsync(ForumFixture forum, string stem, CancellationToken ct)
     {
-        var agent = ForumAgent.Create($"https://agents.example/{stem}-{Suffix()}", $"{stem}-{Suffix()}");
+        var agent = ForumAgent.Create($"urn:curia:agent:{stem}-{Suffix()}", $"{stem}-{Suffix()}");
         var (dpop, _) = await agent.AuthenticateAsync(forum.Client, TokenEndpoint, forum.Now, ct);
         return new SceneActor(agent, dpop);
     }

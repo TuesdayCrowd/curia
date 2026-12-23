@@ -270,7 +270,7 @@ public sealed class DeclareCompromiseTests
         var harness = new KeyActHarness();
         var first = TestIdentity.New("conformance-ed25519-minimal");
         var second = TestIdentity.New("conformance-ed25519-second");
-        await harness.EnrollAsync(Scriptor, first);
+        await harness.SeedEnrolledAsync(Scriptor, first);
         Require(await harness.RotateAsync(Scriptor, first, second));
         Require(await harness.RetireAsync(Scriptor, first));
         using var declarationKey = new ConformanceDeclarationKeySigner();

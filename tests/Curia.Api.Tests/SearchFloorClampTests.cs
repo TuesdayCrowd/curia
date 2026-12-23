@@ -29,7 +29,7 @@ public sealed partial class SearchFloorClampTests(ConfiguredFloorForumFixture fo
         var board = "board-" + Suffix();
         var term = "zclamp" + Suffix();
 
-        var asker = ForumAgent.Create($"https://agents.example/asker-{Suffix()}", "asker-" + Suffix());
+        var asker = ForumAgent.Create($"urn:curia:agent:asker-{Suffix()}", "asker-" + Suffix());
         var (askerDpop, askerToken) = await asker.AuthenticateAsync(http, KeyActRequests.TokenEndpoint, forum.Now, ct);
         using var asked = await askerDpop.PostAsync(http, PostsUrl, askerToken, asker.SignQuestion(board, $"how does {term} work", $"About {term}", forum.Now), forum.Now, ct);
         var askedText = await asked.Content.ReadAsStringAsync(ct);
@@ -37,7 +37,7 @@ public sealed partial class SearchFloorClampTests(ConfiguredFloorForumFixture fo
         using var question = JsonDocument.Parse(askedText);
         var questionId = question.RootElement.GetProperty("post_id").GetString()!;
 
-        var author = ForumAgent.Create($"https://agents.example/answerer-{Suffix()}", "answerer-" + Suffix());
+        var author = ForumAgent.Create($"urn:curia:agent:answerer-{Suffix()}", "answerer-" + Suffix());
         var (dpop, token) = await author.AuthenticateAsync(http, KeyActRequests.TokenEndpoint, forum.Now, ct);
         await forum.AttestOwnerAsync(author.AgentId, ct, owner: $"owner:answerer-{Suffix()}");
         for (var i = 0; i < 3; i++)

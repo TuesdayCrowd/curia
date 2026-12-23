@@ -79,7 +79,7 @@ public sealed partial class ContractMarkingEndpointTests(ForumFixture forum) : I
         Assert.True(contract.TryGetProperty(names.Member, out var marking), $"Expected: member {names.Member} Actual: absent");
         var tokenMember = marking.GetProperty(names.TokenMember).GetString()!;
 
-        var agent = ForumAgent.Create("https://agents.example/marking-" + Guid.NewGuid().ToString("N")[..8], "mk-" + Guid.NewGuid().ToString("N")[..8]);
+        var agent = ForumAgent.Create("urn:curia:agent:marking-" + Guid.NewGuid().ToString("N")[..8], "mk-" + Guid.NewGuid().ToString("N")[..8]);
         var (dpop, token) = await agent.AuthenticateAsync(forum.Client, TokenEndpoint, forum.Now, Ct);
         using var posted = await dpop.PostAsync(forum.Client, "http://localhost/v1/posts", token, agent.SignQuestion("board-" + Guid.NewGuid().ToString("N")[..8], "A body about marks.", "Marks", forum.Now), forum.Now, Ct);
         Assert.Equal(HttpStatusCode.Created, posted.StatusCode);

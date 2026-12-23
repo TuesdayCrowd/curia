@@ -145,7 +145,7 @@ internal static class Exemplars
         new("POST", "/v1/agents", "plain",
             async (c, ct) =>
             {
-                var enrollee = c.Prepared?.Enrollee ?? ForumAgent.Create("https://agents.example/fuzz-enroll", "fuzz-enroll");
+                var enrollee = c.Prepared?.Enrollee ?? ForumAgent.Create("urn:curia:agent:fuzz-enroll", "fuzz-enroll");
                 var m = new RequestModel("POST", "/v1/agents");
 
                 // R4.46 (errata G79): the enrollment carries a proof, made per send with the nonce the Forum serves now and a fresh jti, at the Forum's clock (Prepare has moved it). An offline context
@@ -167,7 +167,7 @@ internal static class Exemplars
             Prepare: (c, _) =>
             {
                 var suffix = Guid.NewGuid().ToString("N")[..12];
-                c.Prepared = new Prepared(Enrollee: ForumAgent.Create("https://agents.example/fuzz-enroll-" + suffix, "fuzz-enroll-" + suffix));
+                c.Prepared = new Prepared(Enrollee: ForumAgent.Create("urn:curia:agent:fuzz-enroll-" + suffix, "fuzz-enroll-" + suffix));
                 return Task.CompletedTask;
             }),
         new("POST", "/v1/posts/{postId}/flags", "plain",
@@ -352,7 +352,7 @@ internal static class Exemplars
     {
         c.Prepared?.Actor?.Dispose();
         var suffix = Guid.NewGuid().ToString("N")[..12];
-        var agent = ForumAgent.Create("https://agents.example/fuzz-keys-" + suffix, "fuzz-keys-" + suffix);
+        var agent = ForumAgent.Create("urn:curia:agent:fuzz-keys-" + suffix, "fuzz-keys-" + suffix);
         using var enrolled = await agent.EnrollAsync(c.Client!, ct);
         if (enrolled.StatusCode != System.Net.HttpStatusCode.Created)
             throw new InvalidOperationException($"the key-act identity did not enroll ({(int)enrolled.StatusCode})");

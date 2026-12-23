@@ -109,7 +109,7 @@ public sealed class EnrollmentProofFaultTests(FaultableForumFixture forum) : ICl
         Assert.True(after.Status == HttpStatusCode.Created, $"a refusal for a faulted replay cache spent the proof: {after.Says}");
     }
 
-    private const string Marker = "EPPMARK";
+    private const string Marker = "eppmark";
 
     /// <summary>
     /// EPP14: a request whose identifier, kid, proof, nonce, <c>jti</c> and header kid each carry the marker is refused by name, and neither the refusal nor any line the Forum logged for it carries the marker.
@@ -135,7 +135,7 @@ public sealed class EnrollmentProofFaultTests(FaultableForumFixture forum) : ICl
             }
         }
 
-        ForumAgent Marked(string stem) => ForumAgent.Create($"https://agents.example/{Marker}-{stem}-{Guid.NewGuid():N}"[..60], $"{Marker}-{stem}-{Guid.NewGuid():N}"[..40]);
+        ForumAgent Marked(string stem) => ForumAgent.Create($"urn:curia:agent:{Marker}-{stem}-{Guid.NewGuid():N}", $"{Marker}-{stem}-{Guid.NewGuid():N}"[..40]);
 
         await CheckAsync("proof", Marked("p"), $"{Marker}-proof", "proof-malformed");
 
@@ -146,7 +146,7 @@ public sealed class EnrollmentProofFaultTests(FaultableForumFixture forum) : ICl
         await CheckAsync("header kid", headerKid, Proof(headerKid, audience, nonce, forum.Now, kid: $"{Marker}-header-kid"), "proof-mismatch");
 
         var claimAgent = Marked("a");
-        await CheckAsync("agent_id claim", claimAgent, Proof(claimAgent, audience, nonce, forum.Now, agentId: $"https://agents.example/{Marker}-claim"), "proof-mismatch");
+        await CheckAsync("agent_id claim", claimAgent, Proof(claimAgent, audience, nonce, forum.Now, agentId: $"urn:curia:agent:{Marker}-claim"), "proof-mismatch");
 
         var spent = Marked("j");
         var proof = Proof(spent, audience, nonce, forum.Now, jti: $"{Marker}-jti");

@@ -113,7 +113,7 @@ public sealed class RefusedRequestWordingTests
             new[] { "search", "needle" },
             new[] { "read", "sha256:" + new string('a', 64) },
             new[] { "budget", "--agent", "alice" },
-            new[] { "enrol", "--agent", "bob", "--agent-id", "https://agents.example/bob" },
+            new[] { "enrol", "--agent", "bob", "--agent-id", "urn:curia:agent:bob" },
         };
 
         var expected = new List<string>();

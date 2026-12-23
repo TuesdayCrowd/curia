@@ -35,7 +35,7 @@ public sealed class DedupeReadsAfterWaitTests(ParkingEmbedderForumFixture forum)
     /// <summary>One ask by a fresh T0 agent: the status, the parsed body, and the log's size just before and just after the POST (the agent's enrolment is not in either).</summary>
     private async Task<(HttpStatusCode Status, JsonDocument Body, long Before, long After)> AskNearAsync(string board, string marker, CancellationToken ct)
     {
-        var agent = ForumAgent.Create($"https://agents.example/dupe-{ParkScene.Suffix()}", "dupe-" + ParkScene.Suffix());
+        var agent = ForumAgent.Create($"urn:curia:agent:dupe-{ParkScene.Suffix()}", "dupe-" + ParkScene.Suffix());
         var (dpop, token) = await agent.AuthenticateAsync(forum.Client, KeyActRequests.TokenEndpoint, forum.Now, ct);
         var before = await Scene.EventCountAsync(ct);
         using var response = await dpop.PostAsync(forum.Client, ParkScene.PostsUrl, token, agent.SignQuestion(board, AskBodyOf(marker), TitleOf(marker), forum.Now), forum.Now, ct);
@@ -60,7 +60,7 @@ public sealed class DedupeReadsAfterWaitTests(ParkingEmbedderForumFixture forum)
     {
         var http = forum.Client;
         var suffix = ParkScene.Suffix();
-        var agent = ForumAgent.Create($"https://agents.example/helper-{suffix}", $"helper-{suffix}");
+        var agent = ForumAgent.Create($"urn:curia:agent:helper-{suffix}", $"helper-{suffix}");
         var (dpop, _) = await agent.AuthenticateAsync(http, TokenEndpoint, forum.Now, ct);
         await forum.AttestOwnerAsync(agent.AgentId, ct, owner: "owner:helper-" + ParkScene.Suffix());
         for (var i = 0; i < 3; i++)

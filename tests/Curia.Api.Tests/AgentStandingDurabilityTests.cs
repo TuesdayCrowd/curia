@@ -39,7 +39,7 @@ public sealed class AgentStandingDurabilityTests(ForumFixture forum) : IClassFix
     private static ForumAgent NewAgent()
     {
         var suffix = Guid.NewGuid().ToString("N")[..8];
-        return ForumAgent.Create("https://agents.example/std-" + suffix, "std-" + suffix);
+        return ForumAgent.Create("urn:curia:agent:std-" + suffix, "std-" + suffix);
     }
 
     private static async Task<string> CreatedPostIdAsync(HttpResponseMessage response, CancellationToken ct)

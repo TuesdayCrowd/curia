@@ -231,7 +231,7 @@ public sealed partial class BrowseEndToEndTests(BrowseForumFixture forum) : ICla
     {
         AdvanceClock();
         var slug = "b" + Suffix();
-        var agentId = $"https://agents.example/{slug}";
+        var agentId = $"urn:curia:agent:{slug}";
         var kid = slug + "-1";
         var enrolled = await CuriaAsync(ct, null, "enrol", "--agent", slug, "--agent-id", agentId, "--kid", kid, "--forum", Address);
         Assert.True(enrolled.Exit == 0, enrolled.Stdout + enrolled.Stderr);

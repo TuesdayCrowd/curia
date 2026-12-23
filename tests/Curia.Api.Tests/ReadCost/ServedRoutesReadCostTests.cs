@@ -185,7 +185,7 @@ public sealed class ServedRoutesReadCostTests(ForumFixture forum) : IClassFixtur
     public async Task RB15_AFloodOfForgedRowsInOneStreamIsReadByNoRequestThatDoesNotNameIt()
     {
         var scene = await AcceptedAnswerScene.BuildAsync(forum, Ct);
-        var victim = "https://agents.example/rb15-victim-" + Guid.NewGuid().ToString("N")[..8];
+        var victim = "urn:curia:agent:rb15-victim-" + Guid.NewGuid().ToString("N")[..8];
         await using (var connection = new NpgsqlConnection(forum.ConnectionString))
         {
             await connection.OpenAsync(Ct);
@@ -247,7 +247,7 @@ public sealed class ServedRoutesReadCostTests(ForumFixture forum) : IClassFixtur
         await connection.OpenAsync(Ct);
         var suffix = Guid.NewGuid().ToString("N")[..8];
         await using (var cycle = new NpgsqlCommand(
-            "INSERT INTO events (event_id, event_type, aggregate_id, actor_id, payload) VALUES (@a, 'post.accepted', @a, 'https://agents.example/x', jsonb_build_object('post_id', @a, 'canonical', '{}', 'signature', 's', 'digest', 'sha256:' || repeat('a', 64), 'author', 'https://agents.example/x', 'board', 'cyc', 'kind', 'comment', 'parent', @b, 'server_ts', '2026-11-28T00:00:00Z', 'risk_flags', '[]'::jsonb)), (@b, 'post.accepted', @b, 'https://agents.example/x', jsonb_build_object('post_id', @b, 'canonical', '{}', 'signature', 's', 'digest', 'sha256:' || repeat('b', 64), 'author', 'https://agents.example/x', 'board', 'cyc', 'kind', 'comment', 'parent', @a, 'server_ts', '2026-11-28T00:00:00Z', 'risk_flags', '[]'::jsonb));", connection))
+            "INSERT INTO events (event_id, event_type, aggregate_id, actor_id, payload) VALUES (@a, 'post.accepted', @a, 'urn:curia:agent:x', jsonb_build_object('post_id', @a, 'canonical', '{}', 'signature', 's', 'digest', 'sha256:' || repeat('a', 64), 'author', 'urn:curia:agent:x', 'board', 'cyc', 'kind', 'comment', 'parent', @b, 'server_ts', '2026-11-28T00:00:00Z', 'risk_flags', '[]'::jsonb)), (@b, 'post.accepted', @b, 'urn:curia:agent:x', jsonb_build_object('post_id', @b, 'canonical', '{}', 'signature', 's', 'digest', 'sha256:' || repeat('b', 64), 'author', 'urn:curia:agent:x', 'board', 'cyc', 'kind', 'comment', 'parent', @a, 'server_ts', '2026-11-28T00:00:00Z', 'risk_flags', '[]'::jsonb));", connection))
         {
             cycle.Parameters.AddWithValue("a", "cyc-a-" + suffix);
             cycle.Parameters.AddWithValue("b", "cyc-b-" + suffix);
@@ -294,8 +294,8 @@ public sealed class ServedRoutesReadCostTests(ForumFixture forum) : IClassFixtur
             await using (var fill = new NpgsqlCommand(
                 $"""
                 INSERT INTO events (event_id, event_type, aggregate_id, actor_id, payload, leaf_hash)
-                SELECT 'rb6-flood-' || g, 'agent.enrolled', 'https://agents.example/rb6-flood-' || g, 'https://agents.example/rb6-flood-' || g,
-                       jsonb_build_object('agent_id', 'https://agents.example/rb6-flood-' || g, 'kid', 'rb6k' || g, 'reason', 'flood'), decode(md5('x' || g) || md5('y' || g), 'hex')
+                SELECT 'rb6-flood-' || g, 'agent.enrolled', 'urn:curia:agent:rb6-flood-' || g, 'urn:curia:agent:rb6-flood-' || g,
+                       jsonb_build_object('agent_id', 'urn:curia:agent:rb6-flood-' || g, 'kid', 'rb6k' || g, 'reason', 'flood'), decode(md5('x' || g) || md5('y' || g), 'hex')
                 FROM generate_series(1, {Flood.ToString(CultureInfo.InvariantCulture)}) g;
                 """, connection))
                 await fill.ExecuteNonQueryAsync(Ct);
