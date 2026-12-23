@@ -94,7 +94,12 @@ public sealed class ForumClient
             new("proof", proof.AsJson()),
         ]);
 
-        return await SendJsonAsync("/v1/agents", body, ForumDocuments.ReadEnrollment, ct).ConfigureAwait(false);
+        var sent = await SendJsonAsync("/v1/agents", body, ForumDocuments.ReadEnrollment, ct).ConfigureAwait(false);
+
+        // Errata G157 (R11.175): the enrollment was sent, and a redirect says nothing of whether it was recorded.
+        return sent.TryGetValue(out _, out var refused) || refused!.Redirect is not { } moved
+            ? sent
+            : ForumResult<EnrollmentReceipt>.Refused(refused with { Redirect = moved with { Unknown = true, Enrolment = true } });
     }
 
     public async Task<ForumResult<ProvenancePost>> GetPostAsync(
@@ -418,6 +423,8 @@ public sealed class ForumClient
 
         using (response)
         {
+            if (ForumHttp.Redirected(response, Forum) is { } moved) return Named(ForumResult<ReadOnlyMemory<byte>>.Refused(moved));
+
             var bytes = await response.Content.ReadAsByteArrayAsync(ct).ConfigureAwait(false);
             return Named(Interpret<ReadOnlyMemory<byte>>(
                 response.StatusCode, bytes, _ => Result<ReadOnlyMemory<byte>>.Ok(bytes)));
@@ -497,6 +504,8 @@ public sealed class ForumClient
 
         using (response)
         {
+            if (ForumHttp.Redirected(response, Forum) is { } moved) return Named(ForumResult<T>.Refused(moved));
+
             if (response.StatusCode == HttpStatusCode.NotModified && notModified is not null)
                 return ForumResult<T>.Ok(notModified());
 
@@ -532,6 +541,8 @@ public sealed class ForumClient
 
         using (response)
         {
+            if (ForumHttp.Redirected(response, Forum) is { } moved) return Named(ForumResult<T>.Refused(moved));
+
             var bytes = await response.Content.ReadAsByteArrayAsync(ct).ConfigureAwait(false);
             return Waited(Named(Interpret(response.StatusCode, bytes, read)), response);
         }

@@ -316,6 +316,12 @@ public static class ClientErrors
         "The retained head could not be locked, so the log was not compared with it",
         detail);
 
+    /// <summary>A redirect, which the client did not follow (errata G157, R11.174, R10.146). The detail holds an origin of the <c>Location</c> as a display literal, or nothing of it.</summary>
+    public static Error Redirected(string detail) => new(
+        "curia/client/redirected",
+        RedirectWording.Title,
+        detail);
+
     public static Error Transport(string detail) => new(
         "curia/client/transport",
         "The Forum could not be reached",

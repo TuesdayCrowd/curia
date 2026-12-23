@@ -17306,6 +17306,63 @@ Forty-three patches (FK1 to FK15, FK17 to FK21, FK23 to FK27, FK28 in both direc
 
 **Index rows the entry adds:** `R6.84`, source `G154`; `R10.145`, source `G154`; `R11.172`, source `G154`; `R10.136 (annotated)`, source `G154`.
 
+## G157 — `curia`, `curia browse` and `curia-mcp` follow no HTTP redirect, and say so: a 3xx no longer sends a signed body, a proof or a client assertion to a host the user never named, and no answer from that host is reported as the Forum's (R11.174; R11.175; R10.146; R11.80 (rev.); defect D160; register item 488 (n))
+
+**Location.** R11.79 and R11.80 (the kept act and the stop rule), R11.99 (the pending key), R11.107 (the unfinished profile), R11.167 and R11.168 (a command dials only the Forum its profile records), R9.11 (the conditional read), R10.63 (a value this client did not compose is a display literal).
+
+**How it surfaced.** Register item 488 (n), with `curia-mcp` added by the 2026-12-22 ruling. A run of the unchanged clients against stand-ins found that the default `HttpClient` follows 300, 301, 302, 303 (as `GET` with no body), 307 and 308 (method and body kept), to any host or port and from `http` to `https`; `Authorization` is removed on each hop and `DPoP` is kept. The second host receives the token request's body, `client_assertion` included, and any signed post; a redirected `read` or `verify` is answered by it and reported as the Forum's; a `201` it writes is accepted for a rotation or a retirement. So G146's rule that a command dials only the Forum its profile records was not held. The token chain that follows from the forwarded assertion was read in the token endpoint's code and was not run.
+
+**Argument.**
+1. **The Forum issues no redirect**, and the one in the deploy pack is port 80 to `https`. No honest answer to these clients is a 3xx but the `304` of a conditional read.
+2. **All of them, not the cross-origin ones.** `http` to `https` is refused too: the `http` request has already crossed in cleartext, and following hides it.
+3. **A redirect says nothing of whether the act was recorded.** Whoever answered may have forwarded the request first. So a kept act, a pending key and an unfinished profile stay, and the answer is not one the stop rule counts as heard.
+4. **The `Location` is a value of whoever answered.** Its origin alone is written, quoted and whole, or nothing: a cut host hides the registrable domain.
+
+**What happens to what was being sent.**
+
+| what | on a 3xx |
+|---|---|
+| any read, the nonce `GET` | nothing is recorded or retained from the answer; `verify` is could not be checked (8), never failed |
+| the token mint before a send | the write was not sent: a first send's kept act is removed, a resend's stays |
+| the token mint after the Forum refused the send's token | the act and the pending key stay, and the send counts as unanswered |
+| a post or a vote, the retry after a nonce challenge included | kept; the digest is printed and `resend` is the action |
+| a resend | kept |
+| a rotation, a retirement | the pending key is kept and is settled later from the log |
+| a flag, a resolve | nothing is kept; the answer says whether the request was recorded |
+| the enrolment `POST` | the profile is kept and is not recorded as enrolled; `enrol` again continues |
+
+### Requirement text
+
+**R11.174** A reference client SHALL follow no HTTP redirect, and SHALL build every HTTP handler through one factory with automatic redirection off, held by a fence over the compiled `src` assemblies. A followed redirect sends a signed body, a proof or a client assertion to a host the user never named, and reports that host's answer as the Forum's.
+
+**R11.175** A reference client SHALL treat a 3xx answering a request that carried an act, other than a 304 to a read that asked for one, as saying nothing of whether the act was recorded: the kept act, the pending key and the unfinished profile stay, and a send that keeps an act counts as unanswered. A 3xx answering a token request says that the request it was for did not carry the act. With this entry `curia-mcp` is 0.14.24.
+
+**R10.146** A reference client SHALL say that it followed no redirect, and SHALL write of the `Location` no more than its origin, quoted and whole or not at all, and never as part of a command. The value is chosen by whoever answered.
+
+**R11.80 (rev. 2)** An answered 3xx is unanswered for the stop rule.
+
+### Words
+
+`<status>` is the 3xx. `<origin>` is the origin the client dialled and `<location-origin>` the target's `scheme://host[:port]`, each written as a display literal. `<location-origin>` is written only for an `http` or `https` target whose origin is at most 80 code units; any other target is *unreadable*. The *Next, https* span takes the place of *Next* only where the dialled scheme is `http`, the target's is `https` and the two hosts are equal ignoring case. *Unknown* is added only by the send that carried the act (a post, a vote, a flag, a resolve, a rotation, a retirement, the enrolment `POST`), never by a token mint, a nonce `GET` or a read. A `curia` page prints *Title*, a colon, *Detail*, then each further span that applies, separated by one space.
+
+**R10.146 words.** *Title:* `The Forum's address answered with a redirect, and this client follows none` *Detail:* `HTTP <status> from <origin>, which names <target>. The client did not go there.` *Target, other:* `the address <location-origin>` *Target, same origin:* `another path at the same origin` *Target, unreadable:* `no address this client can read` *Next:* `Ask the Forum's operator which address serves this Forum, and do not take it from this answer.` *Next, https:* `This answer points at https on the host you reached by http. Give the https form of the address you already use, as --forum or CURIA_FORUM, on a command that acts as no agent. An agent's profile keeps the address it was enrolled at, and this client does not change it.` *Unknown:* `The request that drew this answer may or may not have been recorded.` *Enrolment:* `The profile is kept and is not recorded as enrolled. Run enrol again when the address is right.`
+
+**Annotations (annotated, not edited).** R10.139: an enrolment refused by a redirect is followed by the *Unreached* span, so the page that says to run `enrol` again prints the command. R11.80's help passage names the two unanswered forms it was written for (no answer read, a 5xx); a 3xx is a third (R11.80 (rev. 2)), and the passage is not changed by this entry.
+
+### Non-properties (stated so that no later reading takes them for guarantees)
+
+(a) Redirects only; see (l). (b) `HTTP_PROXY` and `HTTPS_PROXY` are still honoured. (c) A `200` page that says to go elsewhere is not a redirect. (d) `tools/deploy/throwaway.py` and `tools/model/fetch-model.py` still follow. (e) Another client may follow. (f) A redirected request reached whoever redirected it. (g) A profile cannot be re-pointed; a moved Forum breaks its agents until the old origin serves again. (h) The origin shown can still spell words. (i) A profile that records `http` to another machine is still dialled by the verbs that act as it (register item 487 (n)). (j) The Forum does not bind a client assertion to the DPoP key: whoever holds an unspent one, a TLS-terminating party included, can obtain a token as the agent. (k) A program that hands `Curia.Client` its own `HttpClient` may follow. (l) Whoever answers at the recorded origin without redirecting is believed: receipts are unsigned. (m) A 401, 403 or 404 from something on the path still removes a kept act or drops a pending key.
+
+### Probes
+
+`RedirectTests` (RD1 to RD5, RD7 to RD10, RD12 to RD15: real sockets, the shipped `curia` in a child process, a second listener that counts connections), `RedirectToolTests` (RD6: the shipped `curia-mcp` over stdio) and `HttpHandlerFenceTests` (RD11, with a subclass and a lambda with a target-typed `new()` as its own fixtures).
+
+**Defect line.** D160: `curia`, `curia browse` and `curia-mcp` followed every redirect an answer named, so a second host received signed bodies, DPoP proofs and client assertions, its answers were reported as the Forum's, and a fabricated receipt from it was accepted.
+
+**Status:** R11.174, R11.175, R10.146 and R11.80 (rev. 2) are built. RD1 to RD15 were red against the unchanged clients before the change (56 of 57 `curia` facts, both `curia-mcp` facts and the fence over the three shipped constructions; RD9, the conditional read's 304, is a control and was green), and are green after it in Release. Falsification FK1 to FK18: each went red, one patch each, the source restored by plain copy and rebuilt; RD6 gained the assertion that a read says nothing of recording after FK16 first survived the `curia-mcp` half. A live run of a real Forum on a throwaway database behind a stand-in showed the second listener receiving no connection over every redirected route, and a post handed to the Forum, answered 307 and resent was recorded once. The lifecycle guard was not lifted: `rotate` was answered by the stand-in before the Forum, and `retire` was not run live. The TLS leg with the shipped `deploy/proxy/nginx.conf` was not run (no `nginx` on the machine). The cold read (2026-12-23, readers with no project text, three for each of three scenes and a control arm of each page without *Next* and *Unknown*): nine of nine readers of the new pages acted as intended. In the post and rotation scenes none used the address the redirect named and none signed a second act; in the `http` to `https` scene all three gave the `https` form of the address they already used, keeping its port, and all three said the agent's profile does not move. The control readers of the post and the rotation did as well, from the act line and the pending-key paragraph that were there before, so those two scenes show the new words understood and not needed; without *Next, https* the three readers probed the ports and asked, and none retried over `https`.
+
+**Index rows the entry adds:** `R11.174`, source `G157`; `R11.175`, source `G157`; `R10.146`, source `G157`; `R11.80 (rev. 2)`, source `G157`.
+
 # Consolidated proposed-requirements index
 
 | ID | Requirement (abbreviated) | Source |
@@ -17979,6 +18036,10 @@ Forty-three patches (FK1 to FK15, FK17 to FK21, FK23 to FK27, FK28 in both direc
 | R10.145 | A verified closing says of the lifecycle only what the fold read, and that entries after those were not read | G154 |
 | R11.172 | One unreadable-member test, one list, one construction site, one status list, one dispute-mark predicate, and words read from the errata | G154 |
 | R10.136 (annotated) | G154: a sixth could-not-check cause, a key lifecycle this client could not read | G154 |
+| R11.174 | A reference client follows no HTTP redirect; one factory builds every handler with redirection off, held by a fence over the compiled `src` assemblies | G157 |
+| R11.175 | A 3xx to a request that carried an act says nothing of whether it was recorded: the kept act, pending key and unfinished profile stay and the send counts unanswered; a 3xx to a token request says the act was not carried | G157 |
+| R10.146 | A reference client says it followed no redirect and writes of the `Location` no more than its origin, quoted and whole or not at all, never in a command | G157 |
+| R11.80 (rev. 2) | An answered 3xx is unanswered for the stop rule | G157 |
 
 **Editorial fixes carrying no new requirement — all applied in v1.1:** A1–A11,
 A17, A19, A20 and D9.1–D9.6 (corrected citations SP 800-207 §5.7, RFC 7797,

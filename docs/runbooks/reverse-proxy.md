@@ -107,7 +107,8 @@ nginx -t
 
 `server_name` is `_` on purpose: one server, so that a request under a foreign `Host` reaches the Forum, whose refusal is the one the
 client sees. A second `default_server` block answering `444` would make the Forum's control the edge's. Port 80 redirects to the
-literal name and never to the request's own host.
+literal name and never to the request's own host. The reference clients do not follow that redirect
+(errata G157): give them the `https` origin.
 
 ## Monitoring
 

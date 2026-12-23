@@ -101,6 +101,12 @@ public sealed record Refusal(RefusalKind Kind, int Status, Error Error, Canon.Js
     /// <summary>R11.107: true for a refusal of an enrollment that happened before the enrollment was sent (the nonce route, or the signer), so that nothing was sent to the enrollment route.</summary>
     public bool NothingSent { get; init; }
 
+    /// <summary>The redirect this refusal is of, when the answer was one (errata G157, R11.174); null for any other.</summary>
+    public Redirection? Redirect { get; init; }
+
+    /// <summary>This refusal as one of a request that carried an act (R11.175): a redirect says the act may or may not have been recorded; any other refusal is returned as it is.</summary>
+    internal Refusal OfASentAct() => Redirect is { } moved ? this with { Redirect = moved with { Unknown = true } } : this;
+
     /// <summary>The kind of the signed act this refusal refused, as its envelope spells it (<c>revision</c> and <c>vote</c> add words to the act line, R11.80); null for a call that signed nothing. Set by the session.</summary>
     public string? ActKind { get; init; }
 
@@ -278,6 +284,7 @@ public sealed record Refusal(RefusalKind Kind, int Status, Error Error, Canon.Js
             Said($"Withheld: the Forum is not serving this post{Detailed}. It may be restored; a holder of its digest can ask 'curia recheck'."),
         RefusalKind.NotFound => Said($"{Error.Title}{Detailed}"),
         RefusalKind.Conflict => Said($"{Error.Title}{Detailed}"),
+        RefusalKind.Transport when Redirect is { } moved => RedirectWording.Summary(moved),
         RefusalKind.Transport => Said($"{Error.Title}{Detailed}"),
         RefusalKind.Malformed => Said($"{Error.Title}{Detailed}"),
         // R8.79 (errata G46): the Forum declined to keep trying an acceptance whose thread kept moving. Told apart by the type it issues. Nothing was

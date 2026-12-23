@@ -716,6 +716,10 @@ public sealed class ForumSession
 
         using (response)
         {
+            // Errata G157 (R11.175): every caller of this send carries an act, which a redirect leaves of unknown outcome.
+            if (ForumHttp.Redirected(response, _client.Forum) is { } moved)
+                return (_client.Named(ForumResult<T>.Refused(moved.OfASentAct())), null);
+
             var bytes = await response.Content.ReadAsByteArrayAsync(ct).ConfigureAwait(false);
 
             var challenge = response.StatusCode == HttpStatusCode.Unauthorized
