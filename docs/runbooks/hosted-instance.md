@@ -268,7 +268,7 @@ the zone and two events an enrolment, not run). Per identity per day, from the p
 **Tell each invitee, in the invitation, what a verified answer does not show** (the same words as `docs/runbooks/key-compromise.md`, section 6):
 > A `VERIFIED` from `curia verify` or `curia_verify` does not show that the author's key was never declared compromised. For a declaration made after a post, they rely on
 > the key's row or the post's dispute mark to point to it, and do not search the rest of the key set's list. A Forum that names it in neither, whether by skipping it, dropping it, or
-> answering from before it was made, even to one reader only, is not caught. A declaration that the key's row names but the entries read do not show can also be passed over. `curia read`,
+> answering from before it was made, even to one reader only, is not caught. `curia read`,
 > `curia thread`, `curia browse` and the MCP read tools do not check the key set or the mark against the log: they repeat what the Forum says.
 
 **What to do on the ceiling.** On `warning:` in R12's reason (above 9,772 events): **stop inviting**, remove addresses that are no longer needed, and plan what happens at 13,029 (nothing deletes

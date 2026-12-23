@@ -353,6 +353,53 @@ public sealed class CompromiseDeclarationTests(ForumFixture forum) : IClassFixtu
     }
 
     /// <summary>
+    /// Errata G160 (R6.86), V10: what an honest Forum serves of a declaration is what a reader's pointers rest on. Every key row that names a declaration names an index <c>curia_lifecycle</c> lists, and the mark
+    /// on a post the declaration disputes names that same index.
+    /// </summary>
+    [Fact]
+    public async Task R6_86_V10_EveryNamedDeclarationIsListedAndADisputedPostsMarkNamesIt()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var client = forum.Client;
+        var first = ForumAgent.Create(Unique("row-listed"), "first-" + Suffix());
+        var (dpop, token) = await first.AuthenticateAsync(client, KeyActRequests.TokenEndpoint, forum.Now, ct);
+        var boundAt = await KeyActRequests.LatestLifecycleAsync(client, first.AgentId, ct);
+
+        string postId;
+        using (var posted = await dpop.PostAsync(
+            client, "http://localhost/v1/posts", token, first.SignQuestion("board-" + Suffix(), "Named by a row and a mark?", "Yes", forum.Now), forum.Now, ct))
+        {
+            Assert.Equal(HttpStatusCode.Created, posted.StatusCode);
+            postId = (await posted.Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("post_id").GetString()!;
+        }
+
+        var second = ForumAgent.Create(first.AgentId, "second-" + Suffix());
+        using (var rotated = await dpop.PostAsync(
+            client, KeyActRequests.RotateUrl(first.AgentId), token,
+            KeyActRequests.RotationBody(first, new KeyActRequests.KeyPair(second.Kid, second.AssertionKey), boundAt),
+            forum.Now, ct, contentType: "application/json"))
+        {
+            Assert.Equal(HttpStatusCode.Created, rotated.StatusCode);
+        }
+
+        var pem = LogSigningKey.GeneratePem();
+        Assert.Equal(ExitCode.Ok, (await SignHeadAsync(pem, ct)).Exit);
+        Assert.Equal(ExitCode.Ok, (await CompromiseAsync(first.AgentId, first.Kid, boundAt, ct)).Exit);
+        var declarationAt = await KeyActRequests.LatestLifecycleAsync(client, first.AgentId, ct);
+
+        using var keySet = await KeyActRequests.KeySetAsync(client, first.AgentId, ct);
+        var named = keySet.RootElement.GetProperty("keys").EnumerateArray()
+            .Where(k => k.TryGetProperty("curia_compromised_log_index", out _))
+            .Select(k => k.GetProperty("curia_compromised_log_index").GetInt64()).ToList();
+        var listed = KeyActRequests.LifecycleOf(keySet).ToList();
+        var mark = (await client.GetFromJsonAsync<JsonElement>($"/v1/posts/{postId}", ct)).GetProperty("provenance").GetProperty("disputed_by_log_index").GetInt64();
+
+        Assert.Equal([declarationAt, declarationAt], named);
+        Assert.All(named, index => Assert.Contains(index, listed.Select(i => (long)i)));
+        Assert.Equal(declarationAt, mark);
+    }
+
+    /// <summary>
     /// Task 2.5's dry run, through the test composition (never the production binary): a post by k1, then a rotation that
     /// binds k2, then the operator's declaration of k1 from its binding. Both readers render the post disputed -- the
     /// reference client (<see cref="PostVerifier"/>) and the independent <c>curia-testis log author</c> (exit 4) -- with the

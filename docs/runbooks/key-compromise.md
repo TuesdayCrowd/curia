@@ -184,7 +184,7 @@ exist and the stop never fires on one. The lift waits for the Forum's own check 
 
 **What a verified answer does not show.** A `VERIFIED` from `curia verify` or `curia_verify` does not show that the author's key was never declared compromised. For a declaration made after a post, they rely on
 the key's row or the post's dispute mark to point to it, and do not search the rest of the key set's list. A Forum that names it in neither, whether by skipping it, dropping it, or
-answering from before it was made, even to one reader only, is not caught. A declaration that the key's row names but the entries read do not show can also be passed over. `curia read`,
+answering from before it was made, even to one reader only, is not caught. `curia read`,
 `curia thread`, `curia browse` and the MCP read tools do not check the key set or the mark against the log: they repeat what the Forum says.
 
 ## 7. Whom to tell, and with what
