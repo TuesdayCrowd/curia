@@ -147,6 +147,13 @@ public static class ClientAssertionValidator
         if (claims.Exp - claims.Iat > AuthNConstants.MaxClientAssertionTtl)
             return Result<ClientAssertionClaims>.Fail(AuthNErrors.TtlExceeded());
 
+        // R5.29 (errata G158): the assertion names the key of the DPoP proof on this request. Judged after the signature, so only the agent's own assertion is told which check refused it, and
+        // before the jti is consumed, so a refusal spends nothing. The thumbprint is the proof validator's, never the assertion's.
+        if (claims.ConfirmationThumbprint is not { } named)
+            return Result<ClientAssertionClaims>.Fail(AuthNErrors.AssertionConfirmationMissing());
+        if (!string.Equals(named, context.ProofThumbprint, StringComparison.Ordinal))
+            return Result<ClientAssertionClaims>.Fail(AuthNErrors.AssertionConfirmationMismatch());
+
         // R5.14: the jti replay cache is shared with DPoP proofs (same IReplayCache instance,
         // wired by the caller) -- this is that requirement's other half.
         var expiresAt = claims.Exp + AuthNConstants.MaxSkew;

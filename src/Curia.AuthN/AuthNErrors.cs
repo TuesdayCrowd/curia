@@ -88,6 +88,20 @@ public static class AuthNErrors
     public static Error IssuerSubjectMismatch() => new(
         "curia/authn/issuer-subject-mismatch", "Client assertion iss must equal sub (RFC 7523 §3)");
 
+    /// <summary>The type of <see cref="AssertionConfirmationMissing"/>.</summary>
+    public const string AssertionConfirmationMissingType = "curia/authn/assertion-cnf-missing";
+
+    /// <summary>The type of <see cref="AssertionConfirmationMismatch"/>.</summary>
+    public const string AssertionConfirmationMismatchType = "curia/authn/assertion-cnf-mismatch";
+
+    /// <summary>R5.29 (errata G158): the client assertion names no DPoP key.</summary>
+    public static Error AssertionConfirmationMissing() => new(
+        AssertionConfirmationMissingType, "The client assertion carries no cnf.jkt");
+
+    /// <summary>R5.29 (errata G158): the client assertion names another key than the DPoP proof's.</summary>
+    public static Error AssertionConfirmationMismatch() => new(
+        AssertionConfirmationMismatchType, "The client assertion's cnf.jkt is not the DPoP proof key's thumbprint");
+
     public static Error Expired() => new(
         "curia/authn/expired", "Token has expired");
 

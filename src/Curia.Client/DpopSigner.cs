@@ -25,7 +25,8 @@ internal sealed class DpopSigner
     /// <summary>
     /// RFC 7523 §2.2: a JWT the agent signs with its <i>registered</i> key, audience the token
     /// endpoint. This is what makes the token request authenticate <i>this</i> agent rather than
-    /// merely some holder of some key.
+    /// merely some holder of some key. It names, in <c>cnf.jkt</c>, the DPoP key the proof on the same request is signed with (R5.30, errata G158), so whoever holds the assertion without that
+    /// key's private half obtains no token with it.
     /// </summary>
     internal string ClientAssertion(Uri tokenEndpoint, DateTimeOffset now)
     {
@@ -46,6 +47,8 @@ internal sealed class DpopSigner
             new("iat", new JsonValue.Number(now.ToUnixTimeSeconds())),
             new("exp", new JsonValue.Number(now.AddSeconds(60).ToUnixTimeSeconds())),
             new("jti", new JsonValue.String(Jti())),
+            new("cnf", new JsonValue.Object(
+                [new("jkt", EnrollmentProof.Thumbprint("ES256", _agent.DpopKey.ExportSubjectPublicKeyInfo()).AsJson())])),
         };
 
         // Through the port, not with an ECDsa. This is the OTHER thing the registered key signs,

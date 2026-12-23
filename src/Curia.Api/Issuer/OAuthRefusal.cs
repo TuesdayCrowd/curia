@@ -5,7 +5,7 @@ namespace Curia.Api.Issuer;
 /// <summary>
 /// RFC 6749 §5.2's error response, and nothing beside it: <c>error</c> and <c>error_description</c>,
 /// never a <c>detail</c> (M5; spec §4.11). Every code but <c>invalid_request</c> takes a fixed
-/// description, so a <c>kid</c> registered to another agent and a signature that fails read the same,
+/// description (<c>invalid_client</c> one of two, the second for a validly signed assertion that does not name the proof's key, R5.29), so a <c>kid</c> registered to another agent and a signature that fails read the same,
 /// byte for byte (R5.12). The reason goes to the log.
 ///
 /// <para><b>What is logged, and what is not.</b> A 4xx logs event 5001 with its code and the reason's
@@ -27,6 +27,12 @@ internal sealed partial class OAuthRefusal(string code, string description, Erro
 {
     /// <summary>The description of every refusal of the client's authentication.</summary>
     internal const string ClientNotAuthenticated = "The client could not be authenticated";
+
+    /// <summary>
+    /// R5.29 (errata G158): the one refusal of the client's authentication that says why, the same bytes for a <c>cnf.jkt</c> that is absent and one that differs. It is reached only by a validly
+    /// signed assertion, so it tells no one which agents or keys exist.
+    /// </summary>
+    internal const string AssertionNamesNoProofKey = "The client assertion does not name the DPoP proof's key in cnf.jkt";
 
     /// <summary>The description of every refusal of the token request's DPoP proof.</summary>
     internal const string ProofNotAccepted = "The DPoP proof was not accepted";

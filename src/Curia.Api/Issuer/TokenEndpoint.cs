@@ -25,7 +25,9 @@ namespace Curia.Api.Issuer;
 /// holds its registered private key -- that is authentication. The DPoP proof names a (possibly
 /// different) key the client will prove possession of on every subsequent request -- that is
 /// sender constraint. Without the assertion anyone could ask for a token; without the proof the
-/// token would be a bearer credential, and R5's whole point is that a captured token is useless.</para>
+/// token would be a bearer credential, and R5's whole point is that a captured token is useless. The two are
+/// bound to each other: the assertion names the proof's key in <c>cnf.jkt</c> (R5.29, errata G158), so an
+/// assertion held without that key obtains no token.</para>
 /// </summary>
 public static class TokenEndpoint
 {
@@ -127,7 +129,8 @@ public static class TokenEndpoint
             agentKeys,
             replayCache,
             verifiers,
-            clock);
+            clock,
+            ProofThumbprint: validatedProof!.Thumbprint);
 
         var validated = await ClientAssertionValidator
             .ValidateAsync(assertion, context, cancellationToken)
@@ -223,10 +226,14 @@ public static class TokenEndpoint
     /// <summary>
     /// A refusal of the assertion, whether the validator's or the binding's, written once: a log or key store
     /// that could not be read is RFC 6749's <c>temporarily_unavailable</c> (R5.23, errata G52), everything else
-    /// <c>invalid_client</c>. The error is the logged detail and reaches no caller.
+    /// <c>invalid_client</c>. The error is the logged detail and reaches no caller; a <c>cnf.jkt</c> that is absent or
+    /// another key's has its own fixed description (R5.29, errata G158).
     /// </summary>
-    private static OAuthRefusal RefuseAssertion(Error error) =>
-        string.Equals(error.Type, LogBoundKeys.LogUnreadableType, StringComparison.Ordinal)
-            ? new OAuthRefusal("temporarily_unavailable", OAuthRefusal.StoreUnavailable, error)
-            : new OAuthRefusal("invalid_client", OAuthRefusal.ClientNotAuthenticated, error);
+    private static OAuthRefusal RefuseAssertion(Error error) => error.Type switch
+    {
+        LogBoundKeys.LogUnreadableType => new OAuthRefusal("temporarily_unavailable", OAuthRefusal.StoreUnavailable, error),
+        AuthNErrors.AssertionConfirmationMissingType or AuthNErrors.AssertionConfirmationMismatchType =>
+            new OAuthRefusal("invalid_client", OAuthRefusal.AssertionNamesNoProofKey, error),
+        _ => new OAuthRefusal("invalid_client", OAuthRefusal.ClientNotAuthenticated, error),
+    };
 }

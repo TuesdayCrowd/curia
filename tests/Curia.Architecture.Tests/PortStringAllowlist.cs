@@ -148,6 +148,7 @@ internal static class PortStringAllowlist
         ("Curia.AuthN.AccessTokenValidationContext..ctor", "ConfiguredIssuer", "host configuration"),
         ("Curia.AuthN.AccessTokenValidationContext..ctor", "ResourceServer", "host configuration"),
         ("Curia.AuthN.AccessTokenValidationContext..ctor", "VerifiersByAlg", "host configuration: the algorithm names the composition root registers its verifiers under"),
+        ("Curia.AuthN.ClientAssertionValidationContext..ctor", "ProofThumbprint", "a Forum-minted value: the RFC 7638 thumbprint the DPoP proof validator computed from the proof's own jwk (errata G158, R5.29), compared ordinally with the assertion's cnf.jkt and never stored or looked up"),
         ("Curia.AuthN.ClientAssertionValidationContext..ctor", "TokenEndpoint", "host configuration"),
         ("Curia.AuthN.ClientAssertionValidationContext..ctor", "VerifiersByAlg", "host configuration: the algorithm names the composition root registers its verifiers under"),
         ("Curia.AuthN.ClientAssertionValidator.ValidateAsync", "assertion", "raw text read only through a guarded reader (CompactJws)"),

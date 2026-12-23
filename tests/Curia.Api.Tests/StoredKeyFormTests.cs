@@ -292,6 +292,7 @@ public sealed class StoredKeyFormTests(ForumFixture forum) : IClassFixture<Forum
         await using var captured = new CapturedForum(forum);
         var agent = await EnrolledAsync($"stored-eddsa-header-{Suffix()}", ct);
 
+        var dpop = DpopClient.For(agent, agent.AssertionKey);
         var header = new JsonObject { ["alg"] = "EdDSA", ["kid"] = agent.Kid, ["typ"] = "JWT" };
         var claims = new JsonObject
         {
@@ -301,6 +302,7 @@ public sealed class StoredKeyFormTests(ForumFixture forum) : IClassFixture<Forum
             ["iat"] = forum.Now.ToUnixTimeSeconds(),
             ["exp"] = forum.Now.AddSeconds(60).ToUnixTimeSeconds(),
             ["jti"] = Guid.NewGuid().ToString("N"),
+            ["cnf"] = new JsonObject { ["jkt"] = dpop.DpopThumbprint },
         };
         var assertion =
             Base64Url.EncodeToString(Encoding.UTF8.GetBytes(header.ToJsonString())) + "." +
@@ -308,8 +310,7 @@ public sealed class StoredKeyFormTests(ForumFixture forum) : IClassFixture<Forum
             Base64Url.EncodeToString(new byte[64]);
 
         var mark = captured.Log.Mark();
-        var (status, body) = await DpopClient.For(agent, agent.AssertionKey)
-            .RequestTokenAsync(captured.Client, TokenEndpoint, forum.Now, agent.AgentId, assertion, ct);
+        var (status, body) = await dpop.RequestTokenAsync(captured.Client, TokenEndpoint, forum.Now, agent.AgentId, assertion, ct);
 
         Assert.Equal(
             "401 {\"error\":\"invalid_client\",\"error_description\":\"The client could not be authenticated\"}",

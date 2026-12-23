@@ -413,6 +413,7 @@ internal static class Exemplars
             {
                 ["iss"] = agent.Id, ["sub"] = agent.Id, ["aud"] = FuzzContext.TokenEndpoint,
                 ["iat"] = now, ["exp"] = now + 60, ["jti"] = Guid.NewGuid().ToString("N"),
+                ["cnf"] = new JsonObject { ["jkt"] = JwsBuilder.Thumbprint(agent.Dpop) },
             },
             agent.Agent.AssertionKey);
         m.Jws["proof"] = c.Proof(agent, "POST", ath: false, nonce: false);
