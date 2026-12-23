@@ -564,8 +564,9 @@ internal static class ToolText
         "which post it concerns becomes public, permanently, once a moderator reviews the flag, " +
         "whether it is upheld or dismissed; an automated quarantine is not a review. A flag is " +
         "attributed by the authenticated session rather than signed, and raising one removes " +
-        "nothing by itself. The receipt states that the flag is visible only to its raiser and the " +
-        "post's author, that the Forum shows no outcome of a review, and the Forum's word on whether the " +
+        "nothing by itself. The receipt states who can read the flag (you; the Forum's operator, who reads your rationale " +
+        "and can see that you raised it; the post's author, who sees its kind and when and never who raised it or why), " +
+        "that the Forum shows no outcome of a review, and the Forum's word on whether the " +
         "flagged post is served (NOT STATED where it served none). A flag spends the flag budget (R7.22). " +
         BudgetWording.ReadSentence + "\n\n" +
         StoreWording.PassageOf(ActContext.Flag) + "\n\n" +

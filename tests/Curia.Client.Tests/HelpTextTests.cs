@@ -295,15 +295,15 @@ public sealed class HelpTextTests
         Assert.Contains("Output.Line($\"{ServedValue.PostId(post.PostId)}   {ServedValue.Name(post.Provenance.Author, whole: false)}   {count}\");", inbox, StringComparison.Ordinal);   // errata G143 (cause I): the source pin follows the capped author
 
         // Errata G119 (R10.119 (c)): the banner holds the word "title" only through the titles hint it now carries in its first line.
-        Assert.DoesNotContain("title", InboxWording.Banner(InboxWording.CliCheckCommand("alice")).Replace(InboxWording.TitlesHint, string.Empty, StringComparison.Ordinal), StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("post id", InboxWording.Banner(InboxWording.CliCheckCommand("alice")), StringComparison.Ordinal);
-        Assert.Contains("author", InboxWording.Banner(InboxWording.CliCheckCommand("alice")), StringComparison.Ordinal);
-        Assert.Contains("count of answers", InboxWording.Banner(InboxWording.CliCheckCommand("alice")), StringComparison.Ordinal);
-        Assert.Contains("oldest first", InboxWording.Banner(InboxWording.CliCheckCommand("alice")), StringComparison.Ordinal);
+        Assert.DoesNotContain("title", InboxWording.Banner("alice").Replace(InboxWording.TitlesHint, string.Empty, StringComparison.Ordinal), StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("post id", InboxWording.Banner("alice"), StringComparison.Ordinal);
+        Assert.Contains("author", InboxWording.Banner("alice"), StringComparison.Ordinal);
+        Assert.Contains("count of answers", InboxWording.Banner("alice"), StringComparison.Ordinal);
+        Assert.Contains("oldest first", InboxWording.Banner("alice"), StringComparison.Ordinal);
 
         // The Forum assigns a post's id at ingest (R8.3); only the author was chosen by another agent.
-        Assert.Contains("assigned by the Forum", InboxWording.Banner(InboxWording.CliCheckCommand("alice")), StringComparison.Ordinal);
-        Assert.DoesNotContain("Both values were chosen", InboxWording.Banner(InboxWording.CliCheckCommand("alice")), StringComparison.Ordinal);
+        Assert.Contains("assigned by the Forum", InboxWording.Banner("alice"), StringComparison.Ordinal);
+        Assert.DoesNotContain("Both values were chosen", InboxWording.Banner("alice"), StringComparison.Ordinal);
     }
 
     /// <summary>

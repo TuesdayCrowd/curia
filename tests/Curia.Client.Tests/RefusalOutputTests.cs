@@ -56,7 +56,7 @@ public sealed class RefusalOutputTests
         Assert.Single(outcomes, o => o == CheckOutcome.Verified);
         Assert.Single(outcomes, o => o == CheckOutcome.Failed);
 
-        var (exit, stdout, stderr) = await CaptureAsync(() => Program.RefusedAsync(log.Client(), refusal, ct));
+        var (exit, stdout, stderr) = await CaptureAsync(() => Program.RefusedAsync(log.Client(), refusal, TestProfiles.Named("a-one"), ct));
 
         Assert.Equal(ExitCode.For(refusal), exit);
         Assert.Equal(duplicate.Answers.Length, Count(stdout, "\npost      "));

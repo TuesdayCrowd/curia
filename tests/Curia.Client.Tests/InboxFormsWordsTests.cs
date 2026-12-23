@@ -11,7 +11,8 @@ namespace Curia.Client.Tests;
 [SuppressMessage("Naming", "CA1707:Identifiers should not contain underscores", Justification = "Test names carry the probe ids they enforce verbatim.")]
 public sealed class InboxFormsWordsTests
 {
-    private const string CliCommand = "run curia answer --parent <post-id> --body \"<your answer>\"";
+    /// <summary>Errata G162: the command-line forms print the answering command as the profile the inbox ran as, from the errata's span.</summary>
+    private static readonly string CliCommand = PublishedInviteeWords.AnswerCommand("alice");
     private const string ToolCommand = "call curia_answer with parentPostId set to that question's id and a body";
 
     private static string CommandOf(InboxForm form) => form == InboxForm.Tool ? ToolCommand : CliCommand;
@@ -33,7 +34,7 @@ public sealed class InboxFormsWordsTests
 
         foreach (var form in forms)
         {
-            var lines = InboxWording.Answering(form, CheckCommandOf(form));
+            var lines = InboxWording.Answering(form, form == InboxForm.Tool ? null : "alice", CheckCommandOf(form));
             Assert.Equal([PublishedWordsAfter15.Answering(CommandOf(form)) + " " + CheckOf(form), PublishedWordsAfter15.ExclusionsGloss()], lines);
         }
     }
@@ -44,7 +45,7 @@ public sealed class InboxFormsWordsTests
     [InlineData(InboxForm.Titled)]
     public void ITW1_TheBannerHoldsBothLinesOnceInOrder(InboxForm form)
     {
-        var banner = form == InboxForm.Plain ? InboxWording.Banner(InboxWording.CliCheckCommand("alice")) : InboxWording.BannerTitled(InboxWording.CliCheckCommand("alice"));
+        var banner = form == InboxForm.Plain ? InboxWording.Banner("alice") : InboxWording.BannerTitled("alice");
         var clause = PublishedWordsAfter15.Answering(CliCommand) + " " + CheckOf(form);
         var gloss = PublishedWordsAfter15.ExclusionsGloss();
 
@@ -63,8 +64,8 @@ public sealed class InboxFormsWordsTests
     [Fact]
     public void ITW1_TheTitledBannerCarriesNeitherTheHintNorTheLineDescription()
     {
-        Assert.DoesNotContain(PublishedLists.InboxTitlesHint(), InboxWording.BannerTitled(InboxWording.CliCheckCommand("alice")), StringComparison.Ordinal);
-        Assert.DoesNotContain("Each line is a post id", InboxWording.BannerTitled(InboxWording.CliCheckCommand("alice")), StringComparison.Ordinal);
-        Assert.DoesNotContain("untrusted input", InboxWording.BannerTitled(InboxWording.CliCheckCommand("alice")), StringComparison.Ordinal);
+        Assert.DoesNotContain(PublishedLists.InboxTitlesHint(), InboxWording.BannerTitled("alice"), StringComparison.Ordinal);
+        Assert.DoesNotContain("Each line is a post id", InboxWording.BannerTitled("alice"), StringComparison.Ordinal);
+        Assert.DoesNotContain("untrusted input", InboxWording.BannerTitled("alice"), StringComparison.Ordinal);
     }
 }

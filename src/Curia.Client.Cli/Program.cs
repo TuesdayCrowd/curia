@@ -776,7 +776,7 @@ internal static class Program
             {
                 // R10.71: the refusal goes whole through RefusedAsync, which verifies a duplicate refusal's answers;
                 // only then is the identity's lifecycle compared (R4.39).
-                var refused = await RefusedAsync(client, refusal!, ct, submission.PrefixedDigest).ConfigureAwait(false);
+                var refused = await RefusedAsync(client, refusal!, agent.Profile, ct, submission.PrefixedDigest).ConfigureAwait(false);
                 return await ForeignAfterAsync(client, agent.Profile, refusal!, refused, ct).ConfigureAwait(false);
             }
 
@@ -1064,8 +1064,7 @@ internal static class Program
 
             // Errata G118 (R11.145): --titles prints the titled index's rows (a title only where its signature verified), the default form's lines carry none and say so.
             var titled = args.Has("titles");
-            var checkCommand = InboxWording.CliCheckCommand(agent.Profile.Slug);
-            Output.Line($"{new OwnText(titled ? InboxWording.BannerTitled(checkCommand) : InboxWording.Banner(checkCommand))}");
+            Output.Line($"{new OwnText(titled ? InboxWording.BannerTitled(agent.Profile.Slug) : InboxWording.Banner(agent.Profile.Slug))}");
 
             // R10.106: the listing's own statement of what an authors clause counts, where a row carries one.
             if (AnswerStanding.ListingLine(inbox.Results) is { } authors) Output.Line($"{authors}");
@@ -1811,13 +1810,13 @@ internal static class Program
     /// A posting refusal, written as <c>curia</c> writes every refusal; a duplicate refusal's thread and
     /// answers follow on stdout (R8.19), the answers as this client verified them (R10.71).
     /// </summary>
-    internal static async Task<int> RefusedAsync(ForumClient client, Refusal refusal, CancellationToken ct, string? actDigest = null)
+    internal static async Task<int> RefusedAsync(ForumClient client, Refusal refusal, AgentProfile profile, CancellationToken ct, string? actDigest = null)
     {
         ArgumentNullException.ThrowIfNull(refusal);
 
         // R10.71: a duplicate refusal's answers are shown only as this client verified them.
         var code = refusal.AsDuplicate is { } duplicate
-            ? Output.FailDuplicate(refusal, duplicate, await DuplicateAnswersAsync(client, duplicate, ct).ConfigureAwait(false))
+            ? Output.FailDuplicate(refusal, duplicate, await DuplicateAnswersAsync(client, duplicate, ct).ConfigureAwait(false), profile)
             : Output.Fail(refusal);
 
         // R11.72 (errata G52), R11.77 (errata G55): a signed post answered store/unavailable, or sent and not heard from, may or may not have been recorded; what follows
@@ -2191,7 +2190,7 @@ internal static class Program
                 return ExitCode.Ok;
             }
 
-            var refused = await RefusedAsync(client, refusal, ct, kept!.Header.Digest).ConfigureAwait(false);
+            var refused = await RefusedAsync(client, refusal, agent.Profile, ct, kept!.Header.Digest).ConfigureAwait(false);
             return await ForeignAfterAsync(client, agent.Profile, refusal, refused, ct).ConfigureAwait(false);
         }
     }
@@ -2372,7 +2371,7 @@ internal static class Program
     {
         ArgumentNullException.ThrowIfNull(refusal);
 
-        var code = await RefusedAsync(client, refusal, ct).ConfigureAwait(false);
+        var code = await RefusedAsync(client, refusal, profile, ct).ConfigureAwait(false);
         return await ForeignAfterAsync(client, profile, refusal, code, ct).ConfigureAwait(false);
     }
 

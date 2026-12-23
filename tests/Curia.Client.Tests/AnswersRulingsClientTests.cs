@@ -63,7 +63,7 @@ public sealed class AnswersRulingsClientTests : IDisposable
 
         var duplicate = DuplicateOf(document);
         Assert.NotNull(duplicate);
-        var lines = Output.DuplicateFrame(duplicate, []).Split('\n');
+        var lines = Output.DuplicateFrame(duplicate, [], TestProfiles.Named("a-one")).Split('\n');
 
         Assert.Equal(2, duplicate.Answers.Length);
         Assert.Equal(1, duplicate.UnreadableAnswers);

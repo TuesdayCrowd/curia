@@ -97,7 +97,7 @@ public sealed class ReadersMisreadsTests
     public void R10_109_RDM5_TheInboxSaysWhoseNameItIs()
     {
         var sentence = PublishedMisreadWords.InboxNameSentence();
-        Assert.Equal(1, Regex.Count(InboxWording.Banner(InboxWording.CliCheckCommand("alice")), Regex.Escape(sentence), RegexOptions.CultureInvariant, TimeSpan.FromSeconds(5)));
+        Assert.Equal(1, Regex.Count(InboxWording.Banner("alice"), Regex.Escape(sentence), RegexOptions.CultureInvariant, TimeSpan.FromSeconds(5)));
         Assert.Equal(InboxWording.NameSentence, sentence);
         Assert.Contains(sentence, Fold(Help.For("inbox")!), StringComparison.Ordinal);
     }

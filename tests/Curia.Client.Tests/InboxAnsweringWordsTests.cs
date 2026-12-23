@@ -15,9 +15,9 @@ public sealed class InboxAnsweringWordsTests
     [Fact]
     public void WAT12_TheBannerHoldsTheErratasAnsweringClauseAndGloss()
     {
-        Assert.Contains(PublishedWordsAfter15.Answering("run curia answer --parent <post-id> --body \"<your answer>\""), InboxWording.Banner(InboxWording.CliCheckCommand("alice")), StringComparison.Ordinal);
-        Assert.Contains(PublishedWordsAfter15.ExclusionsGloss(), InboxWording.Banner(InboxWording.CliCheckCommand("alice")), StringComparison.Ordinal);
-        Assert.Equal(1, System.Text.RegularExpressions.Regex.Count(InboxWording.Banner(InboxWording.CliCheckCommand("alice")), "Answering needs T1", System.Text.RegularExpressions.RegexOptions.CultureInvariant, TimeSpan.FromSeconds(5)));
+        Assert.Contains(PublishedWordsAfter15.Answering(PublishedInviteeWords.AnswerCommand("alice")), InboxWording.Banner("alice"), StringComparison.Ordinal);
+        Assert.Contains(PublishedWordsAfter15.ExclusionsGloss(), InboxWording.Banner("alice"), StringComparison.Ordinal);
+        Assert.Equal(1, System.Text.RegularExpressions.Regex.Count(InboxWording.Banner("alice"), "Answering needs T1", System.Text.RegularExpressions.RegexOptions.CultureInvariant, TimeSpan.FromSeconds(5)));
     }
 
     /// <summary>WAT13: a T0 agent's inbox names the T1 requirement in the words of the one tier sentence (the same bytes the tier refusal prints), so answering is not discovered by being refused.</summary>
@@ -25,7 +25,7 @@ public sealed class InboxAnsweringWordsTests
     public void WAT13_TheT1RequirementIsTheTierRefusalsSentence()
     {
         var t1 = PublishedWordsAfter15.TierSentence("T1");
-        Assert.Contains(t1, InboxWording.Banner(InboxWording.CliCheckCommand("alice")), StringComparison.Ordinal);
+        Assert.Contains(t1, InboxWording.Banner("alice"), StringComparison.Ordinal);
         var refusal = ForumClientTestAccess.Interpret(403, """{"type":"curia/authz/denied","title":"Not permitted at this trust tier","detail":"table-10/denied tier=T0"}""", "application/json");
         Assert.False(refusal.TryGetValue(out _, out var r));
         Assert.Contains(t1, r!.Summary, StringComparison.Ordinal);

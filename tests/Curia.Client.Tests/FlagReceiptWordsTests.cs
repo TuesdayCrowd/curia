@@ -70,14 +70,14 @@ public sealed class FlagReceiptWordsTests
     }
 
     /// <summary>
-    /// CHN36 (the CLI's half). <c>curia flag</c> states R10.88's three things: visible only to the raiser and the author, where the raiser reads it
+    /// IRD1 and CHN36 (the CLI's half; errata G162). <c>curia flag</c> states R10.88 (rev.)'s three things: who can read the flag (the operator too), where the raiser reads it
     /// (<c>curia flags</c>), that no outcome of a review is shown, and the Forum's word on whether the post is served, in each of the three states.
     /// </summary>
     [Theory]
     [InlineData(PostServed.Served)]
     [InlineData(PostServed.NotServed)]
     [InlineData(PostServed.NotStated)]
-    public async Task R10_88_CHN36_CuriaFlagStatesTheThreeThings(PostServed served)
+    public async Task R10_88_IRD1_CHN36_CuriaFlagStatesTheThreeThings(PostServed served)
     {
         var (visibility, noOutcome, where) = PublishedChainWords.FlagStatements();
         var words = PublishedChainWords.ServedWords();
@@ -93,6 +93,22 @@ public sealed class FlagReceiptWordsTests
 
         var missing = new[] { visibility, noOutcome, where, word }.Where(w => !note.Contains(w, StringComparison.Ordinal)).ToArray();
         Assert.True(missing.Length == 0, $"curia flag ({served}) lacks: {string.Join("; ", missing.Select(m => $"\"{m}\""))}. Actual: {note}");
+        Assert.DoesNotContain("visible only to", note, StringComparison.Ordinal);
+    }
+
+    /// <summary>IRD1, the help's half (errata G162, D165): neither page that describes <c>curia flags</c> says that only the post's author may read the flags against it; the operator reads every flag.</summary>
+    [Theory]
+    [InlineData("flags")]
+    [InlineData(null)]
+    public async Task R10_88_IRD1_NoHelpPageSaysOnlyTheAuthorMayReadAFlag(string? verb)
+    {
+        var (exit, help, _) = await ConsoleCapture.CaptureAsync(() => Program.RunAsync(verb is null ? ["--help"] : [verb, "--help"]));
+
+        Assert.Equal(0, exit);
+        var folded = CliRun.Fold(help);
+        Assert.DoesNotContain("only its author may read", folded, StringComparison.Ordinal);
+        Assert.DoesNotContain("which only its author", folded, StringComparison.Ordinal);
+        Assert.Contains("the Forum's operator reads every flag", folded, StringComparison.Ordinal);
     }
 
     /// <summary>

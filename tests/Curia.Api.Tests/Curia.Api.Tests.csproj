@@ -84,6 +84,9 @@
     <Compile Include="../Shared/PublishedCliRules.cs" Link="Shared/PublishedCliRules.cs" />
     <Compile Include="../Shared/PublishedReadersWords.cs" Link="Shared/PublishedReadersWords.cs" />
     <Compile Include="../Shared/PublishedChainWords.cs" Link="Shared/PublishedChainWords.cs" />
+    <!-- IRD5 to IRD7 (errata G162): /bin/sh reads a printed command. -->
+    <Compile Include="../Curia.Client.Tests/PosixShell.cs" Link="Shared/PosixShell.cs" />
+    <Compile Include="../Shared/PublishedInviteeWords.cs" Link="Shared/PublishedInviteeWords.cs" />
     <!-- Errata G48 (R7.27): the gate's numbers and types read from the errata, and Table 11's posting limits read from the white paper. -->
     <Compile Include="../Shared/PublishedBudgetGate.cs" Link="Shared/PublishedBudgetGate.cs" />
     <!-- Errata G51 (R8.81, R9.51, R11.69, R11.70): the words of the stored-post entry, read from the errata; the timer-capable clock the bound and the catch-up facts run on (ruling 15). -->

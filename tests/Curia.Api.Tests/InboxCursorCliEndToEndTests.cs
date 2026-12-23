@@ -123,7 +123,7 @@ public sealed partial class InboxCursorCliEndToEndTests(BrowseForumFixture forum
         Assert.True(asked.Exit == 0, asked.Stdout + asked.Stderr);
 
         // Errata G141 (R10.134 words, SW22): the clause is followed by the tier check, naming the printed `curia budget` command as the profile the inbox ran as, on a host of several profiles (the asker's and the reader's share this home).
-        var clause = PublishedWordsAfter15.Answering("run curia answer --parent <post-id> --body \"<your answer>\"")
+        var clause = PublishedWordsAfter15.Answering(PublishedInviteeWords.AnswerCommand(reader))
             + " " + PublishedSweepWords.TierCheck.Replace("<check command>", $"`curia budget --agent '{reader}'`", StringComparison.Ordinal);
         var gloss = PublishedWordsAfter15.ExclusionsGloss();
         foreach (var titles in new[] { false, true })

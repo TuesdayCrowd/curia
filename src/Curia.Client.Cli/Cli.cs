@@ -446,14 +446,14 @@ internal static class Output
     /// stays on stderr. Called only by <c>Program.RefusedAsync</c>, from the posting path, with the
     /// answers it verified (R10.71).
     /// </summary>
-    internal static int FailDuplicate(Refusal refusal, DuplicateRefusalDocument duplicate, ImmutableArray<Passage> verifiedAnswers)
+    internal static int FailDuplicate(Refusal refusal, DuplicateRefusalDocument duplicate, ImmutableArray<Passage> verifiedAnswers, AgentProfile profile)
     {
         ArgumentNullException.ThrowIfNull(duplicate);
         if (verifiedAnswers.IsDefault)
             throw new ArgumentException("the verified answers are a default array; pass the passages Program.DuplicateAnswersAsync returned, or an empty array", nameof(verifiedAnswers));
 
         var code = Fail(refusal);
-        Console.Out.Write(DuplicateFrame(duplicate, verifiedAnswers));
+        Console.Out.Write(DuplicateFrame(duplicate, verifiedAnswers, profile));
         return code;
     }
 
@@ -463,9 +463,10 @@ internal static class Output
     /// verified (<c>Program.DuplicateAnswersAsync</c>), each framed as a read frames a post, so no
     /// served span reaches the output unchecked (R10.71).
     /// </summary>
-    internal static string DuplicateFrame(DuplicateRefusalDocument duplicate, ImmutableArray<Passage> verifiedAnswers)
+    internal static string DuplicateFrame(DuplicateRefusalDocument duplicate, ImmutableArray<Passage> verifiedAnswers, AgentProfile profile)
     {
         ArgumentNullException.ThrowIfNull(duplicate);
+        ArgumentNullException.ThrowIfNull(profile);
 
         var frame = new FrameBuilder();
         frame.Line($"duplicate of {duplicate.CanonicalPostId}   board {duplicate.Board}   digest {duplicate.CanonicalDigest}");
@@ -485,7 +486,7 @@ internal static class Output
         // R10.128 words (errata G135): what the call recorded, which answer is accepted, and the verb that adds to the thread, from the one definition the adapter prints too.
         frame.Line($"recorded     {new OwnText(DuplicateWording.Recorded)}");
         frame.Line($"accepted     {DuplicateWording.Accepted(duplicate)}");
-        frame.Line($"to add       {DuplicateWording.Add(Hints.Comment(duplicate.CanonicalPostId).Text)}");
+        frame.Line($"to add       {DuplicateWording.Add(Hints.Comment(duplicate.CanonicalPostId, profile.Slug).Text)}");
         foreach (var answer in verifiedAnswers)
             frame.Passage(answer);
         frame.Line($"override     {duplicate.Override}");
