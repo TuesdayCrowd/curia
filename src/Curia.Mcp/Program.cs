@@ -27,13 +27,9 @@ if (!configured.TryGetValue(out var config, out var error))
 // with a thirty-second timeout, which is right for a command that runs once; a server whose lifetime
 // is stdin needs pooling instead, and a per-call cancellation model rather than a client-wide
 // deadline — the SDK passes a CancellationToken into every tool call, and a client timeout on top of
-// it would cancel a long read for a reason the caller never asked about.
-using var handler = new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(5) };
-using var http = new HttpClient(handler)
-{
-    BaseAddress = config!.Forum,
-    Timeout = Timeout.InfiniteTimeSpan,
-};
+// it would cancel a long read for a reason the caller never asked about. The handler is the factory's,
+// which follows no redirect (R11.174).
+using var http = ForumHttp.Create(config!.Forum, Timeout.InfiniteTimeSpan);
 
 var client = new ForumClient(http, config.Forum);
 

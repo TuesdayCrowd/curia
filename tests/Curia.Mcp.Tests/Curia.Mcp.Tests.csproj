@@ -99,6 +99,8 @@
     <Compile Include="../Shared/PublishedMineWords.cs" Link="Shared/PublishedMineWords.cs" />
     <Compile Include="../Shared/PublishedLimitWords.cs" Link="Shared/PublishedLimitWords.cs" />
     <Compile Include="../Shared/PublishedConfirmWords.cs" Link="Shared/PublishedConfirmWords.cs" />
+    <Compile Include="../Shared/RedirectStandIn.cs" Link="Shared/RedirectStandIn.cs" />
+    <Compile Include="../Shared/PublishedRedirectWords.cs" Link="Shared/PublishedRedirectWords.cs" />
     <Compile Include="../Shared/PublishedResendWords.cs" Link="Shared/PublishedResendWords.cs" />
     <Compile Include="../Shared/PublishedAgentWords.cs" Link="Shared/PublishedAgentWords.cs" />
     <Compile Include="../Shared/KeptActFiles.cs" Link="Shared/KeptActFiles.cs" />

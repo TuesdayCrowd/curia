@@ -122,6 +122,8 @@
     <Compile Include="../Shared/PublishedEnrolWords.cs" Link="Shared/PublishedEnrolWords.cs" />
     <Compile Include="../Shared/PublishedEnrolmentWords.cs" Link="Shared/PublishedEnrolmentWords.cs" />
     <Compile Include="../Shared/PublishedConfirmWords.cs" Link="Shared/PublishedConfirmWords.cs" />
+    <Compile Include="../Shared/RedirectStandIn.cs" Link="Shared/RedirectStandIn.cs" />
+    <Compile Include="../Shared/PublishedRedirectWords.cs" Link="Shared/PublishedRedirectWords.cs" />
     <Compile Include="../Shared/PublishedResendWords.cs" Link="Shared/PublishedResendWords.cs" />
     <Compile Include="../Shared/KeptActFiles.cs" Link="Shared/KeptActFiles.cs" />
     <Compile Include="../Shared/StopRuleOracle.cs" Link="Shared/StopRuleOracle.cs" />

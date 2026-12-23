@@ -3188,7 +3188,7 @@ internal static class Program
     /// The factory every verb builds its client with (<see cref="HttpFor"/>). <b>The seam of errata G55's PR (R11.77):</b> a test replaces it to give the client a short
     /// timeout and restores it; the shipped client has no flag or environment variable for one, and its default builds the 30-second client.
     /// </summary>
-    internal static Func<Uri, HttpClient> HttpClientFactory { get; set; } = static forum => new() { BaseAddress = forum, Timeout = TimeSpan.FromSeconds(ForumSession.WriteBoundSeconds) };
+    internal static Func<Uri, HttpClient> HttpClientFactory { get; set; } = static forum => ForumHttp.Create(forum, TimeSpan.FromSeconds(ForumSession.WriteBoundSeconds));
 
     internal static HttpClient HttpFor(Uri forum) => HttpClientFactory(forum);
 

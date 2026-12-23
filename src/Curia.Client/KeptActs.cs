@@ -46,15 +46,15 @@ public enum ActTransport
 }
 
 /// <summary>
-/// What a send was to the stop rule (errata G58, R11.80): <see cref="Unanswered"/> when no answer was read (the unheard refusal) or the Forum answered <c>5xx</c>, typed or not;
+/// What a send was to the stop rule (errata G58, R11.80): <see cref="Unanswered"/> when no answer was read (the unheard refusal) or the Forum answered <c>5xx</c>, typed or not, or <c>3xx</c> (errata G157);
 /// <see cref="Answered"/> for any other response, a <c>4xx</c> included, whatever it says of the first send; <see cref="Neither"/> for a send that did not reach the Forum or was stopped by the caller.
 /// </summary>
 public enum SendClass
 {
-    /// <summary>No answer was read, or the Forum answered <c>5xx</c>.</summary>
+    /// <summary>No answer was read, or the Forum answered <c>5xx</c> or <c>3xx</c>.</summary>
     Unanswered,
 
-    /// <summary>A response below <c>500</c> was read.</summary>
+    /// <summary>A response below <c>300</c>, or from <c>400</c> to below <c>500</c>, was read.</summary>
     Answered,
 
     /// <summary>No answer and no failure of the Forum: the request provably did not leave, or the caller's own cancellation.</summary>
@@ -192,7 +192,8 @@ public sealed class KeptActs
     public static SendClass ClassOf(ActAnswer answer) => answer.Transport switch
     {
         ActTransport.Unheard => SendClass.Unanswered,
-        ActTransport.Answered => answer.Status >= 500 ? SendClass.Unanswered : SendClass.Answered,
+        // Errata G157 (R11.80 (rev. 2)): a 3xx, 304 to an act included, is not an answer about the act, so it counts as a 5xx does.
+        ActTransport.Answered => answer.Status is >= 500 or (>= 300 and <= 399) ? SendClass.Unanswered : SendClass.Answered,
         ActTransport.ProvablyNotSent or ActTransport.Cancelled => SendClass.Neither,
         _ => throw new ArgumentOutOfRangeException(nameof(answer), answer.Transport, "Not a transport an answer can have"),
     };
