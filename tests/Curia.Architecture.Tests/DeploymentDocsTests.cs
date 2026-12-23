@@ -877,6 +877,9 @@ public sealed partial class DeploymentDocsTests
         if (!hosting.Contains("a channel is the owner's to choose", StringComparison.Ordinal)) problems.Add("the hosting runbook does not say 'a channel is the owner's to choose'");
         var keys = Flat(Runbook("operator-keys"));
         if (!keys.Contains("carried", StringComparison.Ordinal) || !keys.Contains("R12.18", StringComparison.Ordinal) || !keys.Contains("holds none of the other two keys", StringComparison.Ordinal)) problems.Add("operator-keys.md does not say how the offline declaration key meets the publish command");
+        // Register item 491 (b), errata G150: one agent per owner is the operator's policy, and the runbook says the Forum does not hold it.
+        foreach (var needed in new[] { "Attest one agent per owner", "is this instance's policy and not something the Forum enforces", "Keep a list of attestations" })
+            if (!keys.Contains(needed, StringComparison.Ordinal)) problems.Add($"operator-keys.md does not state the attestation policy: '{needed}'");
         var readiness = Text("tools/deploy/readiness.py");
         var burst = Regex.Match(readiness, @"--burst"", type=int, default=(\d+)", RegexOptions.None, TimeSpan.FromSeconds(5));
         var extra = Regex.Match(readiness, @"count = args\.burst \+ (\d+)", RegexOptions.None, TimeSpan.FromSeconds(5));
