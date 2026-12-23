@@ -1,0 +1,74 @@
+# Errata G155: every line under src/ that names agent.enrolled or agent.key-bound, and every line that calls a RecordAsync. Columns: kind, file, count, role, the line trimmed, reason.
+# Kind "type": role read or write; a write row only in EnrollAgent.cs and RotateKey.cs. Kind "record": role enrolment (EnrollAgent.RecordAsync) or another.
+type	src/Curia.Application/Credentials/AttestOwner.cs	1	read	var chain = OperatorActStatements.ChainOf(seen, agent.Value, AgentStandingProjector.EnrolledType, AgentStandingProjector.OwnerAttestedType);	builds the operator act chain from logged rows; appends agent.owner-attested only
+type	src/Curia.Application/Credentials/DeclareCompromise.cs	1	read	string.Equals(e.Type, AgentStandingProjector.KeyBoundType, StringComparison.Ordinal)	finds a binding already in the log
+type	src/Curia.Application/Credentials/EnrollAgent.cs	1	write	if (!NewEvent(AgentStandingProjector.EnrolledType, actor, new JsonValue.Object(	appends the enrolment root, reached only through RecordAsync
+type	src/Curia.Application/Credentials/EnrollAgent.cs	1	write	if (!NewEvent(AgentStandingProjector.KeyBoundType, actor, new JsonValue.Object(	appends the first binding beside the root
+type	src/Curia.Application/Credentials/EnrollmentBinding.cs	1	read	if (string.Equals(type, AgentStandingProjector.EnrolledType, StringComparison.Ordinal) && enrolledAt is null)	folds the enrolment and binding rows
+type	src/Curia.Application/Credentials/EnrollmentBinding.cs	1	read	else if (string.Equals(type, AgentStandingProjector.KeyBoundType, StringComparison.Ordinal))	folds the enrolment and binding rows
+type	src/Curia.Application/Credentials/KeyActs.cs	1	read	if (!string.Equals(type, AgentStandingProjector.EnrolledType, StringComparison.Ordinal)	filters logged rows by type
+type	src/Curia.Application/Credentials/KeyActs.cs	1	read	&& !string.Equals(type, AgentStandingProjector.KeyBoundType, StringComparison.Ordinal)	filters logged rows by type
+type	src/Curia.Application/Credentials/KeyLifecycle.cs	1	read	public bool IsRotation => string.Equals(Type, AgentStandingProjector.KeyBoundType, StringComparison.Ordinal) && Prev is not null;	folds logged rows
+type	src/Curia.Application/Credentials/KeyLifecycle.cs	1	read	if (string.Equals(type, AgentStandingProjector.EnrolledType, StringComparison.Ordinal))	folds logged rows
+type	src/Curia.Application/Credentials/KeyLifecycle.cs	1	read	else if (string.Equals(type, AgentStandingProjector.KeyBoundType, StringComparison.Ordinal))	folds logged rows
+type	src/Curia.Application/Credentials/KeyLifecycle.cs	1	read	&& (string.Equals(e.Type, AgentStandingProjector.KeyBoundType, StringComparison.Ordinal)	folds logged rows
+type	src/Curia.Application/Credentials/KeyLifecycle.cs	1	read	|| string.Equals(e.Type, AgentStandingProjector.EnrolledType, StringComparison.Ordinal));	folds logged rows
+type	src/Curia.Application/Credentials/KeyLifecycle.cs	1	read	string.Equals(type, AgentStandingProjector.KeyBoundType, StringComparison.Ordinal)	folds logged rows
+type	src/Curia.Application/Credentials/KeyLifecycle.cs	1	read	var type = AgentStandingProjector.KeyBoundType;	folds logged rows
+type	src/Curia.Application/Credentials/KeyLifecycle.cs	1	read	var enrolmentOnly = prior.Count == 1 && string.Equals(prior[0].Type, AgentStandingProjector.EnrolledType, StringComparison.Ordinal);	folds logged rows
+type	src/Curia.Application/Credentials/LifecycleFold.cs	1	read	if (string.Equals(type, AgentStandingProjector.EnrolledType, StringComparison.Ordinal))	folds logged rows
+type	src/Curia.Application/Credentials/LifecycleFold.cs	1	read	if (!string.Equals(type, AgentStandingProjector.KeyBoundType, StringComparison.Ordinal)	folds logged rows
+type	src/Curia.Application/Credentials/LifecycleFold.cs	1	read	string.Equals(type, AgentStandingProjector.KeyBoundType, StringComparison.Ordinal) ? new Kind(KeyStatements.RotationStatementTyp, true, false)	folds logged rows
+type	src/Curia.Application/Credentials/LifecycleVerifier.cs	1	read	if (!string.Equals(row.Event.Type.Value, AgentStandingProjector.EnrolledType, StringComparison.Ordinal)) continue;	decides whether a logged row is honoured
+type	src/Curia.Application/Credentials/LifecycleVerifier.cs	1	read	var isRoot = type == AgentStandingProjector.EnrolledType;	decides whether a logged row is honoured
+type	src/Curia.Application/Credentials/LifecycleVerifier.cs	1	read	&& !string.Equals(appended.Event.Type.Value, AgentStandingProjector.EnrolledType, StringComparison.Ordinal))	decides whether a logged row is honoured
+type	src/Curia.Application/Credentials/OperatorActFold.cs	1	read	AgentStandingProjector.EnrolledType,	folds logged rows
+type	src/Curia.Application/Credentials/RotateKey.cs	1	write	if (!KeyActs.NewEvent(_ids, AgentStandingProjector.KeyBoundType, read.Stream.Actor, payload).TryGetValue(out var entry, out var entryError))	appends a further binding, after the kid is judged at step 3
+type	src/Curia.Application/Ports/LifecycleAppendGuard.cs	1	read	var bindsAKey = events.Any(e => IsType(e, AgentStandingProjector.KeyBoundType));	the guard reads the types of the events a caller asks to append; it makes none
+type	src/Curia.Application/Ports/LifecycleAppendGuard.cs	1	read	&& IsType(events[0], AgentStandingProjector.EnrolledType)	the guard reads the types of the events a caller asks to append; it makes none
+type	src/Curia.Application/Ports/LifecycleAppendGuard.cs	1	read	&& IsType(events[1], AgentStandingProjector.KeyBoundType);	the guard reads the types of the events a caller asks to append; it makes none
+type	src/Curia.Application/Projections/AgentStandingProjection.cs	1	read	public const string EnrolledType = "agent.enrolled";	the constant declarations, their doc comments, and the standing fold that reads a row
+type	src/Curia.Application/Projections/AgentStandingProjection.cs	1	read	/// <see cref="OwnerAttestedType"/> only. Legacy <see cref="EnrolledType"/> events carry a member	a comment
+type	src/Curia.Application/Projections/AgentStandingProjection.cs	1	read	/// The payload member naming a key's <c>kid</c>: on <see cref="EnrolledType"/>, the key the	a comment
+type	src/Curia.Application/Projections/AgentStandingProjection.cs	1	read	/// enrollment registered; on <see cref="KeyBoundType"/>, the key that entry binds.	a comment
+type	src/Curia.Application/Projections/AgentStandingProjection.cs	1	read	/// The event <c>EnrollAgent</c> appends beside <see cref="EnrolledType"/>, in the same append:	a comment
+type	src/Curia.Application/Projections/AgentStandingProjection.cs	1	read	/// (R4.35 (rev. 2), R4.50): <see cref="EnrolledType"/> names a <c>kid</c> and binds none.	a comment
+type	src/Curia.Application/Projections/AgentStandingProjection.cs	1	read	public const string KeyBoundType = "agent.key-bound";	the constant declarations, their doc comments, and the standing fold that reads a row
+type	src/Curia.Application/Projections/AgentStandingProjection.cs	1	read	/// <summary>The payload member of <see cref="KeyBoundType"/> carrying the key as <c>PublicJwk.Of</c> rendered it.</summary>	a comment
+type	src/Curia.Application/Projections/AgentStandingProjection.cs	1	read	case EnrolledType:	the constant declarations, their doc comments, and the standing fold that reads a row
+type	src/Curia.Application/Projections/GapClosure.cs	1	read	"agent.enrolled", "agent.key-bound", "agent.key-retired", "agent.key-compromised", AgentStandingProjector.OwnerAttestedType, FlagProjector.ModerationAppliedType,	restore-repair planning reads rows of the source copies; it appends nothing
+type	src/Curia.Application/Projections/GapClosure.cs	1	read	foreach (var group in byPosition.Where(kv => kv.Value.Event.Type.Value is "agent.enrolled" or "agent.key-bound").GroupBy(kv => kv.Value.AggregateId.Value, StringComparer.Ordinal))	restore-repair planning reads rows of the source copies; it appends nothing
+type	src/Curia.Application/Projections/GapClosure.cs	1	read	if (ordered[0].Value.Event.Type.Value == "agent.key-bound" && ordered.Any(kv => kv.Value.Event.Type.Value == "agent.enrolled"))	restore-repair planning reads rows of the source copies; it appends nothing
+type	src/Curia.Application/Projections/GapClosure.cs	1	read	"agent.enrolled",	restore-repair planning reads rows of the source copies; it appends nothing
+type	src/Curia.Application/Projections/GapClosure.cs	1	read	var rooted = kept.Where(kv => kv.Value.Event.Type.Value == "agent.enrolled").Select(kv => kv.Value.AggregateId.Value).ToHashSet(StringComparer.Ordinal);	restore-repair planning reads rows of the source copies; it appends nothing
+type	src/Curia.Application/Projections/GapClosure.cs	1	read	.Where(kv => kv.Value.Event.Type.Value == "agent.key-bound" && !rooted.Contains(kv.Value.AggregateId.Value))	restore-repair planning reads rows of the source copies; it appends nothing
+type	src/Curia.Application/Projections/GapClosure.cs	1	read	&& OperatorActStatements.ChainOf(seen, o.Subject, AgentStandingProjector.EnrolledType, AgentStandingProjector.OwnerAttestedType).Prev is not null,	restore-repair planning reads rows of the source copies; it appends nothing
+type	src/Curia.Application/Projections/GapClosure.cs	1	read	case "agent.enrolled":	restore-repair planning reads rows of the source copies; it appends nothing
+type	src/Curia.Application/Projections/GapClosure.cs	1	read	case "agent.key-bound":	restore-repair planning reads rows of the source copies; it appends nothing
+type	src/Curia.Application/Projections/LifecycleRows.cs	1	read	|| (string.Equals(type, AgentStandingProjector.KeyBoundType, StringComparison.Ordinal)	classifies a row already in the log by its type
+type	src/Curia.Application/Projections/LifecycleRows.cs	1	read	? string.Equals(type, AgentStandingProjector.EnrolledType, StringComparison.Ordinal)	classifies a row already in the log by its type
+type	src/Curia.Application/Projections/ObligationOwners.cs	1	read	private static readonly string[] AgentTypes = ["agent.enrolled", "agent.key-bound", "agent.key-retired"];	names the types whose obligation an agent owns
+type	src/Curia.Application/Reads/WholeLogPlanReader.cs	1	read	kid => type is AgentStandingProjector.EnrolledType or AgentStandingProjector.KeyBoundType or LifecycleAppendGuard.KeyRetiredType	selects rows to read
+type	src/Curia.Client/ActaCheck.cs	1	read	var enrolled = string.Equals(type, EnrolledType, StringComparison.Ordinal);	the client checks a log entry it was served
+type	src/Curia.Client/ActaCheck.cs	1	read	if (!enrolled && !string.Equals(type, KeyBoundType, StringComparison.Ordinal))	the client checks a log entry it was served
+type	src/Curia.Client/ActaCheck.cs	1	read	$"the entry at leaf {keyEntry.LogIndex} is of type {Check.Quote(type)}, not {KeyBoundType} or {EnrolledType}, so it binds no key"));	the client checks a log entry it was served
+type	src/Curia.Client/ActaCheck.cs	1	read	private const string KeyBoundType = "agent.key-bound";	the client checks a log entry it was served
+type	src/Curia.Client/ActaCheck.cs	1	read	private const string EnrolledType = "agent.enrolled";	the client checks a log entry it was served
+type	src/Curia.Client/KeyActSettling.cs	1	read	private const string BoundType = "agent.key-bound";	the client reads a served key set
+type	src/Curia.Client/KeysReport.cs	1	read	ImmutableHashSet.Create(StringComparer.Ordinal, "agent.key-bound", "agent.key-retired", "agent.key-compromised");	the client reads served lifecycle entries
+type	src/Curia.Client/LifecycleCheck.cs	1	read	"agent.enrolled" => Kind.Enrolled,	the client classifies a log entry it was served
+type	src/Curia.Client/LifecycleCheck.cs	1	read	"agent.key-bound" => Kind.Bound,	the client classifies a log entry it was served
+type	src/Curia.Infrastructure/Lifecycle/LifecycleApprovalRecord.cs	1	read	private const string RotationEventType = "agent.key-bound";	names the approvable event type; it writes no event
+type	src/Curia.Infrastructure/PostgresPlanReader.cs	1	read	internal static readonly string[] LifecycleTypes = [AgentStandingProjector.EnrolledType, AgentStandingProjector.KeyBoundType, LifecycleAppendGuard.KeyRetiredType];	selects rows to read
+type	src/Curia.Operator/RestoreObligationsFile.cs	1	read	: honoured.Any(r => r.Event.Type.Value == "agent.enrolled" && r.AggregateId.Value == item.Subject);	reads whether an obligation is done
+type	src/Curia.Operator/RestoreObligationsFile.cs	1	read	var now = honoured.Count(r => r.Event.Type.Value == "agent.enrolled");	reads whether an obligation is done
+type	src/Curia.Operator/RestoreObligationsFile.cs	1	read	case "agent.enrolled":	reads whether an obligation is done
+type	src/Curia.Operator/RestoreObligationsFile.cs	1	read	case "agent.key-bound":	reads whether an obligation is done
+type	src/Curia.Operator/RestoreRepair.cs	1	read	case "agent.enrolled":	words the obligation for a lost row; appends nothing
+type	src/Curia.Operator/RestoreRepair.cs	1	read	case "agent.key-bound":	words the obligation for a lost row; appends nothing
+type	src/Curia.Operator/RestoreRepairFiles.cs	1	read	var roots = verifier.OfLog(plan.Proven.Rows).HonouredEvents.Events.Count(e => e.Event.Type.Value == "agent.enrolled");	counts honoured enrolments
+record	src/Curia.Api/ForumEndpoints.cs	1	another	.RecordAsync(	moderation and answer acceptance, not EnrollAgent
+record	src/Curia.Api/ForumEndpoints.cs	1	another	.RecordAsync(threadRoot!, answerId!, acceptor!, cancellationToken)	moderation and answer acceptance, not EnrollAgent
+record	src/Curia.Application/Credentials/EnrollIdentity.cs	1	enrolment	return await _log.RecordAsync(agentId, key, cancellationToken).ConfigureAwait(false);	_log is EnrollAgent: the one caller
+record	src/Curia.Operator/Program.cs	1	another	result = await new AttestOwner(adapters.EventStore, Verifier, clock).RecordAsync(	AttestOwner.RecordAsync and ApplyModeration.RecordAsync, not EnrollAgent
+record	src/Curia.Operator/Program.cs	1	another	.RecordAsync(PostId.Parse(values["post"], "post_id"), effect, category, Rationale.Parse(values["reason"]), actor, actsKey, cancellationToken)	AttestOwner.RecordAsync and ApplyModeration.RecordAsync, not EnrollAgent

@@ -1,5 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using Curia.Canon.Json;
+using Curia.Domain.Primitives.Boundary;
 
 namespace Curia.Client;
 
@@ -94,6 +95,39 @@ public static class ProfileEnrolment
     /// <summary>The template of a first enrolment, with a placeholder for what only the caller knows: the one place the command's shape is written for a page that has no profile yet.</summary>
     public const string UsageTemplate = "curia enrol --agent <name> --forum <origin>";
 
+    // ---- errata G155 (R4.52 words): the shape of a new identifier and kid ----------------------------------------------------------------------------------
+
+    /// <summary>The span <c>Name rule</c>.</summary>
+    internal const string NameRuleSpan = "A new identifier is urn:curia:agent: and then a name of 1 to 64 lowercase letters and digits joined by single hyphens. With its hyphens removed the name must not contain admin, official, curia, system, moderator, root, staff, security or operator.";
+
+    /// <summary>The span <c>Kid rule</c>.</summary>
+    internal const string KidRuleSpan = "A new kid is 1 to 80 of A-Z a-z 0-9 . _ - and begins with a letter or digit. With . _ - removed, in any case, it must not contain admin, official, curia, system, moderator, root, staff, security or operator.";
+
+    /// <summary>The span <c>Help shape</c>: what <c>curia enrol --help</c> says of the two forms.</summary>
+    public const string HelpShape = NameRuleSpan + " " + KidRuleSpan;
+
+    /// <summary>The span <c>Local identifier refused</c>: <c>curia enrol</c> refuses before it creates a profile.</summary>
+    public const string LocalIdentifierRefused = "The agent identifier is not one a Forum admits. " + NameRuleSpan + " With no --agent-id the identifier is urn:curia:agent: and then the --agent name, so give an --agent name of that form, or give --agent-id. Nothing was created and nothing was sent.";
+
+    /// <summary>The span <c>Local kid refused</c>.</summary>
+    public const string LocalKidRefused = "The kid, from --kid or from your signer, is not one a Forum admits. " + KidRuleSpan + " Nothing was created and nothing was sent.";
+
+    private const string ShapeRefusedSpan = NameRuleSpan + " " + KidRuleSpan + " To enrol under another name, run curia enrol --agent <new name> --forum <origin>, giving a name of that form, with no --agent-id and no --kid; nothing is removed.";
+
+    private const string ShapeRefusedSignerSpan = NameRuleSpan + " " + KidRuleSpan + " Your signer names the kid: make it describe one of that form, then enrol under a new name; nothing is removed.";
+
+    /// <summary>
+    /// The default <c>kid</c> of an enrolment or a rotation: the profile's name and eight random hexadecimal digits, or <c>key-</c> and the digits where the Forum would refuse that (R4.54: a name holding a reserved word, an older
+    /// name with a space or too long). A <c>--kid</c> and a signer's <c>kid</c> are never replaced.
+    /// </summary>
+    public static string DefaultKid(string slug)
+    {
+        ArgumentNullException.ThrowIfNull(slug);
+        var hex = NewSuffix();
+        var named = slug + "-" + hex;
+        return AdmissibleKid.Parse(named).TryGetValue(out _, out _) ? named : "key-" + hex;
+    }
+
     /// <summary>The span <c>Help, Forum</c>: the sentence <c>curia enrol --help</c> ends with.</summary>
     public const string HelpForum =
         "A profile that records no completed enrolment is continued at the Forum it records: --forum is needed only to name a different one, which is refused, and CURIA_FORUM is not used for a profile that exists. A first enrolment names its Forum with --forum or CURIA_FORUM and assumes none; for a Forum run on this machine started with its defaults, give --forum http://localhost:5000.";
@@ -122,8 +156,8 @@ public static class ProfileEnrolment
     private const string NextCommandSignerSpan = "To run it again: <command>, replacing <the command you gave> (the quoted words) with the command you gave --signer the first time; this client does not keep it.";
     private const string NextCommandNewNameSpan = "To enrol under another name without removing anything, run <command>.";
     private const string NextCommandNewIdentitySpan = "To enrol under another name and another identifier without removing anything, run <command>; the Forum refused the identifier this profile names, so the agent's identifier changes.";
-    private const string NextCommandIdentifierRefusedSpan = "The Forum refused the identifier this profile names. To enrol under another name, run curia enrol --agent <new name> --forum <origin>, giving the name; with no --agent-id the identifier is urn:curia:agent: and then that name, which the Forum does not keep for itself. If you give --agent-id yourself, it must not begin <refused start>, as the refused one does; the Forum may refuse an identifier for another reason, and then choose another name; nothing is removed.";
-    private const string NextCommandIdentifierRefusedNoStartSpan = "The Forum refused the identifier this profile names. To enrol under another name, run curia enrol --agent <new name> --forum <origin>, giving the name; with no --agent-id the identifier is urn:curia:agent: and then that name, which the Forum does not keep for itself. The Forum may still refuse an identifier, and then choose another name; nothing is removed.";
+    private const string NextCommandIdentifierRefusedSpan = "The Forum refused the identifier this profile names. " + NameRuleSpan + " To enrol under another name, run curia enrol --agent <new name> --forum <origin>, giving the name; with no --agent-id the identifier is urn:curia:agent: and then that name, which the Forum does not keep for itself. If you give --agent-id yourself, it must not begin <refused start>, as the refused one does; the Forum may refuse an identifier for another reason, and then choose another name; nothing is removed.";
+    private const string NextCommandIdentifierRefusedNoStartSpan = "The Forum refused the identifier this profile names. " + NameRuleSpan + " To enrol under another name, run curia enrol --agent <new name> --forum <origin>, giving the name; with no --agent-id the identifier is urn:curia:agent: and then that name, which the Forum does not keep for itself. The Forum may still refuse an identifier, and then choose another name; nothing is removed.";
     private const string NextCommandNoneSpan = "This client prints no command here: the same command, or one under another name, would be refused for the same reason.";
     private const string UnreachedSpan = "This profile was left, with its keys, and records no completed enrolment. <next command>";
     private const string SignerPlaceholderSpan = "(replace the quoted <the command you gave> with the command you gave --signer the first time; this client does not keep it)";
@@ -218,9 +252,12 @@ public static class ProfileEnrolment
         var signer = profile.Signer is { Length: > 0 };
         var (continuation, refusal) = Continuation(profile);
         if (refusal is not null) return RecordedHttp(refusal.Origin);
+        // R4.53 (errata G155): no command that would create a profile with an identifier the Forum refuses; the form is said instead, for the typed origin.
         var newName = signer
             ? NewNameSignerSpan
-            : WordFill.Fill(ForumDiffersNewNameSpan, ("typed origin", DisplayLiteral.Of(typed.Origin)), ("command", NewNameCommand(profile.Slug, suffix ??= NewSuffix(), profile.AgentId, typed.Origin)));
+            : !Admitted(profile.AgentId)
+                ? ShapeSentence(typed.Origin)
+                : WordFill.Fill(ForumDiffersNewNameSpan, ("typed origin", DisplayLiteral.Of(typed.Origin)), ("command", NewNameCommand(profile.Slug, suffix ??= NewSuffix(), profile.AgentId, typed.Origin)));
         return WordFill.Fill(
             ForumDiffersSpan,
             ("recorded origin", DisplayLiteral.Of(recorded)),
@@ -265,8 +302,20 @@ public static class ProfileEnrolment
 
         if (signer) return NewNameSignerSpan;
 
+        // R4.53 (errata G155): a command that would create a profile with a refused identifier is never printed; nor is a changed copy of one.
+        if (!Admitted(profile.AgentId)) return ShapeSentence(origin);
+
         var hex = suffix ?? NewSuffix();
-        var identifier = kind == NextKind.NewIdentity ? profile.AgentId + "-" + hex : profile.AgentId;
+        var identifier = profile.AgentId;
+        while (kind == NextKind.NewIdentity)
+        {
+            identifier = AdmissibleAgentId.Prefix + NameWithSuffix(profile.AgentId[AdmissibleAgentId.Prefix.Length..], hex);
+            if (Admitted(identifier)) break;
+
+            // The suffix completed a reserved word (a name ending "sta" and digits beginning "ff"): another is drawn.
+            hex = NewSuffix();
+        }
+
         return WordFill.Fill(kind == NextKind.NewName ? NextCommandNewNameSpan : NextCommandNewIdentitySpan, ("command", NewNameCommand(profile.Slug, hex, identifier, origin)));
     }
 
@@ -280,8 +329,25 @@ public static class ProfileEnrolment
         return IsPlainName(name) ? CommandText(name, agentId, origin, signer: false) : CommandUnprintedSpan;
     }
 
-    /// <summary>The slug and a hyphen and the suffix, the slug cut so the whole stays a plain name of at most 64 characters.</summary>
-    private static string NameWithSuffix(string slug, string suffix) => (slug.Length > 55 ? slug[..55] : slug) + "-" + suffix;
+    /// <summary>The name and a hyphen and the suffix, the name cut so the whole stays at most 64 characters, and a hyphen the cut left at its end removed.</summary>
+    private static string NameWithSuffix(string name, string suffix) => (name.Length > 55 ? name[..55] : name).TrimEnd('-') + "-" + suffix;
+
+    private static bool Admitted(string agentId) => AdmissibleAgentId.Parse(agentId).TryGetValue(out _, out _);
+
+    /// <summary>The span <c>Next command, shape refused</c> for <paramref name="origin"/> (a template, so it says <i>giving</i>).</summary>
+    private static string ShapeSentence(string origin) => TryName(origin, out var forum) ? WordFill.Fill(ShapeRefusedSpan, ("origin", $"{forum}")) : CommandUnprintedSpan;
+
+    /// <summary>
+    /// What follows the Forum's refusal of the shape (R4.52, R4.54): the two forms and, for a profile with no signer, the template to enrol under another name; for one with a signer, that the signer names the kid. A
+    /// profile with no continuation gets <c>Next command, not continuable</c>.
+    /// </summary>
+    internal static string NextShapeRefused(AgentProfile profile)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        var (_, refusal) = Continuation(profile);
+        if (refusal is not null) return Compose(NextCommandNotContinuableSpan, refusal);
+        return profile.Signer is { Length: > 0 } ? ShapeRefusedSignerSpan : ShapeSentence(HeadStore.Origin(profile.Forum));
+    }
 
     /// <summary>
     /// The one definition of the command that continues a profile (errata G146, R10.139, R11.167): the command <c>curia enrol</c> would accept as typed, or, where it would refuse the Forum the profile records (<c>http</c> to another machine, or any

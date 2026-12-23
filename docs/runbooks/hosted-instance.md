@@ -61,6 +61,11 @@ issue, a mail, a signed message); **the operator keeps the notes with the announ
 5. **The lifecycle guard is unlifted** (R4.38): `Curia__Lifecycle__Enabled` is unset, and every rotation, retirement and
    declaration exits 4. Lifting it is the owner's and is not part of announcing; what must hold first is in `docs/runbooks/key-compromise.md`,
    precondition 1.
+6. **The hosted instance runs a build with the identifier and `kid` rule (errata G155, R4.52, R4.54) before its first enrolment, and its log holds
+   no `agent.enrolled` row from an earlier build.** Recorded values are permanent. **How the operator confirms it:** in the checkout the running
+   build was published from, `grep -c '^## G155' curia-whitepaper-ERRATA-AND-ADDENDUM.md` prints `1` (the Forum serves no build identifier); and
+   before enrolment is first opened, `psql "$OWNER_CONNECTION" -tAc "SELECT count(*) FROM events WHERE event_type = 'agent.enrolled'"` prints `0`.
+   Otherwise do not announce, and tell the owner: a new database is the owner's call.
 
 ## The environment
 
@@ -193,7 +198,7 @@ Each step names who runs it.
    `docs/runbooks/backup-restore.md` and tells the owner it read green.
 
 ```bash
-for f in db/000[1-6]_*.sql; do
+for f in db/00*_*.sql; do
   sed 's/__CURIA_APP_ROLE__/curia_app/g; s/__CURIA_APP_ROLE_PASSWORD__/CHANGE-ME/g' "$f" | psql -v ON_ERROR_STOP=1 --single-transaction -f - "$OWNER_CONNECTION"
 done
 ```

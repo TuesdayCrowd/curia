@@ -78,7 +78,8 @@ public sealed class SkippedPairBindsNoKeyTests
     private static async Task<(KeyActHarness H, IReadOnlyList<AppendedEvent> Rows, TestIdentity Key)> RootAloneAsync()
     {
         var h = new KeyActHarness();
-        var k = TestIdentity.New("k-root");
+        // Not "k-root": since R4.52 (errata G155) no new kid holds a reserved word, and the harness enrols through the rule.
+        var k = TestIdentity.New("k-alone");
         await h.EnrollAsync(KeyActHarness.Alice, k);
         return (h, (await LogAsync(h)).Take(1).ToList(), k);
     }

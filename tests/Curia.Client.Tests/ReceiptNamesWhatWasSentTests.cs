@@ -298,6 +298,10 @@ public sealed class ReceiptNamesWhatWasSentTests
         const string Decomposed = "cafe\u0301-1";
         using var scene = new EnrolScene();
         scene.Answer(AgentId, Decomposed);
+        // Names a client from before R4.52 (errata G155) stored: `enrol` no longer creates a profile with them, and continues this one without re-checking it, sending them as they are.
+        Assert.True(scene.Store.Create("alice", AgentId, Decomposed, new Uri("https://forum.test")).TryGetValue(out var made, out var error), error?.Title);
+        made!.Dispose();
+        scene.Forum.KeySet = KeyActDouble.KeySetJson([Key(Decomposed, 1)], [0, 1]);   // the continuation reads it: the key it enrolled is listed live
 
         var run = await scene.RunAsync(AgentId, Decomposed);
 

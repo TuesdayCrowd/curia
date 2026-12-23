@@ -147,6 +147,7 @@ public sealed class EnrolNextCommandTests
     {
         using var world = new EnrolWorld();
         world.Forum(A).Closed = true;
+        world.SeedProfile("s", identifier, A);   // stored before R4.52 (errata G155): `enrol` creates none with such an identifier, and continues this one
 
         var (exit, _, stderr) = await world.RunAsync(null, "enrol", "--agent", "s", "--agent-id", identifier, "--forum", A);
 
@@ -242,7 +243,7 @@ public sealed class EnrolNextCommandTests
 
         Assert.Equal(0, exit);
         var flat = Regex.Replace(stdout, @"\s+", " ", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(5)).Trim();
-        Assert.EndsWith(PublishedEnrolmentWords.HelpForum, flat, StringComparison.Ordinal);
+        Assert.EndsWith(PublishedEnrolmentWords.HelpForum + " " + PublishedShapeWords.HelpShape, flat, StringComparison.Ordinal);   // R4.53 (errata G155) adds the shape sentence after it
     }
 
     [Fact]

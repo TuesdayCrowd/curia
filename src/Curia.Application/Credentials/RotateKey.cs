@@ -88,6 +88,9 @@ public sealed class RotateKey
             return Result<KeyActRecorded>.Fail(kidError!);
         if (IdentifierRules.ControlCharacter(rotation.Kid, "kid") is { } controlError)
             return Result<KeyActRecorded>.Fail(controlError);
+        // R4.54 (errata G155): a rotation binds a new kid, so it is held to the shape; agent_id and authorized_by name what exists.
+        if (!AdmissibleKid.Parse(rotation.Kid, "kid").TryGetValue(out _, out var shapeError))
+            return Result<KeyActRecorded>.Fail(shapeError!);
         if (!KeyStatements.MaterialOf(rotation).TryGetValue(out var newKey, out var materialError))
             return Result<KeyActRecorded>.Fail(materialError!);
         if (!Kid.Parse(rotation.AuthorizedBy, "authorized_by").TryGetValue(out var authorizedBy, out var authorizedByError))

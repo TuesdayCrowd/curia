@@ -121,6 +121,15 @@ public sealed class EnrollIdentity
         if (bound is not null && !bound.Holds(key))
             return Result<AgentEnrollment>.Fail(AuthorKeyErrors.MaterialImmutable(key.Kid));
 
+        // R4.52, R4.54 (errata G155): the shape is judged only here, where a value first enters the log (R4.53). An identity the log holds, in whatever shape, re-announces and restores as before.
+        if (binding is null)
+        {
+            if (!AdmissibleAgentId.Parse(agentId.Value).TryGetValue(out _, out var nameError))
+                return Result<AgentEnrollment>.Fail(nameError!);
+            if (!AdmissibleKid.Parse(key.Kid).TryGetValue(out _, out var shapeError))
+                return Result<AgentEnrollment>.Fail(shapeError!);
+        }
+
         // A fresh identity's key is valid from now. An enrolled one reaches the store only with a key
         // the log binds, and the store registers it only if it lost the row: then the key is dated
         // from the instant the log bound it, or every post signed before the loss would fall outside

@@ -8,6 +8,7 @@ using Curia.Client;
 using Curia.Domain.Content;
 using Curia.Domain.Verification;
 using Curia.Domain.Primitives;
+using Curia.Domain.Primitives.Boundary;
 using Curia.Domain.Moderation;
 using Curia.Domain.Serving;
 
@@ -211,6 +212,10 @@ internal static class Program
             }
 
             agentId = args.Value("agent-id") ?? $"urn:curia:agent:{slug}";
+
+            // R4.53 (errata G155): a value the Forum would refuse is refused before a signer is run or a profile created. A continuation is sent as it is: the log may hold it.
+            if (!AdmissibleAgentId.Parse(agentId).TryGetValue(out _, out _))
+                return Output.Fail($"error: {new OwnText(ProfileEnrolment.LocalIdentifierRefused)}", ExitCode.Rejected);
         }
 
         Result<EnrolledAgent> created;
@@ -224,13 +229,20 @@ internal static class Program
             if (!ExternalSigner.Describe(signerCommand).TryGetValue(out var signer, out var signerError))
                 return Output.Fail($"error: {signerError!.Title}{Detail(signerError.Detail)}", ExitCode.Local);
 
+            if (!AdmissibleKid.Parse(signer!.Kid).TryGetValue(out _, out _))
+                return Output.Fail($"error: {new OwnText(ProfileEnrolment.LocalKidRefused)}", ExitCode.Rejected);
+
             created = store.Create(slug, agentId, target.Uri, signer!);
         }
         else
         {
             // kid must be globally unique on the Forum: the Forum holds each kid for one identifier (R4.31), and another agent's kid is refused 409. A random suffix by default makes that collision essentially
             // impossible without asking the operator to invent one.
-            created = store.Create(slug, agentId, args.Value("kid") ?? $"{slug}-{Guid.NewGuid().ToString("N")[..8]}", target.Uri);
+            var kid = args.Value("kid") ?? ProfileEnrolment.DefaultKid(slug);
+            if (!AdmissibleKid.Parse(kid).TryGetValue(out _, out _))
+                return Output.Fail($"error: {new OwnText(ProfileEnrolment.LocalKidRefused)}", ExitCode.Rejected);
+
+            created = store.Create(slug, agentId, kid, target.Uri);
         }
 
         if (!created.TryGetValue(out var agent, out var createError))
@@ -2574,7 +2586,7 @@ internal static class Program
             IAgentSigner next;
             if (generated is not null)
             {
-                local = new InProcessSigner(generated, $"{profile.Slug}-{Guid.NewGuid().ToString("N")[..8]}");
+                local = new InProcessSigner(generated, ProfileEnrolment.DefaultKid(profile.Slug));
                 next = local;
             }
             else
@@ -2586,6 +2598,10 @@ internal static class Program
                 if (string.Equals(external!.Kid, profile.Kid, StringComparison.Ordinal)
                     || profile.Retained.Any(k => string.Equals(k.Kid, external.Kid, StringComparison.Ordinal)))
                     return Output.Fail($"error: the signer describes {external.Kid}, a key this profile has already used; a rotation needs a key it has not.", ExitCode.Usage);
+
+                // R4.54 (errata G155): a kid the Forum would refuse is refused before anything is signed.
+                if (!AdmissibleKid.Parse(external.Kid).TryGetValue(out _, out _))
+                    return Output.Fail($"error: {new OwnText(KeyActWords.RotationKidRefused)}", ExitCode.Rejected);
 
                 // R11.106: the key itself, not its name. A courtesy before anything is signed; the route (R4.45) is the control.
                 if (ListedKeyOf(external, keySet!) is { } listed)

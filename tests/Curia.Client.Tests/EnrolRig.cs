@@ -132,6 +132,16 @@ internal sealed class EnrolWorld : HttpMessageHandler
         return forum;
     }
 
+    /// <summary>
+    /// A profile that never completed its enrolment, stored as a client from before R4.52 (errata G155) made it: <c>curia enrol</c> now refuses to create one with such a name, and continues one that exists without
+    /// re-checking it. A test whose subject is what the Forum answers such a name seeds it here and runs <c>enrol</c> again.
+    /// </summary>
+    internal void SeedProfile(string slug, string agentId, string forum)
+    {
+        Xunit.Assert.True(Store.Create(slug, agentId, slug + "-kid", new Uri(forum)).TryGetValue(out var made, out var error), error?.Title);
+        made!.Dispose();
+    }
+
     internal int RequestsAt(string origin) => Seen.Count(s => string.Equals(s.Origin, origin, StringComparison.Ordinal));
 
     internal int RequestsWithAuthorization() => Seen.Count(s => s.Authorization);

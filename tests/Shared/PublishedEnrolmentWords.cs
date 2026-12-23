@@ -65,11 +65,11 @@ internal static class PublishedEnrolmentWords
 
     internal static string NextCommandNewIdentity => Span139("Next command, new identity");
 
-    internal static string NextCommandIdentifierRefused => Span139("Next command, identifier refused");
+    internal static string NextCommandIdentifierRefused => Span139("Next command, identifier refused").Replace("<name rule>", PublishedShapeWords.NameRule, StringComparison.Ordinal);
 
     internal static string NextCommandNone => Span139("Next command, none");
 
-    internal static string NextCommandIdentifierRefusedNoStart => Span139("Next command, identifier refused, no start");
+    internal static string NextCommandIdentifierRefusedNoStart => Span139("Next command, identifier refused, no start").Replace("<name rule>", PublishedShapeWords.NameRule, StringComparison.Ordinal);
 
     internal static string RefusedForumReason => Span139("Refused Forum, reason");
 

@@ -921,6 +921,10 @@ public static class ForumEndpoints
         {
             // A refusal of the identity or the key is the caller's to act on, and says how; anything
             // else -- the log refusing an append, the store unreachable -- is the Forum's.
+            // R4.52, R4.54 (errata G155): a new value outside the shape is the request's own fault, 400.
+            if (enrollError!.Type is EnrollmentErrors.IdentifierShapeType or EnrollmentErrors.NameReservedType)
+                return Results.BadRequest(new Problem(enrollError.Type, enrollError.Title, enrollError.Detail));
+
             return enrollError!.Type is AuthorKeyErrors.AlreadyEnrolledType
                     or AuthorKeyErrors.MaterialImmutableType
                     or AuthorKeyErrors.KidRegisteredToAnotherAgentType
@@ -3969,6 +3973,8 @@ public static class ForumEndpoints
             or KeyStatementErrors.JwkAlgMismatchType
             or KeyStatementErrors.SelfAuthorizedType
             or EnrollmentErrors.IdentifierControlCharacterType
+            or EnrollmentErrors.IdentifierShapeType
+            or EnrollmentErrors.NameReservedType
             or StorableText.AbsentType
             or StorableText.BlankType
             or StorableText.NulType
