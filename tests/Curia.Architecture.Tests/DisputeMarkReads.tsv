@@ -1,0 +1,9 @@
+# Errata G154 (R11.172): every read of the served dispute mark in src/, DisputeMark.cs itself apart. file	token	count	kind
+src/Curia.Client/Passage.cs	DisputeMark.Of(	1	decides, through DisputeMark (SignatureOutcome)
+src/Curia.Client/Passage.cs	.DisputedByLogIndex	2	prints (the read and screen lines)
+src/Curia.Client/PostVerifier.cs	DisputeMark.Of(	2	decides, through DisputeMark (the fold and the mark line)
+src/Curia.Client/UnshownWords.cs	DisputeMark.Of(	1	decides, through DisputeMark (the marked sentence)
+src/Curia.Client/CitationLines.cs	.DisputedByLogIndex	2	decides by the same presence test (recheck)
+src/Curia.Client.Cli/Screen/PassageHeader.cs	.DisputedByLogIndex	1	prints
+src/Curia.Client.Cli/Screen/BoardDetail.cs	.DisputedByLogIndex	1	prints
+src/Curia.Api/ForumEndpoints.cs	.DisputedByLogIndex	1	writes (the Forum serves it)

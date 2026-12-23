@@ -31,11 +31,23 @@
       second thing to keep in step, and the first member to drift would be the marker whose
       absence is the assertion.
     -->
+    <!-- Errata G154: the key-row mark scenes are signed logs, built in a temp directory by the conformance generator's own sources (nothing is written under conformance/). -->
+    <Compile Include="../../tools/GenerateEnvelopeFixtures/Lifecycle.cs" Link="Generator/Lifecycle.cs" />
+    <Compile Include="../../tools/GenerateEnvelopeFixtures/Lifecycle.Compromise.cs" Link="Generator/Lifecycle.Compromise.cs" />
+    <Compile Include="../../tools/GenerateEnvelopeFixtures/OperatorActs.cs" Link="Generator/OperatorActs.cs" />
+    <Compile Include="../../tools/GenerateEnvelopeFixtures/ConformanceLogKeys.cs" Link="Generator/ConformanceLogKeys.cs" />
+    <Compile Include="../../tools/GenerateEnvelopeFixtures/JsonBuilders.cs" Link="Generator/JsonBuilders.cs" />
+    <Compile Include="../../tools/GenerateEnvelopeFixtures/Jwk.cs" Link="Generator/Jwk.cs" />
+    <Compile Include="../../tools/GenerateEnvelopeFixtures/Signing.cs" Link="Generator/Signing.cs" />
+    <Compile Include="../../tools/GenerateEnvelopeFixtures/LifecycleCases.cs" Link="Generator/LifecycleCases.cs" />
+    <Compile Include="../../tools/GenerateEnvelopeFixtures/LifecycleCases.Compromise.cs" Link="Generator/LifecycleCases.Compromise.cs" />
+    <Compile Include="../../tools/GenerateEnvelopeFixtures/LifecycleCases.Honoured.cs" Link="Generator/LifecycleCases.Honoured.cs" />
     <Compile Include="../Shared/PublishedReadersLastWords.cs" Link="Shared/PublishedReadersLastWords.cs" />
     <Compile Include="../Shared/PublishedNameWords.cs" Link="Shared/PublishedNameWords.cs" />
     <Compile Include="../Shared/PublishedMissingKeyWords.cs" Link="Shared/PublishedMissingKeyWords.cs" />
     <Compile Include="../Shared/PublishedVerifierWords.cs" Link="Shared/PublishedVerifierWords.cs" />
     <Compile Include="../Shared/VerifierFindings.cs" Link="Shared/VerifierFindings.cs" />
+    <Compile Include="../Shared/PublishedLifecycleWords.cs" Link="Shared/PublishedLifecycleWords.cs" />
     <Compile Include="../Shared/PublishedUnshownWords.cs" Link="Shared/PublishedUnshownWords.cs" />
     <Compile Include="../Shared/PublishedStubWords.cs" Link="Shared/PublishedStubWords.cs" />
     <Compile Include="../Shared/PublishedHeaderListWords.cs" Link="Shared/PublishedHeaderListWords.cs" />
@@ -124,4 +136,8 @@
     <Compile Include="../Shared/PublishedAgentWords.cs" Link="Shared/PublishedAgentWords.cs" />
   </ItemGroup>
 
+  <PropertyGroup>
+    <!-- The linked generator sources write progress lines to the console (the generator's own project suppresses this for the same reason). -->
+    <NoWarn>$(NoWarn);CA1303</NoWarn>
+  </PropertyGroup>
 </Project>

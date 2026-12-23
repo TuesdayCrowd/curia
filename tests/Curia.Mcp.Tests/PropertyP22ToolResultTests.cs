@@ -268,7 +268,7 @@ public sealed class PropertyP22ToolResultTests : IDisposable
             text.IndexOf("key         ", StringComparison.Ordinal) < text.IndexOf("lifecycle   ", StringComparison.Ordinal),
             "the lifecycle line follows the key's");
         Assert.DoesNotContain("agent.enrolled", text, StringComparison.Ordinal);
-        Assert.Contains("found it live in the author's lifecycle", text, StringComparison.Ordinal);
+        Assert.Contains("found it live when the post was accepted in the lifecycle entries it read", text, StringComparison.Ordinal);
     }
 
     /// <summary>

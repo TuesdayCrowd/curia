@@ -34,6 +34,7 @@
     <Compile Include="../Shared/PublishedInstantWords.cs" Link="Shared/PublishedInstantWords.cs" />
     <Compile Include="../Shared/PublishedEnrolmentWords.cs" Link="Shared/PublishedEnrolmentWords.cs" />
     <Compile Include="../Shared/PublishedMissingKeyWords.cs" Link="Shared/PublishedMissingKeyWords.cs" />
+    <Compile Include="../Shared/PublishedLifecycleWords.cs" Link="Shared/PublishedLifecycleWords.cs" />
     <Compile Include="../Shared/PublishedUnshownWords.cs" Link="Shared/PublishedUnshownWords.cs" />
     <Compile Include="../Shared/PublishedSweepWords.cs" Link="Shared/PublishedSweepWords.cs" />
     <Compile Include="../Shared/PublishedNameWords.cs" Link="Shared/PublishedNameWords.cs" />

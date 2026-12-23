@@ -152,7 +152,7 @@ public static class LifecycleCheck
 
             return new LifecycleVerdict(
                 Check.Verified(Text(
-                    $"the author's key {Check.Quote(logged.Kid)} was bound at log index {bound.At} and was live at the post's {logged.Index}; {fold.Count} lifecycle entries checked through log index {fold.PrevIndex}")),
+                    $"the author's key {Check.Quote(logged.Kid)} was bound at log index {bound.At} and was live at the post's {logged.Index}; {fold.Count} lifecycle entries checked through log index {fold.PrevIndex}; entries after log index {fold.PrevIndex} were not read")),
                 "verified");
         }
 

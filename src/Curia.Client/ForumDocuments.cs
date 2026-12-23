@@ -431,7 +431,11 @@ public sealed record ForumJwk(
     string? NotBefore, string? NotAfter, long? LogIndex = null,
     string? Status = null, long? RetiredLogIndex = null,
     long? CompromisedLogIndex = null, long? DisputedFrom = null,
-    bool NotBeforeNotAString = false, bool NotAfterNotAString = false);
+    bool NotBeforeNotAString = false, bool NotAfterNotAString = false, ImmutableArray<string> LifecycleUnreadable = default)
+{
+    /// <summary>Errata G154 (R6.84): the lifecycle members the Forum served that this client could not read, one entry per member; empty for a key built with none.</summary>
+    public ImmutableArray<string> LifecycleUnreadable { get; init; } = LifecycleUnreadable.IsDefault ? [] : LifecycleUnreadable;
+}
 
 /// <summary>
 /// An identity's key set as <c>GET /v1/jwks?agent=…</c> serves it, with what the lifecycle adds to it (errata G21).
@@ -1881,7 +1885,7 @@ internal static class ForumDocuments
         {
             if (item is not JsonValue.Object k) continue;
 
-            if (ReadJwk(k) is not { } key)
+            if (ReadJwk(k, KeyLifecycleMembers.Unreadable(k)) is not { } key)
                 return Result<ImmutableArray<ForumJwk>>.Fail(ClientErrors.ResponseMalformed("jwk"));
 
             keys.Add(key);
@@ -1895,7 +1899,10 @@ internal static class ForumDocuments
     /// (R6.50), which carries the same key material under two extra members: a second reader here
     /// would be a second place for errata D4's <c>EC</c>/<c>OKP</c> distinction to be got wrong.
     /// </summary>
-    internal static ForumJwk? ReadJwk(JsonValue.Object k) =>
+    internal static ForumJwk? ReadJwk(JsonValue.Object k) => ReadJwk(k, KeyLifecycleMembers.NotRead);
+
+    /// <summary>Errata G154 (R11.172): the one place a key is built from a served object. The unreadable-member list has no default: a caller says what it read.</summary>
+    private static ForumJwk? ReadJwk(JsonValue.Object k, ImmutableArray<string> lifecycleUnreadable) =>
         ClientJson.String(k, "kty") is { } kty
         && ClientJson.String(k, "alg") is { } alg
         && ClientJson.String(k, "kid") is { } kid
@@ -1906,7 +1913,8 @@ internal static class ForumDocuments
                 ClientJson.WholeNumber(k, "curia_log_index"),
                 ClientJson.String(k, "curia_status"), ClientJson.WholeNumber(k, "curia_retired_log_index"),
                 ClientJson.WholeNumber(k, "curia_compromised_log_index"), ClientJson.WholeNumber(k, "curia_disputed_from"),
-                NotBeforeNotAString: NotAString(k, "curia_not_before"), NotAfterNotAString: NotAString(k, "curia_not_after"))
+                NotBeforeNotAString: NotAString(k, "curia_not_before"), NotAfterNotAString: NotAString(k, "curia_not_after"),
+                LifecycleUnreadable: lifecycleUnreadable)
             : null;
 
     /// <summary>Errata G148 (R6.31 (rev. 2)): a member that is present and is not a JSON string. Presence is known here and nowhere later, so a declared bound is never read as none.</summary>

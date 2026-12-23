@@ -1560,6 +1560,9 @@ internal sealed class StubLog : IDisposable
         return $",\"published_default\":\"V0\",\"requested_min_verification\":{requested},\"clamped\":{(FloorClamped ? "true" : "false")}";
     }
 
+    /// <summary>Errata G154: an edit of the key set's text as served, so a probe can serve a key row's lifecycle members as any JSON; null serves it as built.</summary>
+    internal Func<string, string>? KeySetEdit { get; set; }
+
     internal string JwksJson()
     {
         if (JwksIsEmpty) return """{"keys":[]}""";
@@ -1576,7 +1579,8 @@ internal sealed class StubLog : IDisposable
         "curia_not_before":"1970-01-01T00:00:00.0000000+00:00"{{logIndex}},{{status}}}],
         "curia_lifecycle_kinds":{"approved":[],"enabled":[]},"curia_lifecycle":[{{(ServedLifecycle is { } served ? string.Join(",", served) : string.Join(",", LifecycleIndices))}}{{(ForeignLifecycleIndex is { } foreign ? "," + foreign.ToString(CultureInfo.InvariantCulture) : string.Empty)}}]}
         """.ReplaceLineEndings(string.Empty);
-        return SkippedMembersJson is { } skipped ? keySet[..^1] + "," + skipped + "}" : keySet;
+        var built = SkippedMembersJson is { } skipped ? keySet[..^1] + "," + skipped + "}" : keySet;
+        return KeySetEdit is { } edit ? edit(built) : built;
     }
 
     internal string LogJwksJson()

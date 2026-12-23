@@ -71,6 +71,7 @@ namespace Curia.Client;
 /// Errata G144 (R11.165): the <c>author</c> the signed envelope names, as the comparison read it from the bytes this client re-canonicalized; set at the one return of <see cref="SignatureCheck.Verify"/> that finds an
 /// author mismatch and nowhere else (null where the envelope names none), so a reader quoting it quotes the value the comparison used.
 /// </param>
+/// <param name="LifecycleNotEvaluable">Errata G154 (R6.84): the key the signature names carries a lifecycle member this client could not read; set at the one branch of <see cref="SignatureCheck.Verify"/> that finds it and nowhere else.</param>
 /// <param name="ReadFailedNote">
 /// The client's own sentence, set only when the key set's declaration index is at or before this post's log index
 /// (R6.57: a compromised key is honoured for nothing at or after the declaration). The Forum's word on the read path,
@@ -94,7 +95,8 @@ public sealed record SignatureVerdict(
     bool KeysUnreachable = false,
     bool WindowNotEvaluable = false,
     string? SignedAuthor = null,
-    ImmutableArray<string> ColumnMismatch = default)
+    ImmutableArray<string> ColumnMismatch = default,
+    bool LifecycleNotEvaluable = false)
 {
     /// <summary>Errata G145 (R11.166): whether the served kind, board or parent differs from the signed envelope's, set at the one return of <see cref="SignatureCheck.Verify"/> that finds it and nowhere else.</summary>
     public bool ColumnsDiffer => !ColumnMismatch.IsDefaultOrEmpty;
@@ -314,17 +316,21 @@ public static class SignatureCheck
             // cannot use, which stays failed, so the cause is read from the branch (a missing kid) and never from the error's type string.
             var absent = !jwks.Any(k => string.Equals(k.Kid, header.Kid, StringComparison.Ordinal));
             var windowNotEvaluable = !absent && keyError!.Type == "curia/client/validity-not-evaluable";
+            // Errata G154 (R6.84): read from the slug, as the window is; the key set's word about such a key is not repeated, since this client could not read it.
+            var lifecycleNotEvaluable = !absent && keyError!.Type == ClientErrors.KeyLifecycleNotReadableType;
+            var says = lifecycleNotEvaluable ? null : keySays;
             return new SignatureVerdict(
                 false,
                 header.Kid,
-                absent ? Describe(keyError!) + " " + NoKeySuffix : Describe(keyError!),
+                absent ? Describe(keyError!) + " " + NoKeySuffix : lifecycleNotEvaluable ? DescribeWhole(keyError!) : Describe(keyError!),
                 digest,
                 prefixed,
-                CouldNotCheck: absent || windowNotEvaluable,
-                KeyStatus: keySays?.Status,
-                KeyRetiredAt: keySays?.RetiredLogIndex, KeyCompromisedAt: keySays?.CompromisedLogIndex, KeyDisputedFrom: keySays?.DisputedFrom,
+                CouldNotCheck: absent || windowNotEvaluable || lifecycleNotEvaluable,
+                KeyStatus: says?.Status,
+                KeyRetiredAt: says?.RetiredLogIndex, KeyCompromisedAt: says?.CompromisedLogIndex, KeyDisputedFrom: says?.DisputedFrom,
                 KeyAbsent: absent,
-                WindowNotEvaluable: windowNotEvaluable);
+                WindowNotEvaluable: windowNotEvaluable,
+                LifecycleNotEvaluable: lifecycleNotEvaluable);
         }
 
         var jws = new DetachedJws(
@@ -358,8 +364,9 @@ public static class SignatureCheck
 
         // R6.57, on the read path and as the Forum's word (the key set), never as a verdict of this check: a compromised
         // key is honoured for nothing at or after the declaration (failed on read), and content from from_index up to it is
-        // disputed. Below from_index it stands. A Forum that omits the post's log index or either member is not caught
-        // here; curia verify, which folds the log, is what catches it.
+        // disputed. Below from_index it stands. A Forum that omits the post's log index or either member is not caught here, and curia verify does not always catch it: it folds the
+        // lifecycle entries the key set lists up to the first at or after the post, and fetches a declaration beyond that one only where the key set names it or the Forum's mark on the post names it
+        // (PostVerifier.LifecycleAsync; register item 493 (a)).
         string? disputedNote = null, readFailedNote = null;
         if (string.Equals(keySays?.Status, "compromised", StringComparison.Ordinal)
             && keySays!.CompromisedLogIndex is { } declaredAt
@@ -408,6 +415,9 @@ public static class SignatureCheck
             ? $"{error.Type}: {error.Title} ({Check.Quote(Backstop(detail))})"
             : $"{error.Type}: {error.Title}";
 
+    /// <summary>Errata G154: a detail this client composed from closed forms and a capped kid, quoted whole: the backstop is for what the served bytes chose.</summary>
+    private static string DescribeWhole(Error error) => $"{error.Type}: {error.Title} ({Check.Quote(error.Detail!)})";
+
     /// <summary>
     /// Errata G143 (gate B ruling 4): an error whose detail is composed from the served body's own text (the parser's complaint quotes the first bytes of the served form, a duplicate member name is a member of it)
     /// prints its type and title and no detail: no byte of a withheld body is quoted.
@@ -434,6 +444,10 @@ public static class SignatureCheck
         var match = jwks.FirstOrDefault(k => string.Equals(k.Kid, kid, StringComparison.Ordinal));
         if (match is null)
             return Result<PublicKeyMaterial>.Fail(ClientErrors.NoKeyForPost($"kid={ServedValue.Bounded(kid)}"));
+
+        // Errata G154 (R6.84): a lifecycle member present and unreadable makes the key not evaluable, whatever the post's server_ts and before anything else is asked of it.
+        if (!match.LifecycleUnreadable.IsEmpty)
+            return Result<PublicKeyMaterial>.Fail(ClientErrors.KeyLifecycleNotReadable(KeyLifecycleWords.Detail(match.Kid, match.LifecycleUnreadable)));
 
         // 1 and 2: the bounds. A member that is present is declared, whether or not its value can be read (trap 364).
         var bounds = new[]

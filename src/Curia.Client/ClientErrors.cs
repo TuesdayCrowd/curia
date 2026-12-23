@@ -214,6 +214,15 @@ public static class ClientErrors
         InstantWords.BoundTitle,
         detail);
 
+    /// <summary>The slug of <see cref="KeyLifecycleNotReadable"/>, by which <see cref="SignatureCheck.Verify"/> reads the cause.</summary>
+    internal const string KeyLifecycleNotReadableType = "curia/client/key-lifecycle-not-readable";
+
+    /// <summary>Errata G154 (R6.84): the key the signature names carries a lifecycle member this client could not read, so its standing could not be evaluated: the third outcome, whatever the post's <c>server_ts</c>.</summary>
+    public static Error KeyLifecycleNotReadable(string detail) => new(
+        KeyLifecycleNotReadableType,
+        KeyLifecycleWords.Title,
+        detail);
+
     /// <summary>R6.81: the signed envelope names another author than the one the Forum served the post as. The detail carries both, and is quoted whole where it is described.</summary>
     public static Error AuthorMismatch(string detail) => new(
         "curia/client/author-mismatch",

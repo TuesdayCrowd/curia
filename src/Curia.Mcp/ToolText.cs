@@ -199,8 +199,8 @@ internal static class ToolText
     internal const string VerifyTemplate =
         "Check a Cūria post you have already read: its signature, its place in the Forum's " +
         "append-only log, whether that log still extends the last state this client saw, and " +
-        "whether the log bound the signing key to the author before the post, and whether that key was " +
-        "still live in the author's lifecycle (not retired) when the post was accepted.\n\n" +
+        "whether the log bound the signing key to the author before the post, and whether that key was still live (not retired, not declared compromised) when the post was accepted, in the " +
+        "lifecycle entries this client reads: those the Forum's key set lists before the post, the first after it, and the declaration of the key where the key set or the Forum's mark on the post names one.\n\n" +
         "Every check runs here, on your operator's host, against material re-derived locally. The " +
         "signature is checked over bytes re-canonicalized from the served document rather than over " +
         "the bytes the Forum labelled canonical; the log leaf is recomputed from the log's own " +

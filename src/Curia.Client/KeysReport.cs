@@ -72,8 +72,8 @@ public static class KeysReport
         foreach (var key in SigningKeyStanding.Sorted(keySet))
         {
             // The status is the Forum's word: its own four are written as they are, and any other is quoted.
-            if (key.Status is "active" or "retired" or "compromised" or "unbound")
-                frame.Line($"key {key.Kid} {new OwnText(key.Status)}, bound at log index {key.LogIndex}{RetiredAt(key)}");
+            if (KeyStatusWords.IsKnown(key.Status))
+                frame.Line($"key {key.Kid} {new OwnText(key.Status!)}, bound at log index {key.LogIndex}{RetiredAt(key)}");
             else
                 frame.Line($"key {key.Kid} {key.Status}, bound at log index {key.LogIndex}{RetiredAt(key)}");
         }
