@@ -89,13 +89,13 @@ public static class EnrolWording
     }
 
     /// <summary>
-    /// Errata G146 (R10.139): whether running the same command again can change the answer to a refusal the errata words no sentence for: the Forum was not reached (no status), or it answered with a redirect (errata G157), or it faulted, or it was not heard, or a limit answered.
+    /// Errata G146 (R10.139): whether running the same command again can change the answer to a refusal the errata words no sentence for: the Forum was not reached (no status), or it answered with a redirect (errata G157), or it faulted, or it was not heard, or a limit answered, or its receipt did not name what was sent (errata G159).
     /// A refusal that is an answer about the request (a name not served, a body too large) is not one: the page does not tell its reader to run it again.
     /// </summary>
     public static bool RerunHelps(Refusal refusal)
     {
         ArgumentNullException.ThrowIfNull(refusal);
-        return refusal.Redirect is not null || refusal.Unheard || refusal.Kind is RefusalKind.ServerFault or RefusalKind.Limited || (refusal.Kind == RefusalKind.Transport && refusal.Status == 0);
+        return refusal.Redirect is not null || refusal.Unheard || (refusal.Kind == RefusalKind.Malformed && refusal.Error.Type == ClientErrors.ReceiptMismatchType) || refusal.Kind is RefusalKind.ServerFault or RefusalKind.Limited || (refusal.Kind == RefusalKind.Transport && refusal.Status == 0);
     }
 
     /// <summary>The two enrol refusals whose Forum-served title is part of what the client prints (errata G126, R4.51): the title is the one sentence that says what to do, so the client carries no sentence of its own.</summary>

@@ -56,6 +56,9 @@ internal sealed class ListenerForum : IDisposable
     /// <summary>Every request answered, in order, as "METHOD path".</summary>
     internal ConcurrentQueue<string> Requests { get; } = new();
 
+    /// <summary>The body of the request being answered, so that a double can echo what it was sent (errata G159, R11.177).</summary>
+    internal string LastBody { get; private set; } = string.Empty;
+
     /// <summary>The status and body for a method and path that is not the token endpoint.</summary>
     internal Func<string, string, (int Status, string Body)> Answer { get; set; } = (_, _) => (404, """{"type":"curia/request/no-route","title":"No route","detail":null}""");
 
@@ -83,6 +86,7 @@ internal sealed class ListenerForum : IDisposable
 
             var request = $"{context.Request.HttpMethod} {context.Request.Url!.AbsolutePath}";
             Requests.Enqueue(request);
+            using (var reader = new StreamReader(context.Request.InputStream, Encoding.UTF8)) LastBody = await reader.ReadToEndAsync();
             var (status, body) = context.Request.Url.AbsolutePath == "/oauth/token"
                 ? Token?.Invoke() ?? (200, """{"access_token":"stub-access-token","token_type":"DPoP","expires_in":300,"scope":"question:create"}""")
                 : Boards is { } boards && context.Request.HttpMethod == "GET" && context.Request.Url.AbsolutePath == "/v1/boards"

@@ -54,9 +54,16 @@ internal sealed class NeverCompletedKit : IDisposable
         Forum.Answer = (method, path) => (method, path) switch
         {
             ("GET", "/v1/enroll/nonce") => (200, """{"nonce":"n1","expires_at":"2099-01-01T00:00:00.0000000+00:00"}"""),
-            ("POST", "/v1/agents") => (201, $$"""{"agent_id":"{{AgentId}}","kid":"k","enrolled_at":"2026-01-01T00:00:00.0000000+00:00","owner_verified":false}"""),
+            ("POST", "/v1/agents") => (201, $$"""{"agent_id":"{{AgentId}}","kid":{{SentKid()}},"enrolled_at":"2026-01-01T00:00:00.0000000+00:00","owner_verified":false}"""),
             _ => (404, Problem("curia/request/no-route", "No route")),
         };
+
+    /// <summary>The <c>kid</c> of the enrolment being answered, as the Forum echoes it (errata G159: a receipt naming another is not believed).</summary>
+    private string SentKid()
+    {
+        using var body = System.Text.Json.JsonDocument.Parse(Forum.LastBody);
+        return System.Text.Json.JsonSerializer.Serialize(body.RootElement.GetProperty("kid").GetString());
+    }
 
     internal static string Problem(string type, string title) => $$"""{"type":"{{type}}","title":"{{title}}","detail":null}""";
 
