@@ -130,6 +130,7 @@
     <Compile Include="../Shared/PublishedConfirmWords.cs" Link="Shared/PublishedConfirmWords.cs" />
     <Compile Include="../Shared/PublishedAgentWords.cs" Link="Shared/PublishedAgentWords.cs" />
     <Compile Include="../Shared/ReceivedAct.cs" Link="Shared/ReceivedAct.cs" />
+    <Compile Include="../Shared/PublishedShapeWords.cs" Link="Shared/PublishedShapeWords.cs" />
   </ItemGroup>
 
   <ItemGroup>

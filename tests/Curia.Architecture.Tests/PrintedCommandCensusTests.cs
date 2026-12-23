@@ -435,7 +435,8 @@ public sealed class PrintedCommandCensusTests
         var hits = PrintedCommandScanner.Scan(Root);
         var rows = Rows(failures);
         var perGroup = hits.GroupBy(h => h.Group).ToDictionary(g => g.Key, g => g.Count());
-        foreach (var (group, expected) in new[] { ("Curia.Client", 104), ("Curia.Client.Cli", 76), ("Curia.Mcp", 13) })
+        // Curia.Client 104 to 107 (errata G155): the two identifier-refused spans and the shape-refused span now name curia enrol in ProfileEnrolment; all three are class constant.
+        foreach (var (group, expected) in new[] { ("Curia.Client", 107), ("Curia.Client.Cli", 76), ("Curia.Mcp", 13) })
             if (perGroup.GetValueOrDefault(group) != expected) failures.Add($"{group}: {perGroup.GetValueOrDefault(group)} hits, the sweep script's is {expected} (a difference is a scanner defect or a source that moved: re-read the table)");
         if (hits.Count < 185) failures.Add($"hits in scope {hits.Count}, floor 185");
         var p12 = hits.Count(h => h.Patterns.StartsWith("P1+P2", StringComparison.Ordinal));

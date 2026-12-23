@@ -138,7 +138,7 @@ public sealed class KeyRouteIdentityTests(KeyRouteKestrelFixture forum) : IClass
         Assert.Equal(HttpStatusCode.Created, retired.StatusCode);
     }
 
-    /// <summary>A rotated-to kid holding a literal percent escape is retired by its own route. Red on a doubled decode or the old <c>SlashesOf</c> (F1-105, F1-106, F1-107).</summary>
+    /// <summary>A kid holding a literal percent escape, bound before R4.52 (errata G155) and so seeded past the route that would now refuse it, is retired by its own route after a rotation from it. Red on a doubled decode or the old <c>SlashesOf</c> (F1-105, F1-106, F1-107).</summary>
     [Theory]
     [InlineData("k%2Fx-")]
     [InlineData("k%20x-")]
@@ -147,13 +147,16 @@ public sealed class KeyRouteIdentityTests(KeyRouteKestrelFixture forum) : IClass
     {
         var ct = TestContext.Current.CancellationToken;
         var client = forum.Client;
-        var (agent, dpop, token) = await EnrolledAsync(client, KeyActRequests.Unique("kid-holder"), ct);
-        var next = KeyActRequests.KeyPair.New(stem + Guid.NewGuid().ToString("N")[..8]);
+        var agent = ForumAgent.Create(KeyActRequests.Unique("kid-holder"), stem + Guid.NewGuid().ToString("N")[..8]);
+        await forum.SeedEnrolledAsync(agent.AgentId, agent.Kid, Convert.FromBase64String(agent.PublicKeyBase64), ct);
+        var (dpop, token) = await agent.AuthenticateAsync(client, Origin + "/oauth/token", forum.Now, ct);
+        var next = KeyActRequests.KeyPair.New("next-" + Guid.NewGuid().ToString("N")[..8]);
 
         using var rotated = await RotateAsync(client, agent, dpop, token, next, await KeyActRequests.LatestLifecycleAsync(client, agent.AgentId, ct), ct);
         Assert.Equal(HttpStatusCode.Created, rotated.StatusCode);
 
-        using var retired = await RetireAsync(client, agent.AgentId, dpop, token, next, await KeyActRequests.LatestLifecycleAsync(client, agent.AgentId, ct), ct);
+        var seeded = new KeyActRequests.KeyPair(agent.Kid, agent.AssertionKey);
+        using var retired = await RetireAsync(client, agent.AgentId, dpop, token, seeded, await KeyActRequests.LatestLifecycleAsync(client, agent.AgentId, ct), ct);
         Assert.Equal(HttpStatusCode.Created, retired.StatusCode);
     }
 

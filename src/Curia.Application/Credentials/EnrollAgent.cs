@@ -266,6 +266,12 @@ public static class EnrollmentErrors
     /// </summary>
     public const string IdentifierReservedTitle = "That identifier is not available: the Forum keeps records under it; enrol under a new identifier";
 
+    /// <summary>R4.52, R4.54 (errata G155): a new <c>agent_id</c> or <c>kid</c> outside the stated form; 400 on both routes.</summary>
+    public const string IdentifierShapeType = AdmissibleShape.ShapeType;
+
+    /// <summary>R4.52, R4.54 (errata G155): a new <c>agent_id</c> or <c>kid</c> holding a reserved word; 400 on both routes.</summary>
+    public const string NameReservedType = AdmissibleShape.ReservedType;
+
     /// <summary>The slug of <see cref="UnsupportedAlgorithm"/>.</summary>
     public const string UnsupportedAlgorithmType = "curia/enroll/unsupported-algorithm";
 

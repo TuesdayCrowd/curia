@@ -150,10 +150,10 @@ public sealed partial class RotateKeyTests
     {
         var (harness, first) = await EnrolledAliceAsync();
 
-        // U+1F600 is So, a symbol, and a supplementary-plane scalar: the rule walks past it.
+        // U+1F600 is So, a symbol, and a supplementary-plane scalar: R4.37's rule walks past it. The refusal that follows is R4.52's (errata G155), whose kids are ASCII, so the answer names that one and not a control character.
         var answer = await harness.RotateAsync(Alice, first, TestIdentity.New("k" + char.ConvertFromUtf32(0x1F600)));
 
-        Assert.Equal("ok", Describe(answer));
+        Assert.Equal("curia/enroll/identifier-shape field=kid", Describe(answer));
     }
 
     [Fact]

@@ -1,5 +1,6 @@
 #pragma warning disable CA1416 // the signer stand-ins are POSIX scripts
 
+using Curia.Domain.Primitives.Boundary;
 using System.Diagnostics.CodeAnalysis;
 using System.Text.RegularExpressions;
 using Curia.Tests.Shared;
@@ -52,6 +53,8 @@ public sealed class EnrolLiveRulingsTests
         ArgumentNullException.ThrowIfNull(identifier);
         using var world = new EnrolWorld();
         world.Forum(A).RefuseIdentifier = ForumRule;
+        // A profile with an identifier R4.52 refuses is one stored before the rule: `enrol` continues it and the Forum answers.
+        if (!AdmissibleAgentId.Parse(identifier).TryGetValue(out _, out _)) world.SeedProfile("s", identifier, A);
 
         var (exit, _, stderr) = await world.RunAsync(null, "enrol", "--agent", "s", "--agent-id", identifier, "--forum", A);
 

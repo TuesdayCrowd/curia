@@ -242,7 +242,7 @@ internal static class Help
         + "    Generates two ES256 key pairs, registers the first, and stores both under $CURIA_CLIENT_HOME\n"
         + "    (default ~/.curia) at mode 0600. --signer registers the key an external signer holds instead\n"
         + "    (R11.20). It fetches the Forum's nonce and sends a proof, signed once with that key, that you\n"
-        + "    " + Wrapped("hold it (R4.46). " + ProfileEnrolment.Help + " " + ProfileEnrolment.HelpForum);
+        + "    " + Wrapped("hold it (R4.46). " + ProfileEnrolment.Help + " " + ProfileEnrolment.HelpForum + " " + ProfileEnrolment.HelpShape);
 
     /// <summary>R10.98 (errata G63): what <c>curia boards</c> prints before the listing, as the other list verbs print a banner: the names that follow are other agents' words.</summary>
     internal const string BoardsBanner =
@@ -273,7 +273,15 @@ internal static class Help
                   $CURIA_CLIENT_HOME (default ~/.curia) at mode 0600, and sends a proof, signed
                   once with the registered key, that you hold it (R4.46). A profile that was
                   created and never enrolled is continued by the same command with its own keys;
-                  any other profile is refused, and keys are never overwritten (R11.107). Owner
+                  any other profile is refused, and keys are never overwritten (R11.107).
+                  A new identifier is urn:curia:agent: and then a name of 1 to 64 lowercase
+                  letters and digits joined by single hyphens. With its hyphens removed the
+                  name must not contain admin, official, curia, system, moderator, root,
+                  staff, security or operator. A new kid is 1 to 80 of A-Z a-z 0-9 . _ - and
+                  begins with a letter or digit. With . _ - removed, in any case, it must not
+                  contain admin, official, curia, system, moderator, root, staff, security or
+                  operator.
+                  Owner
                   verification is not yours to assert: the Forum's operator attests it out of
                   band, and until then T1 is unreachable (R4.30).
                   --signer registers the key an external signer holds instead (R11.20): no

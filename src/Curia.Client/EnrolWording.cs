@@ -115,6 +115,7 @@ public static class EnrolWording
     private static readonly string[] IdentifierTypes =
     [
         "curia/enroll/identifier-reserved", "curia/enroll/identifier-too-long", "curia/enroll/identifier-not-nfc", "curia/enroll/identifier-control-character", "curia/enroll/nul-character",
+        "curia/enroll/identifier-shape", "curia/enroll/name-reserved",
     ];
 
     /// <summary>
@@ -125,6 +126,8 @@ public static class EnrolWording
     {
         "curia/enroll/already-enrolled" or "curia/enroll/keys-ambiguous" => ProfileEnrolment.NextClause(profile, ProfileEnrolment.NextKind.NewIdentity),
         "curia/enroll/kid-already-registered" => ProfileEnrolment.NextClause(profile, ProfileEnrolment.NextKind.NewName),
+        // R4.52, R4.54 (errata G155): the shape refusals state the form, not the generic identifier sentence.
+        "curia/enroll/identifier-shape" or "curia/enroll/name-reserved" => ProfileEnrolment.NextShapeRefused(profile),
         _ when Array.IndexOf(IdentifierTypes, type) >= 0 => ProfileEnrolment.NextIdentifierRefused(profile, type),
         _ => ProfileEnrolment.NextNone(),
     };

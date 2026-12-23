@@ -1091,6 +1091,8 @@ public sealed class KeyRotationRefusalTests(ForumFixture forum) : IClassFixture<
                 Curia.Application.Ports.AuthorKeyErrors.KidTakenType,
                 Curia.Application.Credentials.LogBoundKeys.LogUnreadableType,
                 Curia.Application.Credentials.EnrollmentErrors.IdentifierControlCharacterType,
+                Curia.Application.Credentials.EnrollmentErrors.IdentifierShapeType,
+                Curia.Application.Credentials.EnrollmentErrors.NameReservedType,
             ])
             .ToList();
 

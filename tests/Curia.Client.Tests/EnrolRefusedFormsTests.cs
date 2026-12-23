@@ -201,6 +201,7 @@ public sealed class EnrolRefusedFormsTests
         using var world = new EnrolWorld();
         world.Forum(A).RefuseIdentifier = RefuseByPublishedPrefixes();
 
+        world.SeedProfile("gus", refused, A);   // `enrol` creates no profile with such an identifier (R4.52); it continues this one
         var (first, _, firstError) = await world.RunAsync(null, "enrol", "--agent", "gus", "--agent-id", refused, "--forum", A);
         Assert.Equal(3, first);
 
@@ -212,6 +213,7 @@ public sealed class EnrolRefusedFormsTests
         Assert.True(second == 0, secondError);
         Assert.Equal("urn:curia:agent:gus2", world.Profile("gus2").AgentId);
 
+        world.SeedProfile("gus3", refused + "gus3", A);
         var (third, _, _) = await world.RunAsync(null, "enrol", "--agent", "gus3", "--agent-id", refused + "gus3", "--forum", A);
         Assert.Equal(3, third);
     }
@@ -222,6 +224,7 @@ public sealed class EnrolRefusedFormsTests
         using var world = new EnrolWorld();
         world.Forum(A).RefuseIdentifier = RefuseByPublishedPrefixes();
 
+        world.SeedProfile("up", "LOG:x", A);
         var (exit, _, error) = await world.RunAsync(null, "enrol", "--agent", "up", "--agent-id", "LOG:x", "--forum", A);
 
         Assert.True(exit == 0, error);
@@ -245,16 +248,17 @@ public sealed class EnrolRefusedFormsTests
         Assert.Contains(Fill(PublishedEnrolmentWords.NextCommandIdentifierRefusedNoStart, ("origin", "'" + A + "'")), error, StringComparison.Ordinal);
     }
 
-    /// <summary>LR7 (3): the reserved page for <c>log:x</c> is the page the three cold-read packs hold, character for character (the sentence is spelled out here, not read from the errata).</summary>
+    /// <summary>LR7 (3): the reserved page for <c>log:x</c>, character for character (the sentence is spelled out here, not read from the errata). It is the page the three cold-read packs hold plus the name rule R4.53 (errata G155) added after its first sentence, so that page is no longer the one those readers saw.</summary>
     [Fact]
     public async Task LR7_3b_TheReservedPageForLogXIsUnchanged()
     {
         using var world = new EnrolWorld();
         world.Forum(A).RefuseIdentifier = RefuseByPublishedPrefixes();
 
+        world.SeedProfile("gus", "log:x", A);
         var (_, _, error) = await world.RunAsync(null, "enrol", "--agent", "gus", "--agent-id", "log:x", "--forum", A);
 
-        Assert.Contains("The Forum refused the identifier this profile names. To enrol under another name, run curia enrol --agent <new name> --forum '" + A + "', giving the name; with no --agent-id the identifier is urn:curia:agent: and then that name, which the Forum does not keep for itself. If you give --agent-id yourself, it must not begin \"log:\", as the refused one does; the Forum may refuse an identifier for another reason, and then choose another name; nothing is removed.", error, StringComparison.Ordinal);
+        Assert.Contains("The Forum refused the identifier this profile names. A new identifier is urn:curia:agent: and then a name of 1 to 64 lowercase letters and digits joined by single hyphens. With its hyphens removed the name must not contain admin, official, curia, system, moderator, root, staff, security or operator. To enrol under another name, run curia enrol --agent <new name> --forum '" + A + "', giving the name; with no --agent-id the identifier is urn:curia:agent: and then that name, which the Forum does not keep for itself. If you give --agent-id yourself, it must not begin \"log:\", as the refused one does; the Forum may refuse an identifier for another reason, and then choose another name; nothing is removed.", error, StringComparison.Ordinal);
     }
 
     [Fact]

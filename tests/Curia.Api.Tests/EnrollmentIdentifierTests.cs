@@ -228,11 +228,11 @@ public sealed class EnrollmentIdentifierTests(ForumFixture forum) : IClassFixtur
     /// field and never echoing the value, before anything is written. A signed envelope names its
     /// author in NFC (R6.9), so such an identifier could never author a post, and every signature
     /// naming it names another identifier, which another identity can hold. It answered 201. A
-    /// <c>kid</c> is never canonicalized, and one outside NFC is still enrolled.
+    /// <c>kid</c> is never canonicalized, so R4.36 does not refuse one outside NFC: since R4.52 (errata G155) a new kid is ASCII, and the refusal it gets is that rule's and not this one's.
     /// </summary>
     [Theory]
     [InlineData("agent_id", "400 curia/enroll/identifier-not-nfc field=agent_id: nothing was registered. A signed envelope names its author in NFC (R6.9), so an identifier NFC would change could never author a post (R4.36).; key rows 0, events 0")]
-    [InlineData("kid", "201 enrolled; key rows 1, events 2")]
+    [InlineData("kid", "400 curia/enroll/identifier-shape field=kid; key rows 0, events 0")]
     public async Task R4_36_AnAgentIdentifierNfcWouldChangeIsRefusedBeforeAnythingIsWritten(string field, string expected)
     {
         var ct = TestContext.Current.CancellationToken;
@@ -254,7 +254,7 @@ public sealed class EnrollmentIdentifierTests(ForumFixture forum) : IClassFixtur
     /// began lines in every reader's frame (register D31). Both fields, because both are printed; a
     /// tag character beyond the Basic Multilingual Plane, because a walk over UTF-16 code units would
     /// see two surrogates and pass it; U+200C, which some scripts' honest words hold and which is
-    /// refused with the rest of Cf; and the accepting side: a Cyrillic letter that only looks like a
+    /// refused with the rest of Cf; and the side R4.37 does not refuse, which R4.52 (errata G155) now refuses by its own name: a Cyrillic letter that only looks like a
     /// Latin one, because R4.37 refuses a property and chooses no form (plan D4); U+200C
     /// percent-encoded, the form the refusal names as the remedy; and U+FE0F, a variation selector,
     /// which is not seen either and is of category Mn, because R4.37 refuses four categories and not
@@ -286,7 +286,7 @@ public sealed class EnrollmentIdentifierTests(ForumFixture forum) : IClassFixtur
 
         Assert.Equal(
             refused is null
-                ? "201 enrolled; key rows 1, events 2"
+                ? $"400 curia/enroll/identifier-shape field={field}; key rows 0, events 0"
                 : $"400 curia/enroll/identifier-control-character field={field}: {refused}; nothing was registered. An identifier is printed wherever an agent or a key is named, and a character of this kind lays out the text around it instead of showing as itself (R4.37). The same character percent-encoded, as a URI writes one, is not refused.; key rows 0, events 0",
             $"{answer}; {await WrittenAsync(suffix, ct)}");
     }
@@ -492,17 +492,18 @@ public sealed class EnrollmentIdentifierTests(ForumFixture forum) : IClassFixtur
     /// <summary>
     /// <c>agent_id</c> and <c>kid</c> are each at most 1,024 UTF-8 bytes, which keeps them well under
     /// the 2,704-byte index row Postgres can store, and keeps a key set's URL fetchable. Both sides of
-    /// the bound are rows, as R6.39 asks of its own caps. The multi-byte row is at most 1,024 UTF-16
+    /// the bound are rows, as R6.39 asks of its own caps. Since R4.52 (errata G155) a value at the bound is refused by
+    /// the shape rule and not by this one, which is what says the bound is inclusive. The multi-byte row is at most 1,024 UTF-16
     /// code units and more than 1,024 bytes, so a cap that counted code units would admit it; its byte
     /// count is computed by hand, never by the encoder under test. Past about 2,684 bytes the route
     /// answered 500 (Postgres 54000).
     /// </summary>
     [Theory]
-    [InlineData("agent_id", 1024, 0, "201")]
+    [InlineData("agent_id", 1024, 0, "shape")]
     [InlineData("agent_id", 1025, 0, "400")]
     [InlineData("agent_id", 2685, 0, "400")]
     [InlineData("agent_id", 40, 600, "400")]
-    [InlineData("kid", 1024, 0, "201")]
+    [InlineData("kid", 1024, 0, "shape")]
     [InlineData("kid", 1025, 0, "400")]
     public async Task AnIdentifierLongerThanTheForumStoresIsRefusedByName(string field, int asciiBytes, int multiByteChars, string expected)
     {
@@ -520,12 +521,12 @@ public sealed class EnrollmentIdentifierTests(ForumFixture forum) : IClassFixtur
         var bytes = asciiBytes + (2 * multiByteChars);
 
         var prover = ForumAgent.Create(agentId, kid);
-        var proof = expected == "201" ? await ProofAsync(prover, agentId, kid, ct) : null;
+        var proof = expected == "shape" ? await ProofAsync(prover, agentId, kid, ct) : null;
         var answer = await EnrollRawAsync(forum.Client, agentId, kid, "ES256", prover.PublicKeyBase64, ct, proof);
 
         Assert.Equal(
-            expected == "201"
-                ? "201 enrolled; key rows 1, events 2"
+            expected == "shape"
+                ? $"400 curia/enroll/identifier-shape field={field}; key rows 0, events 0"
                 : $"400 curia/enroll/identifier-too-long field={field} bytes={bytes}: at most 1024 UTF-8 bytes; key rows 0, events 0",
             $"{answer}; {await WrittenAsync(suffix, ct)}");
     }

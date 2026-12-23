@@ -214,7 +214,7 @@ public sealed class EnrolDifferentIdentifierTests : IDisposable
         const string BasePrefix = "curia enrol (or enroll) --agent <name> [--agent-id <uri>] [--kid <id> | --signer <command>] [--forum <url>] Generates two ES256 key pairs, registers the first, and stores both under $CURIA_CLIENT_HOME (default ~/.curia) at mode 0600. --signer registers the key an external signer holds instead (R11.20). It fetches the Forum's nonce and sends a proof, signed once with that key, that you hold it (R4.46).";
 
         Assert.Equal(0, exit);
-        Assert.Equal(BasePrefix + " " + PublishedEnrolmentWords.Help + " " + PublishedEnrolmentWords.HelpForum, flat);
+        Assert.Equal(BasePrefix + " " + PublishedEnrolmentWords.Help + " " + PublishedEnrolmentWords.HelpForum + " " + PublishedShapeWords.HelpShape, flat);
         Assert.DoesNotContain("is removed", flat, StringComparison.Ordinal);
     }
 }

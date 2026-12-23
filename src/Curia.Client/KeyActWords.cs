@@ -10,6 +10,9 @@ namespace Curia.Client;
 /// </summary>
 public static class KeyActWords
 {
+    /// <summary>R4.54 (errata G155), the span <c>Rotation kid refused</c>: the signer describes a kid no Forum admits, so nothing is signed or sent.</summary>
+    public const string RotationKidRefused = "The kid your signer describes is not one a Forum admits. " + ProfileEnrolment.KidRuleSpan + " Nothing was signed or sent.";
+
     /// <summary>A UTC instant to the second, as the errata writes one (<c>2026-11-21T10:00:00Z</c>).</summary>
     public static OwnText Instant(DateTimeOffset at) => new(at.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture));
 
