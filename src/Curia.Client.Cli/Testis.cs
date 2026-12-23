@@ -28,6 +28,7 @@ internal sealed record TestisResult(CheckOutcome Outcome, string Description);
 /// <param name="KeyStandingReported">The signature verified and the key set reports the key declared compromised (a disputed or failed read, R6.57).</param>
 /// <param name="WindowNotEvaluable">The key declares a window and the post's <c>server_ts</c> or a declared bound cannot be read as an instant with an offset.</param>
 /// <param name="KeysUnreachable">The author's key set could not be fetched: the verifier is not run.</param>
+/// <param name="LifecycleNotEvaluable">The key the signature names carries a lifecycle member this client could not read (errata G154); carried, not branched on, as <paramref name="WindowNotEvaluable"/> is.</param>
 /// <param name="SignedAuthor">The author the comparison read from the re-canonicalized bytes (null where the envelope names none); set for a mismatch only.</param>
 internal readonly record struct ClientFinding(
     CheckOutcome Outcome,
@@ -36,7 +37,8 @@ internal readonly record struct ClientFinding(
     bool KeyStandingReported,
     bool WindowNotEvaluable,
     bool KeysUnreachable,
-    string? SignedAuthor)
+    string? SignedAuthor,
+    bool LifecycleNotEvaluable)
 {
     internal static ClientFinding Of(SignatureVerdict local)
     {
@@ -48,7 +50,8 @@ internal readonly record struct ClientFinding(
             local.Outcome is CheckOutcome.Verified && local.ReadOutcome is not CheckOutcome.Verified,
             local.WindowNotEvaluable,
             local.KeysUnreachable,
-            local.SignedAuthor);
+            local.SignedAuthor,
+            local.LifecycleNotEvaluable);
     }
 }
 

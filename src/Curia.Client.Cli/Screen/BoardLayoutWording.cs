@@ -120,6 +120,9 @@ internal static class BoardLayoutWording
     /// <summary>The key clause: the key set's word, labelled as the Forum's, with the post's log index beside it; never <c>active</c> where the key set stated none, never <c>stated none</c> where it was not read (R10.74).</summary>
     internal static string KeyClause(Passage passage)
     {
+        if (passage.Verdict.LifecycleNotEvaluable)
+            return KeyLifecycleWords.BoardClause + (passage.Post.LogIndex is { } at ? at.ToString(CultureInfo.InvariantCulture) : "not stated");
+
         var word = passage.Verdict.KeyStatus ?? (passage.Verdict.CouldNotCheck ? "not read" : "states no status");
         var log = passage.Post.LogIndex is { } index ? index.ToString(CultureInfo.InvariantCulture) : "not stated";
         return "key " + word + " (the Forum's word), log " + log;

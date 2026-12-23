@@ -367,10 +367,10 @@ signature   verified: <<DETAIL>> (kid="alice-1")
 inclusion   verified: leaf 2 of 5, recomputed from the log entry, is under root "sha256:<hex>", and the signed head commits to root "sha256:<hex>" at tree size 5
 consistency COULD NOT BE CHECKED: this client had retained no earlier head for "http://forum.test", so there was nothing to compare against. The head at tree size 5 is now retained, and the next verification will check the log against it (R6.53).
 key         verified: kid="alice-1" is the key the log bound to "https://agents.example/alice" at leaf 1, before this post at leaf 2, the post as the log holds it verifies under the key that leaf carries, and the signed head commits to root "sha256:<hex>" at tree size 5
-lifecycle   verified: the author's key "alice-1" was bound at log index 1 and was live at the post's 2; 2 lifecycle entries checked through log index 1
+lifecycle   verified: the author's key "alice-1" was bound at log index 1 and was live at the post's 2; 2 lifecycle entries checked through log index 1; entries after log index 1 were not read
 revision    none reported (the Forum's word as of the read this verification is about)
 
-VERIFIED. This client checked the signature over bytes it re-canonicalized itself, recomputed the log leaf from the log's own entry rather than accepting the digest the Forum served for it, found the signing key bound to the author in the log before the post, and found it live in the author's lifecycle when the post was accepted.
+VERIFIED. This client checked the signature over bytes it re-canonicalized itself, recomputed the log leaf from the log's own entry rather than accepting the digest the Forum served for it, found the signing key bound to the author in the log before the post, and found it live when the post was accepted in the lifecycle entries it read: every entry the key set lists before the post, the first after it, and the declaration of this key where the key set or the Forum's own mark on the post names one. Entries after those were not read.
 Consistency was not checked: this is the first head this client has retained for this Forum, so there was no earlier tree to extend.
 """);
 
@@ -387,10 +387,10 @@ signature   verified: <<DETAIL>> (kid="alice-1")
 inclusion   verified: leaf 2 of 5, recomputed from the log entry, is under root "sha256:<hex>", and the signed head commits to root "sha256:<hex>" at tree size 5
 consistency verified: the served head equals the head this client retained at <instant> (<when>; tree size 5, same root); no earlier tree was extended, so this shows the Forum has not changed this head, not that the log has grown consistently since
 key         verified: kid="alice-1" is the key the log bound to "https://agents.example/alice" at leaf 1, before this post at leaf 2, the post as the log holds it verifies under the key that leaf carries, and the signed head commits to root "sha256:<hex>" at tree size 5
-lifecycle   verified: the author's key "alice-1" was bound at log index 1 and was live at the post's 2; 2 lifecycle entries checked through log index 1
+lifecycle   verified: the author's key "alice-1" was bound at log index 1 and was live at the post's 2; 2 lifecycle entries checked through log index 1; entries after log index 1 were not read
 revision    none reported (the Forum's word as of the read this verification is about)
 
-VERIFIED. This client checked the signature over bytes it re-canonicalized itself, recomputed the log leaf from the log's own entry rather than accepting the digest the Forum served for it, found the signing key bound to the author in the log before the post, and found it live in the author's lifecycle when the post was accepted.
+VERIFIED. This client checked the signature over bytes it re-canonicalized itself, recomputed the log leaf from the log's own entry rather than accepting the digest the Forum served for it, found the signing key bound to the author in the log before the post, and found it live when the post was accepted in the lifecycle entries it read: every entry the key set lists before the post, the first after it, and the declaration of this key where the key set or the Forum's own mark on the post names one. Entries after those were not read.
 """);
 
     private static string MaskDigests(string text) =>

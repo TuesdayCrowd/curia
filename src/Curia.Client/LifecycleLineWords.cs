@@ -23,4 +23,9 @@ public static class LifecycleLineWords
     public static string MarkPastHead(long declaration, long treeSize) =>
         string.Create(CultureInfo.InvariantCulture,
             $"the Forum marks this post disputed by a declaration at log index {declaration}, which the latest signed head (tree size {treeSize}) does not cover, so this check can neither confirm nor refute it; do not cite it as the author's");
+
+    /// <summary>Errata G154 (R6.84 (b)): the lifecycle line for a mark inside the head that no entry read backs.</summary>
+    public static string MarkNotBacked(long mark) =>
+        string.Create(CultureInfo.InvariantCulture,
+            $"the Forum marks this post disputed by log index {mark}, and the lifecycle entries this client read do not show a declaration of this post's key that covers it, so this check can neither confirm nor refute the mark; do not cite it as the author's");
 }

@@ -53,9 +53,9 @@ public static class ServedValue
     public static OwnText Level(string? value) =>
         value is "V0" or "V1" or "V2" or "V-" ? Literal(value) : Statement("a verification level", value?.Length ?? 0);
 
-    /// <summary>One of the three statuses a key set's key has a word for (errata G143, gate B F6): the status on the key line is the Forum's word, so an honest page is unchanged (the word prints as the display literal the frame's handler wrote before) and anything else is its length.</summary>
+    /// <summary>One of the statuses a key set's key has a word for (<see cref="KeyStatusWords"/>) (errata G143, gate B F6): the status on the key line is the Forum's word, so an honest page is unchanged (the word prints as the display literal the frame's handler wrote before) and anything else is its length.</summary>
     public static OwnText KeyStatus(string? value) =>
-        value is "active" or "retired" or "compromised" ? Literal(value) : Statement("a key status", value?.Length ?? 0);
+        KeyStatusWords.IsKnown(value) ? Literal(value!) : Statement("a key status", value?.Length ?? 0);
 
     /// <summary>One of the detector's closed list of risk categories.</summary>
     public static OwnText Category(string? value) =>

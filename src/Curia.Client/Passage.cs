@@ -60,7 +60,7 @@ public sealed record Passage(ProvenancePost Post, SignatureVerdict Verdict)
     /// set says nothing of it. A failed or unrun check stays as it is: a mark is ranked below both (EXIT CODES 9).
     /// </summary>
     public CheckOutcome SignatureOutcome =>
-        Verdict.ReadOutcome is CheckOutcome.Verified && Post.Provenance.DisputedByLogIndex is not null
+        Verdict.ReadOutcome is CheckOutcome.Verified && DisputeMark.Of(Post.Provenance) is not null
             ? CheckOutcome.Disputed
             : Verdict.ReadOutcome;
 

@@ -24,6 +24,9 @@ public static class UnshownWords
 
     public const string Window = Marker + " the signature could not be checked because this client could not evaluate the key's validity at the post's server_ts, so nothing it covers is shown (R10.71). Do not cite this post as verified or as its author's.";
 
+    /// <summary>Errata G154 (R6.84): the key's lifecycle members could not be read.</summary>
+    public const string Lifecycle = Marker + " the signature could not be checked because this client could not read the lifecycle the Forum's key set states for the key, so nothing it covers is shown (R10.71). Do not cite this post as verified or as its author's.";
+
     public const string NoCause = Marker + " the signature could not be checked, so nothing it covers is shown (R10.71). Do not cite this post as verified or as its author's.";
 
     /// <summary>The span line beside a withheld post whose Forum span is also not the rendering of the canonical form.</summary>
@@ -68,6 +71,11 @@ public static class UnshownWords
     /// <summary>The tool-description sentence (<c>curia_read</c>, <c>curia_search</c>, <c>curia_ask</c>).</summary>
     public const string ToolSentence = "A passage whose signature failed, could not be checked or is disputed carries a line beginning \"content   NOT SHOWN:\" and no content: that is a post withheld from you, not an empty one.";
 
+    /// <summary>Errata G154: the same, over a post the Forum also marks disputed: the mark is said, as the Forum's word, and the outcome stays could not be checked.</summary>
+    private static string LifecycleMarked(long mark) => string.Create(
+        System.Globalization.CultureInfo.InvariantCulture,
+        $"{Marker} the signature could not be checked because this client could not read the lifecycle the Forum's key set states for the key, and the Forum marks this post disputed by log index {mark} (the Forum's word, not checked here), so nothing it covers is shown (R10.71). Do not cite this post as verified or as its author's.");
+
     /// <summary>The sentence for a passage whose content is withheld, by the cause its verdict recorded.</summary>
     public static string For(Passage passage)
     {
@@ -81,6 +89,7 @@ public static class UnshownWords
             CheckOutcome.CouldNotCheck when passage.Verdict.KeyAbsent => NoSuchKey,
             CheckOutcome.CouldNotCheck when passage.Verdict.KeysUnreachable => NotFetched,
             CheckOutcome.CouldNotCheck when passage.Verdict.WindowNotEvaluable => Window,
+            CheckOutcome.CouldNotCheck when passage.Verdict.LifecycleNotEvaluable => DisputeMark.Of(passage.Post.Provenance) is { } mark ? LifecycleMarked(mark) : Lifecycle,
             CheckOutcome.CouldNotCheck => NoCause,
             CheckOutcome.Verified => throw new ArgumentException("this passage's content is not withheld", nameof(passage)),
             _ => throw new ArgumentException("this passage's content is not withheld", nameof(passage)),

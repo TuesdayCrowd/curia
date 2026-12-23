@@ -101,6 +101,10 @@ internal static class PassageHeader
             : "not stated";
         var thisPost = Row($"; this post: log index {new OwnText(at)}");
 
+        // Errata G154 (R6.84): before the status, which this client did not keep for a row it could not read.
+        if (verdict.LifecycleNotEvaluable)
+            return Row($"key {ServedValue.Name(verdict.Kid, whole: false)}: {new OwnText(KeyLifecycleWords.HeaderNote)}");
+
         if (verdict.KeyStatus is not { } status)
         {
             // A key set never obtained is not one that said nothing (spec 14.5 item 8).

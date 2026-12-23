@@ -198,7 +198,8 @@ public sealed record PostVerification(
                 "VERIFIED. This client checked the signature over bytes it re-canonicalized itself, "
                 + "recomputed the log leaf from the log's own entry rather than accepting the "
                 + "digest the Forum served for it, found the signing key bound to the author in "
-                + "the log before the post, and found it live in the author's lifecycle when the post was accepted.\n"
+                + "the log before the post, and found it live when the post was accepted in the lifecycle entries it read: every entry the key set lists before the post, the first after it, "
+                + "and the declaration of this key where the key set or the Forum's own mark on the post names one. Entries after those were not read.\n"
                 // R6.59: a VERIFIED that stands with nothing to compare against says so, once.
                 + (Consistency.NothingToCompare
                     ? "Consistency was not checked: this is the first head this client has retained for this Forum, so there was no earlier tree to extend.\n"
@@ -328,14 +329,13 @@ public sealed class PostVerifier
     /// Errata G68, ruling 15 (item 256), R11.95: a verification does not read the lifecycle line verified over a mark the Forum makes past its head. When the served post's
     /// <c>disputed_by_log_index</c> is at or past the tree size of the head this client holds and the chain the head covers shows nothing (the line is verified), the line is could not be checked,
     /// naming the index and the tree size: the Forum's mark is a claim, and a head that does not cover the declaration says nothing of it. A mark the chain already shows (the line is disputed) and a
-    /// line that failed or could not be checked are left as they are, and so is a mark inside the head that the chain does not show (the Forum contradicting its own chain: not made a verdict here).
+    /// line that failed or could not be checked are left as they are. Errata G154 (R6.84 (b)): a mark inside the head that the entries read do not back is could not be checked too.
     /// </summary>
     private static Check FollowTheMark(Check lifecycle, ProvenancePost post, Anchor anchor) =>
         lifecycle.Outcome is CheckOutcome.Verified
         && anchor.Head is { } head
-        && post.Provenance.DisputedByLogIndex is { } declaration
-        && declaration >= head.TreeSize
-            ? Check.CouldNotCheck(LifecycleLineWords.MarkPastHead(declaration, head.TreeSize))
+        && DisputeMark.Of(post.Provenance) is { } declaration
+            ? Check.CouldNotCheck(declaration >= head.TreeSize ? LifecycleLineWords.MarkPastHead(declaration, head.TreeSize) : LifecycleLineWords.MarkNotBacked(declaration))
             : lifecycle;
 
     /// <summary>
@@ -469,6 +469,10 @@ public sealed class PostVerifier
                 ? "the author's key set did not arrive, or held no keys (the signature line says which), so the key's binding cannot be looked for"
                 : "no key in the author's key set answers to the kid the served signature names (the signature line says why), so the key's binding cannot be looked for");
 
+        // Errata G154 (R6.84): a member present and unreadable is not an absent one, and the key leg takes no index from such a row.
+        if (!signingKey.LifecycleUnreadable.IsEmpty)
+            return Check.CouldNotCheck(KeyLifecycleWords.KeyLine(signingKey.Kid, signingKey.LifecycleUnreadable));
+
         if (signingKey.LogIndex is not { } keyIndex)
             return Check.CouldNotCheck(
                 "the author's key set names no log leaf for the key this post names, so the key's binding cannot be found (R6.54)");
@@ -536,6 +540,13 @@ public sealed class PostVerifier
         if (keySet!.Lifecycle is not { IsDefaultOrEmpty: false } published)
             return Check.CouldNotCheck("the Forum's key set lists no lifecycle for the author");
 
+        var logged = ActaCheck.ReadLoggedPost(post, postEntry, postProof.LogIndex).Post;
+        var row = logged is null ? null : keySet.Keys.FirstOrDefault(k => string.Equals(k.Kid, logged.Kid, StringComparison.Ordinal));
+
+        // Errata G154 (R6.84): said before the declaration index below is read from a row this client could not read.
+        if (row is { LifecycleUnreadable.IsEmpty: false })
+            return Check.CouldNotCheck(KeyLifecycleWords.LifecycleLine(row.Kid, row.LifecycleUnreadable));
+
         var postIndex = postProof.LogIndex;
         var indices = published.Where(i => i < head.TreeSize).Order().ToList();
         var before = indices.Where(i => i < postIndex).ToList();
@@ -547,10 +558,7 @@ public sealed class PostVerifier
 
         // R6.57: the declaration the key set names for the post's key, after the post and under the head, and every entry
         // the author's chain holds up to it.
-        var logged = ActaCheck.ReadLoggedPost(post, postEntry, postProof.LogIndex).Post;
-        var declaredAt = logged is null
-            ? null
-            : keySet.Keys.FirstOrDefault(k => string.Equals(k.Kid, logged.Kid, StringComparison.Ordinal))?.CompromisedLogIndex;
+        var declaredAt = row?.CompromisedLogIndex;
         if (declaredAt is { } declaration && declaration > postIndex && declaration < head.TreeSize)
         {
             var through = indices.Where(i => i > postIndex && i <= declaration).ToList();
@@ -561,25 +569,41 @@ public sealed class PostVerifier
             wanted = [.. before, .. through.Order()];
         }
 
-        var chain = new List<(LogEntryDocument Entry, InclusionProofDocument Proof)>(wanted.Count);
-        foreach (var index in wanted)
+        // Each index as often as the Forum's list holds it: the fold refuses a repeat (broken link), so a repeat must reach it.
+        var chain = new List<(long At, (LogEntryDocument Entry, InclusionProofDocument Proof) Read)>(wanted.Count);
+        var pending = wanted;
+        for (var followed = false; ; followed = true)
         {
-            var proof = await _forum.GetInclusionProofAsync(index, head.TreeSize, ct).ConfigureAwait(false);
-            if (!proof.TryGetValue(out var proven, out var proofRefusal))
-                return Check.CouldNotCheck(Invariant(
-                    $"a proof for the lifecycle entry at leaf {index} could not be fetched: {proofRefusal!.Summary}"));
+            foreach (var index in pending)
+            {
+                var proof = await _forum.GetInclusionProofAsync(index, head.TreeSize, ct).ConfigureAwait(false);
+                if (!proof.TryGetValue(out var proven, out var proofRefusal))
+                    return Check.CouldNotCheck(Invariant(
+                        $"a proof for the lifecycle entry at leaf {index} could not be fetched: {proofRefusal!.Summary}"));
 
-            var entry = await _forum.GetLogEntryAsync(index, ct).ConfigureAwait(false);
-            if (!entry.TryGetValue(out var served, out var entryRefusal))
-                return ActaCheck.HeadCovers(head, proven!.TreeSize, proven.RootHash) is { Outcome: CheckOutcome.Failed } offHead
-                    ? offHead
-                    : Check.CouldNotCheck(Invariant(
-                        $"the lifecycle entry at leaf {index} could not be fetched: {entryRefusal!.Summary}"));
+                var entry = await _forum.GetLogEntryAsync(index, ct).ConfigureAwait(false);
+                if (!entry.TryGetValue(out var served, out var entryRefusal))
+                    return ActaCheck.HeadCovers(head, proven!.TreeSize, proven.RootHash) is { Outcome: CheckOutcome.Failed } offHead
+                        ? offHead
+                        : Check.CouldNotCheck(Invariant(
+                            $"the lifecycle entry at leaf {index} could not be fetched: {entryRefusal!.Summary}"));
 
-            chain.Add((served!, proven!));
+                chain.Add((index, (served!, proven!)));
+            }
+
+            // The order asked for, kept by a stable sort, since the entries a followed mark adds come after the first ones.
+            Check fold = LifecycleCheck.Verify(post, postEntry, [.. chain.OrderBy(c => c.At).Select(c => c.Read)], head, anchor.LogKeys);
+
+            // Errata G154 (R6.84 (b)): the Forum's mark is a pointer to an entry, never a verdict. It is followed once, and only over a fold that is verified, so a fold that refused or disputed is never demoted by it.
+            if (followed || fold.Outcome is not CheckOutcome.Verified || DisputeMark.Of(post.Provenance) is not { } mark || mark <= postIndex || mark >= head.TreeSize)
+                return fold;
+
+            var reach = indices.Where(i => i > postIndex && i <= mark).ToList();
+            if (!reach.Contains(mark)) reach.Add(mark);
+            var inHand = chain.Select(c => c.At).ToHashSet();
+            pending = reach.Where(i => !inHand.Contains(i)).Order().ToList();
+            if (pending.Count == 0 || reach.Count > LifecycleCheck.MaxEntriesBeforePost) return fold;
         }
-
-        return LifecycleCheck.Verify(post, postEntry, chain, head, anchor.LogKeys);
     }
 
     /// <summary>
