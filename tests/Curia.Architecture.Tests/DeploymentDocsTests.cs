@@ -150,6 +150,37 @@ public sealed partial class DeploymentDocsTests
             $"curia-operator --help without CURIA_EVENTS_POSTGRES exits {run.Exit} (stderr '{run.Err.Trim()}'): errata G112's fix is gone (R11.139, item 397 (g)).");
     }
 
+    // ---------------------------------------------------------------- DPK1c
+
+    /// <summary>
+    /// DPK1c. An operator who pastes a command gets an empty string for a variable nothing tells them to set, and a migration the loop does not reach is one the Forum does not start on. Every <c>$NAME</c> in a
+    /// runbook's command block is assigned (<c>NAME=</c>) or listed in a table row by some runbook, and the loop's glob matches every file of <c>db/</c>.
+    /// </summary>
+    [Fact]
+    public void G83_DPK1c_EveryRunbookVariableIsDefinedAndTheMigrationLoopReachesEveryFile()
+    {
+        var texts = AllRunbookPaths().Select(p => (Name: Path.GetFileName(p), Text: File.ReadAllText(p))).ToList();
+        var all = string.Join('\n', texts.Select(t => t.Text));
+        var problems = new List<string>();
+        foreach (var (name, text) in texts)
+        {
+            foreach (var variable in Fences(text).SelectMany(f => Regex.Matches(f, @"\$\{?([A-Z_][A-Z0-9_]*)", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(5)).Select(m => m.Groups[1].Value)).Distinct(StringComparer.Ordinal))
+            {
+                if (variable is "HOME" or "PATH" or "PWD") continue;
+                if (!Regex.IsMatch(all, $@"(?<![A-Z0-9_]){variable}=|^\| .*`{variable}`.*\|", RegexOptions.Multiline | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(5)))
+                    problems.Add($"{name} uses ${variable}, which no runbook defines");
+            }
+        }
+
+        var loop = Regex.Match(Runbook("hosted-instance"), @"for f in db/(\S+?);", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(5));
+        var files = Directory.GetFiles(Path.Combine(Root, "db"), "*.sql").Select(p => Path.GetFileName(p)).ToList();
+        Assert.True(loop.Success && files.Count > 0, "the hosting runbook has no migration loop, or db/ holds no file");
+        var glob = "^" + Regex.Escape(loop.Groups[1].Value).Replace("\\*", ".*", StringComparison.Ordinal) + "$";
+        problems.AddRange(files.Where(f => !Regex.IsMatch(f, glob, RegexOptions.CultureInvariant, TimeSpan.FromSeconds(5))).Select(f => $"the migration loop does not apply db/{f}"));
+
+        Assert.True(problems.Count == 0, string.Join("; ", problems));
+    }
+
     // ---------------------------------------------------------------- DPK2
 
     /// <summary>

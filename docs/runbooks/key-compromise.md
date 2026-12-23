@@ -124,9 +124,11 @@ thief's rotated-in key is then not ended.
 
 ## 4. The command
 
+`APP_ROLE_CONNECTION` is in `docs/runbooks/hosted-instance.md`, "The environment"; the key is set for this one command.
+
 ```
-CURIA_EVENTS_POSTGRES=<connection-string> \
-CURIA_DECLARATION_SIGNING_KEY_PEM=<declaration-key-pem> \
+CURIA_EVENTS_POSTGRES="$APP_ROLE_CONNECTION" \
+CURIA_DECLARATION_SIGNING_KEY_PEM="$(cat declaration-key.pem)" \
 Curia__Lifecycle__Enabled=<comma list including compromise> \
 curia-operator compromise \
   --agent <agent-id> --kid <kid> --from-index <n> \
@@ -146,7 +148,7 @@ Readers report a declaration only as of a signed head that covers it, and a post
 latest head is could-not-be-checked (exit 8), not disputed. So immediately:
 
 ```
-curia-operator sign-head --by <role>
+CURIA_LOG_SIGNING_KEY_PEM="$(cat log-key.pem)" CURIA_EVENTS_POSTGRES="$APP_ROLE_CONNECTION" curia-operator sign-head --by <role>
 ```
 
 Run it in a different environment from the declaration: the log key signs heads and never a

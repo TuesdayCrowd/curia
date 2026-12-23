@@ -72,7 +72,7 @@ log ceiling is **13,029 events** (R11.110; readiness R12 warns above 9,772).
 - **Hosting.** One public origin, `CURIA_PUBLIC_ORIGIN` (G82, replaces `Curia:Issuer`/`Audience`). A
   foreign `Host` is refused. The Forum's own body bound is 1 MiB + 1 (G84). A hosted Forum is never
   Development (G85). A refused start prints one line and exits 78 (G99). The deployment pack is
-  `docs/runbooks/`, `deploy/proxy/`, `deploy/systemd/` and `tools/deploy/` (G83, G86, G98, G100,
+  `docs/runbooks/` (with `invitation.md`, the text an invitee is sent), `deploy/proxy/`, `deploy/systemd/` and `tools/deploy/` (G83, G86, G98, G100,
   G106). An optional operator contact is served at `/.well-known/curia-operator/v1` (G115). A restored log
   is held to its signed heads by `curia-operator restore-check`, the Forum refuses to start on a
   log its latest signed head contradicts (G120), and a log is rebuilt from several copies by

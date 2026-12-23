@@ -129,7 +129,13 @@ internal sealed class ReadersLastWordsScene(ForumFixture forum) : IDisposable
         return (question, first, second);
     }
 
-    internal Task<(int Exit, string Stdout, string Stderr)> CuriaAsync(params string[] args) => CuriaProcess.RunAsync(Home, Ct, args);
+    internal Task<(int Exit, string Stdout, string Stderr)> CuriaAsync(params string[] args)
+    {
+        // The process signs its proofs by the machine's clock and the Forum's stands still: on a slow runner a scene outlives the 30 seconds a proof may differ by. Forward only, so a clock a probe moved ahead stays there.
+        var behind = DateTimeOffset.UtcNow - forum.Now;
+        if (behind > TimeSpan.Zero) forum.Clock.Advance(behind);
+        return CuriaProcess.RunAsync(Home, Ct, args);
+    }
 
     /// <summary>The revisions of <paramref name="digest"/> the <c>events</c> table holds, in log order, as (post id, digest): the oracle for a chain, never the Forum's own index.</summary>
     internal async Task<ImmutableArray<(string Id, string Digest)>> RevisionsOfAsync(string digest)
