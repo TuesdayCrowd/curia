@@ -5,7 +5,7 @@ namespace Curia.Tests.Shared;
 
 /// <summary>
 /// The words and the mark table of errata G154 as the errata publishes them, read at test time from <c>curia-whitepaper-ERRATA-AND-ADDENDUM.md</c> and never from the code a probe is about: the spans of the
-/// paragraphs that begin <c>**R6.84 words.**</c> and <c>**R10.145 words.**</c>, by the italic label that opens each, and the rows under <c>**Table of marks (G154).**</c>. A missing or duplicated label fails by name.
+/// paragraphs that begin <c>**R6.84 words.**</c>, <c>**R6.86 words.**</c> (errata G160) and <c>**R10.145 words.**</c>, by the italic label that opens each, and the rows under <c>**Table of marks (G154).**</c>. A missing or duplicated label fails by name.
 /// </summary>
 internal static class PublishedLifecycleWords
 {
@@ -38,6 +38,11 @@ internal static class PublishedLifecycleWords
     internal static string ReadBound => Words("Read bound clause");
 
     internal static string MarkNotBacked => Words("Mark not backed");
+
+    /// <summary>Errata G160: the two sentences of a declaration index the key row names, from <c>**R6.86 words.**</c>.</summary>
+    internal static string RowPastHead => Span("R6.86 words.", "Row past head");
+
+    internal static string RowNotBacked => Span("R6.86 words.", "Row not backed");
 
     internal static string KeysLine => Words("Keys line");
 

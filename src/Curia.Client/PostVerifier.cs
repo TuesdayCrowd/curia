@@ -514,6 +514,9 @@ public sealed class PostVerifier
     /// well, and the declaration is held to the chain (its link, its cascade) and to the log's key set. Stopping at the
     /// first entry after the post would never reach a declaration that comes after a later rotation. A declaration the
     /// head does not cover is not fetched: the outcome is as of the head this client holds.</para>
+    ///
+    /// <para><b>The row is a pointer (R6.86, errata G160).</b> Over a result that is still verified, a declaration index the row names at or before the post is fetched and folded; an index the head does not cover,
+    /// or one at which no folded declaration names the post's key, is could not be checked, unless the post carries a dispute mark, whose own sentences then stand.</para>
     /// </summary>
     private async Task<Check> LifecycleAsync(ProvenancePost post, Anchor anchor, PostInclusion inclusion, CancellationToken ct)
     {
@@ -571,8 +574,12 @@ public sealed class PostVerifier
 
         // Each index as often as the Forum's list holds it: the fold refuses a repeat (broken link), so a repeat must reach it.
         var chain = new List<(long At, (LogEntryDocument Entry, InclusionProofDocument Proof) Read)>(wanted.Count);
+
+        var mark = DisputeMark.Of(post.Provenance);
+        var markFollowed = false;
         var pending = wanted;
-        for (var followed = false; ; followed = true)
+        LifecycleVerdict fold;
+        while (true)
         {
             foreach (var index in pending)
             {
@@ -591,19 +598,37 @@ public sealed class PostVerifier
                 chain.Add((index, (served!, proven!)));
             }
 
-            // The order asked for, kept by a stable sort, since the entries a followed mark adds come after the first ones.
-            Check fold = LifecycleCheck.Verify(post, postEntry, [.. chain.OrderBy(c => c.At).Select(c => c.Read)], head, anchor.LogKeys);
+            // The order asked for, kept by a stable sort, since the entries a followed pointer adds come after the first ones.
+            fold = LifecycleCheck.Fold(post, postEntry, [.. chain.OrderBy(c => c.At).Select(c => c.Read)], head, anchor.LogKeys);
 
-            // Errata G154 (R6.84 (b)): the Forum's mark is a pointer to an entry, never a verdict. It is followed once, and only over a fold that is verified, so a fold that refused or disputed is never demoted by it.
-            if (followed || fold.Outcome is not CheckOutcome.Verified || DisputeMark.Of(post.Provenance) is not { } mark || mark <= postIndex || mark >= head.TreeSize)
-                return fold;
+            // Both pointers below are followed only over a fold that is verified, so a fold that refused or disputed is never demoted by one.
+            if (fold.Check.Outcome is not CheckOutcome.Verified) return fold.Check;
 
-            var reach = indices.Where(i => i > postIndex && i <= mark).ToList();
-            if (!reach.Contains(mark)) reach.Add(mark);
-            var inHand = chain.Select(c => c.At).ToHashSet();
-            pending = reach.Where(i => !inHand.Contains(i)).Order().ToList();
-            if (pending.Count == 0 || reach.Count > LifecycleCheck.MaxEntriesBeforePost) return fold;
+            // Errata G154 (R6.84 (b)): the Forum's mark is a pointer to an entry, never a verdict. It is followed once, first.
+            if (!markFollowed && mark is { } marked && marked > postIndex && marked < head.TreeSize)
+            {
+                markFollowed = true;
+                var reach = indices.Where(i => i > postIndex && i <= marked).ToList();
+                if (!reach.Contains(marked)) reach.Add(marked);
+                var inHand = chain.Select(c => c.At).ToHashSet();
+                pending = reach.Where(i => !inHand.Contains(i)).Order().ToList();
+                if (pending.Count > 0 && reach.Count <= LifecycleCheck.MaxEntriesBeforePost) continue;
+            }
+
+            // Errata G160 (R6.86): the declaration index the key's row names is a pointer too. At or before the post nothing above has read it unless the Forum's list holds it.
+            if (declaredAt is { } earlier && earlier <= postIndex && earlier < head.TreeSize && chain.All(c => c.At != earlier))
+            {
+                pending = [earlier];
+                continue;
+            }
+
+            break;
         }
+
+        // A marked post's two sentences are the mark's (FollowTheMark).
+        if (mark is not null || declaredAt is not { } named) return fold.Check;
+        if (named >= head.TreeSize) return Check.CouldNotCheck(LifecycleLineWords.RowPastHead(named, head.TreeSize));
+        return fold.DeclaredAt.Contains(named) ? fold.Check : Check.CouldNotCheck(LifecycleLineWords.RowNotBacked(named));
     }
 
     /// <summary>

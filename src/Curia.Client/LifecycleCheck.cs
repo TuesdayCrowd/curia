@@ -13,7 +13,11 @@ using Curia.Domain.Primitives;
 namespace Curia.Client;
 
 /// <summary>A lifecycle verdict and the short slug of the check that decided it (<c>conformance/lifecycle/</c>'s <c>expected.json</c>).</summary>
-internal sealed record LifecycleVerdict(Check Check, string Predicate);
+internal sealed record LifecycleVerdict(Check Check, string Predicate)
+{
+    /// <summary>Errata G160 (R6.86): on a verified verdict, the log indices of the folded declarations that name the post's key, each the served and proven leaf's own index.</summary>
+    public ImmutableArray<long> DeclaredAt { get; init; } = [];
+}
 
 /// <summary>
 /// R6.54 (add.): the author's lifecycle, folded (spec sections 4.5, 4.6 and 4.8).
@@ -153,7 +157,10 @@ public static class LifecycleCheck
             return new LifecycleVerdict(
                 Check.Verified(Text(
                     $"the author's key {Check.Quote(logged.Kid)} was bound at log index {bound.At} and was live at the post's {logged.Index}; {fold.Count} lifecycle entries checked through log index {fold.PrevIndex}; entries after log index {fold.PrevIndex} were not read")),
-                "verified");
+                "verified")
+            {
+                DeclaredAt = [.. fold.Declarations.Where(d => d.Kids.Contains(logged.Kid, StringComparer.Ordinal)).Select(d => d.Index)],
+            };
         }
 
         // Bound at or after the post, or by no entry the lifecycle holds: the log holds no key for the post from

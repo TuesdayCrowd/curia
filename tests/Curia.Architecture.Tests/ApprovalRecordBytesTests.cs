@@ -18,6 +18,9 @@ namespace Curia.Architecture.Tests;
 public sealed class ApprovalRecordBytesTests
 {
     private const string Shipped = "{\"version\":1,\"approved\":[]}\n";
+    /// <summary>Errata G160 (V12): what a change to the record waits for.</summary>
+    private const string Waits = "The lifecycle approval record changed. Before it approves anything, the walk (register item 493 (a)) must be merged and the owner must have answered the lift question in the runbooks.";
+
     private const string ResourceName = "Curia.Infrastructure.Lifecycle.lifecycle-approval.json";
 
     [Fact]
@@ -27,7 +30,7 @@ public sealed class ApprovalRecordBytesTests
         Assert.Equal(28, expected.Length);
 
         var path = Path.Combine(FindRepoRoot(), "src", "Curia.Infrastructure", "Lifecycle", "lifecycle-approval.json");
-        Assert.Equal(expected, File.ReadAllBytes(path));
+        Assert.True(expected.AsSpan().SequenceEqual(File.ReadAllBytes(path)), Waits);
     }
 
     [Fact]
@@ -37,11 +40,11 @@ public sealed class ApprovalRecordBytesTests
         Assert.NotNull(stream);
         using var copy = new MemoryStream();
         stream!.CopyTo(copy);
-        Assert.Equal(Encoding.UTF8.GetBytes(Shipped), copy.ToArray());
+        Assert.True(Encoding.UTF8.GetBytes(Shipped).AsSpan().SequenceEqual(copy.ToArray()), Waits);
 
         var record = LifecycleApprovalRecord.Embedded();
         Assert.True(record.IsOk);
-        Assert.Empty(record.Match(r => r.Approved, _ => default));
+        Assert.True(record.Match(r => r.Approved.IsEmpty, _ => false), Waits);
     }
 
     /// <summary>Mirrors <c>Shipped.FindRepoRoot</c>: each file in this suite is self-contained.</summary>

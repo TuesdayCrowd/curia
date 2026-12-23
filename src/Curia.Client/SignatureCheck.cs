@@ -365,8 +365,8 @@ public static class SignatureCheck
         // R6.57, on the read path and as the Forum's word (the key set), never as a verdict of this check: a compromised
         // key is honoured for nothing at or after the declaration (failed on read), and content from from_index up to it is
         // disputed. Below from_index it stands. A Forum that omits the post's log index or either member is not caught here, and curia verify does not always catch it: it folds the
-        // lifecycle entries the key set lists up to the first at or after the post, and fetches a declaration beyond that one only where the key set names it or the Forum's mark on the post names it
-        // (PostVerifier.LifecycleAsync; register item 493 (a)).
+        // lifecycle entries the key set lists up to the first at or after the post, reads the declaration the key row names wherever it sits under the head (R6.86), and follows one beyond that only where the row or the
+        // Forum's mark on the post names it (PostVerifier.LifecycleAsync; register item 493 (a)).
         string? disputedNote = null, readFailedNote = null;
         if (string.Equals(keySays?.Status, "compromised", StringComparison.Ordinal)
             && keySays!.CompromisedLogIndex is { } declaredAt

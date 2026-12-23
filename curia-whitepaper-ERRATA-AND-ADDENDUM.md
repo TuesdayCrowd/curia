@@ -17523,6 +17523,49 @@ It is no authentication of the Forum, and nothing against a party that only deni
 
 **Index rows the entry adds:** `R11.177`, source `G159`.
 
+## G160 — `curia verify` does not say verified over a declaration the key's row names and the entries do not show: the client follows the row's declaration index as a pointer, and an index it cannot settle is could not be checked (R6.86; R11.179; defect D163; register item 493 (a))
+
+**Location.** R6.54 (add.) (the lifecycle fold), R6.57 (compromise and the disputed window), R6.84 and G154 (the mark followed as a pointer), R11.95 and G68. Client only.
+
+**How it surfaced.** The second review of the lifecycle walk (register item 493 (a), Q3 (a)). Read in the client's code, then run before the change through a stand-in Forum over constructed logs (not a Forum, and not evidence about the lifecycle guard).
+
+**D163.** A verification could report a post verified while the key set's own row for its key named a declaration the client had not applied. The client fetched the declaration a row names only where it was after the post and under the head, and never checked that the entry it followed declared the key. So a row naming a declaration at or before the post that the list left out read verified while `curia read` said failed; a row naming an index at or past the head's tree size read verified; and a row naming an entry under the head that declared nothing of the key read verified. `curia_verify` shares the verifier.
+
+**Argument.**
+1. **The row is a pointer and never a verdict**, and a pointer the client holds and did not follow is not a silence.
+2. **Followed only over a verified fold.** An entry added to a chain that already failed could repair a link, so the follow never runs over a failed, disputed or unchecked result, and it can move `curia verify` only off verified.
+3. **The mark is followed first, unchanged, to its end.** The row's follow at or before the post runs only if that final result is still verified, so a disputed reached through the mark stands even where the row names an entry that is not served.
+4. **Backing is judged on the fold's own declaration index**, the served and proven leaf, never on the index requested.
+5. **A marked post keeps G154's sentences.** The row's follow runs for it too; only the two sentences below are left to the mark.
+
+### Requirement text
+
+**R6.86** A client that reads a declaration index in the key set's row for the key that signed a post SHALL NOT report the post's lifecycle verified unless an entry it folded at that index declares that key. Where the index is at or below the post's it SHALL fetch and fold that entry before deciding; where the signed head does not cover the index, or the entries fold and none at that index declares that key, it SHALL report could not be checked; where the fold refuses an entry, it SHALL report that refusal. Following the row SHALL NOT replace a failed, disputed or unchecked result of the fold with a verified one, nor be attempted over one.
+
+**R11.179** A reference client SHALL apply R6.86 in `curia verify` and `curia_verify` through one verifier, and say its two sentences in these words. With this entry `curia-mcp` is 0.14.28.
+
+### Words
+
+`<i>` is the index the row names and `<N>` the tree size of the signed head the check used. Both exit 8. The failed case uses the fold's own sentence.
+
+**R6.86 words.** *Row past head:* `the Forum's key set names a declaration of this post's key at log index <i>, which the signed head this check used (tree size <N>) does not cover, so this check can neither confirm nor refute it; do not cite this post as the author's` *Row not backed:* `the Forum's key set names a declaration of this post's key at log index <i>, and the lifecycle entries this client read show no declaration of this key there, so this check can neither confirm nor refute it; do not cite this post as the author's`
+
+No cold read: both sentences mirror G154's mark sentences and ask for no new action.
+
+### Non-properties (residuals)
+
+(a) A Forum that names a declaration in neither the key set's row nor the post's dispute mark is not caught: that is the walk (register item 493 (a)). (b) A row that says `compromised` and names no index is unchanged. (c) `curia read`, `curia thread`, `curia browse` and the MCP read tools are unchanged: they check neither the key set nor the mark against the log. (d) `curia-testis`, `conformance/lifecycle/` and the fold's verdicts are unchanged. (e) A hostile row can turn a verified into failed or could not be checked, which a row saying retired before the post already does. (f) Once the lifecycle guard is lifted, a declaration newer than the signed head makes every post of that key read could not be checked until the next head.
+
+### Probes
+
+`RowDeclarationTests` (V1 to V9, V11, V13 to V17, through `curia verify`, `curia read` and `PostVerifier` against stand-ins), `RowDeclarationToolTests` (V9, through `curia_verify`), `CompromiseDeclarationTests` (V10, against a real Forum) and `ApprovalRecordBytesTests` (V12, its failure message).
+
+**Defect line.** D163: `curia verify` and `curia_verify` could report a post verified while the key set's row for its key named a declaration the client had not applied.
+
+**Status:** built and probed 2026-12-23. Task 0 reproduced on the unchanged client: a key row naming a declaration before the post, left out of the list, had `curia verify` exit 0 where `curia read` exited 6. V1 to V5, V9, V14 to V17 and the sentence check were red against the unchanged clients; V6, V7, V13 and V8's past-head case are guards and were green (V8's case of a row at or before a marked post was red: the row's follow runs for a marked post too); V10 and V12 are a guard and a message. Falsification FV1 to FV11 each went red, one patch each, the source restored by plain copy and rebuilt with `--no-incremental`, then one unpatched run; FV8 stayed green against the first probes and a probe was added for it (a listed entry before the post that the row names is not fetched again). The Client, Mcp and Architecture suites (Debug and Release) passed, the latter but for G115's scan, which needs a git checkout and passed when pointed at one. V10 passed against a real Forum on a throwaway database (`CompromiseDeclarationTests`, 10 of 10), and FV7 (the key set leaves the declaration's own index out of its list) turned V10 and three older tests red; the source was restored and the class passed again. Preflight passed, Infrastructure and the differential gate included; the whole Api suite is left to CI, since no Forum code changes. No live run of its own (the lifecycle guard refuses every declaration on a shipped Forum) and no cold read.
+
+**Index rows the entry adds:** `R6.86`, `R11.179`, source `G160`.
+
 # Consolidated proposed-requirements index
 
 | ID | Requirement (abbreviated) | Source |
@@ -18208,6 +18251,8 @@ It is no authentication of the Forum, and nothing against a party that only deni
 | R4.52 | The Forum refuses, writing nothing, a first identifier outside the form or holding a reserved word; the refusal names the field, never the value | G155 |
 | R4.53 | The shape is asked only where a value first enters the log; no reader or verdict asks it; `curia enrol` refuses before it creates a profile | G155 |
 | R4.54 | A new kid is 1 to 80 of a closed ASCII alphabet, begins with a letter or digit and holds no reserved word | G155 |
+| R6.86 | A declaration index the key row names is followed: no verified unless an entry folded at that index declares the key; past the head or unbacked is could not be checked | G160 |
+| R11.179 | A reference client applies R6.86 in both verify surfaces through one verifier and says its two sentences | G160 |
 | R10.146 | A reference client says it followed no redirect and writes of the `Location` no more than its origin, quoted and whole or not at all, never in a command | G157 |
 | R11.80 (rev. 2) | An answered 3xx is unanswered for the stop rule | G157 |
 
