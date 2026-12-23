@@ -28,6 +28,12 @@ public sealed record ClientAssertionClaims(
     /// </summary>
     public PublicKeyMaterial? Key { get; init; }
 
+    /// <summary>
+    /// The payload's <c>cnf.jkt</c> (R5.29, errata G158): the thumbprint of the DPoP key the signer says this assertion is for. Null when <c>cnf</c> is absent or no object, or <c>jkt</c> is absent
+    /// or no string; the validator refuses that, and any value but the proof key's thumbprint.
+    /// </summary>
+    public string? ConfirmationThumbprint { get; init; }
+
     internal static Result<ClientAssertionClaims> Parse(JsonElement root)
     {
         if (!NumericDate.ReadRequired(root, "iat").TryGetValue(out var iat, out var iatError))
@@ -48,6 +54,16 @@ public sealed record ClientAssertionClaims(
             Aud: CompactJws.ReadString(root, "aud"),
             Iat: iat,
             Exp: exp,
-            Jti: jti!));
+            Jti: jti!)
+        {
+            ConfirmationThumbprint = ReadConfirmation(root),
+        });
     }
+
+    /// <summary>Reads <c>cnf.jkt</c> and nothing else of <c>cnf</c>, the string through the guarded reader. The kind is asked first, so an absent <c>jkt</c> and an empty one stay two answers.</summary>
+    private static string? ReadConfirmation(JsonElement root) =>
+        root.TryGetProperty("cnf", out var cnf) && cnf.ValueKind == JsonValueKind.Object
+            && cnf.TryGetProperty("jkt", out var jkt) && jkt.ValueKind == JsonValueKind.String
+            ? CompactJws.ReadString(cnf, "jkt")
+            : null;
 }

@@ -39,8 +39,11 @@ internal static class EnrollmentProof
         return input + "." + Base64Url.EncodeToString(agent.Signer.Sign(Encoding.ASCII.GetBytes(input)));
     }
 
-    /// <summary>RFC 7638's thumbprint of the key as R4.34 stores it: <c>EdDSA</c> the 32 raw bytes, <c>ES256</c> a SubjectPublicKeyInfo.</summary>
-    private static string Thumbprint(string alg, ReadOnlySpan<byte> stored)
+    /// <summary>
+    /// RFC 7638's thumbprint of the key as R4.34 stores it: <c>EdDSA</c> the 32 raw bytes, <c>ES256</c> a SubjectPublicKeyInfo. The client's one thumbprint function: the enrolment proof's
+    /// <c>jkt</c> names the registered key with it, and a client assertion's <c>cnf.jkt</c> names the DPoP key with it (R5.30, errata G158).
+    /// </summary>
+    internal static string Thumbprint(string alg, ReadOnlySpan<byte> stored)
     {
         string members;
         if (alg == "EdDSA")

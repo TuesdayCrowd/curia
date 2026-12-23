@@ -41,6 +41,9 @@ internal sealed class DpopClient
     internal static DpopClient For(ForumAgent agent, ECDsa assertionKey) =>
         new(agent.AgentId, agent.Kid, assertionKey);
 
+    /// <summary>The RFC 7638 thumbprint of this client's DPoP key: what its assertions name in <c>cnf.jkt</c> (R5.30).</summary>
+    internal string DpopThumbprint => Fuzz.JwsBuilder.Thumbprint(_dpopKey);
+
     /// <summary>The DPoP public key as an RFC 7517 JWK, embedded in every proof header.</summary>
     private JsonObject DpopJwk()
     {
@@ -84,6 +87,7 @@ internal sealed class DpopClient
             ["iat"] = iat,
             ["exp"] = exp,
             ["jti"] = Guid.NewGuid().ToString("N"),
+            ["cnf"] = new JsonObject { ["jkt"] = DpopThumbprint },
         };
         edit(payload);
 

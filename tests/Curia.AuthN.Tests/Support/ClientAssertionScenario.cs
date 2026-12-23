@@ -13,6 +13,9 @@ internal sealed class ClientAssertionScenario
     public ManualTimeProvider Clock { get; }
     public TestKeyPair AgentKey { get; }
     public InMemoryReplayCache ReplayCache { get; }
+
+    /// <summary>The key of the request's DPoP proof, whose thumbprint the assertion names in <c>cnf.jkt</c> (R5.29).</summary>
+    public TestKeyPair ProofKey { get; } = TestKeys.Es256("proof-key");
     public ClientAssertionValidationContext Context { get; }
     public DateTimeOffset Iat { get; }
     public DateTimeOffset Exp { get; }
@@ -31,7 +34,8 @@ internal sealed class ClientAssertionScenario
             AgentKeyResolver: new InMemoryAgentKeyResolver(AgentId, AgentKey.Kid, AgentKey.PublicKey),
             ReplayCache: ReplayCache,
             VerifiersByAlg: TestKeys.Verifiers(),
-            Clock: Clock);
+            Clock: Clock,
+            ProofThumbprint: ProofKey.Thumbprint);
     }
 
     public Dictionary<string, object> ValidHeader() => new()
@@ -49,6 +53,7 @@ internal sealed class ClientAssertionScenario
         ["jti"] = jti ?? Guid.NewGuid().ToString("N"),
         ["iat"] = TestJwt.ToUnixSeconds(Iat),
         ["exp"] = TestJwt.ToUnixSeconds(Exp),
+        ["cnf"] = new Dictionary<string, object> { ["jkt"] = ProofKey.Thumbprint },
     };
 
     public string SignValid(

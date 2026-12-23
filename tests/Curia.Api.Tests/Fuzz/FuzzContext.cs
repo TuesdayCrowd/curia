@@ -350,6 +350,7 @@ internal sealed class FuzzContext : IDisposable
             {
                 ["iss"] = agent.Id, ["sub"] = agent.Id, ["aud"] = TokenEndpoint,
                 ["iat"] = now, ["exp"] = now + 60, ["jti"] = Guid.NewGuid().ToString("N"),
+                ["cnf"] = new JsonObject { ["jkt"] = JwsBuilder.Thumbprint(agent.Dpop) },
             }, null, null),
             agent.Agent.AssertionKey);
         using var form = new FormUrlEncodedContent(new Dictionary<string, string>

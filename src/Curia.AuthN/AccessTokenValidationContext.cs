@@ -51,6 +51,9 @@ public sealed record AccessTokenValidationContext(
 /// value, so a client_id that is no AgentId never changes which of the assertion's own checks answers
 /// first (spec section 4.7). It is a parse outcome and not a string, so the port fence needs no row for
 /// it.
+///
+/// <see cref="ProofThumbprint"/> is the RFC 7638 SHA-256 thumbprint of the key of the DPoP proof on the same request, as the proof validator computed it (R5.29, errata G158). The assertion's
+/// <c>cnf.jkt</c> must equal it. It is required, so no caller can leave the comparison out; it is never taken from the assertion.
 /// </summary>
 public sealed record ClientAssertionValidationContext(
     string TokenEndpoint,
@@ -58,4 +61,5 @@ public sealed record ClientAssertionValidationContext(
     IAgentKeyResolver AgentKeyResolver,
     IReplayCache ReplayCache,
     IReadOnlyDictionary<string, IContentVerifier> VerifiersByAlg,
-    TimeProvider Clock);
+    TimeProvider Clock,
+    string ProofThumbprint);

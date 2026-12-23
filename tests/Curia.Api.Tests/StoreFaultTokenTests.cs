@@ -108,7 +108,8 @@ public sealed class StoreFaultTokenTests(FaultableForumFixture forum) : IClassFi
     /// <summary>
     /// ULG18 (d), (i) (register item 282, errata G72, R5.25, R5.23 (rev.)). A fault at the read that binds the key follows the consumption of the assertion's <c>jti</c> (the token endpoint
     /// verifies under the key the store holds and consumes first, and reads the log after), so the fault spends the assertion. The first call is <c>503</c> <c>temporarily_unavailable</c>
-    /// (asserted first: a fault that did not fire proves nothing); the same assertion sent with a <b>proof from another key</b> is then <c>401</c> <c>invalid_client</c>, not <c>200</c>.
+    /// (asserted first: a fault that did not fire proves nothing); the same assertion sent with a <b>proof from another key</b> is then <c>401</c> <c>invalid_client</c>, not <c>200</c>. Since errata G158 (R5.29) that
+    /// request is refused because the assertion does not name that key, whatever became of its <c>jti</c>, and the answer says so; that the fault spends the assertion is (ii)'s fact.
     /// Before the fix this was the finding F-L1 (N-F-M3): a party that held the assertion alone obtained a token for the victim's identity bound to its own key, and a fault of the read
     /// lengthened the window by its own duration; this test pinned that <c>200</c> as today's behaviour until the register item that reverses it landed, and now says the reverse.
     /// The returned form of an unreadable log (the in-process host's <c>Result</c>); the thrown form is <c>StoreFaultRoleTests</c>' ULG18.
@@ -136,8 +137,8 @@ public sealed class StoreFaultTokenTests(FaultableForumFixture forum) : IClassFi
         var withTheCaptorsProof = await TokenAsync(actor, assertion, captorDpop.Proof("POST", Probe.TokenEndpoint, forum.Now));
 
         Assert.True(
-            withTheCaptorsProof.Status == 401 && withTheCaptorsProof.Error == "invalid_client",
-            $"the same assertion with a proof from another key after the fault: expected 401 invalid_client (the fault spent the assertion), actual {withTheCaptorsProof.Says}");
+            withTheCaptorsProof.Status == 401 && withTheCaptorsProof.Body == AssertionBindingEndpointTests.Refusal(),
+            $"the same assertion with a proof from another key after the fault: expected 401 {AssertionBindingEndpointTests.Refusal()}, actual {withTheCaptorsProof.Says}");
         Assert.DoesNotContain("access_token", withTheCaptorsProof.Body, StringComparison.Ordinal);
     }
 
@@ -173,9 +174,10 @@ public sealed class StoreFaultTokenTests(FaultableForumFixture forum) : IClassFi
     }
 
     /// <summary>
-    /// ULG18 (d), the controls (register item 282), green before and after the fix, so that (i) and (ii) are not an observer that always answers one thing. (S2) With no fault an assertion is used once
-    /// (<c>200</c>) and presented again with a captor's proof (<c>401</c> <c>invalid_client</c>): a spent assertion is refused by the endpoint on both trees. (iii) After the fault, a <b>fresh</b>
-    /// assertion of the victim with the captor's proof is <c>200</c>: the fault spends the one assertion it met and not the victim's ability to ask again, and the captor's proof was never consumed.
+    /// ULG18 (d), the controls (register item 282), so that (i) and (ii) are not an observer that always answers one thing. (S2) With no fault an assertion is used once (<c>200</c>) and presented again
+    /// with a new proof of the victim's own key (<c>401</c> <c>invalid_client</c>): a spent assertion is refused by the endpoint. (iii) After the fault, a <b>fresh</b> assertion of the victim with the
+    /// victim's own proof is <c>200</c>: the fault spends the one assertion it met and not the victim's ability to ask again. Since errata G158 (R5.29) a proof from another key is refused beside each,
+    /// by name, because the assertion does not name it; before it, the fresh assertion with the captor's proof was <c>200</c>.
     /// </summary>
     [Fact]
     public async Task R5_23_ULG18f_ControlsASpentAssertionIsRefusedWithoutAFaultAndAFreshOneIsServedAfterOne()
@@ -185,6 +187,7 @@ public sealed class StoreFaultTokenTests(FaultableForumFixture forum) : IClassFi
         var spentCaptorDpop = DpopClient.For(spentCaptor, spentCaptor.AssertionKey);
         var used = spent.Dpop.ClientAssertion(Probe.TokenEndpoint, forum.Now);
         var s2First = await TokenAsync(spent, used, spent.Dpop.Proof("POST", Probe.TokenEndpoint, forum.Now));
+        var s2Again = await TokenAsync(spent, used, spent.Dpop.Proof("POST", Probe.TokenEndpoint, forum.Now));
         var s2Captor = await TokenAsync(spent, used, spentCaptorDpop.Proof("POST", Probe.TokenEndpoint, forum.Now));
 
         var victim = await AcceptedAnswerScene.EnrolAsync(forum, "token-iii", Ct);
@@ -202,13 +205,18 @@ public sealed class StoreFaultTokenTests(FaultableForumFixture forum) : IClassFi
         }
 
         AssertFaultReached(faulted);
-        var fresh = await TokenAsync(victim, victim.Dpop.ClientAssertion(Probe.TokenEndpoint, forum.Now), captorDpop.Proof("POST", Probe.TokenEndpoint, forum.Now));
+        var fresh = await TokenAsync(victim, victim.Dpop.ClientAssertion(Probe.TokenEndpoint, forum.Now), victim.Dpop.Proof("POST", Probe.TokenEndpoint, forum.Now));
+        var freshCaptor = await TokenAsync(victim, victim.Dpop.ClientAssertion(Probe.TokenEndpoint, forum.Now), captorDpop.Proof("POST", Probe.TokenEndpoint, forum.Now));
 
         var problems = new List<string>();
         if (s2First.Status != 200) problems.Add($"(S2) the first use with no fault: expected 200, actual {s2First.Says}");
-        if (s2Captor.Status != 401 || s2Captor.Error != "invalid_client")
-            problems.Add($"(S2) the spent assertion with a captor's proof, no fault: expected 401 invalid_client, actual {s2Captor.Says}");
-        if (fresh.Status != 200) problems.Add($"(iii) a fresh assertion with the captor's proof after the fault: expected 200, actual {fresh.Says}");
+        if (s2Again.Status != 401 || s2Again.Error != "invalid_client")
+            problems.Add($"(S2) the spent assertion with a new proof of the victim's key, no fault: expected 401 invalid_client, actual {s2Again.Says}");
+        if (s2Captor.Status != 401 || s2Captor.Body != AssertionBindingEndpointTests.Refusal())
+            problems.Add($"(S2) the spent assertion with a captor's proof, no fault: expected 401 {AssertionBindingEndpointTests.Refusal()}, actual {s2Captor.Says}");
+        if (fresh.Status != 200) problems.Add($"(iii) a fresh assertion with the victim's own proof after the fault: expected 200, actual {fresh.Says}");
+        if (freshCaptor.Status != 401 || freshCaptor.Body != AssertionBindingEndpointTests.Refusal())
+            problems.Add($"(iii) a fresh assertion with the captor's proof after the fault: expected 401 {AssertionBindingEndpointTests.Refusal()}, actual {freshCaptor.Says}");
 
         Assert.True(problems.Count == 0, string.Join("; ", problems));
     }
