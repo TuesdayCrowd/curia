@@ -168,6 +168,19 @@ public sealed class PrintedCommandFeedTests
         Assert.Equal(before, Directory.EnumerateFileSystemEntries(Directory.GetCurrentDirectory()).Count());
     }
 
+    /// <summary>
+    /// The batch has no size the operating system can refuse. Handed to the shell as ONE argument the feed table's script was refused on Linux (128 KiB for one argument) and accepted on macOS
+    /// (1 MiB for all of them), so it was green here and red in CI; this set is over both limits, so the old form fails on either.
+    /// </summary>
+    [Fact(Timeout = 60_000)]
+    public void FeedTable_SelfCheck_ASetOfSpansLargerThanAnArgumentMayBeIsReadWhole()
+    {
+        var word = new string('a', 100_000);
+        var (results, created) = PosixShell.ArgvMany([.. Enumerable.Range(0, 12).Select(i => $"curia read '{word}{i}'")]);
+        Assert.Empty(created);
+        Assert.Equal(Enumerable.Range(0, 12).Select(i => $"{word}{i}"), results.Select(r => r.Args[1]));
+    }
+
     [Fact(Timeout = 60_000)]
     public void FeedTable_CitationLinesAsksNoCommandForAValueThatIsNotADigest()
     {

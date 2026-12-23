@@ -17204,7 +17204,7 @@ Run by `raw5/falsify.py` (the first run) and `raw5/falsify2.py` (this one), each
 
 `R10.144`, source `G153`.
 
-**What the build went through, one more:** a load-sensitive probe found by preflight and fixed before the PR: the feed table spawned a shell per span and timed out beside the 25-minute Infrastructure suite; it now reads every span of a fact in one shell (`PosixShell.ArgvMany`, 8 s to 394 ms alone, 1 s in the solution-wide run) and a self-check shows an unquoted hostile span creating its file in the shell's own temporary directory.
+**What the build went through, one more:** a load-sensitive probe found by preflight and fixed before the PR: the feed table spawned a shell per span and timed out beside the 25-minute Infrastructure suite; it now reads every span of a fact in one shell (`PosixShell.ArgvMany`, 8 s to 394 ms alone, 1 s in the solution-wide run) and a self-check shows an unquoted hostile span creating its file in the shell's own temporary directory. The first CI run then refused that shell: the script was one argument of 150,738 bytes, over Linux's 128 KiB for one argument and under macOS's limit. The script is now a file the shell reads, and a self-check with a set of spans over both limits failed on the old form with CI's own message.
 
 **Defect line.** None filed; the build found no served byte on a path to an own-words sink, no printed command holding an unshaped value (the census has 0 UNGUARDED) and no hostile value reaching a page raw through a guard the probes read; the findings are the fence's own (the BCL rule corrected, FW29's `open_at`) and the existing `LRV27` probe's, which is no probe for the two rows it was thought to hold.
 
