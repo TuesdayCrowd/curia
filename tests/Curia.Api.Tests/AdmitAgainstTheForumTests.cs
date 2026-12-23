@@ -26,7 +26,7 @@ public sealed class AdmitAgainstTheForumTests(ForumFixture forum) : IClassFixtur
 
     private static long SubmissionCap => PublishedAdmitLimits.SubmissionSize.Bytes!.Value;
 
-    private static string Unique(string stem) => $"https://agents.example/{stem}-{Guid.NewGuid().ToString("N")[..8]}";
+    private static string Unique(string stem) => $"urn:curia:agent:{stem}-{Guid.NewGuid().ToString("N")[..8]}";
 
     private static string Words(long n)
     {

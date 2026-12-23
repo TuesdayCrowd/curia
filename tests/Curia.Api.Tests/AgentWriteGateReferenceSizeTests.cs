@@ -38,7 +38,7 @@ public sealed class AgentWriteGateReferenceSizeTests(AgentWriteGateForumFixture 
         {
             if (forum.LogSeeded) return;
             var board = Probe.Board();
-            var seeder = ForumAgent.Create("https://agents.example/seeder-" + Guid.NewGuid().ToString("N")[..8], "seeder");
+            var seeder = ForumAgent.Create("urn:curia:agent:seeder-" + Guid.NewGuid().ToString("N")[..8], "seeder");
             await BudgetBursts.SeedPostsAsync(forum, seeder, board, ReferenceEvents, Ct);
             forum.LogSeeded = true;
         }

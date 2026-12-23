@@ -56,7 +56,7 @@ public sealed class FlagPrivacyGateTests(ForumFixture forum) : IClassFixture<For
     private async Task<Party> PartyAsync(HttpClient client, string stem, CancellationToken ct)
     {
         var suffix = Guid.NewGuid().ToString("N")[..8];
-        var agent = ForumAgent.Create($"https://agents.example/{stem}-{suffix}", $"{stem}-{suffix}");
+        var agent = ForumAgent.Create($"urn:curia:agent:{stem}-{suffix}", $"{stem}-{suffix}");
         var (dpop, token) = await agent.AuthenticateAsync(client, TokenEndpoint, forum.Now, ct);
         return new Party(agent, dpop, token);
     }

@@ -42,7 +42,7 @@ public sealed class VerifierLinesEndToEndTests(MissingKeyKestrelFixture forum) :
     private EnrolledAgent NewAgent(string stem)
     {
         var slug = $"{stem}-{Guid.NewGuid().ToString("N")[..8]}";
-        Assert.True(new ProfileStore(_agents).Create(slug, $"https://agents.example/{slug}", $"{slug}-k", forum.Client.BaseAddress!).TryGetValue(out var agent, out var error), error?.Detail);
+        Assert.True(new ProfileStore(_agents).Create(slug, $"urn:curia:agent:{slug}", $"{slug}-k", forum.Client.BaseAddress!).TryGetValue(out var agent, out var error), error?.Detail);
         _owned.Add(agent!);
         return agent!;
     }
@@ -118,10 +118,10 @@ public sealed class VerifierLinesEndToEndTests(MissingKeyKestrelFixture forum) :
         Assert.DoesNotContain("independently verified", verifyM.Stdout + verifyM.Stderr, StringComparison.OrdinalIgnoreCase);
 
         // The key-route requests one verify makes, measured on the real Forum (Task 0: an honest post four, a mismatched post two; an unmismatched post's own check makes the later ones).
-        using var countV = new Forwarder(Address, "https://agents.example/nobody");
+        using var countV = new Forwarder(Address, "urn:curia:agent:nobody");
         Assert.Equal(0, (await CuriaAsync(countV.Address, "verify", v)).Exit);
         Assert.Equal(4, countV.KeyRouteRequests);
-        using var countM = new Forwarder(Address, "https://agents.example/nobody");
+        using var countM = new Forwarder(Address, "urn:curia:agent:nobody");
         Assert.Equal(6, (await CuriaAsync(countM.Address, "verify", m)).Exit);
         Assert.Equal(2, countM.KeyRouteRequests);
 

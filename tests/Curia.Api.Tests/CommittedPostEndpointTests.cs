@@ -132,7 +132,7 @@ public sealed class CommittedPostEndpointTests(AgentWriteGateForumFixture forum)
         {
             actor = await BudgetBursts.T2Async(forum, board, Ct);
             var other = await BudgetBursts.StoredQuestionAsync(forum, board, Ct);
-            var result = await BudgetBursts.StoreAsync(forum, ForumAgent.Create("https://agents.example/result-" + Probe.Suffix(), "result").SignAnswer(board, Probe.Unrelated(), other.PostId, forum.Now), Ct);
+            var result = await BudgetBursts.StoreAsync(forum, ForumAgent.Create("urn:curia:agent:result-" + Probe.Suffix(), "result").SignAnswer(board, Probe.Unrelated(), other.PostId, forum.Now), Ct);
             wire = what == "vote" ? actor.Agent.SignVote(board, result.Digest, forum.Now) : actor.Agent.SignVerification(board, result.Digest, "reproduced", forum.Now);
         }
 

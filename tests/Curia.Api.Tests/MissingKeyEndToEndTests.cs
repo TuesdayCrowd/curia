@@ -50,7 +50,7 @@ public sealed class MissingKeyEndToEndTests(MissingKeyKestrelFixture forum) : IC
     {
         var slug = $"{stem}-{Guid.NewGuid().ToString("N")[..8]}";
         Assert.True(
-            new ProfileStore(_agents).Create(slug, agentId ?? $"https://agents.example/{slug}", kid ?? $"{slug}-k", forum.Client.BaseAddress!).TryGetValue(out var agent, out var error),
+            new ProfileStore(_agents).Create(slug, agentId ?? $"urn:curia:agent:{slug}", kid ?? $"{slug}-k", forum.Client.BaseAddress!).TryGetValue(out var agent, out var error),
             error?.Detail);
         _owned.Add(agent!);
         return agent!;

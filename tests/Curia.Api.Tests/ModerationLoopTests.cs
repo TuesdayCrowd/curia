@@ -45,7 +45,7 @@ public sealed class ModerationLoopTests(ForumFixture forum) : IClassFixture<Foru
     private static ForumAgent NewAgent(string stem)
     {
         var suffix = Guid.NewGuid().ToString("N")[..8];
-        return ForumAgent.Create($"https://agents.example/{stem}-{suffix}", $"{stem}-{suffix}");
+        return ForumAgent.Create($"urn:curia:agent:{stem}-{suffix}", $"{stem}-{suffix}");
     }
 
     private async Task<(string PostId, string Digest)> AskAsync(HttpClient client, Party party, string board, string body, string title, CancellationToken ct)

@@ -87,11 +87,11 @@ public sealed class MineEndpointTests(ForumFixture forum) : IClassFixture<ForumF
         var ct = TestContext.Current.CancellationToken;
         var actor = await Scene.EnrolAsync(forum, "named", ct);
 
-        var (status, body) = await MineAsync(actor, $"?{name}=https://agents.example/someone", ct);
+        var (status, body) = await MineAsync(actor, $"?{name}=urn:curia:agent:someone", ct);
 
         Assert.Equal(HttpStatusCode.BadRequest, status);
         Assert.Contains(name, body, StringComparison.Ordinal);
-        Assert.DoesNotContain("https://agents.example/someone", body, StringComparison.Ordinal);
+        Assert.DoesNotContain("urn:curia:agent:someone", body, StringComparison.Ordinal);
     }
 
     /// <summary>RM1: a cursor binds to its subject: another agent's cursor is refused 400 and never read as a first page.</summary>

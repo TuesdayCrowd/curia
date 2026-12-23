@@ -93,8 +93,8 @@ public sealed class OperatorActWriterTests
     // Task 4 (re-cut): the writers sign. OAS13, OAS13b, OAS13c, OAS13d, OAS24 and the ActErrors shape.
     // ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 
-    private const string Alice = "agent://curia.example/tuesdaycrowd/alice";
-    private const string Bob = "agent://curia.example/tuesdaycrowd/bob";
+    private const string Alice = "urn:curia:agent:alice";
+    private const string Bob = "urn:curia:agent:bob";
     private const string PostOne = "01JP0ST0000000000000000011";
     private const string PostTwo = "01JP0ST0000000000000000012";
     private static readonly string Digest = "sha256:" + new string('a', 64);
@@ -112,14 +112,14 @@ public sealed class OperatorActWriterTests
             [new DomainEvent(
                 Require(EventId.Create(postId)),
                 Require(EventType.Create(PostProjector.PostAcceptedType)),
-                Require(ActorId.Create("https://agents.example/author")),
+                Require(ActorId.Create("urn:curia:agent:author")),
                 new JsonValue.Object(
                 [
                     new("post_id", new JsonValue.String(postId)),
                     new("canonical", new JsonValue.String("{\"body\":\"a question\"}")),
                     new("signature", new JsonValue.String("sig")),
                     new("digest", new JsonValue.String(Digest)),
-                    new("author", new JsonValue.String("https://agents.example/author")),
+                    new("author", new JsonValue.String("urn:curia:agent:author")),
                     new("board", new JsonValue.String("board-1")),
                     new("kind", new JsonValue.String("question")),
                 ]))],

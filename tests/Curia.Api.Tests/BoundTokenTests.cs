@@ -36,7 +36,7 @@ public sealed class BoundTokenTests(ForumFixture forum) : IClassFixture<ForumFix
         // authentication hazard, and db/0002's PRIMARY KEY on agent_keys.kid for where it is
         // enforced.
         var suffix = Guid.NewGuid().ToString("N")[..8];
-        var agent = ForumAgent.Create("https://agents.example/tok-" + suffix, "tk-" + suffix);
+        var agent = ForumAgent.Create("urn:curia:agent:tok-" + suffix, "tk-" + suffix);
 
         Assert.Equal(HttpStatusCode.Created, (await agent.EnrollAsync(http, ct)).StatusCode);
 
@@ -142,7 +142,7 @@ public sealed class BoundTokenTests(ForumFixture forum) : IClassFixture<ForumFix
 
         var wire = agent.Sign(
             PostKind.Question, board, "Not mine.", "Wrong author", parent: null, forum.Now,
-            authorOverride: "https://agents.example/someone-else");
+            authorOverride: "urn:curia:agent:someone-else");
 
         using var response = await client.PostAsync(http, PostsUrl, token, wire, forum.Now, ct);
 
@@ -160,7 +160,7 @@ public sealed class BoundTokenTests(ForumFixture forum) : IClassFixture<ForumFix
         var ct = TestContext.Current.CancellationToken;
         var http = forum.Client;
 
-        var stranger = ForumAgent.Create("https://agents.example/stranger", "sk-1");
+        var stranger = ForumAgent.Create("urn:curia:agent:stranger", "sk-1");
         var client = DpopClient.For(stranger, stranger.AssertionKey);
 
         var failure = await Assert.ThrowsAsync<InvalidOperationException>(

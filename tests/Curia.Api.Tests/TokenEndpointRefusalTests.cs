@@ -218,7 +218,7 @@ public sealed class TokenEndpointRefusalTests(ForumFixture forum) : IClassFixtur
     private async Task<ForumAgent> EnrolledAsync(string stem, CancellationToken ct)
     {
         var suffix = Guid.NewGuid().ToString("N")[..8];
-        var agent = ForumAgent.Create($"https://agents.example/{stem}-{suffix}", $"{stem}-{suffix}");
+        var agent = ForumAgent.Create($"urn:curia:agent:{stem}-{suffix}", $"{stem}-{suffix}");
         using var enrolled = await agent.EnrollAsync(forum.Client, ct);
         Assert.Equal(HttpStatusCode.Created, enrolled.StatusCode);
         return agent;

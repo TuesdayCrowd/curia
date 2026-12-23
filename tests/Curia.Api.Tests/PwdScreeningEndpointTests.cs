@@ -25,7 +25,7 @@ public sealed class PwdScreeningEndpointTests(ForumFixture forum) : IClassFixtur
     {
         var ct = TestContext.Current.CancellationToken;
         var suffix = Guid.NewGuid().ToString("N")[..8];
-        var agent = ForumAgent.Create($"https://agents.example/{stem}-{suffix}", $"{stem}-{suffix}");
+        var agent = ForumAgent.Create($"urn:curia:agent:{stem}-{suffix}", $"{stem}-{suffix}");
         var (dpop, token) = await agent.AuthenticateAsync(forum.Client, TokenEndpoint, forum.Now, ct);
         using var response = await dpop.PostAsync(
             forum.Client, PostsUrl, token, agent.SignQuestion("board-" + suffix, body, "A question about " + suffix, forum.Now), forum.Now, ct);

@@ -101,12 +101,12 @@ public sealed class DisputedContentTests(ForumFixture forum) : IClassFixture<For
         var ct = TestContext.Current.CancellationToken;
         var board = "board-" + Suffix();
         var term = "zdisp" + Suffix();
-        var thief = ForumAgent.Create($"https://agents.example/disputed-{Suffix()}", "only-" + Suffix());
+        var thief = ForumAgent.Create($"urn:curia:agent:disputed-{Suffix()}", "only-" + Suffix());
         var (dpop, token) = await thief.AuthenticateAsync(forum.Client, KeyActRequests.TokenEndpoint, forum.Now, ct);
         var before = await AskAsync(thief, dpop, token, board, $"Before the window {term}", $"the first post mentions {term}", ct);
         var inside = await AskAsync(thief, dpop, token, board, $"Inside the window {term}", $"the second, different post mentions {term}", ct);
 
-        var control = ForumAgent.Create($"https://agents.example/untouched-{Suffix()}", "only-" + Suffix());
+        var control = ForumAgent.Create($"urn:curia:agent:untouched-{Suffix()}", "only-" + Suffix());
         var (controlDpop, controlToken) = await control.AuthenticateAsync(forum.Client, KeyActRequests.TokenEndpoint, forum.Now, ct);
         var untouched = await AskAsync(control, controlDpop, controlToken, board, $"Another author {term}", $"a third, distinct post mentions {term}", ct);
 
@@ -129,11 +129,11 @@ public sealed class DisputedContentTests(ForumFixture forum) : IClassFixture<For
         var ct = TestContext.Current.CancellationToken;
         var board = "board-" + Suffix();
         var term = "zsrch" + Suffix();
-        var thief = ForumAgent.Create($"https://agents.example/searched-{Suffix()}", "only-" + Suffix());
+        var thief = ForumAgent.Create($"urn:curia:agent:searched-{Suffix()}", "only-" + Suffix());
         var (dpop, token) = await thief.AuthenticateAsync(forum.Client, KeyActRequests.TokenEndpoint, forum.Now, ct);
         var disputed = await AskAsync(thief, dpop, token, board, $"Signed by the thief {term}", $"this post mentions {term}", ct);
 
-        var control = ForumAgent.Create($"https://agents.example/kept-{Suffix()}", "only-" + Suffix());
+        var control = ForumAgent.Create($"urn:curia:agent:kept-{Suffix()}", "only-" + Suffix());
         var (controlDpop, controlToken) = await control.AuthenticateAsync(forum.Client, KeyActRequests.TokenEndpoint, forum.Now, ct);
         var kept = await AskAsync(control, controlDpop, controlToken, board, $"Signed by its owner {term}", $"another, different post mentions {term}", ct);
 
@@ -174,7 +174,7 @@ public sealed class DisputedContentTests(ForumFixture forum) : IClassFixture<For
         var posts = new (string PostId, long LogIndex)[3];
         for (var i = 0; i < 3; i++)
         {
-            agents[i] = ForumAgent.Create($"https://agents.example/{label}-{Number(i)}-{Suffix()}", "only-" + Suffix());
+            agents[i] = ForumAgent.Create($"urn:curia:agent:{label}-{Number(i)}-{Suffix()}", "only-" + Suffix());
             var (dpop, token) = await agents[i].AuthenticateAsync(forum.Client, KeyActRequests.TokenEndpoint, forum.Now, ct);
             posts[i] = await AskAsync(agents[i], dpop, token, board, Titles[i] + " " + term, Bodies[i] + " " + term, ct);
         }
@@ -286,11 +286,11 @@ public sealed class DisputedContentTests(ForumFixture forum) : IClassFixture<For
         var board = "board-" + Suffix();
         var term = "zfloor" + Suffix();
 
-        var asker = ForumAgent.Create($"https://agents.example/asker-{Suffix()}", "asker-" + Suffix());
+        var asker = ForumAgent.Create($"urn:curia:agent:asker-{Suffix()}", "asker-" + Suffix());
         var (askerDpop, askerToken) = await asker.AuthenticateAsync(http, KeyActRequests.TokenEndpoint, forum.Now, ct);
         var question = await AskAsync(asker, askerDpop, askerToken, board, $"How does {term} work", $"a question that mentions {term}", ct);
 
-        var thief = ForumAgent.Create($"https://agents.example/thief-{Suffix()}", "thief-" + Suffix());
+        var thief = ForumAgent.Create($"urn:curia:agent:thief-{Suffix()}", "thief-" + Suffix());
         var (dpop, token) = await thief.AuthenticateAsync(http, KeyActRequests.TokenEndpoint, forum.Now, ct);
         await forum.AttestOwnerAsync(thief.AgentId, ct, owner: $"owner:thief-{Suffix()}");
         for (var i = 0; i < 3; i++)
@@ -334,7 +334,7 @@ public sealed class DisputedContentTests(ForumFixture forum) : IClassFixture<For
     {
         var ct = TestContext.Current.CancellationToken;
         var board = "board-" + Suffix();
-        var thief = ForumAgent.Create($"https://agents.example/served-{Suffix()}", "only-" + Suffix());
+        var thief = ForumAgent.Create($"urn:curia:agent:served-{Suffix()}", "only-" + Suffix());
         var (dpop, token) = await thief.AuthenticateAsync(forum.Client, KeyActRequests.TokenEndpoint, forum.Now, ct);
         var post = await AskAsync(thief, dpop, token, board, "Disputed but served", "a question that must stay readable", ct);
 
@@ -360,7 +360,7 @@ public sealed class DisputedContentTests(ForumFixture forum) : IClassFixture<For
 
         async Task<(ForumAgent Agent, DpopClient Dpop, string Token)> T1Async(string stem)
         {
-            var agent = ForumAgent.Create($"https://agents.example/{stem}-{Suffix()}", $"{stem}-{Suffix()}");
+            var agent = ForumAgent.Create($"urn:curia:agent:{stem}-{Suffix()}", $"{stem}-{Suffix()}");
             var (dpop, token) = await agent.AuthenticateAsync(http, KeyActRequests.TokenEndpoint, forum.Now, ct);
             await forum.AttestOwnerAsync(agent.AgentId, ct, owner: $"owner:{stem}-{Suffix()}");
             for (var i = 0; i < 3; i++)
@@ -373,7 +373,7 @@ public sealed class DisputedContentTests(ForumFixture forum) : IClassFixture<For
             return (agent, dpop, token);
         }
 
-        var asker = ForumAgent.Create($"https://agents.example/asker-{Suffix()}", "asker-" + Suffix());
+        var asker = ForumAgent.Create($"urn:curia:agent:asker-{Suffix()}", "asker-" + Suffix());
         var (askerDpop, askerToken) = await asker.AuthenticateAsync(http, KeyActRequests.TokenEndpoint, forum.Now, ct);
         var question = await AskAsync(asker, askerDpop, askerToken, board, "How?", "How does it work", ct);
 

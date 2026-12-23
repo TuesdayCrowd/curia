@@ -49,7 +49,7 @@ public sealed class SupersededByEndpointTests(ForumFixture forum) : IClassFixtur
 
     private async Task<Actor> EnrolAsync(HttpClient http, string stem, CancellationToken ct)
     {
-        var agent = ForumAgent.Create($"https://agents.example/{stem}-{Suffix()}", $"{stem}-{Suffix()}");
+        var agent = ForumAgent.Create($"urn:curia:agent:{stem}-{Suffix()}", $"{stem}-{Suffix()}");
         var (dpop, _) = await agent.AuthenticateAsync(http, TokenEndpoint, forum.Now, ct);
         return new Actor(agent, dpop);
     }

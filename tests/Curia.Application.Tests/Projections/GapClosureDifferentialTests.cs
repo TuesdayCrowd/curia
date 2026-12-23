@@ -33,7 +33,7 @@ public sealed class GapClosureDifferentialTests
         for (var i = 0; i < fillersBefore; i++) await FillerAsync(h, n++).ConfigureAwait(false);
         for (var i = 0; i < identities; i++)
         {
-            var agent = "https://agents.example/agent-" + i.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            var agent = "urn:curia:agent:agent-" + i.ToString(System.Globalization.CultureInfo.InvariantCulture);
             await h.EnrollAsync(agent, TestIdentity.New("k-" + i.ToString(System.Globalization.CultureInfo.InvariantCulture))).ConfigureAwait(false);
             Require(await SignedActWriters.Attest(h.Events, h.Clock)
                 .RecordAsync(AgentId.Parse(agent), Require(OwnerId.Create("owner-" + i.ToString(System.Globalization.CultureInfo.InvariantCulture))), true, OwnerVerificationMethod.Manual, "attested for a test", Require(ActorId.Create("operator:ops")), Ct).ConfigureAwait(false));

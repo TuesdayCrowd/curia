@@ -275,7 +275,7 @@ public sealed class FaultedAppendIsConfirmedTests(ConfirmFixture forum) : IClass
     {
         var name = PostKinds.Wire(kind);
         var resultParent = await BudgetBursts.StoredQuestionAsync(forum, board, Ct);
-        var result = await BudgetBursts.StoreAsync(forum, ForumAgent.Create("https://agents.example/afc6-result-" + Probe.Suffix(), "result").SignAnswer(board, Probe.Unrelated(), resultParent.PostId, forum.Now), Ct);
+        var result = await BudgetBursts.StoreAsync(forum, ForumAgent.Create("urn:curia:agent:afc6-result-" + Probe.Suffix(), "result").SignAnswer(board, Probe.Unrelated(), resultParent.PostId, forum.Now), Ct);
         await using var host = forum.NewHost();
         var parent = await BudgetBursts.StoredQuestionAsync(forum, board, Ct);
         var own = await BudgetBursts.StoreAsync(forum, actor.Agent.SignQuestion(board, Probe.Unrelated(), "Own " + Probe.Unrelated(), forum.Now), Ct);

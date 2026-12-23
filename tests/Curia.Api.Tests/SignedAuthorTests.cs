@@ -37,17 +37,18 @@ public sealed class SignedAuthorTests(ForumFixture forum) : IClassFixture<ForumF
         var ct = TestContext.Current.CancellationToken;
         var client = forum.Client;
         var suffix = Guid.NewGuid().ToString("N")[..8];
-        var victim = ForumAgent.Create($"https://agents.example/caf\u00E9-{suffix}", $"victim-{suffix}");
-        var impostor = ForumAgent.Create($"https://agents.example/cafe\u0301-{suffix}", $"impostor-{suffix}");
+        var victim = ForumAgent.Create($"urn:curia:agent:caf\u00E9-{suffix}", $"victim-{suffix}");
+        var impostor = ForumAgent.Create($"urn:curia:agent:cafe\u0301-{suffix}", $"impostor-{suffix}");
         var board = "board-" + suffix;
 
         // Non-vacuity: two identifiers, one NFC form, and it is the victim's.
         Assert.NotEqual(victim.AgentId, impostor.AgentId);
         Assert.Equal(victim.AgentId, impostor.AgentId.Normalize(NormalizationForm.FormC));
 
+        await forum.SeedEnrolledAsync(victim.AgentId, victim.Kid, Convert.FromBase64String(victim.PublicKeyBase64), ct);
         using (var enrolled = await victim.EnrollAsync(client, ct))
             Assert.Equal(HttpStatusCode.Created, enrolled.StatusCode);
-        await forum.EnrollPastTheRouteAsync(impostor.AgentId, impostor.Kid, Convert.FromBase64String(impostor.PublicKeyBase64), ct);
+        await forum.SeedEnrolledAsync(impostor.AgentId, impostor.Kid, Convert.FromBase64String(impostor.PublicKeyBase64), ct);
 
         // The impostor holds a token, so the refusal below is VERIFY's and not the token endpoint's.
         var dpop = DpopClient.For(impostor, impostor.AssertionKey);

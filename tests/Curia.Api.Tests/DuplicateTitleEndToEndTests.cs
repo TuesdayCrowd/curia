@@ -24,7 +24,7 @@ public sealed class DuplicateTitleEndToEndTests(ForumFixture forum) : IClassFixt
     private const string Title = "Duplicate title probe: pool resets after idle";
     private const string Body = "the connection pool resets after it idles and the keepalive setting is off in this deployment";
 
-    private static string Unique(string stem) => $"https://agents.example/{stem}-{Guid.NewGuid().ToString("N")[..8]}";
+    private static string Unique(string stem) => $"urn:curia:agent:{stem}-{Guid.NewGuid().ToString("N")[..8]}";
 
     private async Task<(ForumAgent Agent, DpopClient Dpop)> EnrolAsync(string stem, CancellationToken ct)
     {

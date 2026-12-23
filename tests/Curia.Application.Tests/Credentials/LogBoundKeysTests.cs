@@ -28,7 +28,7 @@ namespace Curia.Application.Tests.Credentials;
     Justification = "Test names carry the requirement IDs they enforce verbatim.")]
 public sealed class LogBoundKeysTests
 {
-    private const string Alice = "https://agents.example/alice";
+    private const string Alice = "urn:curia:agent:alice";
 
     private static readonly DateTimeOffset Start = new(2026, 9, 26, 12, 0, 0, TimeSpan.Zero);
 
@@ -92,7 +92,7 @@ public sealed class LogBoundKeysTests
 
         var refused = await keys.ResolveAsync(Typed.Agent(Alice), Typed.Kid("hole-1"), At, TestContext.Current.CancellationToken);
 
-        Assert.Equal("curia/keys/not-bound-by-the-log agent=https://agents.example/alice kid=hole-1", refused.Match(_ => "resolved", e => $"{e.Type} {e.Detail}"));
+        Assert.Equal("curia/keys/not-bound-by-the-log agent=urn:curia:agent:alice kid=hole-1", refused.Match(_ => "resolved", e => $"{e.Type} {e.Detail}"));
     }
 
     /// <summary>Other bytes under the bound kid, as a lost row's recovery registered them before R4.31 rev.: the log carries the key, and it is not this one.</summary>

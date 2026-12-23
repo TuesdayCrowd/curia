@@ -25,7 +25,7 @@ public sealed class OperatorAttestationTests(ForumFixture forum) : IClassFixture
     private static ForumAgent NewAgent()
     {
         var suffix = Guid.NewGuid().ToString("N")[..8];
-        return ForumAgent.Create("https://agents.example/op-" + suffix, "op-" + suffix);
+        return ForumAgent.Create("urn:curia:agent:op-" + suffix, "op-" + suffix);
     }
 
     private async Task<(int Exit, string Out, string Err)> RunAsync(string[] args, CancellationToken ct)
@@ -189,9 +189,9 @@ public sealed class OperatorAttestationTests(ForumFixture forum) : IClassFixture
 
     [Theory]
     [InlineData("attest-owner", "--owner", "owner:example", "--by", "reviewer")]
-    [InlineData("attest-owner", "--agent", "https://agents.example/x", "--by", "reviewer")]
-    [InlineData("attest-owner", "--agent", "https://agents.example/x", "--owner", "owner:example")]
-    [InlineData("attest-owner", "--agent", "https://agents.example/x", "--owner", "owner:example", "--by", "reviewer", "--method", "org")]
+    [InlineData("attest-owner", "--agent", "urn:curia:agent:x", "--by", "reviewer")]
+    [InlineData("attest-owner", "--agent", "urn:curia:agent:x", "--owner", "owner:example")]
+    [InlineData("attest-owner", "--agent", "urn:curia:agent:x", "--owner", "owner:example", "--by", "reviewer", "--method", "org")]
     [InlineData("revoke-owner")]
     public async Task AUsageErrorWritesNothing(params string[] args)
     {

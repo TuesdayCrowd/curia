@@ -32,7 +32,7 @@ public sealed class TokenEndpointProofRetentionTests(ForumFixture forum) : IClas
     {
         var ct = TestContext.Current.CancellationToken;
         var suffix = Guid.NewGuid().ToString("N")[..8];
-        var agent = ForumAgent.Create("https://agents.example/proof-retention-" + suffix, "proof-retention-" + suffix);
+        var agent = ForumAgent.Create("urn:curia:agent:proof-retention-" + suffix, "proof-retention-" + suffix);
         using (var enrolled = await agent.EnrollAsync(forum.Client, ct))
             Assert.Equal(HttpStatusCode.Created, enrolled.StatusCode);
         var dpop = DpopClient.For(agent, agent.AssertionKey);

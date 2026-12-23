@@ -134,7 +134,7 @@ internal sealed class OperatorActsApi
 
     internal async Task<Actor> GenuineAsync(string stem, CancellationToken ct)
     {
-        var agent = ForumAgent.Create($"https://agents.example/{stem}-{Suffix()}", $"{stem}-{Suffix()}");
+        var agent = ForumAgent.Create($"urn:curia:agent:{stem}-{Suffix()}", $"{stem}-{Suffix()}");
         var (dpop, _) = await agent.AuthenticateAsync(Http(), Token, _forum.Now, ct);
         return new Actor(agent, dpop);
     }
@@ -145,7 +145,7 @@ internal sealed class OperatorActsApi
     /// </summary>
     internal async Task<Actor> ForgeAsync(string stem, TimeSpan enrolledAgo, bool attest, string owner, CancellationToken ct, bool attestVerified = true, bool enrolRoot = true)
     {
-        var agent = ForumAgent.Create($"https://agents.example/{stem}-{Suffix()}", $"{stem}-{Suffix()}");
+        var agent = ForumAgent.Create($"urn:curia:agent:{stem}-{Suffix()}", $"{stem}-{Suffix()}");
         var ts = _forum.Now - enrolledAgo;
         var spki = agent.AssertionKey.ExportSubjectPublicKeyInfo();
         await using (var c = new NpgsqlConnection(RoleConn()))

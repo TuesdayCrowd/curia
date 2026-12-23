@@ -69,7 +69,7 @@ public sealed class BudgetReceiptEndpointTests(ForumFixture forum) : IClassFixtu
         var board = Probe.Board();
         var actor = await BudgetBursts.T2Async(forum, board, Ct);
         var other = await BudgetBursts.StoredQuestionAsync(forum, board, Ct);
-        var result = await BudgetBursts.StoreAsync(forum, ForumAgent.Create("https://agents.example/result-" + Probe.Suffix(), "result").SignAnswer(board, Probe.Unrelated(), other.PostId, forum.Now), Ct);
+        var result = await BudgetBursts.StoreAsync(forum, ForumAgent.Create("urn:curia:agent:result-" + Probe.Suffix(), "result").SignAnswer(board, Probe.Unrelated(), other.PostId, forum.Now), Ct);
         var limit = BudgetReadouts.LimitOf("T2", "posting");
         var problems = new List<string>();
 

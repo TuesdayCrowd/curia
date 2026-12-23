@@ -157,7 +157,7 @@ public sealed class TokenVerifiesBeforeReadTests(ForumFixture forum) : IClassFix
         Assert.True(problems.Count == 0, string.Join("; ", problems));
 
         // A key in the store and no enrolment in the log, asserting its own key under its own identifier.
-        var orphan = ForumAgent.Create("https://agents.example/vbr8-orphan-" + Guid.NewGuid().ToString("N")[..8], "orphan-" + Guid.NewGuid().ToString("N")[..8]);
+        var orphan = ForumAgent.Create("urn:curia:agent:vbr8-orphan-" + Guid.NewGuid().ToString("N")[..8], "orphan-" + Guid.NewGuid().ToString("N")[..8]);
         await using (var admin = new NpgsqlConnection(forum.ConnectionString))
         {
             await admin.OpenAsync(Ct);

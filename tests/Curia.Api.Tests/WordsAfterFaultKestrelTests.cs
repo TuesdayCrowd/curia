@@ -47,7 +47,7 @@ public sealed class WordsAfterFaultFixture : FaultableForumFixture, IAsyncLifeti
         if (behind > TimeSpan.Zero) Clock.Advance(behind);
 
         var store = new ProfileStore(Home);
-        Assert.True(store.Create(Answerer, "https://agents.example/waf-answerer", "waf-answerer-k", Client.BaseAddress!).TryGetValue(out var agent, out var created), created?.Detail);
+        Assert.True(store.Create(Answerer, "urn:curia:agent:waf-answerer", "waf-answerer-k", Client.BaseAddress!).TryGetValue(out var agent, out var created), created?.Detail);
         using (agent)
         {
             var client = new ForumClient(Client, Client.BaseAddress!);

@@ -35,8 +35,8 @@ public sealed class OperatorActConsumerTests
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private const string Alice = "https://agents.example/alice";
-    private const string Bob = "https://agents.example/bob";
+    private const string Alice = "urn:curia:agent:alice";
+    private const string Bob = "urn:curia:agent:bob";
     private const string PostOne = "01JP0ST0000000000000000011";
     private static readonly string PostDigest = "sha256:" + new string('a', 64);
     private static readonly ActorId Ops = Require(ActorId.Create("operator:ops"));

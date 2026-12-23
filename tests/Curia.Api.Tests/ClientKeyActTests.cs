@@ -36,10 +36,11 @@ public sealed class ClientKeyActTests(KeyRouteKestrelFixture forum) : IClassFixt
         GC.SuppressFinalize(this);
     }
 
-    private async Task<EnrolledAgent> EnrolAsync(string agentId)
+    private async Task<EnrolledAgent> EnrolAsync(string agentId, bool seed = false)
     {
         var slug = "k-" + Guid.NewGuid().ToString("N")[..8];
         Assert.True(Store.Create(slug, agentId, slug + "-0", forum.Client.BaseAddress!).TryGetValue(out var agent, out var error), error?.Title);
+        if (seed) await forum.SeedEnrolledAsync(agentId, agent!.Profile.Kid, Convert.FromBase64String(agent.PublicKeyBase64), Ct);
         var enrolled = await Client.EnrolAsync(agent!, Ct, forum.Clock);
         Assert.True(enrolled.TryGetValue(out _, out var refusal), refusal?.Summary);
         return agent!;
@@ -89,8 +90,8 @@ public sealed class ClientKeyActTests(KeyRouteKestrelFixture forum) : IClassFixt
     [InlineData("a%b")]
     public async Task R4_18_TheClientRotatesAndThenRetiresOverTheRoutes(string stem)
     {
-        var agentId = $"https://agents.example/{stem}-{Guid.NewGuid().ToString("N")[..8]}";
-        using var agent = await EnrolAsync(agentId);
+        var agentId = $"urn:curia:agent:{stem}-{Guid.NewGuid().ToString("N")[..8]}";
+        using var agent = await EnrolAsync(agentId, seed: stem != "plain");
         var oldKid = agent.Profile.Kid;
 
         var (rotated, rotation) = await RotateAsync(agent, keep: true);
@@ -133,7 +134,7 @@ public sealed class ClientKeyActTests(KeyRouteKestrelFixture forum) : IClassFixt
     [Fact]
     public async Task R4_39_ARotationTheProfileDidNotRecordIsForeign()
     {
-        var agentId = $"https://agents.example/foreign-{Guid.NewGuid().ToString("N")[..8]}";
+        var agentId = $"urn:curia:agent:foreign-{Guid.NewGuid().ToString("N")[..8]}";
         using var agent = await EnrolAsync(agentId);
         Assert.Empty(LifecycleWatch.Compare(agent.Profile, await KeySetOfAsync(agentId)));
 
@@ -152,8 +153,8 @@ public sealed class ClientKeyActTests(KeyRouteKestrelFixture forum) : IClassFixt
     public async Task R4_18_TheEscapedAndTheDoubleEscapedSlashNameDifferentIdentitiesThroughTheClient()
     {
         var suffix = Guid.NewGuid().ToString("N")[..8];
-        using var a = await EnrolAsync($"https://agents.example/a/b-{suffix}");
-        using var b = await EnrolAsync($"https://agents.example/a%2Fb-{suffix}");
+        using var a = await EnrolAsync($"urn:curia:agent:a/b-{suffix}", seed: true);
+        using var b = await EnrolAsync($"urn:curia:agent:a%2Fb-{suffix}", seed: true);
 
         var prev = (await KeySetOfAsync(a.Profile.AgentId)).Lifecycle!.Value.Max();
         using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
@@ -205,7 +206,7 @@ public sealed class GuardedClientRefusalTests(GuardedForumFixture forum) : IClas
     public async Task R4_38_TheGuardedRefusalIsTheDocumentTheClientStandInServes()
     {
         var store = new ProfileStore(_home);
-        Assert.True(store.Create("g", "https://agents.example/guarded-client-" + Guid.NewGuid().ToString("N")[..8], "g-0", forum.Client.BaseAddress!).TryGetValue(out var agent, out _));
+        Assert.True(store.Create("g", "urn:curia:agent:guarded-client-" + Guid.NewGuid().ToString("N")[..8], "g-0", forum.Client.BaseAddress!).TryGetValue(out var agent, out _));
         using (agent)
         {
             var client = new ForumClient(forum.Client, forum.Client.BaseAddress!);

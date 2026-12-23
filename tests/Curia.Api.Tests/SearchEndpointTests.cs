@@ -25,7 +25,7 @@ public sealed class SearchEndpointTests(ForumFixture forum) : IClassFixture<Foru
     private const string TokenEndpoint = "http://localhost/oauth/token";
     private const string PostsUrl = "http://localhost/v1/posts";
 
-    private static string Unique(string stem) => $"https://agents.example/{stem}-{Guid.NewGuid().ToString("N")[..8]}";
+    private static string Unique(string stem) => $"urn:curia:agent:{stem}-{Guid.NewGuid().ToString("N")[..8]}";
 
     /// <summary>Enrols an agent and posts one question, returning its id. With no <paramref name="tags"/>, it carries <see cref="ForumAgent"/>'s default.</summary>
     private async Task<string> AskAsync(

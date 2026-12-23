@@ -40,7 +40,7 @@ public sealed class PropertyP22GateTests(ForumFixture forum) : IClassFixture<For
     private const string TokenEndpoint = "http://localhost/oauth/token";
     private const string PostsUrl = "http://localhost/v1/posts";
 
-    private static string Unique(string stem) => $"https://agents.example/{stem}-{Guid.NewGuid().ToString("N")[..8]}";
+    private static string Unique(string stem) => $"urn:curia:agent:{stem}-{Guid.NewGuid().ToString("N")[..8]}";
 
     private sealed record Surface(string Method, string Route, ServingSurface? Classification);
 

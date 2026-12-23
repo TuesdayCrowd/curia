@@ -30,7 +30,7 @@ public sealed class BatchRetrievalTests(ForumFixture forum) : IClassFixture<Foru
     private async Task<(ForumAgent Agent, DpopClient Dpop, string Board)> AgentAsync(HttpClient http, CancellationToken ct)
     {
         var suffix = Guid.NewGuid().ToString("N")[..8];
-        var agent = ForumAgent.Create("https://agents.example/batch-" + suffix, "bk-" + suffix);
+        var agent = ForumAgent.Create("urn:curia:agent:batch-" + suffix, "bk-" + suffix);
         var (dpop, _) = await agent.AuthenticateAsync(http, TokenEndpoint, forum.Now, ct);
         return (agent, dpop, "board-" + suffix);
     }

@@ -154,7 +154,7 @@ public sealed class EnrollmentIdentifierTests(ForumFixture forum) : IClassFixtur
     /// <summary>An enrolled agent's question, so a post's identifier exists to be named.</summary>
     private async Task<string> AskedQuestionAsync(HttpClient client, string suffix, CancellationToken ct)
     {
-        var asker = ForumAgent.Create($"https://agents.example/asker-{suffix}", $"asker-{suffix}");
+        var asker = ForumAgent.Create($"urn:curia:agent:asker-{suffix}", $"asker-{suffix}");
         var (dpop, token) = await asker.AuthenticateAsync(client, TokenEndpoint, forum.Now, ct);
 
         using var asked = await dpop.PostAsync(
@@ -213,7 +213,7 @@ public sealed class EnrollmentIdentifierTests(ForumFixture forum) : IClassFixtur
     {
         var ct = TestContext.Current.CancellationToken;
         var suffix = Suffix();
-        var agentId = $"https://agents.example/nonchar-{suffix}" + (field == "agent_id" ? NoncharacterEscape : "");
+        var agentId = $"urn:curia:agent:nonchar-{suffix}" + (field == "agent_id" ? NoncharacterEscape : "");
         var kid = $"nonchar-{suffix}" + (field == "kid" ? NoncharacterEscape : "");
 
         var answer = await EnrollRawAsync(forum.Client, agentId, kid, "ES256", ForumAgent.Create(agentId, kid).PublicKeyBase64, ct);
@@ -237,7 +237,7 @@ public sealed class EnrollmentIdentifierTests(ForumFixture forum) : IClassFixtur
     {
         var ct = TestContext.Current.CancellationToken;
         var suffix = Suffix();
-        var agentId = $"https://agents.example/nfd-{suffix}" + (field == "agent_id" ? DecomposedEscape : "");
+        var agentId = $"urn:curia:agent:nfd-{suffix}" + (field == "agent_id" ? DecomposedEscape : "");
         var kid = $"nfd-{suffix}" + (field == "kid" ? DecomposedEscape : "");
 
         var prover = ForumAgent.Create(agentId, kid);
@@ -277,7 +277,7 @@ public sealed class EnrollmentIdentifierTests(ForumFixture forum) : IClassFixtur
     {
         var ct = TestContext.Current.CancellationToken;
         var suffix = Suffix();
-        var agentId = $"https://agents.example/layout-{suffix}" + (field == "agent_id" ? escape + "x" : "");
+        var agentId = $"urn:curia:agent:layout-{suffix}" + (field == "agent_id" ? escape + "x" : "");
         var kid = $"layout-{suffix}" + (field == "kid" ? escape + "x" : "");
 
         var prover = ForumAgent.Create(agentId, kid);
@@ -314,7 +314,7 @@ public sealed class EnrollmentIdentifierTests(ForumFixture forum) : IClassFixtur
     {
         var ct = TestContext.Current.CancellationToken;
         var suffix = Suffix();
-        var agentId = field == "agent_id" ? escape : $"https://agents.example/only-{suffix}";
+        var agentId = field == "agent_id" ? escape : $"urn:curia:agent:only-{suffix}";
         var kid = field == "kid" ? escape : $"only-{suffix}";
 
         var answer = await EnrollRawAsync(forum.Client, agentId, kid, "ES256", ForumAgent.Create(agentId, kid).PublicKeyBase64, ct);
@@ -339,7 +339,7 @@ public sealed class EnrollmentIdentifierTests(ForumFixture forum) : IClassFixtur
     {
         var ct = TestContext.Current.CancellationToken;
         var suffix = Suffix();
-        var agentId = $"https://agents.example/nul-{suffix}" + (field == "agent_id" ? NulEscape + "x" : "");
+        var agentId = $"urn:curia:agent:nul-{suffix}" + (field == "agent_id" ? NulEscape + "x" : "");
         var kid = $"nul-{suffix}" + (field == "kid" ? NulEscape + "x" : "");
 
         var answer = await EnrollRawAsync(forum.Client, agentId, kid, "ES256", ForumAgent.Create(agentId, kid).PublicKeyBase64, ct);
@@ -365,7 +365,7 @@ public sealed class EnrollmentIdentifierTests(ForumFixture forum) : IClassFixtur
     {
         var ct = TestContext.Current.CancellationToken;
         var suffix = Suffix();
-        var agentId = $"https://agents.example/alg-{suffix}";
+        var agentId = $"urn:curia:agent:alg-{suffix}";
         var kid = $"alg-{suffix}";
 
         var answer = await EnrollRawAsync(forum.Client, agentId, kid, alg, ForumAgent.Create(agentId, kid).PublicKeyBase64, ct);
@@ -421,7 +421,7 @@ public sealed class EnrollmentIdentifierTests(ForumFixture forum) : IClassFixtur
         var suffix = Suffix();
         var publicKey = Convert.ToBase64String(KeyMaterials.Build(material, Encoding.UTF8.GetBytes("unused")).Material);
 
-        var answer = await EnrollRawAsync(forum.Client, $"https://agents.example/key-{suffix}", $"key-{suffix}", alg, publicKey, ct);
+        var answer = await EnrollRawAsync(forum.Client, $"urn:curia:agent:key-{suffix}", $"key-{suffix}", alg, publicKey, ct);
 
         var form = alg == "ES256"
             ? "alg=ES256: public_key is not an ES256 key, which is the base64 of a P-256 key's DER SubjectPublicKeyInfo with nothing after it (R4.15, R4.28)"
@@ -443,7 +443,7 @@ public sealed class EnrollmentIdentifierTests(ForumFixture forum) : IClassFixtur
         var ct = TestContext.Current.CancellationToken;
         var client = forum.Client;
         var suffix = Suffix();
-        var agentId = $"https://agents.example/ed25519-{suffix}";
+        var agentId = $"urn:curia:agent:ed25519-{suffix}";
         var kid = $"ed25519-{suffix}";
         using var key = Key.Create(SignatureAlgorithm.Ed25519);
         var raw = key.PublicKey.Export(KeyBlobFormat.RawPublicKey);
@@ -481,7 +481,7 @@ public sealed class EnrollmentIdentifierTests(ForumFixture forum) : IClassFixtur
         var suffix = Suffix();
 
         var answer = await EnrollWithKeySourceAsync(
-            forum.Client, $"https://agents.example/keyless-{suffix}", $"keyless-{suffix}", "ES256",
+            forum.Client, $"urn:curia:agent:keyless-{suffix}", $"keyless-{suffix}", "ES256",
             publicKey == "null" ? "null" : null, ct);
 
         Assert.Equal(
@@ -515,7 +515,7 @@ public sealed class EnrollmentIdentifierTests(ForumFixture forum) : IClassFixtur
         string Long(string prefix) =>
             (prefix + Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(asciiBytes)))[..asciiBytes]
             + new string((char)0xE9, multiByteChars);
-        var agentId = field == "agent_id" ? Long($"https://agents.example/long-{suffix}-") : $"https://agents.example/long-{suffix}";
+        var agentId = field == "agent_id" ? Long($"urn:curia:agent:long-{suffix}-") : $"urn:curia:agent:long-{suffix}";
         var kid = field == "kid" ? Long($"long-{suffix}-") : $"long-{suffix}";
         var bytes = asciiBytes + (2 * multiByteChars);
 

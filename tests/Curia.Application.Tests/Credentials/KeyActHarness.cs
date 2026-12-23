@@ -41,8 +41,8 @@ internal sealed record TestIdentity(PublicKeyMaterial Material, SigningKey Signi
 /// </summary>
 internal sealed class KeyActHarness
 {
-    internal const string Alice = "https://agents.example/alice";
-    internal const string Bob = "https://agents.example/bob";
+    internal const string Alice = "urn:curia:agent:alice";
+    internal const string Bob = "urn:curia:agent:bob";
 
     internal static readonly DateTimeOffset Start = new(2026, 9, 26, 12, 0, 0, TimeSpan.Zero);
 
@@ -84,6 +84,16 @@ internal sealed class KeyActHarness
     {
         var enroll = new EnrollIdentity(Events, Registry, new EnrollAgent(Events, new LifecycleVerifier(Verifiers), Clock), new LifecycleVerifier(Verifiers), Clock);
         Require(await enroll.EnrollAsync(Typed.Agent(agent), Copy(first.Material), TestContext.Current.CancellationToken).ConfigureAwait(false));
+    }
+
+    /// <summary>
+    /// Seeds <paramref name="agent"/> as enrolled with <paramref name="first"/> without the enrolment use case: the store
+    /// registers the key and the log records it. For a vector's identifier, which stays as the vector has it.
+    /// </summary>
+    internal async Task SeedEnrolledAsync(string agent, TestIdentity first)
+    {
+        Require(await Registry.EnrollAsync(Typed.Agent(agent), Copy(first.Material), Clock.GetUtcNow(), TestContext.Current.CancellationToken).ConfigureAwait(false));
+        Require(await new EnrollAgent(Events, new LifecycleVerifier(Verifiers), Clock).RecordAsync(Typed.Agent(agent), Copy(first.Material), TestContext.Current.CancellationToken).ConfigureAwait(false));
     }
 
     internal static PublicKeyMaterial Copy(PublicKeyMaterial key) => new(key.Alg, key.Kid, key.Public.ToArray());

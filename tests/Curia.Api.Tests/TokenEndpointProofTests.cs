@@ -141,7 +141,7 @@ public sealed class TokenEndpointProofTests(ForumFixture forum) : IClassFixture<
             var suffix = Guid.NewGuid().ToString("N")[..8];
             var slug = "token-proof-" + suffix;
             var store = new ProfileStore(home);
-            Assert.True(store.Create(slug, "https://agents.example/" + slug, slug + "-k", forum.Client.BaseAddress!)
+            Assert.True(store.Create(slug, "urn:curia:agent:" + slug, slug + "-k", forum.Client.BaseAddress!)
                 .TryGetValue(out var agent, out var createError), createError?.Detail);
             using (agent)
             {
@@ -191,7 +191,7 @@ public sealed class TokenEndpointProofTests(ForumFixture forum) : IClassFixture<
     private async Task<(ForumAgent Agent, DpopClient Dpop)> EnrolledAsync(CancellationToken ct)
     {
         var suffix = Guid.NewGuid().ToString("N")[..8];
-        var agent = ForumAgent.Create("https://agents.example/token-proof-" + suffix, "token-proof-" + suffix);
+        var agent = ForumAgent.Create("urn:curia:agent:token-proof-" + suffix, "token-proof-" + suffix);
         using var enrolled = await agent.EnrollAsync(forum.Client, ct);
         Assert.Equal(HttpStatusCode.Created, enrolled.StatusCode);
         return (agent, DpopClient.For(agent, agent.AssertionKey));

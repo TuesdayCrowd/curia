@@ -120,7 +120,7 @@ public sealed partial class BrowseHostileAnswerTests(BrowseForumFixture forum) :
     private async Task<Participant> EnrolAsync(string stem, CancellationToken ct)
     {
         var suffix = Guid.NewGuid().ToString("N")[..4];
-        var agent = ForumAgent.Create($"https://a.test/{stem}{suffix}", $"k{suffix}");
+        var agent = ForumAgent.Create($"urn:curia:agent:{stem}{suffix}", $"k{suffix}");
         var (dpop, _) = await agent.AuthenticateAsync(forum.Client, Origin + TokenPath, forum.Now, ct);
         return new Participant(agent, dpop);
     }

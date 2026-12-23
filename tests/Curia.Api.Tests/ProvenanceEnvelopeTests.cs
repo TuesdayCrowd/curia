@@ -24,7 +24,7 @@ public sealed class ProvenanceEnvelopeTests(ForumFixture forum) : IClassFixture<
         HttpClient http, string body, CancellationToken ct)
     {
         var suffix = Guid.NewGuid().ToString("N")[..8];
-        var agent = ForumAgent.Create("https://agents.example/prov-" + suffix, "pk-" + suffix);
+        var agent = ForumAgent.Create("urn:curia:agent:prov-" + suffix, "pk-" + suffix);
         var (dpop, token) = await agent.AuthenticateAsync(http, TokenEndpoint, forum.Now, ct);
 
         var board = "board-" + suffix;
@@ -191,7 +191,7 @@ public sealed class ProvenanceEnvelopeTests(ForumFixture forum) : IClassFixture<
         var http = forum.Client;
 
         var suffix = Guid.NewGuid().ToString("N")[..8];
-        var agent = ForumAgent.Create("https://agents.example/mark-" + suffix, "mk-" + suffix);
+        var agent = ForumAgent.Create("urn:curia:agent:mark-" + suffix, "mk-" + suffix);
         var (dpop, token) = await agent.AuthenticateAsync(http, TokenEndpoint, forum.Now, ct);
 
         var wire = agent.SignQuestion("board-" + suffix, "Still verifiable.", "Marking", forum.Now);

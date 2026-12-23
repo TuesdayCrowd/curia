@@ -398,8 +398,8 @@ public sealed partial class ClassCRoutesReadCostTests(ForumFixture forum) : ICla
             await using (var fill = new NpgsqlCommand(
                 $"""
                 INSERT INTO events (event_id, event_type, aggregate_id, actor_id, payload)
-                SELECT 'rl6-flood-' || g, 'agent.enrolled', 'https://agents.example/rl6-flood-' || g, 'https://agents.example/rl6-flood-' || g,
-                       jsonb_build_object('agent_id', 'https://agents.example/rl6-flood-' || g, 'kid', 'rl6k' || g, 'reason', 'flood')
+                SELECT 'rl6-flood-' || g, 'agent.enrolled', 'urn:curia:agent:rl6-flood-' || g, 'urn:curia:agent:rl6-flood-' || g,
+                       jsonb_build_object('agent_id', 'urn:curia:agent:rl6-flood-' || g, 'kid', 'rl6k' || g, 'reason', 'flood')
                 FROM generate_series(1, {Flood.ToString(CultureInfo.InvariantCulture)}) g;
                 """, connection))
                 await fill.ExecuteNonQueryAsync(Ct);

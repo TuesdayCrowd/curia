@@ -34,7 +34,7 @@ public sealed class KeywordIgnoredEndToEndTests(ForumFixture forum) : IClassFixt
 
     private async Task<string> AskAloneAsync(string board, string title, string body, string[]? tags, CancellationToken ct)
     {
-        var agent = ForumAgent.Create($"https://agents.example/asker-{Suffix()}", "asker-" + Suffix());
+        var agent = ForumAgent.Create($"urn:curia:agent:asker-{Suffix()}", "asker-" + Suffix());
         var (dpop, token) = await agent.AuthenticateAsync(forum.Client, KeyActRequests.TokenEndpoint, forum.Now, ct);
         using var response = await dpop.PostAsync(forum.Client, PostsUrl, token, agent.SignQuestion(board, body, title, forum.Now, tags), forum.Now, ct);
         var text = await response.Content.ReadAsStringAsync(ct);

@@ -33,7 +33,7 @@ public sealed class ClassCRetryTests(ContendedForumFixture forum) : IClassFixtur
             services.AddSingleton<IEventReader>(sp => counting = new PlanCountingReader(sp.GetRequiredService<IEventStore>(), sp.GetRequiredService<Microsoft.AspNetCore.Http.IHttpContextAccessor>()));
         }));
         using var client = host.CreateClient();
-        var agent = ForumAgent.Create($"https://agents.example/retry-plan-{Guid.NewGuid().ToString("N")[..8]}", "retry-plan-" + Guid.NewGuid().ToString("N")[..8]);
+        var agent = ForumAgent.Create($"urn:curia:agent:retry-plan-{Guid.NewGuid().ToString("N")[..8]}", "retry-plan-" + Guid.NewGuid().ToString("N")[..8]);
         var (dpop, token) = await agent.AuthenticateAsync(client, TokenEndpoint, forum.Now, ct);
         var board = "board-" + Guid.NewGuid().ToString("N")[..8];
         var wire = agent.SignQuestion(board, "How many reads does a lost race make?", "Lost race reads " + board, forum.Now);

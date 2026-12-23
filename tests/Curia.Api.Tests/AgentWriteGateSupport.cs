@@ -46,7 +46,7 @@ internal static class BudgetBursts
     internal static async Task<SceneActor> T2Async(ForumFixture forum, string board, CancellationToken ct)
     {
         var actor = await AcceptedAnswerScene.T1Async(forum, board, ct);
-        var asker = ForumAgent.Create("https://agents.example/asker-" + Guid.NewGuid().ToString("N")[..8], "asker");
+        var asker = ForumAgent.Create("urn:curia:agent:asker-" + Guid.NewGuid().ToString("N")[..8], "asker");
         for (var i = 0; i < 5; i++)
         {
             var question = await StoreAsync(forum, asker.SignQuestion(board, Probe.Unrelated(), "About " + Probe.Unrelated(), forum.Now), ct);
@@ -75,7 +75,7 @@ internal static class BudgetBursts
     /// <summary>Stores a question by an agent the Forum has never enrolled, for a burst's comments and answers to name.</summary>
     internal static async Task<ScenePost> StoredQuestionAsync(ForumFixture forum, string board, CancellationToken ct)
     {
-        var asker = ForumAgent.Create("https://agents.example/parent-" + Guid.NewGuid().ToString("N")[..8], "parent");
+        var asker = ForumAgent.Create("urn:curia:agent:parent-" + Guid.NewGuid().ToString("N")[..8], "parent");
         return await StoreAsync(forum, asker.SignQuestion(board, Probe.Unrelated(), "Parent " + Probe.Unrelated(), forum.Now), ct);
     }
 

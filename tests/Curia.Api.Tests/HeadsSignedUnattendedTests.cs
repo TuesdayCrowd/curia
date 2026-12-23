@@ -155,7 +155,7 @@ public sealed partial class HeadsSignedUnattendedTests
 
     private static async Task<(ForumAgent Agent, DpopClient Dpop, string Token)> EnrolAsync(ForumFixture forum, string stem, CancellationToken ct)
     {
-        var agent = ForumAgent.Create($"https://agents.example/{stem}-{Suffix()}", $"{stem}-{Suffix()}");
+        var agent = ForumAgent.Create($"urn:curia:agent:{stem}-{Suffix()}", $"{stem}-{Suffix()}");
         var (dpop, token) = await agent.AuthenticateAsync(forum.Client, KeyActRequests.TokenEndpoint, forum.Now, ct);
         return (agent, dpop, token);
     }
@@ -315,7 +315,7 @@ public sealed partial class HeadsSignedUnattendedTests
 
         var signWithBoth = await OperatorAsync(forum, ct, ["sign-head", "--by", "ops"], logKey: Pem(logPem), declarationKey: Pem(Secret));
         var publishWithBoth = await OperatorAsync(forum, ct, ["publish-declaration-key", "--by", "ops"], logKey: Pem(Secret), declarationKey: Pem(declarationPem));
-        string[] compromise = ["compromise", "--agent", "https://agents.example/nobody", "--kid", "k", "--from-index", "1", "--reason", "owner-reported", "--operator", "ops"];
+        string[] compromise = ["compromise", "--agent", "urn:curia:agent:nobody", "--kid", "k", "--from-index", "1", "--reason", "owner-reported", "--operator", "ops"];
         var compromiseWithBoth = await OperatorAsync(forum, ct, compromise, logKey: Pem(Secret), declarationKey: Pem(declarationPem));
 
         // Both variables hold an invalid PEM: the environment rule decides, and no key is parsed.
@@ -357,7 +357,7 @@ public sealed partial class HeadsSignedUnattendedTests
         var declarationPem = DeclarationSigningKey.GeneratePem();
         await GrowAsync(forum, ct);
         var before = await CountAsync(forum, null, ct);
-        string[] compromise = ["compromise", "--agent", "https://agents.example/nobody", "--kid", "k", "--from-index", "1", "--reason", "owner-reported", "--operator", "ops"];
+        string[] compromise = ["compromise", "--agent", "urn:curia:agent:nobody", "--kid", "k", "--from-index", "1", "--reason", "owner-reported", "--operator", "ops"];
 
         // The key each verb refuses in its environment: sign-head the declaration key, the other two the log key.
         var verbs = new (string Name, string[] Args, string Refused)[]

@@ -72,7 +72,7 @@ public sealed class LifecycleGuardStartupTests(GuardedForumFixture forum) : ICla
             Assert.False(gate.Enables(kind), $"the production composition's gate enables {kind}");
 
         var store = forum.Services.GetRequiredService<IEventStore>();
-        var id = "agent://example/guarded-" + Guid.NewGuid().ToString("N")[..12];
+        var id = "urn:curia:agent:guarded-" + Guid.NewGuid().ToString("N")[..12];
         var stream = Require(AggregateId.Create(id));
         var appended = await store.AppendAsync(stream, AggregateVersion.New, [KeyBound(id)], ct);
 
@@ -86,7 +86,7 @@ public sealed class LifecycleGuardStartupTests(GuardedForumFixture forum) : ICla
     {
         var ct = TestContext.Current.CancellationToken;
         var suffix = Guid.NewGuid().ToString("N")[..8];
-        var agent = ForumAgent.Create("https://agents.example/guarded-" + suffix, "guarded-" + suffix);
+        var agent = ForumAgent.Create("urn:curia:agent:guarded-" + suffix, "guarded-" + suffix);
 
         using var enrolled = await agent.EnrollAsync(forum.Client, ct);
 
@@ -150,7 +150,7 @@ public sealed class LifecycleEntryScanTests(GuardedForumFixture forum) : IClassF
     public async Task R4_38_AGuardedForumOverALifecycleEntryStartsAndSaysSo()
     {
         var ct = TestContext.Current.CancellationToken;
-        var id = "agent://example/retired-" + Guid.NewGuid().ToString("N")[..12];
+        var id = "urn:curia:agent:retired-" + Guid.NewGuid().ToString("N")[..12];
         var adapters = new PostgresAdapters(forum.ConnectionString, forum.Clock, forum.PermissiveGate());
         await using (adapters)
         {
@@ -185,7 +185,7 @@ public sealed class LifecycleEntryScanControlTests(GuardedForumFixture forum) : 
     {
         var ct = TestContext.Current.CancellationToken;
         var suffix = Guid.NewGuid().ToString("N")[..8];
-        var agent = ForumAgent.Create("https://agents.example/scan-" + suffix, "scan-" + suffix);
+        var agent = ForumAgent.Create("urn:curia:agent:scan-" + suffix, "scan-" + suffix);
         using (var enrolled = await agent.EnrollAsync(forum.Client, ct))
             Assert.Equal(HttpStatusCode.Created, enrolled.StatusCode);
 
@@ -213,7 +213,7 @@ public sealed class LifecycleEntryScanUndercountTests(GuardedForumFixture forum)
     public async Task R4_38_TheScanDoesNotCountALoneKeyBoundAtPositionTwo()
     {
         var ct = TestContext.Current.CancellationToken;
-        var id = "agent://example/undercount-" + Guid.NewGuid().ToString("N")[..12];
+        var id = "urn:curia:agent:undercount-" + Guid.NewGuid().ToString("N")[..12];
         var stream = LifecycleGuardStartupTests.Require(AggregateId.Create(id));
         var adapters = new PostgresAdapters(forum.ConnectionString, forum.Clock, forum.PermissiveGate());
         await using (adapters)
@@ -254,7 +254,7 @@ public sealed class LifecycleEntryScanPairControlTests(GuardedForumFixture forum
     public async Task R4_38_AGuardedForumOverAnEnrolmentPairSaysNothing()
     {
         var ct = TestContext.Current.CancellationToken;
-        var id = "agent://example/pair-" + Guid.NewGuid().ToString("N")[..12];
+        var id = "urn:curia:agent:pair-" + Guid.NewGuid().ToString("N")[..12];
         var adapters = new PostgresAdapters(forum.ConnectionString, forum.Clock, forum.PermissiveGate());
         await using (adapters)
         {

@@ -47,7 +47,7 @@ public sealed class KeyBytesBoundOnceRouteTests(KeyRouteKestrelFixture forum) : 
     [Fact]
     public async Task KBO14_TheRouteRefusesARotationNamingARetiredKeysBytesAndAppendsNothing()
     {
-        var agentId = $"https://agents.example/kbo-{Guid.NewGuid().ToString("N")[..8]}";
+        var agentId = $"urn:curia:agent:kbo-{Guid.NewGuid().ToString("N")[..8]}";
         var slug = "kbo-" + Guid.NewGuid().ToString("N")[..8];
         Assert.True(Store.Create(slug, agentId, slug + "-0", forum.Client.BaseAddress!).TryGetValue(out var agent, out var error), error?.Title);
         using var enrolled = agent;

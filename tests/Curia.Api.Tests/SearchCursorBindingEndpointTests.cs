@@ -39,7 +39,7 @@ public sealed class SearchCursorBindingEndpointTests(ForumFixture forum, Configu
         string? firstAuthor = null;
         for (var i = 0; i < 3; i++)
         {
-            var agent = ForumAgent.Create($"https://agents.example/binder{i}-{Suffix()}", $"binder{i}-{Suffix()}");
+            var agent = ForumAgent.Create($"urn:curia:agent:binder{i}-{Suffix()}", $"binder{i}-{Suffix()}");
             firstAuthor ??= agent.AgentId;
             var (dpop, token) = await agent.AuthenticateAsync(http, TokenEndpoint, fixture.Now, ct);
             var noise = Convert.ToHexStringLower(System.Security.Cryptography.RandomNumberGenerator.GetBytes(12));

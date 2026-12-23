@@ -73,7 +73,7 @@ public sealed partial class SmallOnesEndToEndTests(KestrelForumFixture forum) : 
     {
         var slug = $"mcp-{Guid.NewGuid().ToString("N")[..8]}";
         Assert.True(
-            new ProfileStore(_mcpHome).Create(slug, $"https://agents.example/{slug}", $"{slug}-k", forum.Client.BaseAddress!).TryGetValue(out var agent, out var error),
+            new ProfileStore(_mcpHome).Create(slug, $"urn:curia:agent:{slug}", $"{slug}-k", forum.Client.BaseAddress!).TryGetValue(out var agent, out var error),
             error?.Detail);
         _owned.Add(agent!);
         var enrolled = await new ForumClient(forum.Client, forum.Client.BaseAddress!).EnrolAsync(agent!, Ct, forum.Clock);

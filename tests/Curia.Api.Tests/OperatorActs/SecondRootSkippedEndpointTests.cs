@@ -198,8 +198,8 @@ public sealed class SecondRootSkippedEndpointTests
         var api = new OperatorActsApi(f);
         var (board, post) = await QuestionAsync(f, api, "srs13bo");
         var x = await EnrolledAsync(f, api, "srs13bx");
-        var z = ForumAgent.Create($"https://agents.example/srs13bz-{OperatorActsApi.Suffix()}", "z-" + OperatorActsApi.Suffix());
-        var twin = ForumAgent.Create($"https://agents.example/srs13bt-{OperatorActsApi.Suffix()}", "t-" + OperatorActsApi.Suffix());
+        var z = ForumAgent.Create($"urn:curia:agent:srs13bz-{OperatorActsApi.Suffix()}", "z-" + OperatorActsApi.Suffix());
+        var twin = ForumAgent.Create($"urn:curia:agent:srs13bt-{OperatorActsApi.Suffix()}", "t-" + OperatorActsApi.Suffix());
         var index = await api.EventCountAsync(Ct);
         await api.InsertRowAsync("agent.enrolled", x.Agent.Agent.AgentId, Row(z.AgentId, z.Kid), x.Agent.Agent.AgentId, f.Now - TimeSpan.FromHours(72), Ct);
 
@@ -243,7 +243,7 @@ public sealed class SecondRootSkippedEndpointTests
             ("same-kid second root", v => api.InsertRowAsync("agent.enrolled", v.Agent.AgentId, Row(v.Agent.AgentId, v.Agent.Kid), v.Agent.AgentId, at, Ct), false),
             ("other-kid second root", v => api.InsertRowAsync("agent.enrolled", v.Agent.AgentId, Row(v.Agent.AgentId, "another-kid"), v.Agent.AgentId, at, Ct), false),
             ("a later row in the agent's own stream naming another enrolled agent (observed on the named one)", v => api.InsertRowAsync("agent.enrolled", v.Agent.AgentId, Row(named.Agent.Agent.AgentId, named.Agent.Agent.Kid), v.Agent.AgentId, at, Ct), true),
-            ("a first root of a fresh stream naming the agent", v => api.InsertRowAsync("agent.enrolled", "https://agents.example/fresh-" + OperatorActsApi.Suffix(), Row(v.Agent.AgentId, v.Agent.Kid), "https://agents.example/fresh", at, Ct), false),
+            ("a first root of a fresh stream naming the agent", v => api.InsertRowAsync("agent.enrolled", "urn:curia:agent:fresh-" + OperatorActsApi.Suffix(), Row(v.Agent.AgentId, v.Agent.Kid), "urn:curia:agent:fresh", at, Ct), false),
             ("a row in another enrolled agent's stream naming the agent", v => api.InsertRowAsync("agent.enrolled", x.Agent.Agent.AgentId, Row(v.Agent.AgentId, v.Agent.Kid), x.Agent.Agent.AgentId, at, Ct), false),
             ("a second root without a reason (inert today: the standing reads no row without one)", v => api.InsertRowAsync("agent.enrolled", v.Agent.AgentId, Row(v.Agent.AgentId, v.Agent.Kid, reason: false), v.Agent.AgentId, at, Ct), false),
             ("a second root with an extra member", v => api.InsertRowAsync("agent.enrolled", v.Agent.AgentId, Row(v.Agent.AgentId, v.Agent.Kid, extra: ",\"note\":\"x\""), v.Agent.AgentId, at, Ct), false),
@@ -268,7 +268,7 @@ public sealed class SecondRootSkippedEndpointTests
     {
         await using var f = await VerifiedStopSupport.NewAsync();
         var api = new OperatorActsApi(f);
-        var squatted = ForumAgent.Create($"https://agents.example/planted-{OperatorActsApi.Suffix()}", "k-" + OperatorActsApi.Suffix());
+        var squatted = ForumAgent.Create($"urn:curia:agent:planted-{OperatorActsApi.Suffix()}", "k-" + OperatorActsApi.Suffix());
         await api.InsertRowAsync("agent.enrolled", squatted.AgentId, Row(squatted.AgentId, "other"), squatted.AgentId, f.Now - TimeSpan.FromHours(72), Ct);
         var backdated = await api.ForgeAsync("backdated", TimeSpan.FromHours(72), attest: false, "owner:none", Ct);
         var served = await api.EnrollBodyMemberAsync(backdated.Agent, "enrolled_at", Ct);
@@ -342,8 +342,8 @@ public sealed class SecondRootSkippedEndpointTests
         await using var f = await VerifiedStopSupport.NewAsync();
         var api = new OperatorActsApi(f);
         var x = await api.GenuineAsync("srs19x", Ct);
-        var named = $"https://agents.example/srs19n-{OperatorActsApi.Suffix()}";
-        var unknown = $"https://agents.example/srs19u-{OperatorActsApi.Suffix()}";
+        var named = $"urn:curia:agent:srs19n-{OperatorActsApi.Suffix()}";
+        var unknown = $"urn:curia:agent:srs19u-{OperatorActsApi.Suffix()}";
         await api.InsertRowAsync("agent.enrolled", x.Agent.AgentId, Row(named, "k"), x.Agent.AgentId, f.Now - TimeSpan.FromHours(72), Ct);
         await f.OperatorActsKeyAsync(Ct);
         var size = await api.EventCountAsync(Ct);

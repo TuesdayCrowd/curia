@@ -30,7 +30,7 @@ public sealed class FlagEndpointTests(ForumFixture forum) : IClassFixture<ForumF
     private const string TokenEndpoint = "http://localhost/oauth/token";
     private const string PostsUrl = "http://localhost/v1/posts";
 
-    private static string Unique(string stem) => $"https://agents.example/{stem}-{Guid.NewGuid().ToString("N")[..8]}";
+    private static string Unique(string stem) => $"urn:curia:agent:{stem}-{Guid.NewGuid().ToString("N")[..8]}";
 
     private static byte[] Json(string kind, string rationale) => Encoding.UTF8.GetBytes(
         JsonSerializer.Serialize(new { kind, rationale }));
@@ -1111,6 +1111,7 @@ public sealed class FlagEndpointTests(ForumFixture forum) : IClassFixture<ForumF
         // Twenty-six characters of Crockford's alphabet, a leading zero keeping the timestamp in range: the shape the Forum mints for a post.
         var shaped = "01" + Guid.NewGuid().ToString("N")[..24].ToUpperInvariant();
         var enrolled = ForumAgent.Create(shaped, "shaped-" + Guid.NewGuid().ToString("N")[..8]);
+        await forum.SeedEnrolledAsync(enrolled.AgentId, enrolled.Kid, Convert.FromBase64String(enrolled.PublicKeyBase64), ct);
         using (var enrolment = await enrolled.EnrollAsync(client, ct))
             Assert.True(enrolment.StatusCode == HttpStatusCode.Created, $"enrolling {shaped} answered {(int)enrolment.StatusCode}: {await enrolment.Content.ReadAsStringAsync(ct)}");
 

@@ -216,7 +216,7 @@ public sealed class ClientVerificationTests(ForumFixture forum) : IClassFixture<
     {
         var http = forum.Client;
         var suffix = Guid.NewGuid().ToString("N")[..8];
-        var agent = ForumAgent.Create("https://agents.example/verify-" + suffix, "verify-" + suffix);
+        var agent = ForumAgent.Create("urn:curia:agent:verify-" + suffix, "verify-" + suffix);
 
         using (var enrolled = await agent.EnrollAsync(http, ct))
             Assert.Equal(HttpStatusCode.Created, enrolled.StatusCode);

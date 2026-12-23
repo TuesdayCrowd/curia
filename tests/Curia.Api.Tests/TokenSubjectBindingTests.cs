@@ -51,7 +51,7 @@ public sealed class TokenSubjectBindingTests(ForumFixture forum) : IClassFixture
     private async Task<Victim> EnrolledVictimAsync(HttpClient client, CancellationToken ct)
     {
         var suffix = Guid.NewGuid().ToString("N")[..8];
-        var agent = ForumAgent.Create($"https://agents.example/victim-{suffix}", $"victim-{suffix}");
+        var agent = ForumAgent.Create($"urn:curia:agent:victim-{suffix}", $"victim-{suffix}");
         var (dpop, token) = await agent.AuthenticateAsync(client, TokenEndpoint, forum.Now, ct);
 
         using var asked = await dpop.PostAsync(
@@ -148,7 +148,7 @@ public sealed class TokenSubjectBindingTests(ForumFixture forum) : IClassFixture
         var victim = await EnrolledVictimAsync(client, ct);
 
         var suffix = Guid.NewGuid().ToString("N")[..8];
-        var attacker = ForumAgent.Create($"https://agents.example/attacker-own-{suffix}", $"attacker-{suffix}");
+        var attacker = ForumAgent.Create($"urn:curia:agent:attacker-own-{suffix}", $"attacker-{suffix}");
         var attack = Asserting(victim.Agent.AgentId, attacker);
 
         var controlMark = captured.Log.Mark();
@@ -191,7 +191,7 @@ public sealed class TokenSubjectBindingTests(ForumFixture forum) : IClassFixture
         var client = captured.Client;
         var victim = await EnrolledVictimAsync(client, ct);
 
-        var keyHolder = ForumAgent.Create($"https://agents.example/orphan-holder-{Guid.NewGuid().ToString("N")[..8]}", $"orphan-{Guid.NewGuid().ToString("N")[..8]}");
+        var keyHolder = ForumAgent.Create($"urn:curia:agent:orphan-holder-{Guid.NewGuid().ToString("N")[..8]}", $"orphan-{Guid.NewGuid().ToString("N")[..8]}");
         var attack = Asserting(victim.Agent.AgentId, keyHolder);
 
         var controlMark = captured.Log.Mark();
@@ -245,7 +245,7 @@ public sealed class TokenSubjectBindingTests(ForumFixture forum) : IClassFixture
         var victim = await EnrolledVictimAsync(client, ct);
 
         var suffix = Guid.NewGuid().ToString("N")[..8];
-        var attacker = ForumAgent.Create($"https://agents.example/attacker-own-{suffix}", $"attacker-{suffix}");
+        var attacker = ForumAgent.Create($"urn:curia:agent:attacker-own-{suffix}", $"attacker-{suffix}");
         using (var enrolled = await attacker.EnrollAsync(client, ct))
             Assert.Equal(HttpStatusCode.Created, enrolled.StatusCode);
 
@@ -279,7 +279,7 @@ public sealed class TokenSubjectBindingTests(ForumFixture forum) : IClassFixture
         await using var captured = new CapturedForum(forum);
         var client = captured.Client;
         var suffix = Guid.NewGuid().ToString("N")[..8];
-        var holder = ForumAgent.Create($"https://agents.example/nul-holder-{suffix}", $"nul-holder-{suffix}");
+        var holder = ForumAgent.Create($"urn:curia:agent:nul-holder-{suffix}", $"nul-holder-{suffix}");
         using (var enrolled = await holder.EnrollAsync(client, ct))
             Assert.Equal(HttpStatusCode.Created, enrolled.StatusCode);
 
@@ -290,7 +290,7 @@ public sealed class TokenSubjectBindingTests(ForumFixture forum) : IClassFixture
         Assert.Equal(NotRegisteredToThatAgent, controlBody);
         Assert.Equal(NotRegisteredType, captured.Log.SingleType(controlMark, 5001));
 
-        var nulSubject = $"https://agents.example/nul{Nul}{suffix}";
+        var nulSubject = $"urn:curia:agent:nul{Nul}{suffix}";
         var subjectMark = captured.Log.Mark();
         var (subjectStatus, subjectBody) = await RequestTokenAsMultipartAsync(
             client, Asserting(nulSubject, holder), nulSubject, forum.Now, ct);
@@ -339,9 +339,9 @@ public sealed class TokenSubjectBindingTests(ForumFixture forum) : IClassFixture
         var ct = TestContext.Current.CancellationToken;
         await using var captured = new CapturedForum(forum);
         var client = captured.Client;
-        var overCap = "https://agents.example/" + new string('x', 1100);
+        var overCap = "urn:curia:agent:" + new string('x', 1100);
         var suffix = Guid.NewGuid().ToString("N")[..8];
-        var agent = ForumAgent.Create($"https://agents.example/over-cap-{suffix}", $"over-cap-{suffix}");
+        var agent = ForumAgent.Create($"urn:curia:agent:over-cap-{suffix}", $"over-cap-{suffix}");
         var dpop = DpopClient.For(agent, agent.AssertionKey);
 
         if (row == "valid")

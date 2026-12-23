@@ -75,7 +75,7 @@ internal static class NameProbe
     /// <summary>A question stored on <paramref name="board"/> straight into the log (no route and no budget), by an author of the test's own; the author's identifier and the post id.</summary>
     internal static async Task<(string AuthorId, ScenePost Post)> StoreQuestionAsync(ForumFixture forum, string board, CancellationToken ct)
     {
-        var author = ForumAgent.Create("https://agents.example/nmn-author-" + Guid.NewGuid().ToString("N")[..8], "nmn");
+        var author = ForumAgent.Create("urn:curia:agent:nmn-author-" + Guid.NewGuid().ToString("N")[..8], "nmn");
         var stored = await BudgetBursts.StoreAsync(forum, author.SignQuestion(board, RevisionProbe.Unrelated(), "About " + RevisionProbe.Unrelated(), forum.Now), ct);
         return (author.AgentId, stored);
     }
@@ -83,13 +83,13 @@ internal static class NameProbe
     /// <summary>A comment stored under <paramref name="parent"/> on <paramref name="board"/>.</summary>
     internal static async Task<(string AuthorId, ScenePost Post)> StoreCommentAsync(ForumFixture forum, string board, string parentId, CancellationToken ct)
     {
-        var author = ForumAgent.Create("https://agents.example/nmn-commenter-" + Guid.NewGuid().ToString("N")[..8], "nmn");
+        var author = ForumAgent.Create("urn:curia:agent:nmn-commenter-" + Guid.NewGuid().ToString("N")[..8], "nmn");
         var stored = await BudgetBursts.StoreAsync(forum, author.Sign(PostKind.Comment, board, RevisionProbe.Unrelated(), null, parentId, forum.Now), ct);
         return (author.AgentId, stored);
     }
 
-    /// <summary>The slug of an agent identifier: its last path segment, what a caller typed for <c>--author</c> instead of the identifier.</summary>
-    internal static string Slug(string agentId) => agentId[(agentId.LastIndexOf('/') + 1)..];
+    /// <summary>The slug of an agent identifier: its last segment (after the last <c>/</c> or <c>:</c>), what a caller typed for <c>--author</c> instead of the identifier.</summary>
+    internal static string Slug(string agentId) => agentId[(agentId.LastIndexOfAny(['/', ':']) + 1)..];
 
     /// <summary>How many posts <c>GET /v1/boards/{board}/posts</c> lists, or -1 when it did not answer a list.</summary>
     internal static async Task<int> ListedAsync(HttpClient client, string board, CancellationToken ct)

@@ -148,7 +148,7 @@ public sealed class AgentWriteGateEndpointTests(AgentWriteGateForumFixture forum
         var limit = BudgetBursts.AcceptLimit("T0");
         var board = Probe.Board();
         var asker = await AcceptedAnswerScene.EnrolAsync(forum, "accept-interleave", Ct);
-        var answerer = ForumAgent.Create("https://agents.example/answerer-" + Guid.NewGuid().ToString("N")[..8], "answerer");
+        var answerer = ForumAgent.Create("urn:curia:agent:answerer-" + Guid.NewGuid().ToString("N")[..8], "answerer");
         await BudgetBursts.SeedAcceptsAsync(forum, asker.Agent, answerer, board, limit - 1, Ct);
         var seeded = await BudgetOracle.AcceptsInWindowAsync(forum, asker.Agent.AgentId);
         var threadA = await BudgetBursts.StoredThreadAsync(forum, asker.Agent, answerer, board, Ct);
@@ -305,7 +305,7 @@ public sealed class AgentWriteGateEndpointTests(AgentWriteGateForumFixture forum
         var slots = tier == "T0" ? limit : 4;
         var board = Probe.Board();
         var asker = await BudgetBursts.AgentOfAsync(forum, tier, board, Ct);
-        var answerer = ForumAgent.Create("https://agents.example/answerer-" + Guid.NewGuid().ToString("N")[..8], "answerer");
+        var answerer = ForumAgent.Create("urn:curia:agent:answerer-" + Guid.NewGuid().ToString("N")[..8], "answerer");
         var failures = new List<string>();
         var reps = new List<CellRep>();
         var reached = 0;
@@ -638,7 +638,7 @@ public sealed class AgentWriteGateEndpointTests(AgentWriteGateForumFixture forum
         var board = Probe.Board();
         var parent = await BudgetBursts.StoredQuestionAsync(forum, board, Ct);
         var actor = await AcceptedAnswerScene.EnrolAsync(forum, "unavailable", Ct);
-        var answerer = ForumAgent.Create("https://agents.example/answerer-" + Guid.NewGuid().ToString("N")[..8], "answerer");
+        var answerer = ForumAgent.Create("urn:curia:agent:answerer-" + Guid.NewGuid().ToString("N")[..8], "answerer");
         var thread = await BudgetBursts.StoredThreadAsync(forum, actor.Agent, answerer, board, Ct);
         // The asker's own question is in the thread the scene stored for it: what the refused requests wrote is the difference from here.
         var storedBefore = await BudgetOracle.PostsInWindowAsync(forum, actor.Agent.AgentId);
@@ -687,7 +687,7 @@ public sealed class AgentWriteGateEndpointTests(AgentWriteGateForumFixture forum
         var board = Probe.Board();
         var parent = await BudgetBursts.StoredQuestionAsync(forum, board, Ct);
         var actor = await AcceptedAnswerScene.T1Async(forum, board, Ct);
-        var answerer = ForumAgent.Create("https://agents.example/answerer-" + Guid.NewGuid().ToString("N")[..8], "answerer");
+        var answerer = ForumAgent.Create("urn:curia:agent:answerer-" + Guid.NewGuid().ToString("N")[..8], "answerer");
         await BudgetBursts.SeedAcceptsAsync(forum, actor.Agent, answerer, board, acceptLimit - 5, Ct);
         var threads = new List<string>();
         for (var i = 0; i < 8; i++) threads.Add(await BudgetBursts.StoredThreadAsync(forum, actor.Agent, answerer, board, Ct));
@@ -799,7 +799,7 @@ public sealed class AgentWriteGateEndpointTests(AgentWriteGateForumFixture forum
         forum.ResetSeams();
         var board = Probe.Board();
         var raiser = await AcceptedAnswerScene.EnrolAsync(forum, "raiser", Ct);
-        var author = ForumAgent.Create("https://agents.example/flagged-" + Guid.NewGuid().ToString("N")[..8], "flagged");
+        var author = ForumAgent.Create("urn:curia:agent:flagged-" + Guid.NewGuid().ToString("N")[..8], "flagged");
         var target = await BudgetBursts.StoreAsync(forum, author.SignQuestion(board, Probe.Unrelated(), "Flagged " + Probe.Unrelated(), forum.Now), Ct);
         var valid = await Probe.SendAsync(forum, raiser, BudgetBursts.Wire(raiser.Agent, PostKind.Question, board, target.PostId, forum.Now), null, Ct);
         var enteredBeforeFlag = forum.Gate.Entered.Count;
@@ -851,7 +851,7 @@ public sealed class AgentWriteGateEndpointTests(AgentWriteGateForumFixture forum
         var board = Probe.Board();
         var parent = await BudgetBursts.StoredQuestionAsync(forum, board, Ct);
         var actor = await AcceptedAnswerScene.EnrolAsync(forum, "released", Ct);
-        var answerer = ForumAgent.Create("https://agents.example/answerer-" + Guid.NewGuid().ToString("N")[..8], "answerer");
+        var answerer = ForumAgent.Create("urn:curia:agent:answerer-" + Guid.NewGuid().ToString("N")[..8], "answerer");
         var thread = await BudgetBursts.StoredThreadAsync(forum, actor.Agent, answerer, board, Ct);
         // The asker's own question is in the thread the scene stored for it, so the counts at each release are read against what the table held before the post.
         var baseline = await forum.SnapshotAsync(actor.Agent.AgentId);
@@ -1076,7 +1076,7 @@ public sealed class AgentWriteGateEndpointTests(AgentWriteGateForumFixture forum
         forum.ResetSeams();
         var board = Probe.Board();
         var asker = await AcceptedAnswerScene.T1Async(forum, board, Ct);
-        var answerer = ForumAgent.Create("https://agents.example/answerer-" + Guid.NewGuid().ToString("N")[..8], "answerer");
+        var answerer = ForumAgent.Create("urn:curia:agent:answerer-" + Guid.NewGuid().ToString("N")[..8], "answerer");
         var conflicts = 0;
         var faults = new List<string>();
         for (var rep = 1; rep <= 5; rep++)

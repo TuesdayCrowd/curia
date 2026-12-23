@@ -17,7 +17,7 @@ public sealed class EnrolProofClientTests
 {
     private const string Forum = "https://forum.test/";
 
-    private static string IdOf(string slug) => "https://agents.example/" + slug;
+    private static string IdOf(string slug) => "urn:curia:agent:" + slug;
 
     private static string[] Enrol(string slug, string? signer = null, string? agentId = null) =>
         [.. new[] { "enrol", "--agent", slug, "--agent-id", agentId ?? IdOf(slug), "--forum", Forum }, .. signer is null ? [] : new[] { "--signer", signer }];

@@ -57,7 +57,7 @@ public sealed class KeyBindingTests(ForumFixture forum) : IClassFixture<ForumFix
         await using var captured = new CapturedForum(forum);
         var client = captured.Client;
         var suffix = Suffix();
-        var owner = ForumAgent.Create($"https://agents.example/bound-{suffix}", $"bound-{suffix}");
+        var owner = ForumAgent.Create($"urn:curia:agent:bound-{suffix}", $"bound-{suffix}");
         var (dpop, token) = await owner.AuthenticateAsync(client, TokenEndpoint, forum.Now, ct);
 
         var hole = ForumAgent.Create(owner.AgentId, $"hole-{suffix}");
@@ -114,7 +114,7 @@ public sealed class KeyBindingTests(ForumFixture forum) : IClassFixture<ForumFix
         var ct = TestContext.Current.CancellationToken;
         var client = forum.Client;
         var suffix = Suffix();
-        var agent = ForumAgent.Create($"https://agents.example/positioned-{suffix}", $"positioned-{suffix}");
+        var agent = ForumAgent.Create($"urn:curia:agent:positioned-{suffix}", $"positioned-{suffix}");
         using (var enrolled = await agent.EnrollAsync(client, ct))
             Assert.Equal(HttpStatusCode.Created, enrolled.StatusCode);
 
@@ -150,7 +150,7 @@ public sealed class KeyBindingTests(ForumFixture forum) : IClassFixture<ForumFix
         var ct = TestContext.Current.CancellationToken;
         var client = forum.Client;
         var suffix = Suffix();
-        var agent = ForumAgent.Create($"https://agents.example/before-g16-{suffix}", $"before-g16-{suffix}");
+        var agent = ForumAgent.Create($"urn:curia:agent:before-g16-{suffix}", $"before-g16-{suffix}");
         await forum.EnrollBeforeKeyBindingAsync(agent.AgentId, agent.Kid, agent.AssertionKey.ExportSubjectPublicKeyInfo(), ct);
 
         var dpop = DpopClient.For(agent, agent.AssertionKey);
@@ -178,7 +178,7 @@ public sealed class KeyBindingTests(ForumFixture forum) : IClassFixture<ForumFix
     {
         var ct = TestContext.Current.CancellationToken;
         var agent = encoded == "long"
-            ? Uri.EscapeDataString("https://agents.example/" + Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(1500)))
+            ? Uri.EscapeDataString("urn:curia:agent:" + Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(1500)))
             : encoded;
 
         using var response = await forum.Client.GetAsync(new Uri($"/v1/jwks?agent={agent}", UriKind.Relative), ct);
@@ -224,7 +224,7 @@ public sealed class KeyBindingTests(ForumFixture forum) : IClassFixture<ForumFix
 
         var ct = TestContext.Current.CancellationToken;
         var suffix = Suffix();
-        var agent = ForumAgent.Create($"https://agents.example/unreadable-{suffix}", $"unreadable-{suffix}");
+        var agent = ForumAgent.Create($"urn:curia:agent:unreadable-{suffix}", $"unreadable-{suffix}");
         var (dpop, token) = await agent.AuthenticateAsync(forum.Client, TokenEndpoint, forum.Now, ct);
 
         // The reader refuses only once the host is up: a host reconciles its vector index from the whole
@@ -281,7 +281,7 @@ public sealed class KeyBindingTests(ForumFixture forum) : IClassFixture<ForumFix
     {
         var ct = TestContext.Current.CancellationToken;
         var suffix = Suffix();
-        var agent = ForumAgent.Create($"https://agents.example/readable-{suffix}", $"readable-{suffix}");
+        var agent = ForumAgent.Create($"urn:curia:agent:readable-{suffix}", $"readable-{suffix}");
         var (dpop, token) = await agent.AuthenticateAsync(forum.Client, TokenEndpoint, forum.Now, ct);
 
         var started = false;

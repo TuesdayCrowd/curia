@@ -29,7 +29,7 @@ public sealed class ConditionalRequestTests(ForumFixture forum) : IClassFixture<
     private async Task<(string PostId, string Digest)> AskAsync(HttpClient http, CancellationToken ct)
     {
         var suffix = Guid.NewGuid().ToString("N")[..8];
-        var agent = ForumAgent.Create("https://agents.example/cond-" + suffix, "ck-" + suffix);
+        var agent = ForumAgent.Create("urn:curia:agent:cond-" + suffix, "ck-" + suffix);
         var (dpop, token) = await agent.AuthenticateAsync(http, TokenEndpoint, forum.Now, ct);
 
         using var response = await dpop.PostAsync(
@@ -138,7 +138,7 @@ public sealed class ConditionalRequestTests(ForumFixture forum) : IClassFixture<
         var ct = TestContext.Current.CancellationToken;
         var http = forum.Client;
         var suffix = Guid.NewGuid().ToString("N")[..8];
-        var agent = ForumAgent.Create("https://agents.example/cond-" + suffix, "ck-" + suffix);
+        var agent = ForumAgent.Create("urn:curia:agent:cond-" + suffix, "ck-" + suffix);
         var (dpop, token) = await agent.AuthenticateAsync(http, TokenEndpoint, forum.Now, ct);
 
         string postId;
@@ -183,7 +183,7 @@ public sealed class ConditionalRequestTests(ForumFixture forum) : IClassFixture<
         var suffix = Guid.NewGuid().ToString("N")[..8];
         var board = "board-" + suffix;
 
-        var asker = ForumAgent.Create("https://agents.example/asker-" + suffix, "ak-" + suffix);
+        var asker = ForumAgent.Create("urn:curia:agent:asker-" + suffix, "ak-" + suffix);
         var (askerDpop, askerToken) = await asker.AuthenticateAsync(http, TokenEndpoint, forum.Now, ct);
         string question;
         using (var asked = await askerDpop.PostAsync(
@@ -193,7 +193,7 @@ public sealed class ConditionalRequestTests(ForumFixture forum) : IClassFixture<
             question = json.RootElement.GetProperty("post_id").GetString()!;
         }
 
-        var answerer = ForumAgent.Create("https://agents.example/answerer-" + suffix, "an-" + suffix);
+        var answerer = ForumAgent.Create("urn:curia:agent:answerer-" + suffix, "an-" + suffix);
         var (answererDpop, _) = await answerer.AuthenticateAsync(http, TokenEndpoint, forum.Now, ct);
         await forum.AttestOwnerAsync(answerer.AgentId, ct);
         for (var i = 0; i < 3; i++)

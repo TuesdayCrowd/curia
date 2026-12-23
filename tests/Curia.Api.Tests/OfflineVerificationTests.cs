@@ -44,7 +44,7 @@ public sealed class OfflineVerificationTests(ForumFixture forum) : IClassFixture
         var verifier = TestisBinary.Locate();
         var client = forum.Client;
 
-        var agentId = "https://agents.example/verify-" + Guid.NewGuid().ToString("N")[..8];
+        var agentId = "urn:curia:agent:verify-" + Guid.NewGuid().ToString("N")[..8];
         var agent = ForumAgent.Create(agentId, "vk-" + Guid.NewGuid().ToString("N")[..8]);
 
         var (dpop, token) = await agent.AuthenticateAsync(client, TokenEndpoint, forum.Now, ct);
@@ -112,7 +112,7 @@ public sealed class OfflineVerificationTests(ForumFixture forum) : IClassFixture
         var verifier = TestisBinary.Locate();
         var client = forum.Client;
 
-        var agentId = "https://agents.example/tamper-" + Guid.NewGuid().ToString("N")[..8];
+        var agentId = "urn:curia:agent:tamper-" + Guid.NewGuid().ToString("N")[..8];
         var agent = ForumAgent.Create(agentId, "tk-" + Guid.NewGuid().ToString("N")[..8]);
         var (dpop, token) = await agent.AuthenticateAsync(client, TokenEndpoint, forum.Now, ct);
 

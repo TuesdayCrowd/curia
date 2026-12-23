@@ -103,7 +103,7 @@ internal static class BodyBoundKit
     internal static async Task<Credential> SignInAsync(ForumFixture forum, HttpClient http, CancellationToken ct)
     {
         var origin = forum.PublicOrigin;
-        var agent = ForumAgent.Create("https://agents.example/bnd-" + Guid.NewGuid().ToString("N")[..8], "k-" + Guid.NewGuid().ToString("N")[..8]);
+        var agent = ForumAgent.Create("urn:curia:agent:bnd-" + Guid.NewGuid().ToString("N")[..8], "k-" + Guid.NewGuid().ToString("N")[..8]);
         var (dpop, token) = await agent.AuthenticateAsync(http, origin + "/oauth/token", forum.Now, ct);
         using var probe = new HttpRequestMessage(HttpMethod.Post, origin + "/v1/posts") { Content = new ByteArrayContent([1]) };
         probe.Headers.Authorization = new AuthenticationHeaderValue("DPoP", token);

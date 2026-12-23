@@ -41,7 +41,7 @@ public sealed class EnrollmentBindingTests(ForumFixture forum) : IClassFixture<F
     private async Task<Victim> EnrolledVictimAsync(HttpClient client, CancellationToken ct)
     {
         var suffix = Guid.NewGuid().ToString("N")[..8];
-        var agent = ForumAgent.Create($"https://agents.example/victim-{suffix}", $"victim-{suffix}");
+        var agent = ForumAgent.Create($"urn:curia:agent:victim-{suffix}", $"victim-{suffix}");
         var (dpop, token) = await agent.AuthenticateAsync(client, TokenEndpoint, forum.Now, ct);
 
         using var asked = await dpop.PostAsync(
@@ -238,7 +238,7 @@ public sealed class EnrollmentBindingTests(ForumFixture forum) : IClassFixture<F
         var client = forum.Client;
         var victim = await EnrolledVictimAsync(client, ct);
 
-        var newcomer = ForumAgent.Create("https://agents.example/newcomer-" + Guid.NewGuid().ToString("N")[..8], victim.Agent.Kid);
+        var newcomer = ForumAgent.Create("urn:curia:agent:newcomer-" + Guid.NewGuid().ToString("N")[..8], victim.Agent.Kid);
         using var enrolled = await newcomer.EnrollAsync(client, ct);
         var (type, detail) = await ProblemAsync(enrolled, ct);
 
@@ -344,7 +344,7 @@ public sealed class EnrollmentBindingTests(ForumFixture forum) : IClassFixture<F
         var ct = TestContext.Current.CancellationToken;
         var client = forum.Client;
         var suffix = Guid.NewGuid().ToString("N")[..8];
-        var own = ForumAgent.Create($"https://agents.example/never-enrolled-{suffix}", $"own-{suffix}");
+        var own = ForumAgent.Create($"urn:curia:agent:never-enrolled-{suffix}", $"own-{suffix}");
         var hole = ForumAgent.Create(own.AgentId, $"hole-{suffix}");
         await WriteKeyRowAsync(own, ct);
         await WriteKeyRowAsync(hole, ct);
@@ -360,7 +360,7 @@ public sealed class EnrollmentBindingTests(ForumFixture forum) : IClassFixture<F
         Assert.Equal("409 curia/enroll/keys-ambiguous", $"{(int)ownPresented.StatusCode} {(await ProblemAsync(ownPresented, ct)).Type}");
         Assert.Equal(0, await EnrollmentsRecordedAsync(own.AgentId, ct));
 
-        var single = ForumAgent.Create($"https://agents.example/append-failed-{suffix}", $"single-{suffix}");
+        var single = ForumAgent.Create($"urn:curia:agent:append-failed-{suffix}", $"single-{suffix}");
         await WriteKeyRowAsync(single, ct);
         using (var recovered = await single.EnrollAsync(client, ct))
             Assert.Equal(HttpStatusCode.Created, recovered.StatusCode);
@@ -405,7 +405,7 @@ public sealed class EnrollmentBindingTests(ForumFixture forum) : IClassFixture<F
 
         await LoseKeyRowAsync(victim.Agent.AgentId, ct);
 
-        var newcomer = ForumAgent.Create("https://agents.example/newcomer-" + Guid.NewGuid().ToString("N")[..8], victim.Agent.Kid);
+        var newcomer = ForumAgent.Create("urn:curia:agent:newcomer-" + Guid.NewGuid().ToString("N")[..8], victim.Agent.Kid);
         using (var taken = await newcomer.EnrollAsync(client, ct))
             Assert.Equal(HttpStatusCode.Created, taken.StatusCode);
 
@@ -433,7 +433,7 @@ public sealed class EnrollmentBindingTests(ForumFixture forum) : IClassFixture<F
         var victim = await EnrolledVictimAsync(client, ct);
         await LoseKeyRowAsync(victim.Agent.AgentId, ct);
         await WriteKeyRowAsync(ForumAgent.Create(victim.Agent.AgentId, "orphan-" + Guid.NewGuid().ToString("N")[..8]), ct);
-        var newcomer = ForumAgent.Create("https://agents.example/newcomer-" + Guid.NewGuid().ToString("N")[..8], victim.Agent.Kid);
+        var newcomer = ForumAgent.Create("urn:curia:agent:newcomer-" + Guid.NewGuid().ToString("N")[..8], victim.Agent.Kid);
         using (var taken = await newcomer.EnrollAsync(client, ct))
             Assert.Equal(HttpStatusCode.Created, taken.StatusCode);
 

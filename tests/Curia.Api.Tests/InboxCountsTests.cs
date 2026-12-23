@@ -41,15 +41,16 @@ internal sealed class InboxProbe(ForumFixture forum)
 
     internal async Task<Member> EnrolAsync(string stem, CancellationToken ct)
     {
-        var agent = ForumAgent.Create($"https://agents.example/{stem}-{Suffix()}", stem + "-" + Suffix());
+        var agent = ForumAgent.Create($"urn:curia:agent:{stem}-{Suffix()}", stem + "-" + Suffix());
         var (dpop, _) = await agent.AuthenticateAsync(forum.Client, TokenEndpoint, forum.Now, ct);
         return new Member(agent, dpop);
     }
 
-    /// <summary>Enrols an agent under an id the test chooses.</summary>
-    internal async Task<Member> EnrolAsAsync(string agentId, string kid, CancellationToken ct)
+    /// <summary>Enrols an agent under an id the test chooses; <paramref name="seed"/> stores it first, for an id whose form is the test's subject.</summary>
+    internal async Task<Member> EnrolAsAsync(string agentId, string kid, CancellationToken ct, bool seed = false)
     {
         var agent = ForumAgent.Create(agentId, kid);
+        if (seed) await forum.SeedEnrolledAsync(agent.AgentId, agent.Kid, Convert.FromBase64String(agent.PublicKeyBase64), ct);
         var (dpop, _) = await agent.AuthenticateAsync(forum.Client, TokenEndpoint, forum.Now, ct);
         return new Member(agent, dpop);
     }
@@ -259,8 +260,8 @@ public sealed class InboxCountsTests(ForumFixture forum) : IClassFixture<ForumFi
         var ct = TestContext.Current.CancellationToken;
         var probe = new InboxProbe(forum);
         var stem = "case-" + InboxProbe.Suffix();
-        var reader = await probe.EnrolAsAsync($"https://agents.example/{stem}", stem + "-r", ct);
-        var twin = await probe.EnrolAsAsync($"https://agents.example/{stem.ToUpperInvariant()}", stem + "-t", ct);
+        var reader = await probe.EnrolAsAsync($"urn:curia:agent:{stem}", stem + "-r", ct);
+        var twin = await probe.EnrolAsAsync($"urn:curia:agent:{stem.ToUpperInvariant()}", stem + "-t", ct, seed: true);
         var board = "board-case-" + InboxProbe.Suffix();
         await probe.AskAsync(twin, board, "Twin " + InboxProbe.Suffix(), ct);
 

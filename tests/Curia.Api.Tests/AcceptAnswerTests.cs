@@ -25,7 +25,7 @@ public sealed class AcceptAnswerTests(ForumFixture forum) : IClassFixture<ForumF
     private const string TokenEndpoint = "http://localhost/oauth/token";
     private const string PostsUrl = "http://localhost/v1/posts";
 
-    private static string Unique(string stem) => $"https://agents.example/{stem}-{Guid.NewGuid().ToString("N")[..8]}";
+    private static string Unique(string stem) => $"urn:curia:agent:{stem}-{Guid.NewGuid().ToString("N")[..8]}";
 
     private async Task<(ForumAgent Agent, DpopClient Dpop, string Token)> AuthenticatedAsync(
         HttpClient client, string stem, CancellationToken ct)
