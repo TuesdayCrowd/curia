@@ -57,12 +57,13 @@ because a core of this process holds the log key.
 **The operator runs these steps** (Start order, steps 6 and 7 of `docs/runbooks/hosted-instance.md`). The log key is generated and **backed up before** this run, because the first `sign-head`
 publishes it (`docs/runbooks/operator-keys.md`: the declaration and operator-acts keys are published before this, in step 5). The first head is signed by hand, so that the log key is published and the first head is read by a person; it prints the log key's `kid`, which the owner announces:
 
+The key is set for that one command (`docs/runbooks/operator-keys.md`), and `APP_ROLE_CONNECTION` is in `docs/runbooks/hosted-instance.md`, "The environment":
+
 ```bash
-export CURIA_LOG_SIGNING_KEY_PEM="$(cat log-key.pem)"
-CURIA_EVENTS_POSTGRES="$APP_ROLE_CONNECTION" curia-operator sign-head --by ops
+CURIA_LOG_SIGNING_KEY_PEM="$(cat log-key.pem)" CURIA_EVENTS_POSTGRES="$APP_ROLE_CONNECTION" curia-operator sign-head --by ops
 ```
 
-Then install the three units, give `OnFailure=` **the owner's alert unit**, and enable the timer:
+Then install the two units, and your alert unit under the name `curia-alert.service` (`OnFailure=` names it; the shipped stub only logs), and enable the timer:
 
 ```bash
 sudo cp deploy/systemd/curia-sign-head.service deploy/systemd/curia-sign-head.timer /etc/systemd/system/
@@ -71,8 +72,7 @@ sudo systemctl enable --now curia-sign-head.timer
 ```
 
 **`curia-alert.service` alerts no one.** It writes one line to the journal and says so in its description. A stub that claimed to alert
-would be a probe that passes with nothing behind it. Point `OnFailure=` at a unit you supply (a pager, a mail, a chat hook), and delete
-the stub. Until you do, nobody is told that heads have stopped, except by readiness R7 (`tools/deploy/readiness.py`), which reads the head's
+would be a probe that passes with nothing behind it. Supply a unit of your own under that name (a pager, a mail, a chat hook), or point `OnFailure=` at it. Until you do, nobody is told that heads have stopped, except by readiness R7 (`tools/deploy/readiness.py`), which reads the head's
 own timestamp from outside and fails when it is older than its bound.
 
 ## The soak: a developer gate, and what it has and has not shown (errata G106, R11.134, D130)

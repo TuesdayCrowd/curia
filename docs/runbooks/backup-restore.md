@@ -5,13 +5,33 @@ so a backup of the database is a backup of the Forum. **What the dump does not h
 signing key (`CURIA_ISSUER_SIGNING_KEY_PEM`) and the operator's three keys (`docs/runbooks/operator-keys.md`). The model directory is
 fetched by digest and is not backed up.
 
+## The variables these commands use
+
+Set each in the shell before the command that uses it, and export none. Addresses ending `_URL` are what `psql` takes (`postgresql://user@host:5432/database`; the password belongs in `~/.pgpass`, since a command line is visible to every process).
+
+| Variable | What it is |
+|---|---|
+| `SOURCE_URL` | the live database, as its owner |
+| `TARGET_DB`, `TARGET_URL` | the new database's name, and its address as its owner |
+| `ADMIN_URL` | an admin login that may create databases and roles, to the `postgres` database |
+| `DUMP_FILE` | a file name of the operator's choosing, one per backup (a date in it is the operator's convention, not this document's) |
+| `POST_ID` | the id of a post accepted before the dump |
+| `NPGSQL_BASE` | the Npgsql string of `APP_ROLE_CONNECTION` (`docs/runbooks/hosted-instance.md`, "The environment") **without** `Database=`: `Host=db.example;Port=5432;Username=curia_app;Password=` and the password. The drill takes it as an argument, so it is visible to other users of that machine while the drill runs |
+| `RESTORED_APP_ROLE_CONNECTION` | `NPGSQL_BASE` followed by `;Database=` and the restored database's name |
+| `COPY_A_DB`, `COPY_B_DB`, `REPAIRED_DB` | the database names of two restored copies and of the new, empty target of a repair |
+| `FORUM_BIN` | `/opt/curia/api/Curia.Api` |
+| `CLI_BIN` | `/usr/local/bin/curia` |
+| `TESTIS_BIN` | the release binary of `cargo build --release --bin curia-testis` in `rust/curia-testis`: `target/release/curia-testis` there |
+| `MODEL_DIR` | `/srv/curia/model` |
+
 ## Backup
 
-`$DUMP_FILE` is a file name of the operator's choosing, one per backup (a date in it is the operator's convention, not this document's).
-
 ```bash
+curl -fsS https://forum.example/v1/log/head -o head-before-dump.json
 pg_dump -Fc --no-owner -f "$DUMP_FILE" "$SOURCE_URL"
 ```
+
+Once, when the log key is announced, save the key set as `jwks-as-announced.json` (`curl -fsS https://forum.example/v1/log/jwks -o jwks-as-announced.json`): the restore checks below read it.
 
 Keep the dump encrypted and off the host, and keep **the latest head's JSON** (`GET /v1/log/head`) with it, read before the dump: the
 post-check below needs a head signed before the dump to hold the restored log to. **Keep every head off the host, not only the latest** (copy each `GET /v1/log/head` body, and the body of `GET /v1/log/jwks` saved when the key was announced): a restore to an earlier point, whose rows agree with every head they hold, is seen only against a retained head larger than its rows, and nothing else detects it.
@@ -19,9 +39,11 @@ post-check below needs a head signed before the dump to hold the restored log to
 ## Restore
 
 **Roles are cluster-level; `pg_restore` into a cluster that lacks the application role fails its grants.** Create the role first, with
-the name the Forum's connection string uses, then restore into an empty database:
+the name the Forum's connection string uses (skip the first two commands where the cluster already has it; the second asks for the password), then restore into an empty database:
 
 ```bash
+psql "$ADMIN_URL" -c 'CREATE ROLE curia_app LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE'
+psql "$ADMIN_URL" -c '\password curia_app'
 createdb "$TARGET_DB"
 pg_restore --no-owner -d "$TARGET_URL" "$DUMP_FILE"
 ```
@@ -76,7 +98,7 @@ restored Forum, and do not sign a head over it until the owner has read the diff
 **5. The log agrees with its heads.** `curia-operator restore-check` opens the restored copy read-only (it writes nothing), recomputes every leaf from its row, and holds the copy to every signed head it carries under the log key **as you announced it**, never the key the copy itself publishes. The source is named by an environment variable that holds its connection string (a connection string on the command line is refused: a password there is visible to every process), and the verb does not read `CURIA_EVENTS_POSTGRES`:
 
 ```bash
-curia-operator restore-check --log-keys jwks-as-announced.json --source-var RESTORED_URL --retained-head head-before-dump.json
+RESTORED_URL="$RESTORED_APP_ROLE_CONNECTION" curia-operator restore-check --log-keys jwks-as-announced.json --source-var RESTORED_URL --retained-head head-before-dump.json
 ```
 
 Exit 0 means every source holds a head that verifies and its rows agree with every head it holds. Exit 7 is damage in the rows: the report names the two head sizes that bound it and says which positions inside are missing is not determined; do not start the Forum on it, and keep the report. Exit 2 is a fork (two verified heads of one size with different roots: the log key signed two histories). Exit 8 means nothing could be proven (no head verifies under the announced key, or a retained head is larger than the rows: a restore to an earlier point). Derived state that is missing is listed with the verb that rebuilds it and never changes the exit. **The one exception is derived state that reaches past the last row** (stored nodes at an index past it, a posture cursor past the log's last seq, ledger rows that name a seq past it): the report prints it as `evidence`, says the copy appears to have been cut back from a longer log, ends `verdict  not checked` (exit 8) and does not recommend the backfills, which would only make the copy look complete; find a newer backup, or the retained head of the longer log, and run it again with `--retained-head`. **The Forum itself refuses to start (exit 78, one line) on a log its own latest signed head contradicts**; that check cannot see a whole log substituted under another key, nor a truncation that removes the `log.key` row, and the verb with the announced key can. `restore-check` repairs nothing. A damaged run ends with one `closing  ` line: `do not start this Forum on a damaged copy, and keep every copy with this report; if you hold another copy, run restore-repair over every copy with the announced key, then run restore-check over the repaired database`; the other closings (a fork, a copy cut back, a copy nothing could prove, a retained head larger than the rows) name their own cause and say the same of starting, and a fork's says `restore-repair` will refuse.
@@ -89,7 +111,8 @@ Use this when `restore-check` found damage (exit 7) or could not prove a copy (e
 2. **Name every copy and the target by variable**, and have the announced log key as a file (the body of `GET /v1/log/jwks` saved when it was announced). A connection string on a command line is visible to every process, so the verb takes names:
 
 ```
-curia-operator restore-repair --log-keys jwks-as-announced.json --source-var COPY_A --source-var COPY_B --target-var REPAIRED_URL --out repair-report
+COPY_A="$NPGSQL_BASE;Database=$COPY_A_DB" COPY_B="$NPGSQL_BASE;Database=$COPY_B_DB" REPAIRED_URL="$NPGSQL_BASE;Database=$REPAIRED_DB" \
+  curia-operator restore-repair --log-keys jwks-as-announced.json --source-var COPY_A --source-var COPY_B --target-var REPAIRED_URL --out repair-report
 ```
 
 3. **Read the exit.** 0: the target equals a proven prefix and nothing was lost, closed, set aside or is owed (rows after the last head are the normal tail and do not change it). **9: it wrote, and something was lost, closed, set aside or is owed: read the report before anything else.** 2: refused, nothing written (two verified heads of one size with different roots, copies that do not share one numbering, a target that is not empty or is a copy, a search past its bound, an enrolment key binding followed by a root of the same identity). 8: nothing could be proven. `restore-repair && sign-head` therefore stops on any loss.
@@ -97,11 +120,11 @@ curia-operator restore-repair --log-keys jwks-as-announced.json --source-var COP
 5. **Then, in this order.** `curia-operator backfill-leaves`, `backfill-nodes` and `backfill-posture` with the target's owner connection; copy the operational tables the log does not prove (`pg_dump --data-only -t agent_keys -t flag_details` from the best copy); `curia-operator sign-head` (the repaired log is a new tree: a client holding a head signed after the first closed position sees consistency FAILED once, which is true); `curia-operator restore-check` over the target; run every line of `reissue-operator.txt` as printed; and then
 
 ```
-curia-operator restore-obligations --obligations repair-report/obligations.json --source-var REPAIRED_URL
+REPAIRED_URL="$NPGSQL_BASE;Database=$REPAIRED_DB" curia-operator restore-obligations --obligations repair-report/obligations.json --source-var REPAIRED_URL
 ```
 
 6. **Do not announce the Forum and do not invite anyone until `restore-obligations` shows no open obligation the operator owes.** Readiness fails the same way: pass the file with `readiness.py --restore-obligations repair-report/obligations.json` (once per repair: **keep every repair's file and pass them all**, and the worst verdict wins) and R18 FAILs while an obligation the operator owes is open (without the flag it passes and says it was not asked, and cannot tell whether a log was repaired). Exit 0 means every obligation has an honoured row of the same content; for an agent's own act or a new identifier it says that a matching row exists and that whether it is the same agent's is not checkable here. **Exit 9 means only agents owe:** an obligation only an agent's own key can discharge (a lost agent's re-enrolment under a new identifier) is named with its identity and does not stop an announcement; readiness passes it with a warning that names the identity and exits 9. Tell that agent's owner to enrol again under a new identifier; the old identifier is refused with `curia/enroll/identifier-reserved`. A declaration of compromise that was lost stays owed by the operator and holds exit 7 until the owner lifts the lifecycle guard. After a repair, the acts the lost key row un-honoured stay in the log as skipped rows for ever (the log is append-only): run `curia-operator lifecycle-audit --obligations repair-report/obligations.json` (the flag repeats, once per repair) and read them as `superseded` (re-issued by the obligation named) or `orphaned` (a lost agent's key binding), which exit 0; without the flag, or for a repair whose file is not passed, they are findings (exit 7). For example, with only a lost agent owing, `restore-obligations` ends `restore-obligations  open 1  done 4  open operator 0  open agent 1` and `the operator owes nothing more; 1 obligation(s) owed by an agent stay open and do not stop an announcement: ...`, readiness R18 reads `PASS  warning: restore-obligations exit 9: ...; owed by an agent, not by the operator, and no bar to announcing: "<agent id>" must enrol again under a new identifier`, and `lifecycle-audit --obligations` prints `superseded  log_index=<i>  type=<t>  aggregate=<id>  by obligation <n>` for each re-issued act and `orphaned  log_index=<i>  ...  by obligation <n>` for the lost agent's key binding, each followed by one sentence that says why the row stays. **Keep `obligations.json` with the backups.**
-   **Letting a lost agent go.** If its owner will not enrol again, the operator may say so, in writing and signed: `curia-operator abandon-agent --obligations repair-report/obligations.json --obligation <ordinal> --reason "<why>" --out abandon-<agent>.json --source-var REPAIRED_URL`, with `CURIA_OPERATOR_ACTS_SIGNING_KEY_PEM` set. The statement is a file signed by the first operator key the log publishes under its own header type; it is not a log row, nothing is appended, and nothing the Forum serves changes. Pass it with `restore-obligations --abandoned abandon-<agent>.json` and `readiness.py --abandoned abandon-<agent>.json` (repeatable): the obligation prints as abandoned, exit 0 reads "every open obligation is let go", and R18 passes without the warning and names the identity. If the agent's root later comes back or any new root makes the obligation done, the statement prints as unneeded and has no effect. Remove the file and the warning returns. A statement that does not verify (edited, signed by another key, not the first operator key after a repair of a repair) is refused with a slug and the obligation stays open: sign it again. Only an open, agent-owed obligation can be let go; a declaration of compromise and every operator-owed obligation cannot. Keep the file with the repair's own record.
+   **Letting a lost agent go.** If its owner will not enrol again, the operator may say so, in writing and signed: `curia-operator abandon-agent --obligations repair-report/obligations.json --obligation <ordinal> --reason "<why>" --out abandon-<agent>.json --source-var REPAIRED_URL`, with `CURIA_OPERATOR_ACTS_SIGNING_KEY_PEM` and `REPAIRED_URL` set for that one command. The statement is a file signed by the first operator key the log publishes under its own header type; it is not a log row, nothing is appended, and nothing the Forum serves changes. Pass it with `restore-obligations --abandoned abandon-<agent>.json` and `readiness.py --abandoned abandon-<agent>.json` (repeatable): the obligation prints as abandoned, exit 0 reads "every open obligation is let go", and R18 passes without the warning and names the identity. If the agent's root later comes back or any new root makes the obligation done, the statement prints as unneeded and has no effect. Remove the file and the warning returns. A statement that does not verify (edited, signed by another key, not the first operator key after a repair of a repair) is refused with a slug and the obligation stays open: sign it again. Only an open, agent-owed obligation can be let go; a declaration of compromise and every operator-owed obligation cannot. Keep the file with the repair's own record.
 7. **What the repair cannot do.** A lost entry is not typed: a declaration, an attestation or a moderation record that no later row names cannot be found from the log, so re-issue from your own records anything that could have been one. An enrolment key binding whose enrolment root was lost is kept and the Forum skips it; the owner enrols again under a **new identifier** and that identity is attested again. `compromise` is refused (exit 4) while the lifecycle guard is on, so a lost declaration cannot be re-issued until the owner lifts the guard.
 
 ## The drill, a developer gate and not a CI test
@@ -116,7 +139,7 @@ python3 -I tools/deploy/backup-drill.py --admin-url "$ADMIN_URL" --source-db cur
   --operator-cmd curia-operator --npgsql-base "$NPGSQL_BASE" \
   --forum-cmd "$FORUM_BIN" --testis-bin "$TESTIS_BIN" --model-dir "$MODEL_DIR" --head-file head-before-dump.json \
   --older-dump older.dump --cli-cmd "$CLI_BIN" --log-key-file log-key.pem --log-keys-file jwks-as-announced.json \
-  --operator-acts-key-file operator-acts-key.pem
+  --operator-acts-key-file operator-key.pem
 ```
 
 A row that reads `NOT CHECKED` is not a pass: without `--log-keys-file` the rows D13, K1 to K4 and P1 to P3 are `NOT CHECKED`, and without `--operator-acts-key-file` P3 to P7 are; the drill then exits 8. `tools/deploy/live_restore_drill.py` runs this whole table over a throwaway world it builds and expects all 30 rows `PASS`.
