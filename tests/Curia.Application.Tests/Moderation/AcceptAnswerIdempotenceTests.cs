@@ -38,7 +38,7 @@ public sealed class AcceptAnswerIdempotenceTests
             .ToList();
 
     private static Task<Result<Acceptance>> AcceptAsync(AcceptAnswer use, string answer, CancellationToken ct) =>
-        use.RecordAsync(Typed.Post(Root), Typed.Post(answer), Typed.Agent(Asker), ct);
+        use.RecordAsync(Typed.Post(Root), Typed.Post(answer), Typed.Agent(Asker), asDecided: null, ct);
 
     /// <summary>
     /// A store that lets another writer land one event on the aggregate between the use case's read and its

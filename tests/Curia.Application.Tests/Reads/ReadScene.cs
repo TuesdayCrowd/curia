@@ -192,7 +192,7 @@ public static class ReadScene
         var reporter = Typed.Agent(agents[0]);
         foreach (var post in posts.Where(_ => random.Next(5) == 0).Take(5).ToArray())
         {
-            Require(await new RaiseFlag(store, details, clock).RecordAsync(PostId.Parse(post.Id), reporter, FlagKind.Spam, Rationale.Parse("reported"), ct).ConfigureAwait(false));
+            Require(await new RaiseFlag(store, details, clock).RecordAsync(PostId.Parse(post.Id), reporter, FlagKind.Spam, Rationale.Parse("reported"), asDecided: null, ct).ConfigureAwait(false));
             await Burn().ConfigureAwait(false);
             if (random.Next(2) == 0)
             {

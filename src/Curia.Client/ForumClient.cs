@@ -633,6 +633,9 @@ public sealed class ForumClient
         var kind = status switch
         {
             400 or 422 => RefusalKind.Content,
+
+            // R4.56 (errata G163): a suspension at the token endpoint is the Forum's decision about this agent, not a failed authentication. Told by the one description, never by the status.
+            401 when SuspensionWording.Is(status, error) => RefusalKind.Authorization,
             401 => RefusalKind.Authentication,
             403 when error.Detail?.StartsWith("table-11/rate-budget-exhausted", StringComparison.Ordinal) == true
                 => RefusalKind.RateBudget,

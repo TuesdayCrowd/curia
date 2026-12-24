@@ -33,7 +33,7 @@ public sealed class AcceptReplacedTests
         result.Match(v => v, e => throw new InvalidOperationException($"{e.Type}: {e.Title}"));
 
     private static Task<Result<Acceptance>> AcceptAsync(AcceptAnswer use, string answer, CancellationToken ct) =>
-        use.RecordAsync(Typed.Post(Root), Typed.Post(answer), Typed.Agent(Asker), ct);
+        use.RecordAsync(Typed.Post(Root), Typed.Post(answer), Typed.Agent(Asker), asDecided: null, ct);
 
     /// <summary>The <c>answer.accepted</c> events the store holds, in order, as the answer id each payload carries.</summary>
     private static async Task<string[]> AcceptedAnswersInOrderAsync(InMemoryEventStore store, CancellationToken ct) =>

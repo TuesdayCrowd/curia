@@ -174,7 +174,7 @@ public static class CountedScene
         async Task<bool> Flag(Post post)
         {
             var reporter = agents.First(a => a != post.Author);
-            var done = await new RaiseFlag(store, details, clock).RecordAsync(PostId.Parse(post.Id), Typed.Agent(reporter), FlagKind.Spam, Rationale.Parse("reported"), ct).ConfigureAwait(false);
+            var done = await new RaiseFlag(store, details, clock).RecordAsync(PostId.Parse(post.Id), Typed.Agent(reporter), FlagKind.Spam, Rationale.Parse("reported"), asDecided: null, ct).ConfigureAwait(false);
             return done.TryGetValue(out _, out _);
         }
 

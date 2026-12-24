@@ -269,7 +269,7 @@ public sealed class LogBoundKeysTests
 
         Assert.Equal(
             "Active; unbound: Unbound",
-            $"{bound.Match(s => s.ToString(), e => $"{e.Type} detail={e.Detail}")}; unbound: {unbound.Match(s => s.ToString(), e => e.Type)}");
+            $"{bound.Match(s => s.Key.ToString(), e => $"{e.Type} detail={e.Detail}")}; unbound: {unbound.Match(s => s.Key.ToString(), e => e.Type)}");
     }
     /// <summary>
     /// LRV46 (errata G68, ruling 83, F-M1): the parity probe. For each algorithm the Forum accepts, an enrolment through <c>EnrollAgent</c> yields a pair the fold honours (no row skipped) and a binding that carries the

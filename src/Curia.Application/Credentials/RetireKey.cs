@@ -73,7 +73,10 @@ public sealed class RetireKey
         // 4 and 5. The stream's version and the latest honoured lifecycle index, from one read of the log; prev must equal the index.
         if (!(await KeyActs.ReadLifecycleAsync(_events, _verifier, agent, ct).ConfigureAwait(false)).TryGetValue(out var read, out var lifecycleError))
             return Result<KeyActRecorded>.Fail(lifecycleError!);
-        if (read!.LatestIndex is not { } latest)
+        // R4.56 (errata G163): a suspended agent neither rotates nor retires, whatever the route's own decision saw. Before the key store is written.
+        if (read!.Suspended)
+            return Result<KeyActRecorded>.Fail(SuspendedProblem.Error());
+        if (read.LatestIndex is not { } latest)
             return Result<KeyActRecorded>.Fail(KeyActErrors.UnknownKey());
         if (retirement.Prev != latest)
             return Result<KeyActRecorded>.Fail(KeyActErrors.LifecycleMoved(latest));

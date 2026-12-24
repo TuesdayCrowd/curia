@@ -41,17 +41,9 @@ public sealed class OwnResourceFoundClientTests
         var only = PublishedReadersLastWords.OwnResourceOnly();
 
         var problems = new List<string>();
-        // Errata G163, first part: the suspension's reason has no client words yet. Asserted as neutral, so this fails when it gets words and the exemption goes.
-        const string Unworded = "table-6/suspended";
-        Assert.Contains(Unworded, AccessPolicy.DenialReasons);
         foreach (var reason in AccessPolicy.DenialReasons.Where(r => !r.Contains("budget", StringComparison.Ordinal)))
         {
-            var advice = AdviceFor(reason);
-            if (reason == Unworded)
-            {
-                if (advice != neutral) problems.Add($"{reason} has advice now: remove its exemption. Actual: \"{advice}\"");
-            }
-            else if (advice == neutral) problems.Add($"Expected: advice for {reason} Actual: the neutral \"{advice}\"");
+            if (AdviceFor(reason) == neutral) problems.Add($"Expected: advice for {reason} Actual: the neutral \"{neutral}\"");
         }
 
         var (publishedFound, publishedShared) = PublishedReadersLastWords.OwnResourceAdvice();

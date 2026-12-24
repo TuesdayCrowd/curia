@@ -195,6 +195,16 @@ public static class KeyActWords
     /// <summary>R11.100 words, the description's added sentence: <c>curia_keys</c>'s description carries it.</summary>
     public const string KeysDescriptionSentence = "A RECORDED, UNKNOWN or NOT RECORDED line is an act this host sent and kept as not yet known: the Forum's key set settles it, curia rotate or curia retire (never this tool) completes it, and this report writes nothing.";
 
+    /// <summary>What a rotation refused over a suspension leaves behind (errata G163, R10.149 words): the new key, kept and not signed with.</summary>
+    public static FrameBuilder KeptAfterSuspension(string newKid, string signingKid)
+    {
+        ArgumentNullException.ThrowIfNull(newKid);
+        ArgumentNullException.ThrowIfNull(signingKid);
+
+        var line = new OwnText(WordFill.Fill(SuspensionWording.KeptRotationKey, ("new kid", ServedValue.Kid(newKid).Text), ("kid", ServedValue.Kid(signingKid).Text)));
+        return new FrameBuilder().Line($"{line}");
+    }
+
     /// <summary>What a kept act's record is after a refusal over a row that could not be read (errata G154, R11.99 (settling) (add.)): kept as it was.</summary>
     public static FrameBuilder KeptAsItWas(PendingKeyAct act) =>
         Kept(act, KeyLifecycleWords.KeptRotationKept, KeyLifecycleWords.KeptRetirementKept);

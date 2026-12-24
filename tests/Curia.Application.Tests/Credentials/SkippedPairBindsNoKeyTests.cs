@@ -99,7 +99,7 @@ public sealed class SkippedPairBindsNoKeyTests
         var refused = await keys.RequireBoundAsync(Alice, Typed.Kid(key.Kid), KeyActHarness.Copy(key.Material), Ct);
         Assert.False(refused.TryGetValue(out _, out var error), "the reader binds a kid the fold binds no key to");
         Assert.Equal(AuthorKeyErrors.NotBoundByTheLogType, error!.Type);
-        Assert.Equal(KeyStatus.Unbound, Require(await keys.StatusAsync(Alice, Typed.Kid(key.Kid), Ct)));
+        Assert.Equal(KeyStatus.Unbound, Require(await keys.StatusAsync(Alice, Typed.Kid(key.Kid), Ct)).Key);
         var set = Require(await keys.KeySetAsync(Alice, Ct));
         Assert.Empty(set.Bound);
     }

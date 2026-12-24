@@ -80,11 +80,24 @@ internal sealed class ConflictingEventStore(IEventStore inner) : IEventStore
         }
     }
 
-    public async Task<Result<IReadOnlyList<AppendedEvent>>> AppendAsync(
+    public Task<Result<IReadOnlyList<AppendedEvent>>> AppendAsync(
         AggregateId aggregateId,
         AggregateVersion expectedVersion,
         IReadOnlyList<DomainEvent> events,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        WatchedAsync(aggregateId, () => inner.AppendAsync(aggregateId, expectedVersion, events, cancellationToken), cancellationToken);
+
+    // Errata G163: an acceptance is now conditioned on its actor's stream, so the conditional append is watched as the plain one is.
+    public Task<Result<IReadOnlyList<AppendedEvent>>> AppendAsync(
+        AggregateId aggregateId,
+        AggregateVersion expectedVersion,
+        IReadOnlyList<DomainEvent> events,
+        StreamCondition condition,
+        CancellationToken cancellationToken = default) =>
+        WatchedAsync(aggregateId, () => inner.AppendAsync(aggregateId, expectedVersion, events, condition, cancellationToken), cancellationToken);
+
+    private async Task<Result<IReadOnlyList<AppendedEvent>>> WatchedAsync(
+        AggregateId aggregateId, Func<Task<Result<IReadOnlyList<AppendedEvent>>>> append, CancellationToken cancellationToken)
     {
         Func<int, CancellationToken, Task<bool>>? rival = null;
         var number = 0;
@@ -104,16 +117,8 @@ internal sealed class ConflictingEventStore(IEventStore inner) : IEventStore
         if (rival is not null)
             await rival(number, cancellationToken).ConfigureAwait(false);
 
-        return await inner.AppendAsync(aggregateId, expectedVersion, events, cancellationToken).ConfigureAwait(false);
+        return await append().ConfigureAwait(false);
     }
-
-    public Task<Result<IReadOnlyList<AppendedEvent>>> AppendAsync(
-        AggregateId aggregateId,
-        AggregateVersion expectedVersion,
-        IReadOnlyList<DomainEvent> events,
-        StreamCondition condition,
-        CancellationToken cancellationToken = default) =>
-        inner.AppendAsync(aggregateId, expectedVersion, events, condition, cancellationToken);
 
     public Task<Result<IReadOnlyList<AppendedEvent>>> AppendAsync(
         AggregateId aggregateId,

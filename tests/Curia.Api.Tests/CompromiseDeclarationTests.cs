@@ -268,7 +268,7 @@ public sealed class CompromiseDeclarationTests(ForumFixture forum) : IClassFixtu
     {
         var ct = TestContext.Current.CancellationToken;
         var client = forum.Client;
-        var agent = ForumAgent.Create(Unique("disputed-post"), "only-" + Suffix());
+        var agent = ForumAgent.Create(Unique("disputed-posts"), "only-" + Suffix());
         var (dpop, token) = await agent.AuthenticateAsync(client, KeyActRequests.TokenEndpoint, forum.Now, ct);
         var boundAt = await KeyActRequests.LatestLifecycleAsync(client, agent.AgentId, ct);
 

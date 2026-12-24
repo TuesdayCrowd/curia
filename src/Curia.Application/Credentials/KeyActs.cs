@@ -218,7 +218,8 @@ internal static class KeyActs
         Stream Stream,
         ImmutableArray<SkippedRow> Skipped,
         EnrollmentBinding? Binding,
-        Func<string, bool> AnyEntryNamesKid);
+        Func<string, bool> AnyEntryNamesKid,
+        bool Suspended);
 
     /// <summary><see cref="LifecycleRead"/> and the log folded as an Acta, for the operator's declaration, which reads the whole log by design (R12.11: it names the next index and the key lists).</summary>
     internal sealed record WholeLifecycleRead(LifecycleRead Read, ActaLog Log);
@@ -254,17 +255,21 @@ internal static class KeyActs
         if (!read.StreamVersion.TryGetValue(out var version, out var versionError))
             return Result<LifecycleRead>.Fail(LogBoundKeys.LogUnreadable(versionError!));
 
+        // R4.56: decided from the same read the act is decided from, so a suspension committed after the route authorized is seen before any write.
+        if (!AgentSuspension.Of(read.Verified, agent).TryGetValue(out var suspended, out var suspensionError))
+            return Result<LifecycleRead>.Fail(suspensionError!);
+
         var stream = new Stream(aggregate!, actor!, version);
         var verified = read.Lifecycle;
         var rows = read.Slice.Rows.Select(r => r.Event).ToArray();
         long? IndexOf(string eventId) => read.Verified.PositionOf(eventId);
         bool Names(string kid) => AnyEntryNames(rows, kid);
 
-        if (verified.Honoured.Entries.IsEmpty) return Result<LifecycleRead>.Ok(new LifecycleRead(verified.Honoured, IndexOf, null, stream, verified.Skipped, verified.Binding, Names));
+        if (verified.Honoured.Entries.IsEmpty) return Result<LifecycleRead>.Ok(new LifecycleRead(verified.Honoured, IndexOf, null, stream, verified.Skipped, verified.Binding, Names, suspended));
         if (IndexOf(verified.Honoured.Entries[^1].EventId) is not { } latest)
             return Result<LifecycleRead>.Fail(LogBoundKeys.LogUnreadable(KeyStatementErrors.Mismatch("entry")));
 
-        return Result<LifecycleRead>.Ok(new LifecycleRead(verified.Honoured, IndexOf, latest, stream, verified.Skipped, verified.Binding, Names));
+        return Result<LifecycleRead>.Ok(new LifecycleRead(verified.Honoured, IndexOf, latest, stream, verified.Skipped, verified.Binding, Names, suspended));
     }
 
     /// <summary>
@@ -287,15 +292,18 @@ internal static class KeyActs
             return Result<WholeLifecycleRead>.Fail(LogBoundKeys.LogUnreadable(foldError!));
 
         var stream = new Stream(aggregate!, actor!, version!);
-        var verified = verifier.OfLog(log!).For(agent);
+        var whole = verifier.OfLog(log!);
+        if (!AgentSuspension.Of(whole, agent).TryGetValue(out var suspended, out var suspensionError))
+            return Result<WholeLifecycleRead>.Fail(suspensionError!);
+        var verified = whole.For(agent);
         var lifecycle = verified.Honoured;
         long? IndexOf(string eventId) => acta!.IndexOf(eventId);
         bool Names(string kid) => AnyEntryNames(log!, kid);
-        if (lifecycle.Entries.IsEmpty) return Result<WholeLifecycleRead>.Ok(new WholeLifecycleRead(new LifecycleRead(lifecycle, IndexOf, null, stream, verified.Skipped, verified.Binding, Names), acta!));
+        if (lifecycle.Entries.IsEmpty) return Result<WholeLifecycleRead>.Ok(new WholeLifecycleRead(new LifecycleRead(lifecycle, IndexOf, null, stream, verified.Skipped, verified.Binding, Names, suspended), acta!));
         if (acta!.IndexOf(lifecycle.Entries[^1].EventId) is not { } latest)
             return Result<WholeLifecycleRead>.Fail(LogBoundKeys.LogUnreadable(KeyStatementErrors.Mismatch("entry")));
 
-        return Result<WholeLifecycleRead>.Ok(new WholeLifecycleRead(new LifecycleRead(lifecycle, IndexOf, latest, stream, verified.Skipped, verified.Binding, Names), acta));
+        return Result<WholeLifecycleRead>.Ok(new WholeLifecycleRead(new LifecycleRead(lifecycle, IndexOf, latest, stream, verified.Skipped, verified.Binding, Names, suspended), acta));
     }
 
     /// <summary>The canonical bytes of a statement already read as its own canonical form.</summary>

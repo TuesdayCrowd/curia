@@ -234,7 +234,7 @@ public sealed partial class InviteeCommandTests(GuardedKestrelForumFixture forum
     [Fact]
     public async Task R11_82_IRD7_TheDuplicateRefusalsAddCommandRunsOnAHostWithTwoProfiles()
     {
-        var (first, second, board) = (Unique("aa-first"), Unique("bb-second"), Unique("ird-dup"));
+        var (first, second, board) = (Unique("aa-one"), Unique("bb-second"), Unique("ird-dup"));
         await EnrolAsync(first);
         await EnrolAsync(second);
         var canonical = await AskAsync(first, board, Body, makesBoard: true);

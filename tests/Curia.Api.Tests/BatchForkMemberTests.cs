@@ -271,7 +271,7 @@ public sealed class BatchForkMemberTests(ForumFixture forum) : IClassFixture<For
     public async Task R9_43_ItemsWithNoPostCarryNoForkMember()
     {
         var board = "board-" + Suffix();
-        var author = await EnrolAsync("nopost");
+        var author = await EnrolAsync("postless");
         var live = await QuestionAsync(author, board, "A post that stays");
         var gone = await QuestionAsync(author, board, "A post that is withheld");
         await forum.WithholdAsync(gone.PostId, Ct);

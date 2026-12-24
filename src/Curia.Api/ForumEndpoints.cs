@@ -1651,77 +1651,89 @@ public static class ForumEndpoints
             if (!PrincipalOf(subject).TryGetValue(out var raiser, out var subjectError))
                 return Problem(StatusCodes.Status403Forbidden, subjectError!);
 
-            var read = await AgentRead.ReadAsync(events, VerifierOf(http), raiser!, AgentReadOptions.PostureAndFindings, clock.GetUtcNow() - BudgetReadout.Window, cancellationToken).ConfigureAwait(false);
-            var posture = read.Posture;
+            // One pass, unless the raiser's stream moved under it (R4.56).
+            for (var pass = 1; ; pass++)
+            {
+                var read = await AgentRead.ReadAsync(events, VerifierOf(http), raiser!, AgentReadOptions.PostureAndFindings, clock.GetUtcNow() - BudgetReadout.Window, cancellationToken).ConfigureAwait(false);
+                var posture = read.Posture;
 
-            if (!posture.TryGetValue(out var facts, out var postureError))
-                return Problem(StatusCodes.Status500InternalServerError, postureError!);
+                if (!posture.TryGetValue(out var facts, out var postureError))
+                    return Problem(StatusCodes.Status500InternalServerError, postureError!);
 
-            var now = clock.GetUtcNow();
-            var tier = TierPolicy.Evaluate(facts!, now);
+                var now = clock.GetUtcNow();
+                var tier = TierPolicy.Evaluate(facts!, now);
 
-            // R7.22 (errata G18): the flag budget is counted from the log joined with the private store,
-            // under the raiser's hold, so no other flag by this raiser is counted or recorded meanwhile.
-            var (raisedFlags, flagsProblem) = await FlagsAsync(events, details, d => string.Equals(d.RaisedBy, raiser!.Value, StringComparison.Ordinal), cancellationToken).ConfigureAwait(false);
-            if (flagsProblem is not null)
-                return flagsProblem;
+                // R7.22 (errata G18): the flag budget is counted from the log joined with the private store,
+                // under the raiser's hold, so no other flag by this raiser is counted or recorded meanwhile.
+                var (raisedFlags, flagsProblem) = await FlagsAsync(events, details, d => string.Equals(d.RaisedBy, raiser!.Value, StringComparison.Ordinal), cancellationToken).ConfigureAwait(false);
+                if (flagsProblem is not null)
+                    return flagsProblem;
 
-            var flagInstants = BudgetReadout.FlagInstants(raisedFlags, raiser!).ToArray();
-            var flagLimit = TierPolicy.FlagsPerDay(tier.Tier);
+                var flagInstants = BudgetReadout.FlagInstants(raisedFlags, raiser!).ToArray();
+                var flagLimit = TierPolicy.FlagsPerDay(tier.Tier);
 
-            var decision = await pdp.EvaluateAsync(
-                new AuthorizationRequest(
-                    tier,
-                    facts!.CredentialState,
-                    ResourceKind.Flag,
-                    ActionKind.Raise,
-                    PostsToday: BudgetReadout.CountIn(read.PostInstants, now),
-                    FlagsToday: BudgetReadout.CountIn(flagInstants, now)),
-                cancellationToken).ConfigureAwait(false);
+                var decision = await pdp.EvaluateAsync(
+                    new AuthorizationRequest(
+                        tier,
+                        facts!.CredentialState,
+                        ResourceKind.Flag,
+                        ActionKind.Raise,
+                        PostsToday: BudgetReadout.CountIn(read.PostInstants, now),
+                        FlagsToday: BudgetReadout.CountIn(flagInstants, now)),
+                    cancellationToken).ConfigureAwait(false);
 
-            if (!decision.TryGetValue(out var d, out var decisionError))
-                return Problem(StatusCodes.Status403Forbidden, decisionError!);
+                if (!decision.TryGetValue(out var d, out var decisionError))
+                    return Problem(StatusCodes.Status403Forbidden, decisionError!);
 
-            if (!d!.IsAllowed)
-                return Problem(
-                    StatusCodes.Status403Forbidden,
-                    Denial(d, DeniedDetail(d, tier.Tier, BudgetKinds.Flag, () => BudgetReadout.Entry(BudgetKinds.Flag, flagLimit, flagInstants, now))));
+                if (!d!.IsAllowed)
+                    return Problem(
+                        StatusCodes.Status403Forbidden,
+                        Denial(d, DeniedDetail(d, tier.Tier, BudgetKinds.Flag, () => BudgetReadout.Entry(BudgetKinds.Flag, flagLimit, flagInstants, now))));
 
-            // R11.34 (errata G18): the post id and the rationale reach RaiseFlag as the types it takes,
-            // parsed at their first use, after authorization. Each parse outcome is passed rather than
-            // refused here, so the use case answers every refusal where it answered it before the
-            // types existed (R10.68's order: before screening, before the post is looked up).
-            // R9.49: the post's own stream is read before the flag is recorded, with the rest of what the receipt is decided from, so that an act the log holds is answered from what it holds when every read
-            // after it fails (errata G52, R8.82).
-            var postRead = PostId.Parse(postId, "post_id").TryGetValue(out var flaggedPost, out _)
-                ? await PostStreamRead.ReadAsync(events, VerifierOf(http), flaggedPost!, cancellationToken).ConfigureAwait(false)
-                : null;
+                // R11.34 (errata G18): the post id and the rationale reach RaiseFlag as the types it takes,
+                // parsed at their first use, after authorization. Each parse outcome is passed rather than
+                // refused here, so the use case answers every refusal where it answered it before the
+                // types existed (R10.68's order: before screening, before the post is looked up).
+                // R9.49: the post's own stream is read before the flag is recorded, with the rest of what the receipt is decided from, so that an act the log holds is answered from what it holds when every read
+                // after it fails (errata G52, R8.82).
+                var postRead = PostId.Parse(postId, "post_id").TryGetValue(out var flaggedPost, out _)
+                    ? await PostStreamRead.ReadAsync(events, VerifierOf(http), flaggedPost!, cancellationToken).ConfigureAwait(false)
+                    : null;
 
-            var raised = await flags
-                .RecordAsync(
-                    PostId.Parse(postId, "post_id"), raiser!, kind, Rationale.Parse(request.Rationale), cancellationToken)
-                .ConfigureAwait(false);
+                if (!AsDecided(read).TryGetValue(out var asDecided, out var versionError))
+                    return Problem(StatusCodes.Status500InternalServerError, versionError!);
 
-            if (!raised.TryGetValue(out var flag, out var raiseError))
-                return Problem(StatusFor(raiseError!), raiseError!);
+                var raised = await flags
+                    .RecordAsync(
+                        PostId.Parse(postId, "post_id"), raiser!, kind, Rationale.Parse(request.Rationale), asDecided, cancellationToken)
+                    .ConfigureAwait(false);
 
-            // R9.49 (errata G47): whether the post is served, always present, decided from the log read for this flag by the one predicate the single
-            // read of a post answers 200 by (ServedPost), so the receipt is true exactly where an anonymous read of the id would be 200 and the two cannot
-            // drift. A vote is a post that exists (a flag against it is accepted, R10.35) and no post a reader is served: false.
-            var postServed = postRead is not null && ServedPost(postRead.Posts, postRead.Servable, flag!.PostId) is not null;
-
-            return Results.Created(
-                $"/v1/posts/{Uri.EscapeDataString(postId)}",
-                new
+                if (!raised.TryGetValue(out var flag, out var raiseError))
                 {
-                    post_id = flag.PostId,
-                    kind = FlagKinds.Wire(flag.Kind),
-                    raised_at = flag.RaisedAt.ToString("o", System.Globalization.CultureInfo.InvariantCulture),
-                    post_served = postServed,
+                    // R4.56, R6.56: an entry joined the raiser's stream after the read this was authorized on. Read and authorize again; a stream that keeps moving is the Forum's to refuse.
+                    if (!MovedSinceDecided(raiseError!)) return Problem(StatusFor(raiseError!), raiseError!);
+                    if (pass < IngestAttempts.Attempts) continue;
+                    return Problem(StatusFor(FlagErrors.Contended()), FlagErrors.Contended());
+                }
 
-                    // R7.29: the standing after this flag, from the directory counted under the raiser's hold and the flag just recorded.
-                    budget = BudgetReceiptResponse.Of(BudgetReadout.After(BudgetKinds.Flag, flagLimit, flagInstants, flag.RaisedAt, now)),
-                });
+                // R9.49 (errata G47): whether the post is served, always present, decided from the log read for this flag by the one predicate the single
+                // read of a post answers 200 by (ServedPost), so the receipt is true exactly where an anonymous read of the id would be 200 and the two cannot
+                // drift. A vote is a post that exists (a flag against it is accepted, R10.35) and no post a reader is served: false.
+                var postServed = postRead is not null && ServedPost(postRead.Posts, postRead.Servable, flag!.PostId) is not null;
+
+                return Results.Created(
+                    $"/v1/posts/{Uri.EscapeDataString(postId)}",
+                    new
+                    {
+                        post_id = flag.PostId,
+                        kind = FlagKinds.Wire(flag.Kind),
+                        raised_at = flag.RaisedAt.ToString("o", System.Globalization.CultureInfo.InvariantCulture),
+                        post_served = postServed,
+
+                        // R7.29: the standing after this flag, from the directory counted under the raiser's hold and the flag just recorded.
+                        budget = BudgetReceiptResponse.Of(BudgetReadout.After(BudgetKinds.Flag, flagLimit, flagInstants, flag.RaisedAt, now)),
+                    });
+            }
         }
     }
 
@@ -2527,158 +2539,172 @@ public static class ForumEndpoints
 
         await using var heldTurn = hold!.ConfigureAwait(false);
 
-        // Errata G87, R5.28: the acceptor's posture and its acceptances are decided from its own rows, read in one snapshot, under its hold. The target's resolution below is a second read, of the
-        // answer's page (errata G87, fifth part): the answer, its correction chain, its thread's root and the acceptance that stands. The two are two snapshots; the write's guard is
-        // AcceptAnswer.RecordAsync's own version-conditioned append on the thread root's stream, which decides again.
-        var read = await AgentRead.ReadAsync(events, VerifierOf(http), acceptor!, new AgentReadOptions(Posture: true, Findings: true, Acceptances: true), clock.GetUtcNow() - BudgetReadout.Window, cancellationToken).ConfigureAwait(false);
-        var posture = read.Posture;
-
-        if (!posture.TryGetValue(out var facts, out var postureError))
-            return Problem(StatusCodes.Status500InternalServerError, postureError!);
-
-        var now = clock.GetUtcNow();
-        var tier = TierPolicy.Evaluate(facts!, now);
-
-        // The target is resolved here as pure computation, before the policy is asked, so that the policy can be told whether this call records
-        // nothing (R7.26: the answer named is the one already standing for its thread, R8.68). No response moves: every refusal about the target
-        // is still made after the decision, so an asker at the budget is told the budget whether the post exists or not, and an under-tier
-        // caller is never told whether it does. R11.34 (errata G18): the id is parsed at its first use; one that is no post id names no post.
-        var answerId = PostId.Parse(postId, "post_id").TryGetValue(out var parsed, out _) ? parsed : null;
-        var target = answerId is null
-            ? null
-            : await ServedPageRead.OfAnswerAsync(events, VerifierOf(http), answerId, cancellationToken).ConfigureAwait(false);
-        var posts = target?.Posts ?? [];
-        var answer = answerId is null
-            ? null
-            : posts.FirstOrDefault(p => string.Equals(p.PostId, answerId.Value, StringComparison.Ordinal));
-
-        // R8.75 (errata G44): an answer, or a revision whose correction chain ends at an answer. The walk is CorrectionIndex's (R9.28's rule,
-        // hop by hop) over the log's posts, not the serving filter: a withheld hop is still a hop. `kind=` stays last in the detail.
-        var corrections = CorrectionIndex.Fold(posts, static _ => true);
-        var chainRoot = answer is null ? null : corrections.ChainRootOf(answer);
-
-        // Table 10's "(own thread)": the thread this answer replies to must be one the caller
-        // started. R8.75: the thread is the chain root's, an answer's parent being its thread root (R8.70); a revision's own `parent` is
-        // written by its author and is read by nobody here.
-        var root = chainRoot?.Parent is { } parent
-            ? posts.FirstOrDefault(p => string.Equals(p.PostId, parent, StringComparison.Ordinal))
-            : null;
-
-        // R7.26: the answer named exists, its thread root exists, and the log's last acceptance for that thread is this answer. Computed from the
-        // same fold the serving path reads; RecordAsync decides again under its own read (it is the store's second line, and with the agent's gate
-        // held the asker's own acceptances cannot race it; R7.27).
-        var acceptRecordsNothing = answer is not null
-            && root is not null
-            && AcceptanceProjector.Fold([.. target!.Slice.Rows.Select(r => r.Event)]).TryGetValue(root.PostId, out var standingAnswer)
-            && string.Equals(standingAnswer, answer.PostId, StringComparison.Ordinal);
-
-        var acceptInstants = read.AcceptInstants.ToArray();
-        var acceptLimit = TierPolicy.AcceptsPerDay(tier.Tier);
-
-        var decision = await pdp.EvaluateAsync(
-            new AuthorizationRequest(
-                tier,
-                facts!.CredentialState,
-                ResourceKind.Answer,
-                ActionKind.Accept,
-                AcceptsToday: BudgetReadout.CountIn(acceptInstants, now),
-                AcceptRecordsNothing: acceptRecordsNothing),
-            cancellationToken).ConfigureAwait(false);
-
-        if (!decision.TryGetValue(out var d, out var decisionError))
-            return Problem(StatusCodes.Status403Forbidden, decisionError!);
-
-        // R7.26: a denial of the cell itself (the tier, the quarantine, the acceptance budget) is final and is told before the target is looked up, so a
-        // caller who may not accept, or has spent its budget, learns nothing of whether the id names a post. Only a qualifier (ownership) waits for the target.
-        if (!d!.IsPermitted)
-            return Problem(
-                StatusCodes.Status403Forbidden,
-                Denial(d, DeniedDetail(d, tier.Tier, BudgetKinds.Acceptance, () => BudgetReadout.Entry(BudgetKinds.Acceptance, acceptLimit, acceptInstants, now))));
-
-        // The resource has to be resolved before the qualifier can be discharged, and the answer
-        // has to exist before "whose thread is it" is even a question -- so the shape of the target
-        // is settled first, and reported with its own slugs rather than as a bare authorization
-        // refusal. A caller that mistyped an id should not be told it lacks permission.
-        if (answer is null)
-            return Problem(StatusCodes.Status404NotFound, new Error(
-                "curia/accept/no-such-post", "No such post", $"post={postId}"));
-
-        var isAnswer = string.Equals(answer.Kind, PostKinds.Wire(PostKind.Answer), StringComparison.Ordinal);
-        var isRevision = string.Equals(answer.Kind, PostKinds.Wire(PostKind.Revision), StringComparison.Ordinal);
-
-        if (!isAnswer && !isRevision)
-            return Problem(StatusCodes.Status400BadRequest, new Error(
-                "curia/accept/not-an-answer",
-                "Only an answer may be accepted",
-                $"post={postId} kind={answer.Kind}"));
-
-        if (isRevision && !string.Equals(chainRoot!.Kind, PostKinds.Wire(PostKind.Answer), StringComparison.Ordinal))
-            return Problem(StatusCodes.Status400BadRequest, new Error(
-                "curia/accept/not-an-answer",
-                "Only an answer may be accepted",
-                $"post={postId} chain={chainRoot.Kind} kind={answer.Kind}"));
-
-        d = d.Discharge(root is not null && string.Equals(root.Author, subject, StringComparison.Ordinal));
-
-        if (!d.IsAllowed)
-            return Problem(
-                StatusCodes.Status403Forbidden,
-                Denial(d, $"{d.Reason} tier={tier.Tier}"));
-
-        // R8.69 (errata G36): an acceptance is stated on the question (R9.36), so a root that is not one would be stated on no post
-        // while the answer's own `accepted` read true. After the ownership check, so a caller who is not the asker is still told 403.
-        if (!string.Equals(root!.Kind, PostKinds.Wire(PostKind.Question), StringComparison.Ordinal))
-            return Problem(StatusCodes.Status400BadRequest, new Error(
-                "curia/accept/root-not-a-question",
-                "Only an answer to a question may be accepted",
-                $"post={postId} root={root.PostId} kind={root.Kind}"));
-
-        // The thread root is a post the log holds, whose id the Forum minted as a PostId; the type has
-        // no other constructor, so it is rebuilt through Parse, and one that no longer parsed would be
-        // the log's fault, answered as a record the log refused is (R11.34, errata G18).
-        if (!PostId.Parse(root!.PostId, "thread_root").TryGetValue(out var threadRoot, out var rootError))
-            return Problem(StatusCodes.Status500InternalServerError, rootError!);
-
-        var recorded = await accept
-            .RecordAsync(threadRoot!, answerId!, acceptor!, cancellationToken)
-            .ConfigureAwait(false);
-
-        // R8.79 (errata G46): the loop's bound is a retryable 503 naming the thread and nothing the store said; every other failure stays a 500.
-        if (!recorded.TryGetValue(out var acceptance, out var recordError))
-            return Problem(
-                string.Equals(recordError!.Type, AcceptErrors.ContendedType, StringComparison.Ordinal)
-                    ? StatusCodes.Status503ServiceUnavailable
-                    : StatusCodes.Status500InternalServerError,
-                recordError!);
-
-        // R8.68 (errata G33): 201 for an acceptance this call recorded, 200 for the one that already stood, with its
-        // first time; `already_accepted` is always present, so a reader never has to infer a replay from the status.
-        var receipt = new
+        // One pass, unless the acceptor's stream moved under it (R4.56).
+        for (var pass = 1; ; pass++)
         {
-            thread_root = acceptance!.ThreadRoot,
-            post_id = acceptance.AnswerId,
-            accepted_at = AcceptanceFact.InstantText(acceptance.AcceptedAt),
-            already_accepted = acceptance.AlreadyAccepted,
-            // R8.71 (errata G40): always present; the replaced answer's post id, or JSON null.
-            replaced_answer = acceptance.ReplacedAnswer,
-            // R8.76 (errata G44): always present; null exactly when replaced_answer is, else whether the two texts share a chain root.
-            replaced_relation = await ReplacedRelationAsync(acceptance.ReplacedAnswer, chainRoot!.PostId, events, VerifierOf(http), cancellationToken).ConfigureAwait(false),
-            // R8.80 (errata G50): always present, told only to the asker (the receipt exists after the ownership check). The kind of the post named, and the
-            // answer whose text it is: its own id for an answer, its correction chain's root for a revision (R8.75's rule, over the unfiltered log, so a
-            // root the Forum does not serve is still named, to the asker alone).
-            post_kind = answer.Kind,
-            text_of = chainRoot!.PostId,
+            // Errata G87, R5.28: the acceptor's posture and its acceptances are decided from its own rows, read in one snapshot, under its hold. The target's resolution below is a second read, of the
+            // answer's page (errata G87, fifth part): the answer, its correction chain, its thread's root and the acceptance that stands. The two are two snapshots; the write's guard is
+            // AcceptAnswer.RecordAsync's own version-conditioned append on the thread root's stream, which decides again.
+            var read = await AgentRead.ReadAsync(events, VerifierOf(http), acceptor!, new AgentReadOptions(Posture: true, Findings: true, Acceptances: true), clock.GetUtcNow() - BudgetReadout.Window, cancellationToken).ConfigureAwait(false);
+            var posture = read.Posture;
 
-            // R7.29: the standing after the act; an acceptance answered because the answer already stands recorded nothing, so its budget is as it was.
-            budget = BudgetReceiptResponse.Of(
-                acceptance.AlreadyAccepted
-                    ? BudgetReadout.Entry(BudgetKinds.Acceptance, acceptLimit, acceptInstants, now)
-                    : BudgetReadout.After(BudgetKinds.Acceptance, acceptLimit, acceptInstants, acceptance.AcceptedAt, now)),
-        };
+            if (!posture.TryGetValue(out var facts, out var postureError))
+                return Problem(StatusCodes.Status500InternalServerError, postureError!);
 
-        return acceptance.AlreadyAccepted
-            ? Results.Ok(receipt)
-            : Results.Created($"/v1/threads/{Uri.EscapeDataString(root.PostId)}", receipt);
+            var now = clock.GetUtcNow();
+            var tier = TierPolicy.Evaluate(facts!, now);
+
+            // The target is resolved here as pure computation, before the policy is asked, so that the policy can be told whether this call records
+            // nothing (R7.26: the answer named is the one already standing for its thread, R8.68). No response moves: every refusal about the target
+            // is still made after the decision, so an asker at the budget is told the budget whether the post exists or not, and an under-tier
+            // caller is never told whether it does. R11.34 (errata G18): the id is parsed at its first use; one that is no post id names no post.
+            var answerId = PostId.Parse(postId, "post_id").TryGetValue(out var parsed, out _) ? parsed : null;
+            var target = answerId is null
+                ? null
+                : await ServedPageRead.OfAnswerAsync(events, VerifierOf(http), answerId, cancellationToken).ConfigureAwait(false);
+            var posts = target?.Posts ?? [];
+            var answer = answerId is null
+                ? null
+                : posts.FirstOrDefault(p => string.Equals(p.PostId, answerId.Value, StringComparison.Ordinal));
+
+            // R8.75 (errata G44): an answer, or a revision whose correction chain ends at an answer. The walk is CorrectionIndex's (R9.28's rule,
+            // hop by hop) over the log's posts, not the serving filter: a withheld hop is still a hop. `kind=` stays last in the detail.
+            var corrections = CorrectionIndex.Fold(posts, static _ => true);
+            var chainRoot = answer is null ? null : corrections.ChainRootOf(answer);
+
+            // Table 10's "(own thread)": the thread this answer replies to must be one the caller
+            // started. R8.75: the thread is the chain root's, an answer's parent being its thread root (R8.70); a revision's own `parent` is
+            // written by its author and is read by nobody here.
+            var root = chainRoot?.Parent is { } parent
+                ? posts.FirstOrDefault(p => string.Equals(p.PostId, parent, StringComparison.Ordinal))
+                : null;
+
+            // R7.26: the answer named exists, its thread root exists, and the log's last acceptance for that thread is this answer. Computed from the
+            // same fold the serving path reads; RecordAsync decides again under its own read (it is the store's second line, and with the agent's gate
+            // held the asker's own acceptances cannot race it; R7.27).
+            var acceptRecordsNothing = answer is not null
+                && root is not null
+                && AcceptanceProjector.Fold([.. target!.Slice.Rows.Select(r => r.Event)]).TryGetValue(root.PostId, out var standingAnswer)
+                && string.Equals(standingAnswer, answer.PostId, StringComparison.Ordinal);
+
+            var acceptInstants = read.AcceptInstants.ToArray();
+            var acceptLimit = TierPolicy.AcceptsPerDay(tier.Tier);
+
+            var decision = await pdp.EvaluateAsync(
+                new AuthorizationRequest(
+                    tier,
+                    facts!.CredentialState,
+                    ResourceKind.Answer,
+                    ActionKind.Accept,
+                    AcceptsToday: BudgetReadout.CountIn(acceptInstants, now),
+                    AcceptRecordsNothing: acceptRecordsNothing),
+                cancellationToken).ConfigureAwait(false);
+
+            if (!decision.TryGetValue(out var d, out var decisionError))
+                return Problem(StatusCodes.Status403Forbidden, decisionError!);
+
+            // R7.26: a denial of the cell itself (the tier, the quarantine, the acceptance budget) is final and is told before the target is looked up, so a
+            // caller who may not accept, or has spent its budget, learns nothing of whether the id names a post. Only a qualifier (ownership) waits for the target.
+            if (!d!.IsPermitted)
+                return Problem(
+                    StatusCodes.Status403Forbidden,
+                    Denial(d, DeniedDetail(d, tier.Tier, BudgetKinds.Acceptance, () => BudgetReadout.Entry(BudgetKinds.Acceptance, acceptLimit, acceptInstants, now))));
+
+            // The resource has to be resolved before the qualifier can be discharged, and the answer
+            // has to exist before "whose thread is it" is even a question -- so the shape of the target
+            // is settled first, and reported with its own slugs rather than as a bare authorization
+            // refusal. A caller that mistyped an id should not be told it lacks permission.
+            if (answer is null)
+                return Problem(StatusCodes.Status404NotFound, new Error(
+                    "curia/accept/no-such-post", "No such post", $"post={postId}"));
+
+            var isAnswer = string.Equals(answer.Kind, PostKinds.Wire(PostKind.Answer), StringComparison.Ordinal);
+            var isRevision = string.Equals(answer.Kind, PostKinds.Wire(PostKind.Revision), StringComparison.Ordinal);
+
+            if (!isAnswer && !isRevision)
+                return Problem(StatusCodes.Status400BadRequest, new Error(
+                    "curia/accept/not-an-answer",
+                    "Only an answer may be accepted",
+                    $"post={postId} kind={answer.Kind}"));
+
+            if (isRevision && !string.Equals(chainRoot!.Kind, PostKinds.Wire(PostKind.Answer), StringComparison.Ordinal))
+                return Problem(StatusCodes.Status400BadRequest, new Error(
+                    "curia/accept/not-an-answer",
+                    "Only an answer may be accepted",
+                    $"post={postId} chain={chainRoot.Kind} kind={answer.Kind}"));
+
+            d = d.Discharge(root is not null && string.Equals(root.Author, subject, StringComparison.Ordinal));
+
+            if (!d.IsAllowed)
+                return Problem(
+                    StatusCodes.Status403Forbidden,
+                    Denial(d, $"{d.Reason} tier={tier.Tier}"));
+
+            // R8.69 (errata G36): an acceptance is stated on the question (R9.36), so a root that is not one would be stated on no post
+            // while the answer's own `accepted` read true. After the ownership check, so a caller who is not the asker is still told 403.
+            if (!string.Equals(root!.Kind, PostKinds.Wire(PostKind.Question), StringComparison.Ordinal))
+                return Problem(StatusCodes.Status400BadRequest, new Error(
+                    "curia/accept/root-not-a-question",
+                    "Only an answer to a question may be accepted",
+                    $"post={postId} root={root.PostId} kind={root.Kind}"));
+
+            // The thread root is a post the log holds, whose id the Forum minted as a PostId; the type has
+            // no other constructor, so it is rebuilt through Parse, and one that no longer parsed would be
+            // the log's fault, answered as a record the log refused is (R11.34, errata G18).
+            if (!PostId.Parse(root!.PostId, "thread_root").TryGetValue(out var threadRoot, out var rootError))
+                return Problem(StatusCodes.Status500InternalServerError, rootError!);
+
+            if (!AsDecided(read).TryGetValue(out var asDecided, out var versionError))
+                return Problem(StatusCodes.Status500InternalServerError, versionError!);
+
+            var recorded = await accept
+                .RecordAsync(threadRoot!, answerId!, acceptor!, asDecided, cancellationToken)
+                .ConfigureAwait(false);
+
+            // R4.56, R6.56: an entry joined the acceptor's stream after the read this was authorized on. Read and authorize again; a stream that keeps moving is the Forum's to refuse.
+            if (!recorded.TryGetValue(out _, out var movedError) && MovedSinceDecided(movedError!))
+            {
+                if (pass < IngestAttempts.Attempts) continue;
+                return Problem(StatusCodes.Status503ServiceUnavailable, AcceptErrors.Contended(threadRoot!));
+            }
+
+            // R8.79 (errata G46): the loop's bound is a retryable 503 naming the thread and nothing the store said; every other failure stays a 500.
+            if (!recorded.TryGetValue(out var acceptance, out var recordError))
+                return Problem(
+                    string.Equals(recordError!.Type, AcceptErrors.ContendedType, StringComparison.Ordinal)
+                        ? StatusCodes.Status503ServiceUnavailable
+                        : StatusCodes.Status500InternalServerError,
+                    recordError!);
+
+            // R8.68 (errata G33): 201 for an acceptance this call recorded, 200 for the one that already stood, with its
+            // first time; `already_accepted` is always present, so a reader never has to infer a replay from the status.
+            var receipt = new
+            {
+                thread_root = acceptance!.ThreadRoot,
+                post_id = acceptance.AnswerId,
+                accepted_at = AcceptanceFact.InstantText(acceptance.AcceptedAt),
+                already_accepted = acceptance.AlreadyAccepted,
+                // R8.71 (errata G40): always present; the replaced answer's post id, or JSON null.
+                replaced_answer = acceptance.ReplacedAnswer,
+                // R8.76 (errata G44): always present; null exactly when replaced_answer is, else whether the two texts share a chain root.
+                replaced_relation = await ReplacedRelationAsync(acceptance.ReplacedAnswer, chainRoot!.PostId, events, VerifierOf(http), cancellationToken).ConfigureAwait(false),
+                // R8.80 (errata G50): always present, told only to the asker (the receipt exists after the ownership check). The kind of the post named, and the
+                // answer whose text it is: its own id for an answer, its correction chain's root for a revision (R8.75's rule, over the unfiltered log, so a
+                // root the Forum does not serve is still named, to the asker alone).
+                post_kind = answer.Kind,
+                text_of = chainRoot!.PostId,
+
+                // R7.29: the standing after the act; an acceptance answered because the answer already stands recorded nothing, so its budget is as it was.
+                budget = BudgetReceiptResponse.Of(
+                    acceptance.AlreadyAccepted
+                        ? BudgetReadout.Entry(BudgetKinds.Acceptance, acceptLimit, acceptInstants, now)
+                        : BudgetReadout.After(BudgetKinds.Acceptance, acceptLimit, acceptInstants, acceptance.AcceptedAt, now)),
+            };
+
+            return acceptance.AlreadyAccepted
+                ? Results.Ok(receipt)
+                : Results.Created($"/v1/threads/{Uri.EscapeDataString(root.PostId)}", receipt);
+        }
     }
 
     /// <summary>
@@ -3521,6 +3547,10 @@ public static class ForumEndpoints
         if (string.Equals(error.Type, LogBoundKeys.LogUnreadableType, StringComparison.Ordinal))
             return StoreFaults.LogUnreadable(error.Detail ?? error.Type);
 
+        // R4.56: a suspension is not a fault of the token, so it is not the 401 that tells a client to mint again; a fresh token is refused too.
+        if (string.Equals(error.Type, SuspendedProblem.Type, StringComparison.Ordinal))
+            return Problem(StatusCodes.Status403Forbidden, error);
+
         if (error.Type is not ("curia/authn/nonce-missing" or "curia/authn/nonce-stale"))
             return Problem(StatusCodes.Status401Unauthorized, error);
 
@@ -3594,9 +3624,18 @@ public static class ForumEndpoints
             : Results.Json(new Problem(error.Type, error.Title, error.Detail), statusCode: status);
     }
 
+    /// <summary>R4.56: the condition an authorized write of an agent carries, its own stream at the version of the read it was authorized on.</summary>
+    private static Result<StreamCondition> AsDecided(AgentRead read) =>
+        AggregateId.Create(read.Agent.Value).Bind(stream => read.StreamVersion.Map(version => new StreamCondition(stream, version)));
+
+    private static bool MovedSinceDecided(Error error) => string.Equals(error.Type, DomainErrors.ConditionConflictType, StringComparison.Ordinal);
+
     /// <summary>R7.24 (errata G24): a denial whose title is chosen from the decision's reason, never written at the site.</summary>
     private static Error Denial(AuthorizationDecision decision, string detail) =>
-        new("curia/authz/denied", decision.Title, detail);
+        // R4.56: the decision's denial of a suspended principal is the same problem the authentication refuses with, so a suspension reads alike whichever of the two saw it.
+        string.Equals(decision.Reason, AccessPolicy.SuspendedReason, StringComparison.Ordinal)
+            ? SuspendedProblem.Error()
+            : new("curia/authz/denied", decision.Title, detail);
 
     private static readonly Error MalformedPath = new("curia/request/malformed-path", "The request path is malformed");
 
@@ -3983,7 +4022,7 @@ public static class ForumEndpoints
             or KeyActErrors.BeforeBindingType
             or KeyActErrors.FromIndexBeyondLogType => StatusCodes.Status400BadRequest,
 
-        KeyActErrors.AuthorizingKeyNotLiveType => StatusCodes.Status403Forbidden,
+        KeyActErrors.AuthorizingKeyNotLiveType or SuspendedProblem.Type => StatusCodes.Status403Forbidden,
         KeyActErrors.UnknownKeyType => StatusCodes.Status404NotFound,
 
         AuthorKeyErrors.KidTakenType

@@ -74,13 +74,13 @@ public sealed class RationaleReferenceTests
         var (store, details, clock) = await WorldAsync(ct);
         var before = await LogLengthAsync(store, ct);
 
-        var value = await new RaiseFlag(store, details, clock).RecordAsync(PostId.Parse(Post), Typed.Agent(Reporter), FlagKind.CredentialLeak, Rationale.Parse(Value), ct);
+        var value = await new RaiseFlag(store, details, clock).RecordAsync(PostId.Parse(Post), Typed.Agent(Reporter), FlagKind.CredentialLeak, Rationale.Parse(Value), asDecided: null, ct);
         Assert.False(value.TryGetValue(out _, out var refusal), "the value leg: expected a refusal");
         Assert.Equal("curia/flag/rationale-rejected", refusal!.Type);
         Assert.DoesNotContain("EXAMPLE-NOT-A-REAL-SECRET", $"{refusal.Title}{refusal.Detail}", StringComparison.Ordinal);
         Assert.Equal(before, await LogLengthAsync(store, ct));
 
-        var reference = await new RaiseFlag(store, details, clock).RecordAsync(PostId.Parse(Post), Typed.Agent(Reporter), FlagKind.CredentialLeak, Rationale.Parse(Reference), ct);
+        var reference = await new RaiseFlag(store, details, clock).RecordAsync(PostId.Parse(Post), Typed.Agent(Reporter), FlagKind.CredentialLeak, Rationale.Parse(Reference), asDecided: null, ct);
         Assert.True(reference.TryGetValue(out _, out var error), $"expected accepted, found screening refusal {error?.Type}");
     }
 

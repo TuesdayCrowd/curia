@@ -58,10 +58,15 @@ public sealed class AcceptAnswer
     /// <para>Authorization — including Table 10's "(own thread)" — is the caller's, and is settled
     /// before this is reached. This records a decision; it does not make one.</para>
     /// </summary>
+    /// <param name="asDecided">
+    /// R4.56 (errata G163): the acceptor's own stream at the version the caller authorized on, from the same read, or null where nothing authorized (a test seeding a log). An entry that joined that stream since is
+    /// <see cref="DomainErrors.ConditionConflictType"/>, returned unretried: the caller reads and authorizes again. An acceptance that records nothing (R8.68) appends nothing and is not conditioned.
+    /// </param>
     public async Task<Result<Acceptance>> RecordAsync(
         PostId threadRoot,
         PostId answerId,
         AgentId acceptedBy,
+        StreamCondition? asDecided,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(threadRoot);
@@ -80,7 +85,7 @@ public sealed class AcceptAnswer
         // call unretried. Past the bound nothing is recorded and the caller is told so (AcceptErrors.Contended), never given the store's words.
         for (var pass = 0; pass < Attempts; pass++)
         {
-            var decided = await DecideAsync(aggregate, threadRoot, answerId, acceptedBy, actor, cancellationToken).ConfigureAwait(false);
+            var decided = await DecideAsync(aggregate, threadRoot, answerId, acceptedBy, actor, asDecided, cancellationToken).ConfigureAwait(false);
             if (decided.TryGetValue(out _, out var error)
                 || !string.Equals(error!.Type, DomainErrors.ConcurrencyConflictType, StringComparison.Ordinal))
                 return decided;
@@ -95,6 +100,7 @@ public sealed class AcceptAnswer
         PostId answerId,
         AgentId acceptedBy,
         ActorId actor,
+        StreamCondition? asDecided,
         CancellationToken cancellationToken)
     {
         var history = await _events.ReadByAggregateAsync(aggregate, cancellationToken).ConfigureAwait(false);
@@ -129,8 +135,10 @@ public sealed class AcceptAnswer
             new(AcceptanceProjector.AcceptedByField, new JsonValue.String(acceptedBy.Value)),
         ]);
 
-        var appended = await _events
-            .AppendAsync(aggregate, version, [new DomainEvent(eventId, type, actor, payload)], cancellationToken)
+        IReadOnlyList<DomainEvent> accepted = [new DomainEvent(eventId, type, actor, payload)];
+        var appended = await (asDecided is null
+                ? _events.AppendAsync(aggregate, version, accepted, cancellationToken)
+                : _events.AppendAsync(aggregate, version, accepted, asDecided, cancellationToken))
             .ConfigureAwait(false);
 
         return appended.Map(recorded => new Acceptance(

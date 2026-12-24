@@ -163,8 +163,11 @@ public static class AccessTokenValidator
             return Result<ValidatedRequest>.Fail(AuthNErrors.TokenKeyNotLive());
 
         var status = await context.KeyLiveness.StatusAsync(subject!, akid!, cancellationToken).ConfigureAwait(false);
-        if (!status.TryGetValue(out var keyStatus, out var statusError)) return Result<ValidatedRequest>.Fail(statusError!);
-        if (keyStatus != KeyStatus.Active) return Result<ValidatedRequest>.Fail(AuthNErrors.TokenKeyNotLive());
+        if (!status.TryGetValue(out var standing, out var statusError)) return Result<ValidatedRequest>.Fail(statusError!);
+        if (standing!.Key != KeyStatus.Active) return Result<ValidatedRequest>.Fail(AuthNErrors.TokenKeyNotLive());
+
+        // R4.56: a suspended agent is served nothing it signs in for, a token it already holds included. After the key, so that only who has proved a live key of the agent is told.
+        if (standing.Suspended) return Result<ValidatedRequest>.Fail(SuspendedProblem.Error());
 
         // ---- Phases 5-6: live state and authorization --------------------------------------
         // Deliberately not implemented here -- see ValidatedRequest's remarks.

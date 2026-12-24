@@ -155,7 +155,7 @@ public sealed class ForgedRowsAreInertTests
 
         WholeText.Same(
             "attacker: curia/keys/not-bound-by-the-log; status: Unbound; victim: LiveKey",
-            $"attacker: {attackerKey.Match(_ => "LiveKey", e => e.Type)}; status: {status.Match(s => s.ToString(), e => e.Type)}; victim: {victimKey.Match(_ => "LiveKey", e => e.Type)}");
+            $"attacker: {attackerKey.Match(_ => "LiveKey", e => e.Type)}; status: {status.Match(s => s.Key.ToString(), e => e.Type)}; victim: {victimKey.Match(_ => "LiveKey", e => e.Type)}");
     }
 
     /// <summary>
@@ -182,7 +182,7 @@ public sealed class ForgedRowsAreInertTests
 
         WholeText.Same(
             $"{retired} rotation-unauthorized; {declared} lifecycle-typ-mismatch; Active",
-            $"{retired} {predicates.GetValueOrDefault(retired, "none")}; {declared} {predicates.GetValueOrDefault(declared, "none")}; {status.Match(s => s.ToString(), e => "Refused " + e.Type)}");
+            $"{retired} {predicates.GetValueOrDefault(retired, "none")}; {declared} {predicates.GetValueOrDefault(declared, "none")}; {status.Match(s => s.Key.ToString(), e => "Refused " + e.Type)}");
     }
 
     /// <summary>A reader whose every read fails, as a store fault does.</summary>
@@ -211,6 +211,6 @@ public sealed class ForgedRowsAreInertTests
 
         WholeText.Same(
             "curia/log/unreadable; curia/log/unreadable; curia/log/unreadable",
-            $"{status.Match(s => s.ToString(), e => e.Type)}; {resolve.Match(_ => "LiveKey", e => e.Type)}; {set.Match(_ => "KeySet", e => e.Type)}");
+            $"{status.Match(s => s.Key.ToString(), e => e.Type)}; {resolve.Match(_ => "LiveKey", e => e.Type)}; {set.Match(_ => "KeySet", e => e.Type)}");
     }
 }

@@ -321,13 +321,6 @@ public sealed class WriteToolTests : IDisposable
         var advice = AdviceOf(refusal);
         Assert.Contains(advice, message, StringComparison.Ordinal);
 
-        // Errata G163, first part: the suspension's reason has no client words yet. Asserted as the general line, so this fails when it gets words and the exemption goes.
-        if (reason == "table-6/suspended")
-        {
-            Assert.Equal("Retrying will not change this.", advice);
-            return;
-        }
-
         Assert.NotEqual("Retrying will not change this.", advice);
     }
 

@@ -171,7 +171,7 @@ public static class ServedPageScene
         await Accept(q1, a1r2).ConfigureAwait(false);
 
         // A withheld answer: a flag raised and upheld.
-        Require(await new RaiseFlag(store, details, clock).RecordAsync(PostId.Parse(withheld.Id), Typed.Agent(A(0)), FlagKind.Spam, Rationale.Parse("reported"), ct).ConfigureAwait(false));
+        Require(await new RaiseFlag(store, details, clock).RecordAsync(PostId.Parse(withheld.Id), Typed.Agent(A(0)), FlagKind.Spam, Rationale.Parse("reported"), asDecided: null, ct).ConfigureAwait(false));
         Require(await SignedActWriters.Moderate(store, details, clock).RecordAsync(
             PostId.Parse(withheld.Id), ModerationEffect.Withhold, FlagKind.Spam, Rationale.Parse("upheld, as reported"), Require(ActorId.Create("operator:test")), ct).ConfigureAwait(false));
 

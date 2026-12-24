@@ -83,7 +83,7 @@ internal sealed class PostLogScene
 
     /// <summary>The asker accepts <paramref name="answer"/> in <paramref name="root"/>'s thread, at the clock's present reading. A replay appends nothing (R8.68).</summary>
     internal async Task<Acceptance> AcceptAsync(string root, string answer, string asker, CancellationToken ct) =>
-        Require(await new AcceptAnswer(_store, _clock).RecordAsync(Typed.Post(root), Typed.Post(answer), Typed.Agent(asker), ct).ConfigureAwait(false));
+        Require(await new AcceptAnswer(_store, _clock).RecordAsync(Typed.Post(root), Typed.Post(answer), Typed.Agent(asker), asDecided: null, ct).ConfigureAwait(false));
 
     internal sealed record Built(IReadOnlyList<AppendedEvent> Log, ImmutableArray<PostView> Posts)
     {

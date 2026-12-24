@@ -663,5 +663,5 @@ internal sealed partial class ForumTools(
     /// refusal is never retryable and a rate-budget one is retryable tomorrow — and hand a model one
     /// undifferentiated failure. <see cref="Refusal.Summary"/> carries the remedy with the reason.
     /// </summary>
-    private static McpException Refused(Refusal refusal) => new(refusal.Summary);
+    private static McpException Refused(Refusal refusal) => new(refusal.SummaryFor(ProfileSurface.Tool));
 }

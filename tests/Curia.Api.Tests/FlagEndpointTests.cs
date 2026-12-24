@@ -586,7 +586,7 @@ public sealed class FlagEndpointTests(ForumFixture forum) : IClassFixture<ForumF
 
         var (_, _, _, postId) = await PostedQuestionAsync(client, "board-" + Guid.NewGuid().ToString("N")[..8], ct);
 
-        var reporter = ForumAgent.Create(Unique("flag-then-post"), "flag-then-post-" + Guid.NewGuid().ToString("N")[..8]);
+        var reporter = ForumAgent.Create(Unique("flag-then-posts"), "flag-then-post-" + Guid.NewGuid().ToString("N")[..8]);
         var (dpop, token) = await reporter.AuthenticateAsync(client, TokenEndpoint, forum.Now, ct);
         var own = "board-" + Guid.NewGuid().ToString("N")[..8];
 
@@ -842,7 +842,7 @@ public sealed class FlagEndpointTests(ForumFixture forum) : IClassFixture<ForumF
             posts.Add(seeded);
         }
 
-        var reporter = ForumAgent.Create(Unique("burst"), "burst-" + Guid.NewGuid().ToString("N")[..8]);
+        var reporter = ForumAgent.Create(Unique("bursts"), "burst-" + Guid.NewGuid().ToString("N")[..8]);
         var (dpop, token) = await reporter.AuthenticateAsync(client, TokenEndpoint, forum.Now, ct);
 
         var answers = await Task.WhenAll(posts.Select(p => RaiseAndReadAsync(client, dpop, token, p, "spam", "concurrent spam", ct)));

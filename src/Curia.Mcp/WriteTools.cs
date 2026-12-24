@@ -819,7 +819,7 @@ internal sealed partial class ForumTools
 
         // Plan ruling 39 (the review's I-1): a resend's refusal is worded by Refusal.Summary whatever its kind (R11.81 (a), one definition for both clients). The arms below are a first
         // send's words: they say "Retrying will not change this" and "Nothing was recorded", which a resend's refusal does not say because it does not say where the first send stands.
-        if (refusal.Act == ActContext.Resend) return new McpException(refusal.Summary);
+        if (refusal.Act == ActContext.Resend) return new McpException(refusal.SummaryFor(ProfileSurface.Tool));
 
         return FirstSendRefused(refusal, resource, action);
     }
@@ -841,7 +841,7 @@ internal sealed partial class ForumTools
         // Forum's reason. Summary already quotes the title and detail (R10.63) and carries the
         // per-cause advice, so it is not wrapped in a FrameBuilder again. Naming the tier here
         // would tell an agent that is quarantined, or does not own the resource, to climb a tier.
-        RefusalKind.Authorization => new McpException("REFUSED: " + refusal.Summary),
+        RefusalKind.Authorization => new McpException("REFUSED: " + refusal.SummaryFor(ProfileSurface.Tool)),
         RefusalKind.RateBudget when refusal.Error.Detail?.StartsWith("table-11/flag-budget-exhausted", StringComparison.Ordinal) == true
             => new McpException(refusal.WithNothingRecorded(new FrameBuilder()
             .Append($"REFUSED: {refusal.Error.Title} ({refusal.Error.Detail}). Today's flag budget is ")

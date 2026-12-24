@@ -166,7 +166,7 @@ public static class StoreWording
         // resend the Forum answered with a refusal (a 4xx) is followed by the definite words in its place, once. A first send's refusal gets neither definite words nor, unless it is the second in a
         // row, the stop sentence.
         if (refusal.KeptSend == SendClass.Unanswered && refusal.KeptUnanswered >= ResendWording.StopFromUnanswered) lines.Add(ResendWording.Stop(refusal.KeptUnanswered, refusal.KeptAttempts, actDigest, refusal.Agent));
-        else if (refusal.Act == ActContext.Resend && refusal.KeptSend == SendClass.Answered && refusal.Status is >= 400 and <= 499) lines.Add(ResendWording.DefiniteWords);
+        else if (refusal.Act == ActContext.Resend && !refusal.IsSuspension && refusal.KeptSend == SendClass.Answered && refusal.Status is >= 400 and <= 499) lines.Add(ResendWording.DefiniteWords);
         return lines;
     }
 }

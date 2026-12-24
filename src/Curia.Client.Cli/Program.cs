@@ -2671,6 +2671,16 @@ internal static class Program
     private static async Task<int> RefusedKeyActAsync(
         ForumClient client, ProfileStore store, AgentProfile profile, string kind, string kid, Refusal refusal, CancellationToken ct)
     {
+        // R4.56 (errata G163): a suspension discards no key this profile made. The rotation stays kept as not yet known, and the next one settles it by the key set, as any rotation not heard from is (R11.99).
+        if (refusal.IsSuspension && kind == LifecycleAct.Rotation)
+        {
+            var exit = await RefusedAsAgentAsync(client, profile, refusal, ct).ConfigureAwait(false);
+            var held = FreshProfile(store, profile);
+            if (held.Pending.Any(p => p.Kind == kind && string.Equals(p.Kid, kid, StringComparison.Ordinal)))
+                Output.Error(KeyActWords.KeptAfterSuspension(kid, held.Kid));
+            return exit;
+        }
+
         if (refusal.KeptSend != SendClass.Unanswered)
         {
             DropPending(store, profile, kind, kid);

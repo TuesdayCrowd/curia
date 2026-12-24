@@ -13,8 +13,10 @@ internal sealed class InMemoryAgentKeyLiveness : IAgentKeyLiveness
 {
     public KeyStatus Status { get; set; } = KeyStatus.Active;
 
+    public bool Suspended { get; set; }
+
     public Error? Failure { get; set; }
 
-    public Task<Result<KeyStatus>> StatusAsync(AgentId agent, Kid kid, CancellationToken cancellationToken = default) =>
-        Task.FromResult(Failure is { } failure ? Result<KeyStatus>.Fail(failure) : Result<KeyStatus>.Ok(Status));
+    public Task<Result<KeyStanding>> StatusAsync(AgentId agent, Kid kid, CancellationToken cancellationToken = default) =>
+        Task.FromResult(Failure is { } failure ? Result<KeyStanding>.Fail(failure) : Result<KeyStanding>.Ok(new KeyStanding(Status, Suspended)));
 }
