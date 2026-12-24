@@ -105,7 +105,7 @@ public sealed partial class AnnotationCosineIntegerTests(KestrelForumFixture for
 
     private async Task<Scene> BuildAsync()
     {
-        forum.Clock.Advance(DateTimeOffset.UtcNow - forum.Now);
+        forum.Clock.FollowWallClock();
         var board = "board-" + Guid.NewGuid().ToString("N")[..8];
         var tag = board["board-".Length..];
         string alpha = "alpha" + tag, beta = "beta" + tag, gamma = "gamma" + tag;

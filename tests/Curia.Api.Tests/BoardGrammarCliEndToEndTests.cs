@@ -117,7 +117,7 @@ public sealed partial class BoardGrammarCliEndToEndTests(KestrelForumFixture for
     public async Task R8_85_NAM13_AQualifyingNameRoundTripsThroughEverySurface(int row)
     {
         var board = Qualifying()[row];
-        forum.Clock.Advance(DateTimeOffset.UtcNow - forum.Now);
+        forum.Clock.FollowWallClock();
         var asker = $"rt-asker-{row}";
         var reader = $"rt-reader-{row}";
         await EnrolAsync(asker);
@@ -166,7 +166,7 @@ public sealed partial class BoardGrammarCliEndToEndTests(KestrelForumFixture for
     [Fact]
     public async Task R11_85_NAM28_RevisionRefusesABoardThatIsNotThePostsAfterItsReadAndBeforeASignature()
     {
-        forum.Clock.Advance(DateTimeOffset.UtcNow - forum.Now);
+        forum.Clock.FollowWallClock();
         var agent = "reviser";
         await EnrolAsync(agent);
         var board = "board-" + Suffix();
@@ -194,7 +194,7 @@ public sealed partial class BoardGrammarCliEndToEndTests(KestrelForumFixture for
     [Fact]
     public async Task R8_85_NAM36_TheCommandsServeAPostOnAStoredRefusedBoard()
     {
-        forum.Clock.Advance(DateTimeOffset.UtcNow - forum.Now);
+        forum.Clock.FollowWallClock();
         var author = await EnrolHandAsync("stored");
         const string reader = "stored-reader";
         await EnrolAsync(reader);

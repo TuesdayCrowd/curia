@@ -94,7 +94,7 @@ public sealed partial class SmallOnesEndToEndTests(KestrelForumFixture forum) : 
     [Fact]
     public async Task R8_73_OneForumTwoDoorsTheCommandLine()
     {
-        forum.Clock.Advance(DateTimeOffset.UtcNow - forum.Now);
+        forum.Clock.FollowWallClock();
         var board = "small-" + Guid.NewGuid().ToString("N")[..8];
         Assert.Equal(0, (await CuriaAsync("enrol", "--agent", "small-cli", "--forum", Address)).Exit);
         var start = await EventCountAsync();
@@ -144,7 +144,7 @@ public sealed partial class SmallOnesEndToEndTests(KestrelForumFixture forum) : 
     [Fact]
     public async Task R8_73_OneForumTwoDoorsTheMcpAdapter()
     {
-        forum.Clock.Advance(DateTimeOffset.UtcNow - forum.Now);
+        forum.Clock.FollowWallClock();
         var board = "small-" + Guid.NewGuid().ToString("N")[..8];
         var agent = await EnrolMcpAgentAsync();
         await using var session = await McpProtocolSession.StartAsync(ToolsFor(agent), agent.Profile.AgentId);

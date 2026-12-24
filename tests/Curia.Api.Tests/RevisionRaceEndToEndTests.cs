@@ -80,7 +80,7 @@ public sealed partial class RevisionRaceEndToEndTests(KestrelForumFixture forum)
     [Fact]
     public async Task R11_61_RVO37_TwoRevisionProcessesTogetherStoreOneAndTheOtherIsToldWhy()
     {
-        forum.Clock.Advance(DateTimeOffset.UtcNow - forum.Now);
+        forum.Clock.FollowWallClock();
         var address = forum.Client.BaseAddress!.GetLeftPart(UriPartial.Authority);
         var lines = new List<string>();
 

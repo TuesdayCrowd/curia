@@ -42,7 +42,7 @@ public sealed class TerminalIdentityTests(TerminalIdentityFixture forum) : IClas
 
     private async Task<(int Exit, string Stdout, string Stderr)> CuriaAsync(params string[] args)
     {
-        forum.Clock.Advance(DateTimeOffset.UtcNow - forum.Now);
+        forum.Clock.FollowWallClock();
         return await CuriaProcess.RunAsync(_home, Ct, args);
     }
 

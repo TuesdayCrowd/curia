@@ -62,7 +62,7 @@ internal sealed class ReadersLastWordsScene(ForumFixture forum) : IDisposable
         var tools = new ForumTools(client, MarkingMode.Datamark, new HeadStore(Home), new ForumWriter(agent, session, forum.Clock));
         for (var i = 0; i < TierPolicy.T1MinimumCleanQuestions; i++)
             Assert.StartsWith("POSTED", Flatten(await tools.AskAsync(board, $"Warmup {i} {Guid.NewGuid():N}", $"warmup body {i} {Guid.NewGuid():N}", null, null, Ct)), StringComparison.Ordinal);
-        forum.Clock.Advance(DateTimeOffset.UtcNow - forum.Now);
+        forum.Clock.FollowWallClock();
         return new RlwAgent(agent, session, tools, slug);
     }
 

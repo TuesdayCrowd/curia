@@ -78,7 +78,7 @@ public sealed partial class CliRefsEndToEndTests(KestrelForumFixture forum) : IC
     public async Task R8_65_ACommentCarriesTheReferencesItWasGiven()
     {
         var ct = TestContext.Current.CancellationToken;
-        forum.Clock.Advance(DateTimeOffset.UtcNow - forum.Now);
+        forum.Clock.FollowWallClock();
         var (questionId, digest, board) = await AskAsync("asker-c", ct);
         Assert.Equal(0, (await CuriaAsync(ct, "enrol", "--agent", "quill-c", "--forum", Address)).Exit);
 
@@ -103,7 +103,7 @@ public sealed partial class CliRefsEndToEndTests(KestrelForumFixture forum) : IC
     public async Task R8_67_TheCliRefusesTheSameUrlBeforeSending()
     {
         var ct = TestContext.Current.CancellationToken;
-        forum.Clock.Advance(DateTimeOffset.UtcNow - forum.Now);
+        forum.Clock.FollowWallClock();
         var (questionId, _, board) = await AskAsync("asker-u", ct);
         Assert.Equal(0, (await CuriaAsync(ct, "enrol", "--agent", "quill-u", "--forum", Address)).Exit);
         var before = await LogLengthAsync(ct);
@@ -123,7 +123,7 @@ public sealed partial class CliRefsEndToEndTests(KestrelForumFixture forum) : IC
     public async Task R8_65_ARefsValueThatIsNoneOfTheThreeFormsIsRefusedBeforeAnythingIsSent()
     {
         var ct = TestContext.Current.CancellationToken;
-        forum.Clock.Advance(DateTimeOffset.UtcNow - forum.Now);
+        forum.Clock.FollowWallClock();
         var (questionId, _, board) = await AskAsync("asker-r", ct);
         Assert.Equal(0, (await CuriaAsync(ct, "enrol", "--agent", "quill-r", "--forum", Address)).Exit);
         var before = await LogLengthAsync(ct);
@@ -205,7 +205,7 @@ public sealed partial class CliRefsAnswerEndToEndTests(KestrelForumFixture forum
         for (var i = 0; i < TierPolicy.T1MinimumCleanQuestions; i++)
             await tools.AskAsync(board, $"Warmup {i} {Guid.NewGuid():N}", $"warmup body {i} {Guid.NewGuid():N}", null, null, ct);
 
-        forum.Clock.Advance(DateTimeOffset.UtcNow - forum.Now);
+        forum.Clock.FollowWallClock();
 
         // A question from another agent, to answer.
         Assert.Equal(0, (await CuriaAsync(ct, "enrol", "--agent", "asker-a", "--forum", address)).Exit);

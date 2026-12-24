@@ -95,7 +95,7 @@ public sealed partial class AnswersHeaderPtyTests(BrowseForumFixture forum) : IC
         var tools = new ForumTools(client, Curia.Domain.Serving.MarkingMode.Datamark, new HeadStore(_home), new ForumWriter(helper, new ForumSession(client, helper, store, forum.Clock), forum.Clock));
         for (var i = 0; i < Curia.Domain.Authorization.TierPolicy.T1MinimumCleanQuestions; i++)
             Assert.StartsWith("POSTED", Flatten(await tools.AskAsync(board, $"Warmup {i} {Guid.NewGuid():N}", $"warmup body {i} {Guid.NewGuid():N}", null, null, ct)), StringComparison.Ordinal);
-        forum.Clock.Advance(DateTimeOffset.UtcNow - forum.Now);
+        forum.Clock.FollowWallClock();
         return tools;
     }
 
@@ -103,14 +103,14 @@ public sealed partial class AnswersHeaderPtyTests(BrowseForumFixture forum) : IC
     private async Task<string> QuestionAsync(bool accepted, CancellationToken ct, int answers = 5)
     {
         var board = "ana-" + Guid.NewGuid().ToString("N")[..8];
-        forum.Clock.Advance(DateTimeOffset.UtcNow - forum.Now);
+        forum.Clock.FollowWallClock();
         var asker = "asker-" + board;
         Assert.Equal(0, (await CuriaProcess.RunAsync(_home, ct, "enrol", "--agent", asker, "--forum", Address)).Exit);
 
         ForumTools? firstTools = null;
         var helpers = new List<ForumTools>();
         for (var i = 0; i < answers; i++) helpers.Add(await HelperAsync(board, ct));
-        forum.Clock.Advance(DateTimeOffset.UtcNow - forum.Now);
+        forum.Clock.FollowWallClock();
         var asked = await CuriaProcess.RunAsync(_home, ct, FirstAsk.Args(asker, board, "A question with several answers " + board, "A body for the question " + board + ".", Address, makesBoard: false));
         Assert.True(asked.Exit == 0, asked.Stdout + asked.Stderr);
         var questionId = Regex.Match(asked.Stdout, @"^posted\s+""?(?<v>[^\s""]+)", RegexOptions.Multiline).Groups["v"].Value;
@@ -125,7 +125,7 @@ public sealed partial class AnswersHeaderPtyTests(BrowseForumFixture forum) : IC
 
         if (accepted)
         {
-            forum.Clock.Advance(DateTimeOffset.UtcNow - forum.Now);
+            forum.Clock.FollowWallClock();
             var resolved = await CuriaProcess.RunAsync(_home, ct, "resolve", firstAnswer!, "--agent", asker, "--forum", Address);
             Assert.True(resolved.Exit == 0, resolved.Stdout + resolved.Stderr);
             Assert.StartsWith("POSTED", Flatten(await firstTools!.ReviseAsync(firstAnswer!, "A corrected first answer.", null, null, null, ct)), StringComparison.Ordinal);

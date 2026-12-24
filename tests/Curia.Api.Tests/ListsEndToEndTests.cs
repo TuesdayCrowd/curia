@@ -75,7 +75,7 @@ public sealed partial class ListsEndToEndTests(KestrelForumFixture forum) : ICla
         var board = "g118-" + Guid.NewGuid().ToString("N")[..8];
         for (var i = 0; i < TierPolicy.T1MinimumCleanQuestions; i++)
             await tools.AskAsync(board, $"Warmup {i} {Guid.NewGuid():N}", $"warmup body {i} {Guid.NewGuid():N}", null, null, Ct);
-        forum.Clock.Advance(DateTimeOffset.UtcNow - forum.Now);
+        forum.Clock.FollowWallClock();
         return (answerer, tools, board);
     }
 

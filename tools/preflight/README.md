@@ -13,8 +13,11 @@ added to CI runs here with no edit. A job CI **fans out** is left out: one whose
 summary lists each such job as left out, and `--list` prints what would run and what would not, running
 nothing. Today those are the Api suite's three legs (`api`, one job per leg named in
 `tools/ci/api-legs.json`: `fuzz`, `bursts`, `rest`) and the `gate` that joins the core job and the legs.
-In their place preflight runs the Api test classes this branch changed. The core job's `Api legs: every
-class in exactly one leg` step is an ordinary step, so it runs here. Preflight then checks added lines for
+In their place preflight runs the Api test classes this branch changed: committed since `--base`,
+changed and not yet committed, or untracked. It always prints a line for that step, saying why when it runs none
+(no class changed, `--no-api`, or the core job failed). The core job's `Api legs: every
+class in exactly one leg` step is an ordinary step, so it runs here. Preflight then checks added lines (committed, uncommitted, and every line of an
+untracked file; `.superpowers/`, local material that is never committed, is skipped) for
 machine paths and invisible characters, and that the run left `conformance/` unchanged. It needs what the
 suites need: Postgres with pgvector (`CURIA_TEST_POSTGRES`, or the local server), `python3`, `cargo` and `node`.
 

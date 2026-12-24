@@ -158,23 +158,50 @@ def run_step(label, command, env, cwd, logs):
     return code == 0, elapsed
 
 
+# Local working material that is never committed; it is not ignored in every checkout, and it holds machine paths.
+NEVER_COMMITTED = (".superpowers/",)
+
+
+def git(*args):
+    return subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True, errors="replace", check=False).stdout
+
+
+def untracked_files():
+    """Files git does not track and does not ignore: a commit can take them, and no diff shows them."""
+    return [n for n in git("ls-files", "--others", "--exclude-standard").splitlines() if not n.startswith(NEVER_COMMITTED)]
+
+
+def changed_files(base):
+    """Committed since the base, changed and not committed (staged or not), and untracked."""
+    committed = git("diff", "--name-only", f"{base}...HEAD").splitlines()
+    uncommitted = git("diff", "--name-only", "HEAD").splitlines()
+    return sorted(set(committed + uncommitted + untracked_files()))
+
+
 def added_lines(base):
-    diff = subprocess.run(["git", "diff", "-U0", f"{base}...HEAD"], cwd=ROOT, capture_output=True, text=True, check=False)
-    worktree = subprocess.run(["git", "diff", "-U0"], cwd=ROOT, capture_output=True, text=True, check=False)
+    diffs = git("diff", "-U0", f"{base}...HEAD") + "\n" + git("diff", "-U0", "HEAD")
     path = ""
-    for line in (diff.stdout + "\n" + worktree.stdout).splitlines():
+    for line in diffs.splitlines():
         if line.startswith("+++ "):
             path = line[6:] if line.startswith("+++ b/") else ""
         elif line.startswith("+") and path:
             yield path, line[1:]
+    # Every line of an untracked file is an added line; a binary has none.
+    for path in untracked_files():
+        file = ROOT / path
+        if file.is_symlink() or not file.is_file():
+            continue
+        data = file.read_bytes()
+        if b"\0" not in data:
+            for line in data.decode("utf-8", errors="replace").split("\n"):
+                yield path, line.rstrip("\r")
 
 
 def lint(base):
     """The privacy rule's paths and the invisible characters an escape in a tool call can become, over added lines."""
     problems = []
     # Compiled Python embeds the absolute path it was compiled from, and a binary has no added lines to read.
-    tracked = subprocess.run(["git", "diff", "--name-only", f"{base}...HEAD"], cwd=ROOT, capture_output=True, text=True, check=False).stdout
-    problems += [f"{name}: compiled Python holds a machine path" for name in tracked.splitlines() if "__pycache__" in name or name.endswith(".pyc")]
+    problems += [f"{name}: compiled Python holds a machine path" for name in changed_files(base) if "__pycache__" in name or name.endswith(".pyc")]
     for path, line in added_lines(base):
         if path.startswith("tools/preflight/"):
             continue
@@ -187,8 +214,25 @@ def lint(base):
 
 
 def changed_api_classes(base):
-    names = subprocess.run(["git", "diff", "--name-only", f"{base}...HEAD"], cwd=ROOT, capture_output=True, text=True, check=False).stdout
-    return sorted({Path(n).stem for n in names.splitlines() if n.startswith("tests/Curia.Api.Tests/") and n.endswith("Tests.cs")})
+    return sorted({Path(n).stem for n in changed_files(base)
+                   if n.startswith("tests/Curia.Api.Tests/") and n.endswith("Tests.cs") and (ROOT / n).is_file()})
+
+
+def api_plan(base, chosen_filter, leg, no_api, dotnet_failed):
+    """(filter, what the step is called) for the Api step, or (None, why none runs). Every run prints one of the two."""
+    if no_api:
+        return None, "--no-api"
+    if dotnet_failed:
+        return None, "the dotnet job failed, so there is nothing to run it against"
+    if leg:
+        api = subprocess.run([sys.executable, str(ROOT / "tools/ci/api-legs.py"), "filter", leg], capture_output=True, text=True, check=True).stdout.strip()
+        return api, f"api/leg {leg}"
+    if chosen_filter:
+        return chosen_filter, "api/--api filter"
+    classes = changed_api_classes(base)
+    if not classes:
+        return None, f"no Api test class changed against {base}, committed, uncommitted or untracked"
+    return "|".join(f"FullyQualifiedName~{c}" for c in classes), f"api/the classes this branch changed ({len(classes)})"
 
 
 def main():
@@ -215,7 +259,7 @@ def main():
     temp = tempfile.mkdtemp(prefix="curia-preflight-")
     logs = Path(temp) / "logs"
     logs.mkdir()
-    results, left_out = [], []
+    results, left_out, left_out_api = [], [], None
     failed_jobs = set()
 
     for step in steps:
@@ -232,17 +276,16 @@ def main():
         if not ok:
             failed_jobs.add(step.job)
 
-    if not args.no_api and "dotnet" not in failed_jobs:
-        classes = changed_api_classes(args.base)
-        if args.leg:
-            api = subprocess.run([sys.executable, str(ROOT / "tools/ci/api-legs.py"), "filter", args.leg], capture_output=True, text=True, check=True).stdout.strip()
-        else:
-            api = args.api or "|".join(f"FullyQualifiedName~{c}" for c in classes)
-        if api:
-            env = dict(os.environ, CURIA_TEST_POSTGRES=step_env(Step("dotnet", "", ""), temp)["CURIA_TEST_POSTGRES"])
-            env["CURIA_TESTIS_BIN"] = str(ROOT / "rust/curia-testis/target/debug/curia-testis")
-            ok, elapsed = run_step(f"api/{api[:70]}", f'dotnet test tests/Curia.Api.Tests --no-build --configuration Release --filter "{api}"', env, ROOT, logs)
-            results.append((f"api/leg {args.leg}" if args.leg else "api/--api filter" if args.api else "api/the classes this branch changed", ok, elapsed))
+    api, said = api_plan(args.base, args.api, args.leg, args.no_api, "dotnet" in failed_jobs)
+    if api:
+        print(f"-- {said}")
+        env = dict(os.environ, CURIA_TEST_POSTGRES=step_env(Step("dotnet", "", ""), temp)["CURIA_TEST_POSTGRES"])
+        env["CURIA_TESTIS_BIN"] = str(ROOT / "rust/curia-testis/target/debug/curia-testis")
+        ok, elapsed = run_step(f"api/{api[:70]}", f'dotnet test tests/Curia.Api.Tests --no-build --configuration Release --filter "{api}"', env, ROOT, logs)
+        results.append((said, ok, elapsed))
+    else:
+        print(f"-- api step not run: {said}")
+        left_out_api = said
 
     problems = lint(args.base)
     for problem in problems:
@@ -259,6 +302,8 @@ def main():
     for label, ok, elapsed in results:
         state = "not run" if ok is None else "ok" if ok else "FAILED"
         print(f"  {state:8s}{elapsed:7.0f}s  {label}")
+    if left_out_api:
+        print(f"  not run          api tests ({left_out_api})")
     for label in left_out:
         print(f"  left out         {label} (CI runs it; see tools/preflight/README.md)")
     for job, reason in fanned_out:

@@ -72,7 +72,7 @@ public sealed partial class StoreFaultKestrelTests(FaultableKestrelFixture forum
     public async Task R11_72_ULG58_TheActLineIsTrueOnBothSidesOfACommit()
     {
         var address = forum.Client.BaseAddress!.GetLeftPart(UriPartial.Authority);
-        forum.Clock.Advance(DateTimeOffset.UtcNow - forum.Now);
+        forum.Clock.FollowWallClock();
         var enrolled = await CuriaAsync("enrol", "--agent", "acting", "--forum", address);
         Assert.True(enrolled.Exit == 0, enrolled.Text);
 
@@ -269,7 +269,7 @@ public sealed class StoreFaultStatusQuoTests(FaultableKestrelFixture forum) : IC
         for (var i = 0; i < TierPolicy.T1MinimumCleanQuestions; i++)
             await tools.AskAsync(board, $"Warmup {i} {Guid.NewGuid():N}", $"warmup body {i} {Guid.NewGuid():N}", null, null, Ct);
 
-        forum.Clock.Advance(DateTimeOffset.UtcNow - forum.Now);
+        forum.Clock.FollowWallClock();
         var asked = await CuriaProcess.RunAsync(_home, Ct, "enrol", "--agent", "asker-pin", "--forum", address);
         Assert.True(asked.Exit == 0, asked.Stdout + asked.Stderr);
         var question = await CuriaProcess.RunAsync(_home, Ct, FirstAsk.Args("asker-pin", board, "Which entry does this pin", "a question body", address, makesBoard: true));

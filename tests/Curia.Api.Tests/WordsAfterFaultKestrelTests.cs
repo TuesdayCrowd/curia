@@ -33,7 +33,7 @@ public sealed class WordsAfterFaultFixture : FaultableForumFixture, IAsyncLifeti
     internal void SyncClock()
     {
         var behind = DateTimeOffset.UtcNow - Now;
-        if (behind > TimeSpan.Zero) Clock.Advance(behind);
+        if (behind > TimeSpan.Zero) Clock.FollowWallClock();
     }
 
     async ValueTask IAsyncLifetime.InitializeAsync()

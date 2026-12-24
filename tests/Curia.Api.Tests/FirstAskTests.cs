@@ -30,7 +30,7 @@ public sealed class FirstAskTests(KestrelForumFixture forum) : IClassFixture<Kes
     public async Task R11_88_LOB39_TheSecondAskOnABoardPassesNoFlagAndSaysNothingWasNotNeeded()
     {
         var ct = TestContext.Current.CancellationToken;
-        forum.Clock.Advance(DateTimeOffset.UtcNow - forum.Now);   // a child process signs its proofs with the real clock
+        forum.Clock.FollowWallClock();   // a child process signs its proofs with the real clock
         Assert.Equal(0, (await CuriaProcess.RunAsync(_home, ct, "enrol", "--agent", "first-asker", "--forum", Address)).Exit);
         var board = "first-ask-" + Guid.NewGuid().ToString("N")[..8];
 

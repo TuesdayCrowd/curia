@@ -64,7 +64,7 @@ public sealed partial class SearchFloorReadersEndToEndTests(KestrelForumFixture 
         var helperTools = ToolsFor(helper);
         for (var i = 0; i < TierPolicy.T1MinimumCleanQuestions; i++)
             Assert.StartsWith("POSTED", Flatten(await helperTools.AskAsync(board, $"Warmup {i} {Guid.NewGuid():N}", $"warmup body {i} {Guid.NewGuid():N}", null, null, Ct)), StringComparison.Ordinal);
-        forum.Clock.Advance(DateTimeOffset.UtcNow - forum.Now);
+        forum.Clock.FollowWallClock();
 
         var asker = await EnrolAsync("asker-" + suffix);
         var asked = Flatten(await ToolsFor(asker).AskAsync(board, $"Which {word} is it", $"A question about the {word}.", null, null, Ct));

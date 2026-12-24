@@ -186,7 +186,7 @@ public sealed partial class RecheckEndToEndTests(KestrelForumFixture forum) : IC
     public async Task R11_49_AForkedCitationIsFORKEDAndNamesBothRevisions()
     {
         // The CLI stamps real time on what it signs and proves; the fixture's clock is fixed, and R6.32 refuses the future.
-        forum.Clock.Advance(DateTimeOffset.UtcNow - forum.Now);
+        forum.Clock.FollowWallClock();
 
         var (agent, _) = await EnrolAsync("fork");
         var board = "g35-" + Guid.NewGuid().ToString("N")[..8];

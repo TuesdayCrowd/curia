@@ -1,7 +1,5 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
-using System.Net;
-using System.Net.Sockets;
 using System.Text;
 
 namespace Curia.Client.Tests;
@@ -14,45 +12,11 @@ namespace Curia.Client.Tests;
 /// </summary>
 internal sealed class RecordingForum : IDisposable
 {
-    private readonly HttpListener _listener;
-    private readonly Task _loop;
+    private readonly LoopbackHttp _server;
 
-    internal RecordingForum()
-    {
-        // A free port is probed and then bound, so another listener can take it in between (seen in CI as "Address already in use"
-        // once more classes ran this stub in parallel); a bind that loses the race is tried again on a fresh port.
-        for (var attempt = 1; ; attempt++)
-        {
-            int port;
-            using (var probe = new TcpListener(IPAddress.Loopback, 0))
-            {
-                probe.Start();
-                port = ((IPEndPoint)probe.LocalEndpoint).Port;
-                probe.Stop();
-            }
+    internal RecordingForum() => _server = new LoopbackHttp(Answer);
 
-            var listener = new HttpListener();
-            var address = new Uri($"http://127.0.0.1:{port}");
-            listener.Prefixes.Add(address.ToString());
-            try
-            {
-                listener.Start();
-            }
-            catch (HttpListenerException) when (attempt < 10)
-            {
-                listener.Close();
-                continue;
-            }
-
-            _listener = listener;
-            Address = address;
-            break;
-        }
-
-        _loop = Task.Run(LoopAsync);
-    }
-
-    internal Uri Address { get; }
+    internal Uri Address => _server.Address;
 
     /// <summary>Every request received, as "METHOD /path?query", in order. The query is as sent, still percent-encoded.</summary>
     internal ConcurrentQueue<string> Requests { get; } = new();
@@ -79,60 +43,27 @@ internal sealed class RecordingForum : IDisposable
     private (int Status, string Body)? ServeBoards(string method, string path, string query) =>
         Boards is { } boards && method == "GET" && path == "/v1/boards" ? (200, BoardListHarness.WorldPage(boards, query)) : null;
 
-    private async Task LoopAsync()
+    private LoopbackResponse Answer(LoopbackRequest request)
     {
-        while (_listener.IsListening)
-        {
-            HttpListenerContext context;
-            try
-            {
-                context = await _listener.GetContextAsync().ConfigureAwait(false);
-            }
-            catch (Exception ex) when (ex is HttpListenerException or ObjectDisposedException or InvalidOperationException)
-            {
-                return;
-            }
+        Requests.Enqueue($"{request.Method} {request.Target}");
 
-            var raw = context.Request.RawUrl ?? string.Empty;
-            Requests.Enqueue($"{context.Request.HttpMethod} {raw}");
+        var requestBody = Encoding.UTF8.GetString(request.Body);
+        var answered = request.Path == "/oauth/token"
+            ? null
+            : QueryResponder?.Invoke(request.Method, request.Path, request.Query, requestBody)
+                ?? ServeBoards(request.Method, request.Path, request.Query)
+                ?? Responder?.Invoke(request.Method, request.Path, requestBody);
 
-            string requestBody;
-            using (var reader = new StreamReader(context.Request.InputStream, Encoding.UTF8))
-                requestBody = await reader.ReadToEndAsync().ConfigureAwait(false);
+        var (status, body, type) = answered is { } given
+            ? (given.Status, given.Body, "application/json")
+            : request.Path == "/oauth/token"
+            ? (200, """{"access_token":"recorder-token","token_type":"DPoP","expires_in":300,"scope":"question:create"}""", "application/json")
+            : (404, """{"type":"curia/posts/not-found","title":"No such post","detail":"post=recorded"}""", "application/problem+json");
 
-            var answered = (context.Request.Url?.AbsolutePath ?? string.Empty) == "/oauth/token"
-                ? null
-                : QueryResponder?.Invoke(context.Request.HttpMethod, context.Request.Url?.AbsolutePath ?? string.Empty, context.Request.Url?.Query ?? string.Empty, requestBody)
-                    ?? ServeBoards(context.Request.HttpMethod, context.Request.Url?.AbsolutePath ?? string.Empty, context.Request.Url?.Query ?? string.Empty)
-                    ?? Responder?.Invoke(context.Request.HttpMethod, context.Request.Url?.AbsolutePath ?? string.Empty, requestBody);
-
-            var (status, body, type) = answered is { } given
-                ? (given.Status, given.Body, "application/json")
-                : (context.Request.Url?.AbsolutePath ?? string.Empty) == "/oauth/token"
-                ? (200, """{"access_token":"recorder-token","token_type":"DPoP","expires_in":300,"scope":"question:create"}""", "application/json")
-                : (404, """{"type":"curia/posts/not-found","title":"No such post","detail":"post=recorded"}""", "application/problem+json");
-
-            var bytes = Encoding.UTF8.GetBytes(body);
-            context.Response.StatusCode = status;
-            context.Response.ContentType = type;
-            context.Response.ContentLength64 = bytes.Length;
-            await context.Response.OutputStream.WriteAsync(bytes).ConfigureAwait(false);
-            context.Response.Close();
-        }
+        return LoopbackResponse.Text(status, type, body);
     }
 
-    public void Dispose()
-    {
-        _listener.Close();
-        try
-        {
-            _loop.Wait(TimeSpan.FromSeconds(5));
-        }
-        catch (AggregateException)
-        {
-            // The listener was closed under the loop; that is how it stops.
-        }
-    }
+    public void Dispose() => _server.Dispose();
 }
 
 /// <summary>Runs the real <c>curia</c> command in a child process with a profile store of its own.</summary>

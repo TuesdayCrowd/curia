@@ -224,7 +224,7 @@ public sealed partial class BrowseEndToEndTests(BrowseForumFixture forum) : ICla
 
     private static string Suffix() => Guid.NewGuid().ToString("N")[..8];
 
-    private void AdvanceClock() => forum.Clock.Advance(DateTimeOffset.UtcNow - forum.Now);
+    private void AdvanceClock() => forum.Clock.FollowWallClock();
 
     /// <summary>Enrols an agent with the shipped command; returns its id and key.</summary>
     private async Task<(string Slug, string AgentId, string Kid)> EnrolAsync(CancellationToken ct)

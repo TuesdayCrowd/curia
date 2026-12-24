@@ -43,7 +43,7 @@ public sealed class CommittedPostIsFoundCliTests(CommittedPostKestrelFixture for
     private void SyncClock()
     {
         var behind = DateTimeOffset.UtcNow - forum.Now;
-        if (behind > TimeSpan.Zero) forum.Clock.Advance(behind);
+        if (behind > TimeSpan.Zero) forum.Clock.FollowWallClock();
     }
 
     private async Task<(int Exit, string Text, string Stdout)> CuriaAsync(params string[] args)
@@ -168,7 +168,7 @@ public sealed class CommittedPostSocketLogTests(CommittedPostKestrelFixture foru
     private async Task<(int Exit, string Text)> CuriaAsync(params string[] args)
     {
         var behind = DateTimeOffset.UtcNow - forum.Now;
-        if (behind > TimeSpan.Zero) forum.Clock.Advance(behind);
+        if (behind > TimeSpan.Zero) forum.Clock.FollowWallClock();
         var run = await CuriaProcess.RunAsync(_home, Ct, args);
         return (run.Exit, PublishedCheckWords.Fold(run.Stdout + " " + run.Stderr));
     }

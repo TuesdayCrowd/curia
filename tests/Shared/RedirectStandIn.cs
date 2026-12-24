@@ -26,7 +26,8 @@ internal sealed class RedirectStandIn : IDisposable
 {
     private readonly TcpListener _listener;
     private readonly CancellationTokenSource _stop = new();
-    private readonly Task _loop;
+    private readonly Thread _loop;
+    private readonly ConcurrentQueue<(Thread Thread, TcpClient Client)> _serving = new();
     private int _connections;
     private bool _disposed;
 
@@ -35,10 +36,14 @@ internal sealed class RedirectStandIn : IDisposable
         _listener = new TcpListener(IPAddress.Loopback, 0);
         _listener.Start();
         Address = new Uri($"http://127.0.0.1:{((IPEndPoint)_listener.LocalEndpoint).Port}");
-        _loop = Task.Run(AcceptAsync);
+        _loop = new Thread(Accept) { IsBackground = true, Name = "redirect-accept" };
+        _loop.Start();
     }
 
     internal Uri Address { get; }
+
+    /// <summary>How many of the stub's threads are running: the accept thread and one for each connection not yet finished.</summary>
+    internal int Threads => (_loop.IsAlive ? 1 : 0) + _serving.Count(s => s.Thread.IsAlive);
 
     /// <summary>The address as a <c>Location</c> or an expected origin spells it: no trailing slash.</summary>
     internal string Origin => Address.GetLeftPart(UriPartial.Authority);
@@ -54,36 +59,39 @@ internal sealed class RedirectStandIn : IDisposable
     internal Func<ReceivedRequest, Task<Answered>> Answer { get; set; } =
         _ => Task.FromResult(new Answered(404, """{"type":"curia/request/no-route","title":"No route","detail":null}""", ContentType: "application/problem+json"));
 
-    private async Task AcceptAsync()
+    // Every socket call blocks on a thread of the stand-in's own, so that no answer waits for a thread-pool thread (item 449).
+    private void Accept()
     {
         while (!_stop.IsCancellationRequested)
         {
             TcpClient client;
             try
             {
-                client = await _listener.AcceptTcpClientAsync(_stop.Token).ConfigureAwait(false);
+                client = _listener.AcceptTcpClient();
             }
-            catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException or SocketException)
+            catch (Exception ex) when (ex is ObjectDisposedException or SocketException or InvalidOperationException)
             {
                 return;
             }
 
             Interlocked.Increment(ref _connections);
-            _ = Task.Run(() => ServeAsync(client));
+            var serving = new Thread(() => Serve(client)) { IsBackground = true, Name = "redirect-serve" };
+            _serving.Enqueue((serving, client));
+            serving.Start();
         }
     }
 
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "A stub connection that fails is the client's business; the stub only records what it read.")]
-    private async Task ServeAsync(TcpClient client)
+    private void Serve(TcpClient client)
     {
         using (client)
         {
             try
             {
                 var stream = client.GetStream();
-                var request = await ReadAsync(stream).ConfigureAwait(false);
+                var request = Read(stream);
                 Requests.Enqueue(request);
-                var answer = await Answer(request).ConfigureAwait(false);
+                var answer = Answer(request).GetAwaiter().GetResult();
                 var bytes = Encoding.UTF8.GetBytes(answer.Body);
                 var head = new StringBuilder($"HTTP/1.1 {answer.Status} X\r\nContent-Type: {answer.ContentType}\r\nContent-Length: {bytes.Length}\r\nConnection: close\r\n");
                 if (answer.Location is { } location) head.Append("Location: ").Append(location).Append("\r\n");
@@ -91,9 +99,9 @@ internal sealed class RedirectStandIn : IDisposable
                 head.Append("\r\n");
 
                 // UTF-8, not ASCII: a hostile Location may hold what a header should not, and the client is what is tested with it.
-                await stream.WriteAsync(Encoding.UTF8.GetBytes(head.ToString())).ConfigureAwait(false);
-                await stream.WriteAsync(bytes).ConfigureAwait(false);
-                await stream.FlushAsync().ConfigureAwait(false);
+                stream.Write(Encoding.UTF8.GetBytes(head.ToString()));
+                stream.Write(bytes);
+                stream.Flush();
             }
             catch (Exception)
             {
@@ -102,13 +110,13 @@ internal sealed class RedirectStandIn : IDisposable
         }
     }
 
-    private static async Task<ReceivedRequest> ReadAsync(NetworkStream stream)
+    private static ReceivedRequest Read(NetworkStream stream)
     {
         var buffer = new List<byte>();
         var one = new byte[1];
         while (buffer.Count < 4 || !(buffer[^4] == '\r' && buffer[^3] == '\n' && buffer[^2] == '\r' && buffer[^1] == '\n'))
         {
-            if (await stream.ReadAsync(one).ConfigureAwait(false) == 0) throw new IOException("closed before the request head ended");
+            if (stream.Read(one) == 0) throw new IOException("closed before the request head ended");
             buffer.Add(one[0]);
         }
 
@@ -119,7 +127,7 @@ internal sealed class RedirectStandIn : IDisposable
             .ToDictionary(g => g.Key, g => g.First()[1].Trim(), StringComparer.OrdinalIgnoreCase);
         var length = headers.TryGetValue("Content-Length", out var declared) ? int.Parse(declared, System.Globalization.CultureInfo.InvariantCulture) : 0;
         var body = new byte[length];
-        await stream.ReadExactlyAsync(body).ConfigureAwait(false);
+        stream.ReadExactly(body);
 
         var queryAt = first[1].IndexOf('?', StringComparison.Ordinal);
         return new ReceivedRequest(
@@ -160,15 +168,12 @@ internal sealed class RedirectStandIn : IDisposable
         _stop.Cancel();
         _listener.Stop();
         _listener.Dispose();
-        try
+        _loop.Join(TimeSpan.FromSeconds(5));
+        foreach (var (thread, client) in _serving)
         {
-            _loop.Wait(TimeSpan.FromSeconds(5));
+            client.Close();
+            thread.Join(TimeSpan.FromSeconds(5));
         }
-        catch (AggregateException)
-        {
-            // The loop ends by its token or its listener closing; either is how it stops.
-        }
-
         _stop.Dispose();
         GC.SuppressFinalize(this);
     }

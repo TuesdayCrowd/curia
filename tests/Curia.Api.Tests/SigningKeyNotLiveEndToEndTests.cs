@@ -123,7 +123,7 @@ public sealed partial class SigningKeyNotLiveEndToEndTests(SkippedRotationFixtur
 
     private async Task<(int Exit, string Stdout, string Stderr)> CuriaAsync(params string[] args)
     {
-        forum.Clock.Advance(DateTimeOffset.UtcNow - forum.Now);   // a child process signs its proofs with the real clock
+        forum.Clock.FollowWallClock();   // a child process signs its proofs with the real clock
         return await CuriaProcess.RunAsync(_home, Ct, args);
     }
 

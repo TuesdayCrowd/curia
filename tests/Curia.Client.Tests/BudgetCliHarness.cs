@@ -1,7 +1,5 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
-using System.Net;
-using System.Net.Sockets;
 using System.Text;
 using Xunit;
 
@@ -14,44 +12,11 @@ namespace Curia.Client.Tests;
 /// </summary>
 internal sealed class ListenerForum : IDisposable
 {
-    private readonly HttpListener _listener;
-    private readonly Task _serving;
+    private readonly LoopbackHttp _server;
 
-    internal ListenerForum()
-    {
-        // A port the probe found free can be taken before the listener binds it (a test class running beside this one), so the bind is tried again on
-        // a new port, as RecordingForum and StubLogListener do.
-        for (var attempt = 0; ; attempt++)
-        {
-            int port;
-            using (var probe = new TcpListener(IPAddress.Loopback, 0))
-            {
-                probe.Start();
-                port = ((IPEndPoint)probe.LocalEndpoint).Port;
-                probe.Stop();
-            }
+    internal ListenerForum() => _server = new LoopbackHttp(Serve);
 
-            var listener = new HttpListener();
-            listener.Prefixes.Add($"http://127.0.0.1:{port}/");
-            try
-            {
-                listener.Start();
-            }
-            catch (HttpListenerException) when (attempt < 10)
-            {
-                listener.Close();
-                continue;
-            }
-
-            _listener = listener;
-            Address = new Uri($"http://127.0.0.1:{port}");
-            break;
-        }
-
-        _serving = Task.Run(ServeAsync);
-    }
-
-    internal Uri Address { get; }
+    internal Uri Address => _server.Address;
 
     /// <summary>Every request answered, in order, as "METHOD path".</summary>
     internal ConcurrentQueue<string> Requests { get; } = new();
@@ -70,43 +35,19 @@ internal sealed class ListenerForum : IDisposable
 
     internal IReadOnlyList<string> Calls(string request) => [.. Requests.Where(r => r == request)];
 
-    private async Task ServeAsync()
+    private LoopbackResponse Serve(LoopbackRequest request)
     {
-        while (_listener.IsListening)
-        {
-            HttpListenerContext context;
-            try
-            {
-                context = await _listener.GetContextAsync();
-            }
-            catch (Exception ex) when (ex is HttpListenerException or ObjectDisposedException or InvalidOperationException)
-            {
-                return;
-            }
-
-            var request = $"{context.Request.HttpMethod} {context.Request.Url!.AbsolutePath}";
-            Requests.Enqueue(request);
-            using (var reader = new StreamReader(context.Request.InputStream, Encoding.UTF8)) LastBody = await reader.ReadToEndAsync();
-            var (status, body) = context.Request.Url.AbsolutePath == "/oauth/token"
-                ? Token?.Invoke() ?? (200, """{"access_token":"stub-access-token","token_type":"DPoP","expires_in":300,"scope":"question:create"}""")
-                : Boards is { } boards && context.Request.HttpMethod == "GET" && context.Request.Url.AbsolutePath == "/v1/boards"
-                    ? (200, BoardListHarness.WorldPage(boards, context.Request.Url.Query))
-                    : Answer(context.Request.HttpMethod, context.Request.Url.AbsolutePath);
-            var bytes = Encoding.UTF8.GetBytes(body);
-            context.Response.StatusCode = status;
-            context.Response.ContentType = status is 200 or 201 ? "application/json" : "application/problem+json";
-            context.Response.ContentLength64 = bytes.Length;
-            await context.Response.OutputStream.WriteAsync(bytes);
-            context.Response.Close();
-        }
+        Requests.Enqueue($"{request.Method} {request.Path}");
+        LastBody = Encoding.UTF8.GetString(request.Body);
+        var (status, body) = request.Path == "/oauth/token"
+            ? Token?.Invoke() ?? (200, """{"access_token":"stub-access-token","token_type":"DPoP","expires_in":300,"scope":"question:create"}""")
+            : Boards is { } boards && request.Method == "GET" && request.Path == "/v1/boards"
+                ? (200, BoardListHarness.WorldPage(boards, request.Query))
+                : Answer(request.Method, request.Path);
+        return LoopbackResponse.Text(status, status is 200 or 201 ? "application/json" : "application/problem+json", body);
     }
 
-    public void Dispose()
-    {
-        _listener.Close();
-        _serving.Wait(TimeSpan.FromSeconds(5));
-        GC.SuppressFinalize(this);
-    }
+    public void Dispose() => _server.Dispose();
 }
 
 /// <summary>A profile store under a temporary home and the means to run the real <c>curia</c> command against it.</summary>

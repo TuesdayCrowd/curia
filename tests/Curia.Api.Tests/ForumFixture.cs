@@ -29,14 +29,35 @@ namespace Curia.Api.Tests;
 /// A settable clock, so a test can advance eight days without waiting eight days. Table 11's tier
 /// criteria are elapsed-time conditions, and a test that could not move time could only ever
 /// exercise T0.
+///
+/// <para>It stands still until <see cref="FollowWallClock"/>. A test that runs a child process calls that, because the
+/// child signs its proofs by the machine's clock and a proof may differ from the Forum's by 30 seconds: a clock set to
+/// the present once and left standing fails such a test on a machine slow enough (item 503).</para>
 /// </summary>
 internal sealed class ManualTimeProvider(DateTimeOffset start) : TimeProvider
 {
     private DateTimeOffset _now = start;
 
-    public override DateTimeOffset GetUtcNow() => _now;
+    /// <summary>Null while the clock stands; otherwise how far it is ahead of the machine's clock.</summary>
+    private TimeSpan? _ahead;
 
-    public void Advance(TimeSpan by) => _now += by;
+    public override DateTimeOffset GetUtcNow() => _ahead is { } ahead ? DateTimeOffset.UtcNow + ahead : _now;
+
+    /// <summary>Forward, a running clock keeps running from there; back, it stands, as a clock set into the past to age an enrolment always has.</summary>
+    public void Advance(TimeSpan by)
+    {
+        if (_ahead is { } ahead && by >= TimeSpan.Zero)
+        {
+            _ahead = ahead + by;
+            return;
+        }
+
+        _now = GetUtcNow() + by;
+        _ahead = null;
+    }
+
+    /// <summary>Sets the clock to the machine's present, back or forward, and lets it run with the machine's from here on.</summary>
+    public void FollowWallClock() => _ahead = TimeSpan.Zero;
 }
 
 /// <summary>
