@@ -52,6 +52,7 @@ public sealed class VerifiedLog
     private readonly Lazy<LifecycleFold.KeyWorld> _world;
     private readonly Lazy<ImmutableArray<ActDecision>> _acts;
     private readonly Lazy<HonouredEvents> _honoured;
+    private readonly Lazy<ILookup<string, PositionedEvent>> _rowsByAggregate;
     private readonly Lazy<ImmutableDictionary<string, AgentStanding>> _standings;
     private readonly Lazy<ImmutableDictionary<string, PostModeration>> _moderation;
     private readonly Lazy<Dictionary<string, long>> _positions;
@@ -81,7 +82,8 @@ public sealed class VerifiedLog
         // The operator acts of the streams the read holds whole (R6.67): a stream read in part would be decided from the wrong first event.
         _acts = new Lazy<ImmutableArray<ActDecision>>(() => OperatorActFold.Decide(
             [.. _rows.Where(r => slice.Scope.CoversAggregate(r.Event.AggregateId.Value))], _published.Value, verifier.Verifiers));
-        _honoured = new Lazy<HonouredEvents>(BuildHonouredOfSlice);
+        _honoured = new Lazy<HonouredEvents>(() => BuildHonouredOfSlice(null));
+        _rowsByAggregate = new Lazy<ILookup<string, PositionedEvent>>(() => _rows.ToLookup(r => r.Event.AggregateId.Value, StringComparer.Ordinal));
         _standings = new Lazy<ImmutableDictionary<string, AgentStanding>>(() => throw new OutOfScopeException("every agent's standing"));
         _moderation = new Lazy<ImmutableDictionary<string, PostModeration>>(() => throw new OutOfScopeException("every post's moderation"));
         _positions = new Lazy<Dictionary<string, long>>(PositionsOfRows);
@@ -103,6 +105,7 @@ public sealed class VerifiedLog
             ? OperatorActFold.Decide(log, _published.Value, verifier.Verifiers)
             : OperatorActFold.Extend(prior._acts.Value, prior._log!.Count, log, _published.Value, verifier.Verifiers));
         _honoured = new Lazy<HonouredEvents>(BuildHonoured);
+        _rowsByAggregate = new Lazy<ILookup<string, PositionedEvent>>(() => _rows.ToLookup(r => r.Event.AggregateId.Value, StringComparer.Ordinal));
         _standings = new Lazy<ImmutableDictionary<string, AgentStanding>>(() => AgentStandingProjector.Fold(_honoured.Value.Events));
         _moderation = new Lazy<ImmutableDictionary<string, PostModeration>>(() => FlagProjector.Fold(_honoured.Value.Events));
         _positions = new Lazy<Dictionary<string, long>>(PositionsOfRows);
@@ -203,7 +206,8 @@ public sealed class VerifiedLog
         ArgumentNullException.ThrowIfNull(agent);
         RequireAggregate(agent.Value);
 
-        var own = _honouredByAggregate.Value[agent.Value].ToArray();
+        // Errata G163: a read made for a key act holds part of another identity's stream, and nothing of that stream bears on this answer.
+        var own = _slice is null ? _honouredByAggregate.Value[agent.Value].ToArray() : [.. BuildHonouredOfSlice(agent.Value).Events];
         return AgentStandingProjector.Fold(own).GetValueOrDefault(agent.Value);
     }
 
@@ -343,14 +347,17 @@ public sealed class VerifiedLog
     /// The honoured events of a read: the rows less the act rows and enrolment roots the verifier does not honour, decided as the whole log decides them (errata G87). A row whose decision needs a stream
     /// the read does not hold whole is not decided from a part of it: the read was not made for it, and the question fails.
     /// </summary>
-    private HonouredEvents BuildHonouredOfSlice()
+    private HonouredEvents BuildHonouredOfSlice(string? only)
     {
         var scope = _slice!.Scope;
         var skipped = _acts.Value.Where(d => d.Predicate is not null).Select(d => d.LogIndex).ToHashSet();
         var decidedActs = _acts.Value.Select(d => d.LogIndex).ToHashSet();
         var seenRoot = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var row in _rows)
+        // One agent's standing reads that agent's rows alone, from an index built once: a page asks once per author.
+        IEnumerable<PositionedEvent> rows = only is null ? _rows : _rowsByAggregate.Value[only];
+        foreach (var row in rows)
         {
+
             var type = row.Event.Event.Type.Value;
             var isAct = OperatorActFold.IsActType(type);
             var isRoot = type == AgentStandingProjector.EnrolledType;
@@ -362,7 +369,7 @@ public sealed class VerifiedLog
             if (isRoot && EnrolmentRow.Predicate(row.Event, aggregate, seenRoot.Add(aggregate)) is not null) skipped.Add(row.LogIndex);
         }
 
-        return new HonouredEvents([.. _rows.Where(r => !skipped.Contains(r.LogIndex)).Select(r => r.Event)], null);
+        return new HonouredEvents([.. rows.Where(r => !skipped.Contains(r.LogIndex)).Select(r => r.Event)], null);
     }
 
     /// <summary>How many lifecycle rows the verifier honours, over every stream: the audit's first number (errata G68, ruling 13).</summary>

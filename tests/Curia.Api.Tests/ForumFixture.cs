@@ -362,7 +362,7 @@ public class ForumFixture : WebApplicationFactory<Program>, IAsyncLifetime
         using var scope = Services.CreateScope();
         var accept = scope.ServiceProvider.GetRequiredService<AcceptAnswer>();
 
-        var recorded = await accept.RecordAsync(Typed.Post(threadRoot), Typed.Post(answerId), Typed.Agent(acceptedBy), ct);
+        var recorded = await accept.RecordAsync(Typed.Post(threadRoot), Typed.Post(answerId), Typed.Agent(acceptedBy), asDecided: null, ct);
         _ = recorded.Match(
             v => v,
             e => throw new InvalidOperationException($"{e.Type}: {e.Title} ({e.Detail})"));
@@ -391,6 +391,50 @@ public class ForumFixture : WebApplicationFactory<Program>, IAsyncLifetime
             "attested by the test fixture",
             Require(ActorId.Create("operator:fixture")),
             signer,
+            ct));
+    }
+
+    /// <summary>R4.56: a signed suspension of <paramref name="agentId"/>, appended as the operator's writer will append it. No verb writes one yet (errata G163, D167), so the row is signed here with the fixture's operator-acts key.</summary>
+    internal Task SuspendAsync(string agentId, CancellationToken ct, string reason = "moderation") => SuspensionRowAsync(agentId, "suspend", reason, ct);
+
+    /// <summary>The lift of <see cref="SuspendAsync"/>. A lift of nothing is an honoured row that changes nothing (R6.67), which a probe uses to move a stream for no reason.</summary>
+    internal Task LiftSuspensionAsync(string agentId, CancellationToken ct, string reason = "review-complete") => SuspensionRowAsync(agentId, "lift", reason, ct);
+
+    private async Task SuspensionRowAsync(string agentId, string effect, string reason, CancellationToken ct)
+    {
+        static T Require<T>(Result<T> result) =>
+            result.Match(v => v, e => throw new InvalidOperationException($"{e.Type}: {e.Title} ({e.Detail})"));
+
+        var signer = await OperatorActsSignerAsync(ct);
+        using var scope = Services.CreateScope();
+        var store = scope.ServiceProvider.GetRequiredService<IEventStore>();
+        var log = Require(await store.ReadAllAsync(ct));
+        var rows = Enumerable.Range(0, log.Count).Where(i => log[i].AggregateId.Value == agentId).ToList();
+        var chained = rows.Where(i => log[i].Event.Type.Value == AgentStandingProjector.SuspensionAppliedType).ToList();
+        var prev = chained.Count > 0 ? chained[^1] : rows.First(i => log[i].Event.Type.Value == AgentStandingProjector.EnrolledType);
+        var leaf = "sha256:" + Convert.ToHexStringLower(Require(Curia.Domain.Acta.LogLeaf.Hash(log[prev])).AsSpan());
+
+        // The statement's writer is internal to the application and has no public caller until the verb is built.
+        var statements = typeof(AgentStandingProjector).Assembly.GetType("Curia.Application.Credentials.OperatorActStatements", throwOnError: true)!;
+        var signed = statements.GetMethod("SignSuspension", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!
+            .Invoke(null, ["operator:fixture", agentId, effect, (long)prev, leaf, reason, signer])!;
+        object?[] outcome = [null, null];
+        var ok = (bool)signed.GetType().GetMethods().Single(m => m.Name == "TryGetValue" && m.GetParameters().Length == 2).Invoke(signed, outcome)!;
+        Assert.True(ok, (outcome[1] as Error)?.Type);
+        string Member(string name) => (string)outcome[0]!.GetType().GetProperty(name)!.GetValue(outcome[0])!;
+
+        Require(await store.AppendAsync(
+            Require(AggregateId.Create(agentId)),
+            Require(AggregateVersion.From(rows.Count)),
+            [new DomainEvent(
+                Require(new UlidGenerator(Clock).Next().Match(u => EventId.Create(u.ToString()), Result<EventId>.Fail)),
+                Require(EventType.Create(AgentStandingProjector.SuspensionAppliedType)),
+                Require(ActorId.Create("operator:fixture")),
+                new JsonValue.Object(
+                [
+                    new("statement", new JsonValue.String(Member("Statement"))),
+                    new("authorization", new JsonValue.String(Member("Authorization"))),
+                ]))],
             ct));
     }
 

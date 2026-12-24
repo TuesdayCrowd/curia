@@ -19,3 +19,11 @@ public enum KeyStatus
     /// <summary>A declaration names it (R6.57, PR 2).</summary>
     Compromised,
 }
+
+/// <summary>
+/// What one read of the log says of one key of one identity now, and of the identity (R5.22, R4.56). The two travel together so that no adapter can answer the key without answering the identity, and both come
+/// from one snapshot.
+/// </summary>
+/// <param name="Key">What the log says of the key.</param>
+/// <param name="Suspended">Whether the operator has suspended the identity (R4.56).</param>
+public sealed record KeyStanding(KeyStatus Key, bool Suspended);

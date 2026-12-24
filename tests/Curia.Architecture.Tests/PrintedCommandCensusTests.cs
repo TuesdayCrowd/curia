@@ -437,7 +437,8 @@ public sealed class PrintedCommandCensusTests
         var perGroup = hits.GroupBy(h => h.Group).ToDictionary(g => g.Key, g => g.Count());
         // Curia.Client 104 to 107 (errata G155): the two identifier-refused spans and the shape-refused span now name curia enrol in ProfileEnrolment; all three are class constant.
         // Curia.Client 107 to 108 and Curia.Client.Cli 76 to 77 (errata G162): the inbox's answering command is now a PrintedCommand.Span naming the profile, and the tier reminder's guard sentence names curia keys through the same door.
-        foreach (var (group, expected) in new[] { ("Curia.Client", 108), ("Curia.Client.Cli", 77), ("Curia.Mcp", 13) })
+        // Curia.Client 108 to 110 (errata G163): the suspension's still-kept sentence names curia resend through PrintedCommand.Span, and its tool form names curia_resend with the digest.
+        foreach (var (group, expected) in new[] { ("Curia.Client", 110), ("Curia.Client.Cli", 77), ("Curia.Mcp", 13) })
             if (perGroup.GetValueOrDefault(group) != expected) failures.Add($"{group}: {perGroup.GetValueOrDefault(group)} hits, the sweep script's is {expected} (a difference is a scanner defect or a source that moved: re-read the table)");
         if (hits.Count < 185) failures.Add($"hits in scope {hits.Count}, floor 185");
         var p12 = hits.Count(h => h.Patterns.StartsWith("P1+P2", StringComparison.Ordinal));

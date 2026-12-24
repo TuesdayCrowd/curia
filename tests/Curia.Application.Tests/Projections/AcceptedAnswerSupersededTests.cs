@@ -140,7 +140,7 @@ public sealed class AcceptedAnswerSupersededTests
         if (scene.Accepted)
         {
             clock.Set(Start + TimeSpan.FromMinutes(1));
-            Require(await new AcceptAnswer(store, clock).RecordAsync(Typed.Post(Root), Typed.Post(AnswerA), Typed.Agent(Asker), ct).ConfigureAwait(false));
+            Require(await new AcceptAnswer(store, clock).RecordAsync(Typed.Post(Root), Typed.Post(AnswerA), Typed.Agent(Asker), asDecided: null, ct).ConfigureAwait(false));
         }
 
         var log = Require(await store.ReadForwardAsync(EventSequence.Zero, cancellationToken: ct).ConfigureAwait(false));

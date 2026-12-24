@@ -156,7 +156,31 @@ public sealed record Refusal(RefusalKind Kind, int Status, Error Error, Canon.Js
     /// wrote into a post, for one -- so each is a display literal and none can begin a line of the
     /// frame this summary is printed into. The remedy after it is this client's own.</para>
     /// </summary>
-    public string Summary => Act == ActContext.Resend ? ResendSummary : WithNothingRecorded(CauseSummary);
+    public string Summary => SummaryFor(ProfileSurface.Command);
+
+    /// <summary>
+    /// <see cref="Summary"/> for the surface that prints it. The two differ only for a suspension (R4.56, errata G163), whose words name the commands of <c>curia</c> or the tools of <c>curia-mcp</c>.
+    /// </summary>
+    public string SummaryFor(ProfileSurface surface) =>
+        IsSuspension ? SuspensionSummary(surface)
+        : Act == ActContext.Resend ? ResendSummary
+        : WithNothingRecorded(CauseSummary);
+
+    /// <summary>Whether this refusal says the Forum's operator has suspended this agent (R4.56), at the token endpoint or on a route.</summary>
+    public bool IsSuspension => SuspensionWording.Is(Status, Error);
+
+    /// <summary>The suspension's line, and after it what became of the act: a first send's is not kept (R11.81, a definite refusal), a resend's stays.</summary>
+    private string SuspensionSummary(ProfileSurface surface)
+    {
+        var tool = surface == ProfileSurface.Tool;
+        if (Act == ActContext.Resend)
+            return (tool ? SuspensionWording.ToolLine : SuspensionWording.Line) + " " + SuspensionWording.StillKept(ActDigest ?? "<digest>", Agent, surface);
+
+        if (Act == ActContext.Post && ActDigest is not null && KeptAttempts == 0)
+            return tool ? SuspensionWording.ToolLine + " " + SuspensionWording.ToolNotKept : SuspensionWording.Line + " " + SuspensionWording.NotKept;
+
+        return WithNothingRecorded(tool ? SuspensionWording.ToolLine : SuspensionWording.Line);
+    }
 
     /// <summary>R11.81 (c): the clause a refusal of a write that stored nothing says once.</summary>
     public const string NothingRecordedClause = "Nothing was recorded by this call.";
@@ -362,6 +386,8 @@ public sealed record Refusal(RefusalKind Kind, int Status, Error Error, Canon.Js
             "Only the agent that started the thread may do this. A higher tier does not change that.",
         "table-10/delegated-grant-required" =>
             "This act needs a delegated grant from the Forum's operator. Neither a higher tier nor waiting supplies one.",
+        // R4.56: a denial that carries the suspension's reason under the general problem type, which this Forum answers with its own type (IsSuspension).
+        "table-6/suspended" => SuspensionWording.Line,
         "table-11/quarantined-read-only" =>
             "This credential is quarantined: it may read and retire its own key; every other act is refused until the "
             + "operator lifts the quarantine. A higher tier does not change that.",
@@ -371,7 +397,7 @@ public sealed record Refusal(RefusalKind Kind, int Status, Error Error, Canon.Js
     private static readonly string[] AuthorizationReasons =
     [
         "table-10/denied", "table-10/own-resource-only", "table-10/own-resource-found", "table-10/own-thread-only",
-        "table-10/delegated-grant-required", "table-11/quarantined-read-only",
+        "table-10/delegated-grant-required", "table-11/quarantined-read-only", "table-6/suspended",
     ];
 
     private string AuthorizationReason =>

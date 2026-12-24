@@ -185,18 +185,21 @@ public sealed class LogBoundKeys : IAuthorKeyResolver, ILiveKeyResolver
     /// when no entry binds it to the identity, otherwise the lifecycle's answer. Read from the log on every
     /// call; <see cref="LogUnreadable"/> when it cannot be read, which is never an answer about the key.
     /// </summary>
-    public async Task<Result<KeyStatus>> StatusAsync(AgentId agentId, Kid kid, CancellationToken cancellationToken = default)
+    public async Task<Result<KeyStanding>> StatusAsync(AgentId agentId, Kid kid, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(agentId);
         ArgumentNullException.ThrowIfNull(kid);
 
         var read = await ReadAsync(agentId, cancellationToken).ConfigureAwait(false);
         if (!read.TryGetValue(out var stream, out var readError))
-            return Result<KeyStatus>.Fail(readError!);
+            return Result<KeyStanding>.Fail(readError!);
 
-        if (stream!.Verified.Binding?.For(kid) is null) return Result<KeyStatus>.Ok(KeyStatus.Unbound);
+        var key = stream!.Verified.Binding?.For(kid) is null ? KeyStatus.Unbound : stream.Verified.Honoured.StatusNow(kid.Value);
 
-        return Result<KeyStatus>.Ok(stream.Verified.Honoured.StatusNow(kid.Value));
+        // R4.56: the same snapshot says whether the agent is suspended, and a history that does not project refuses the read.
+        return AgentSuspension.Of(stream.Log, agentId).TryGetValue(out var suspended, out var suspensionError)
+            ? Result<KeyStanding>.Ok(new KeyStanding(key, suspended))
+            : Result<KeyStanding>.Fail(suspensionError!);
     }
 
     /// <summary>The keys the store holds for <paramref name="agentId"/> that the log binds to it, each with its binding.</summary>
@@ -243,7 +246,7 @@ public sealed class LogBoundKeys : IAuthorKeyResolver, ILiveKeyResolver
     }
 
     /// <summary>One read of an identity's stream: what it holds, what it binds, and the version a decision on it was made at.</summary>
-    private sealed record StreamRead(VerifiedLifecycle Verified, AggregateVersion Version, Func<string, long?> IndexOf);
+    private sealed record StreamRead(VerifiedLifecycle Verified, AggregateVersion Version, Func<string, long?> IndexOf, VerifiedLog Log);
 
     /// <summary>
     /// The identity's stream and the published keys, read once in one snapshot (errata G87, R5.28, R11.113), with what the log binds to <paramref name="agentId"/> (null when
@@ -264,11 +267,11 @@ public sealed class LogBoundKeys : IAuthorKeyResolver, ILiveKeyResolver
         }
 
         if (!AggregateId.Create(agentId.Value).TryGetValue(out _, out _))
-            return Result<StreamRead>.Ok(new StreamRead(read.Lifecycle, AggregateVersion.New, read.Verified.PositionOf));
+            return Result<StreamRead>.Ok(new StreamRead(read.Lifecycle, AggregateVersion.New, read.Verified.PositionOf, read.Verified));
 
         if (!read.StreamVersion.TryGetValue(out var version, out var versionError))
             return Result<StreamRead>.Fail(LogUnreadable(versionError!));
 
-        return Result<StreamRead>.Ok(new StreamRead(read.Lifecycle, version, read.Verified.PositionOf));
+        return Result<StreamRead>.Ok(new StreamRead(read.Lifecycle, version, read.Verified.PositionOf, read.Verified));
     }
 }

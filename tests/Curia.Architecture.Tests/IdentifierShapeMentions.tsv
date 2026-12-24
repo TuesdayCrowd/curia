@@ -68,7 +68,7 @@ type	src/Curia.Operator/RestoreRepair.cs	1	read	case "agent.enrolled":	words the
 type	src/Curia.Operator/RestoreRepair.cs	1	read	case "agent.key-bound":	words the obligation for a lost row; appends nothing
 type	src/Curia.Operator/RestoreRepairFiles.cs	1	read	var roots = verifier.OfLog(plan.Proven.Rows).HonouredEvents.Events.Count(e => e.Event.Type.Value == "agent.enrolled");	counts honoured enrolments
 record	src/Curia.Api/ForumEndpoints.cs	1	another	.RecordAsync(	moderation and answer acceptance, not EnrollAgent
-record	src/Curia.Api/ForumEndpoints.cs	1	another	.RecordAsync(threadRoot!, answerId!, acceptor!, cancellationToken)	moderation and answer acceptance, not EnrollAgent
+record	src/Curia.Api/ForumEndpoints.cs	1	another	.RecordAsync(threadRoot!, answerId!, acceptor!, asDecided, cancellationToken)	moderation and answer acceptance, not EnrollAgent
 record	src/Curia.Application/Credentials/EnrollIdentity.cs	1	enrolment	return await _log.RecordAsync(agentId, key, cancellationToken).ConfigureAwait(false);	_log is EnrollAgent: the one caller
 record	src/Curia.Operator/Program.cs	1	another	result = await new AttestOwner(adapters.EventStore, Verifier, clock).RecordAsync(	AttestOwner.RecordAsync and ApplyModeration.RecordAsync, not EnrollAgent
 record	src/Curia.Operator/Program.cs	1	another	.RecordAsync(PostId.Parse(values["post"], "post_id"), effect, category, Rationale.Parse(values["reason"]), actor, actsKey, cancellationToken)	AttestOwner.RecordAsync and ApplyModeration.RecordAsync, not EnrollAgent

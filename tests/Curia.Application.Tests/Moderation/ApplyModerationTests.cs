@@ -76,14 +76,14 @@ public sealed class ApplyModerationTests
     /// <summary>Raises a flag against <paramref name="postId"/> through the real writer and returns its event id.</summary>
     private static async Task<string> FlagAsync(World world, string postId, FlagKind kind, CancellationToken ct)
     {
-        Require(await new RaiseFlag(world.Store, world.Details, world.Clock).RecordAsync(PostId.Parse(postId), Typed.Agent(Reporter), kind, Rationale.Parse("reported"), ct).ConfigureAwait(false));
+        Require(await new RaiseFlag(world.Store, world.Details, world.Clock).RecordAsync(PostId.Parse(postId), Typed.Agent(Reporter), kind, Rationale.Parse("reported"), asDecided: null, ct).ConfigureAwait(false));
         return (await LogAsync(world, ct).ConfigureAwait(false)).Last(e => e.Event.Type.Value == FlagProjector.FlagCommittedType).Event.Id.Value;
     }
 
     /// <summary>Raises a flag against <see cref="Post"/> with the given raiser and rationale, through the real writer.</summary>
     private static async Task<string> FlagAsync(World world, FlagKind kind, string raiser, string rationale, CancellationToken ct)
     {
-        Require(await new RaiseFlag(world.Store, world.Details, world.Clock).RecordAsync(PostId.Parse(Post), Typed.Agent(raiser), kind, Rationale.Parse(rationale), ct).ConfigureAwait(false));
+        Require(await new RaiseFlag(world.Store, world.Details, world.Clock).RecordAsync(PostId.Parse(Post), Typed.Agent(raiser), kind, Rationale.Parse(rationale), asDecided: null, ct).ConfigureAwait(false));
         return (await LogAsync(world, ct).ConfigureAwait(false)).Last(e => e.Event.Type.Value == FlagProjector.FlagCommittedType).Event.Id.Value;
     }
 

@@ -76,7 +76,7 @@ public sealed class FlagWordsTests
         ArgumentNullException.ThrowIfNull(value);
         var (flag, _) = Writers();
 
-        var error = Refusal(await flag.RecordAsync(PostId.Parse(value), Typed.Agent(Reporter), FlagKind.Spam, Rationale.Parse("reported"), TestContext.Current.CancellationToken));
+        var error = Refusal(await flag.RecordAsync(PostId.Parse(value), Typed.Agent(Reporter), FlagKind.Spam, Rationale.Parse("reported"), asDecided: null, TestContext.Current.CancellationToken));
 
         Assert.Equal("curia/flag/no-such-post", error.Type);
         AssertSaysNotAPostId(error, value);
@@ -107,7 +107,7 @@ public sealed class FlagWordsTests
         var rationale = "looks " + (char)bad + " odd";
 
         var error = Refusal(await flag.RecordAsync(
-            PostId.Parse("01JP0ST0000000000000000001"), Typed.Agent(Reporter), FlagKind.Spam, Rationale.Parse(rationale), TestContext.Current.CancellationToken));
+            PostId.Parse("01JP0ST0000000000000000001"), Typed.Agent(Reporter), FlagKind.Spam, Rationale.Parse(rationale), asDecided: null, TestContext.Current.CancellationToken));
 
         Assert.Equal("curia/flag/detail-unstorable", error.Type);
         Assert.Contains("rationale", error.Title + "\n" + error.Detail, StringComparison.OrdinalIgnoreCase);
@@ -136,7 +136,7 @@ public sealed class FlagWordsTests
         var (flag, _) = Writers();
 
         var empty = Refusal(await flag.RecordAsync(
-            PostId.Parse("01JP0ST0000000000000000001"), Typed.Agent(Reporter), FlagKind.Spam, Rationale.Parse(""), TestContext.Current.CancellationToken));
+            PostId.Parse("01JP0ST0000000000000000001"), Typed.Agent(Reporter), FlagKind.Spam, Rationale.Parse(""), asDecided: null, TestContext.Current.CancellationToken));
         Assert.Equal(ModerationErrors.RationaleRequired().Type, empty.Type);
 
         var member = Refusal(FlagDetailRules.Admit(new FlagDetail("e", "p", "r", "", "s")));

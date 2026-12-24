@@ -234,7 +234,7 @@ public sealed class ShadowRowWritersTests(ForumFixture forum) : IClassFixture<Fo
 
             case "attest":
             {
-                var agent = ForumAgent.Create(KeyActRequests.Unique("lrv37-attest"), "a-" + Suffix());
+                var agent = ForumAgent.Create(KeyActRequests.Unique("lrv37-attests"), "a-" + Suffix());
                 await agent.AuthenticateAsync(client, KeyActRequests.TokenEndpoint, forum.Now, ct);
                 aggregate = agent.AgentId;
                 await PlantRowAsync(aggregate, "agent.owner-attested", $"{{\"agent_id\":\"{agent.AgentId}\",\"owner_id\":\"owner:planted-{Suffix()}\",\"owner_verified\":true,\"method\":\"manual\",\"reason\":\"planted\"}}");
@@ -289,7 +289,7 @@ public sealed class ShadowRowWritersTests(ForumFixture forum) : IClassFixture<Fo
 
             case "post":
             {
-                var author = ForumAgent.Create(KeyActRequests.Unique("lrv37-post"), "p-" + Suffix());
+                var author = ForumAgent.Create(KeyActRequests.Unique("lrv37-posts"), "p-" + Suffix());
                 var (dpop, token) = await author.AuthenticateAsync(client, KeyActRequests.TokenEndpoint, forum.Now, ct);
                 aggregate = string.Empty;
                 await PlantAsync(author.AgentId, true);

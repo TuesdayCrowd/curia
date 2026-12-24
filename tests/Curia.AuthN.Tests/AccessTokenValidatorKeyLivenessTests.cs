@@ -64,4 +64,20 @@ public sealed class AccessTokenValidatorKeyLivenessTests
         Assert.False(result.TryGetValue(out _, out var error));
         Assert.Equal("curia/log/unreadable", error!.Type);
     }
+
+    /// <summary>R4.56 (errata G163): a suspended agent's held token is refused with the suspension's problem, and only where its key is live, so a retired key says nothing of the agent.</summary>
+    [Theory]
+    [InlineData(KeyStatus.Active, "curia/agent/suspended")]
+    [InlineData(KeyStatus.Retired, "curia/authn/token-key-not-live")]
+    public async Task R4_56_ASuspendedAgentsTokenIsRefused(KeyStatus status, string type)
+    {
+        var scenario = new AccessTokenScenario();
+        scenario.KeyLiveness.Status = status;
+        scenario.KeyLiveness.Suspended = true;
+
+        var result = await ValidateAsync(scenario, scenario.ValidRequest());
+
+        Assert.False(result.TryGetValue(out _, out var error));
+        Assert.Equal(type, error!.Type);
+    }
 }

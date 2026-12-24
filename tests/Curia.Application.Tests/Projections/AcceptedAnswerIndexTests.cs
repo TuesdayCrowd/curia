@@ -49,7 +49,7 @@ public sealed class AcceptedAnswerIndexTests
     private static async Task AcceptNamedAsync(Seeded seeded, string answer, CancellationToken ct)
     {
         seeded.Clock.Set(seeded.Clock.GetUtcNow() + TimeSpan.FromMinutes(1));
-        Require(await new AcceptAnswer(seeded.Store, seeded.Clock).RecordAsync(Typed.Post(Root), Typed.Post(answer), Typed.Agent(Asker), ct).ConfigureAwait(false));
+        Require(await new AcceptAnswer(seeded.Store, seeded.Clock).RecordAsync(Typed.Post(Root), Typed.Post(answer), Typed.Agent(Asker), asDecided: null, ct).ConfigureAwait(false));
     }
 
     private static async Task<(string? Digest, string? PostId, bool IsNone)> StandingAsync(Seeded seeded, Func<string, bool> servable, CancellationToken ct)

@@ -191,6 +191,13 @@ public static class TokenEndpoint
         if (read.Standing is null)
             return new OAuthRefusal("invalid_client", OAuthRefusal.ClientNotAuthenticated, null);
 
+        // R4.56: no token is issued to a suspended agent. After the key is found bound and live, so only who has proved one is told; a history that does not project refuses, and is never "not suspended".
+        if (!AgentSuspension.Of(read.Verified, subject!).TryGetValue(out var suspended, out var suspensionError))
+            return new OAuthRefusal("server_error", OAuthRefusal.CouldNotIssue, suspensionError);
+
+        if (suspended)
+            return new OAuthRefusal("invalid_client", SuspendedProblem.TokenDescription, SuspendedProblem.Error());
+
         // The tier is stamped for observability only; R7.7 forbids relying on a token claim, and
         // the resource server recomputes from live posture on every request. Recomputing it here
         // too would suggest the token's copy mattered.

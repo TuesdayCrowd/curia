@@ -220,7 +220,7 @@ public static class AccessPolicy
     internal const string OwnResourceFoundReason = "table-10/own-resource-found";
 
     /// <summary>R4.56, Table 6's <c>suspended</c> row: the reason of every denial of a suspended principal.</summary>
-    internal const string SuspendedReason = "table-6/suspended";
+    public const string SuspendedReason = "table-6/suspended";
 
     private static readonly FrozenDictionary<string, string> DenialTitles =
         new Dictionary<string, string>(StringComparer.Ordinal)

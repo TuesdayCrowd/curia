@@ -62,12 +62,12 @@ public sealed class AcceptRaceTests
         internal async Task<bool> RivalAcceptsAsync(string answer, CancellationToken ct)
         {
             Clock.Advance(TimeSpan.FromMinutes(1));
-            Require(await _rival.RecordAsync(Typed.Post(Root), Typed.Post(answer), Typed.Agent(Rival), ct).ConfigureAwait(false));
+            Require(await _rival.RecordAsync(Typed.Post(Root), Typed.Post(answer), Typed.Agent(Rival), asDecided: null, ct).ConfigureAwait(false));
             return true;
         }
 
         internal Task<Result<Acceptance>> CallerAcceptsAsync(string answer, CancellationToken ct) =>
-            Caller.RecordAsync(Typed.Post(Root), Typed.Post(answer), Typed.Agent(Asker), ct);
+            Caller.RecordAsync(Typed.Post(Root), Typed.Post(answer), Typed.Agent(Asker), asDecided: null, ct);
 
         /// <summary>The thread's <c>answer.accepted</c> events in order, as "accepted_by answer".</summary>
         internal async Task<string[]> EventsAsync(CancellationToken ct) =>

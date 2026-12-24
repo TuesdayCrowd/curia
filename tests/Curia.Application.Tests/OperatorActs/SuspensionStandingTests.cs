@@ -98,6 +98,26 @@ public sealed class SuspensionStandingTests
         Assert.Empty(harness.OperatorActVerifier().OfLog(await LogOfAsync(harness)).ActSkipped());
     }
 
+    /// <summary>R4.56: the one read the port answers from says both the key's status and whether the agent is suspended, before, during and after.</summary>
+    [Fact]
+    public async Task R4_56_OneReadSaysTheKeysStatusAndTheAgentsSuspension()
+    {
+        var (harness, signer) = await SceneAsync();
+        using var owned = signer;
+        var keys = new LogBoundKeys(new KeyActHarness.RegistryResolver(harness.Registry), harness.Registry, harness.Events, TestVerifier.Es256);
+        async Task<KeyStanding> ReadAsync() => Require(await keys.StatusAsync(Typed.Agent(Alice), Typed.Kid("k-alice"), Ct).ConfigureAwait(false));
+
+        var before = await ReadAsync();
+        await AppendAsync(harness, signer, Alice, "suspend", "anomaly", LastOf(await LogOfAsync(harness), Alice, AgentStandingProjector.EnrolledType));
+        var during = await ReadAsync();
+        await AppendAsync(harness, signer, Alice, "lift", "review-complete", LastOf(await LogOfAsync(harness), Alice, AgentStandingProjector.SuspensionAppliedType));
+        var after = await ReadAsync();
+
+        Assert.Equal(new KeyStanding(KeyStatus.Active, false), before);
+        Assert.Equal(new KeyStanding(KeyStatus.Active, true), during);
+        Assert.Equal(before, after);
+    }
+
     /// <summary>
     /// The row a suspension's <c>prev</c> and <c>prev_leaf</c> name is in every bounded read that decides it: it is the root or an earlier suspension row of the same stream, and the fold decides only the
     /// rows of streams the read holds whole. Read here as a route reads it: one agent's stream and the keys, each row keeping its own log index, with another agent's rows left out between them.

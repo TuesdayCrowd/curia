@@ -74,7 +74,7 @@ public sealed class RaiseFlagTests
         await PostExistsAsync(store, ct);
 
         Require(await new RaiseFlag(store, new InMemoryFlagDetailStore(), clock, () => FixedSalt)
-            .RecordAsync(PostId.Parse(Post), Typed.Agent(Reporter), FlagKind.Spam, Curia.Domain.Moderation.Rationale.Parse(Rationale), ct));
+            .RecordAsync(PostId.Parse(Post), Typed.Agent(Reporter), FlagKind.Spam, Curia.Domain.Moderation.Rationale.Parse(Rationale), asDecided: null, ct));
 
         var flag = Assert.Single(FlagEvents(await LogAsync(store, ct)));
         Assert.Equal(FlagProjector.FlagCommittedType, flag.Event.Type.Value);
@@ -103,7 +103,7 @@ public sealed class RaiseFlagTests
         var details = new InMemoryFlagDetailStore();
         await PostExistsAsync(store, ct);
 
-        Require(await new RaiseFlag(store, details, clock, () => FixedSalt).RecordAsync(PostId.Parse(Post), Typed.Agent(Reporter), FlagKind.Spam, Curia.Domain.Moderation.Rationale.Parse(Rationale), ct));
+        Require(await new RaiseFlag(store, details, clock, () => FixedSalt).RecordAsync(PostId.Parse(Post), Typed.Agent(Reporter), FlagKind.Spam, Curia.Domain.Moderation.Rationale.Parse(Rationale), asDecided: null, ct));
 
         var flag = Assert.Single(FlagEvents(await LogAsync(store, ct)));
         var row = Assert.Single(Require(await details.ReadAllAsync(ct)));
@@ -129,8 +129,8 @@ public sealed class RaiseFlagTests
         await PostExistsAsync(store, ct);
 
         var raise = new RaiseFlag(store, details, clock);
-        Require(await raise.RecordAsync(PostId.Parse(Post), Typed.Agent(Reporter), FlagKind.Spam, Curia.Domain.Moderation.Rationale.Parse(Rationale), ct));
-        Require(await raise.RecordAsync(PostId.Parse(Post), Typed.Agent(Reporter), FlagKind.Incorrect, Curia.Domain.Moderation.Rationale.Parse(Rationale), ct));
+        Require(await raise.RecordAsync(PostId.Parse(Post), Typed.Agent(Reporter), FlagKind.Spam, Curia.Domain.Moderation.Rationale.Parse(Rationale), asDecided: null, ct));
+        Require(await raise.RecordAsync(PostId.Parse(Post), Typed.Agent(Reporter), FlagKind.Incorrect, Curia.Domain.Moderation.Rationale.Parse(Rationale), asDecided: null, ct));
 
         var salts = Require(await details.ReadAllAsync(ct)).Select(d => d.Salt).ToArray();
         Assert.Equal(2, salts.Distinct(StringComparer.Ordinal).Count());
@@ -156,7 +156,7 @@ public sealed class RaiseFlagTests
         var details = new DownDetailStore();
         await PostExistsAsync(store, ct);
 
-        var result = await new RaiseFlag(store, details, clock).RecordAsync(PostId.Parse(Post), Typed.Agent(Reporter), FlagKind.Spam, Curia.Domain.Moderation.Rationale.Parse(Rationale), ct);
+        var result = await new RaiseFlag(store, details, clock).RecordAsync(PostId.Parse(Post), Typed.Agent(Reporter), FlagKind.Spam, Curia.Domain.Moderation.Rationale.Parse(Rationale), asDecided: null, ct);
 
         Assert.False(result.TryGetValue(out _, out var error));
         Assert.Equal("test/detail-store-down", error!.Type);
@@ -180,7 +180,7 @@ public sealed class RaiseFlagTests
         var details = new InMemoryFlagDetailStore();
         await PostExistsAsync(store, ct);
 
-        var result = await new RaiseFlag(store, details, clock).RecordAsync(PostId.Parse(Post), Typed.Agent(Reporter), FlagKind.Spam, Curia.Domain.Moderation.Rationale.Parse("bad\0rationale"), ct);
+        var result = await new RaiseFlag(store, details, clock).RecordAsync(PostId.Parse(Post), Typed.Agent(Reporter), FlagKind.Spam, Curia.Domain.Moderation.Rationale.Parse("bad\0rationale"), asDecided: null, ct);
 
         Assert.False(result.TryGetValue(out _, out var error));
         Assert.Equal("curia/flag/detail-unstorable", error!.Type);
@@ -214,7 +214,7 @@ public sealed class RaiseFlagTests
         };
 
         var result = await new RaiseFlag(store, new InMemoryFlagDetailStore(), clock)
-            .RecordAsync(PostId.Parse(Post), Typed.Agent(Reporter), FlagKind.Spam, Curia.Domain.Moderation.Rationale.Parse(value), ct);
+            .RecordAsync(PostId.Parse(Post), Typed.Agent(Reporter), FlagKind.Spam, Curia.Domain.Moderation.Rationale.Parse(value), asDecided: null, ct);
 
         Assert.False(result.TryGetValue(out _, out var error));
         Assert.Equal(type, error!.Type);
@@ -235,7 +235,7 @@ public sealed class RaiseFlagTests
         var raise = new RaiseFlag(store, new InMemoryFlagDetailStore(), clock);
 
         async Task<string> TypeOf(string postId, string rationale) =>
-            (await raise.RecordAsync(PostId.Parse(postId), Typed.Agent(Reporter), FlagKind.Spam, Curia.Domain.Moderation.Rationale.Parse(rationale), ct).ConfigureAwait(false))
+            (await raise.RecordAsync(PostId.Parse(postId), Typed.Agent(Reporter), FlagKind.Spam, Curia.Domain.Moderation.Rationale.Parse(rationale), asDecided: null, ct).ConfigureAwait(false))
                 .Match(_ => "accepted", e => e.Type);
 
         Assert.Equal(
@@ -258,7 +258,7 @@ public sealed class RaiseFlagTests
         var store = new InMemoryEventStore(clock, new PermissiveLifecycleAppendGate());
         var details = new InMemoryFlagDetailStore();
 
-        var result = await new RaiseFlag(store, details, clock).RecordAsync(PostId.Parse(Post), Typed.Agent(Reporter), FlagKind.Spam, Curia.Domain.Moderation.Rationale.Parse(Rationale), ct);
+        var result = await new RaiseFlag(store, details, clock).RecordAsync(PostId.Parse(Post), Typed.Agent(Reporter), FlagKind.Spam, Curia.Domain.Moderation.Rationale.Parse(Rationale), asDecided: null, ct);
 
         Assert.False(result.TryGetValue(out _, out var error));
         Assert.Equal("curia/flag/no-such-post", error!.Type);
@@ -277,7 +277,7 @@ public sealed class RaiseFlagTests
         await PostExistsAsync(store, ct);
 
         var result = await new RaiseFlag(store, details, clock)
-            .RecordAsync(PostId.Parse(Post), Typed.Agent(Reporter), FlagKind.CredentialLeak, Curia.Domain.Moderation.Rationale.Parse("Leaks AKIAIOSFODNN7EXAMPLE in the body."), ct);
+            .RecordAsync(PostId.Parse(Post), Typed.Agent(Reporter), FlagKind.CredentialLeak, Curia.Domain.Moderation.Rationale.Parse("Leaks AKIAIOSFODNN7EXAMPLE in the body."), asDecided: null, ct);
 
         Assert.False(result.TryGetValue(out _, out var error));
         Assert.Equal("curia/flag/rationale-rejected", error!.Type);
@@ -302,14 +302,14 @@ public sealed class RaiseFlagTests
         var events = new CountingEventStore(store);
         var raise = new RaiseFlag(events, new InMemoryFlagDetailStore(), clock, () => FixedSalt);
 
-        var refused = await raise.RecordAsync(PostId.Parse(Post), Typed.Agent(Reporter), FlagKind.Spam, Curia.Domain.Moderation.Rationale.Parse(new string('a', 4_097)), ct);
+        var refused = await raise.RecordAsync(PostId.Parse(Post), Typed.Agent(Reporter), FlagKind.Spam, Curia.Domain.Moderation.Rationale.Parse(new string('a', 4_097)), asDecided: null, ct);
 
         Assert.False(refused.TryGetValue(out _, out var error));
         Assert.Equal("curia/flag/rationale-too-long", error!.Type);
         Assert.Equal(0, events.Reads);
         Assert.Empty(FlagEvents(await LogAsync(store, ct)));
 
-        Require(await raise.RecordAsync(PostId.Parse(Post), Typed.Agent(Reporter), FlagKind.Spam, Curia.Domain.Moderation.Rationale.Parse(Rationale), ct));
+        Require(await raise.RecordAsync(PostId.Parse(Post), Typed.Agent(Reporter), FlagKind.Spam, Curia.Domain.Moderation.Rationale.Parse(Rationale), asDecided: null, ct));
 
         Assert.True(events.Reads > 0);
     }
@@ -327,7 +327,7 @@ public sealed class RaiseFlagTests
         await PostExistsAsync(store, ct);
 
         var refused = await new RaiseFlag(store, new InMemoryFlagDetailStore(), clock, () => FixedSalt)
-            .RecordAsync(PostId.Parse(Post), Typed.Agent(Reporter), FlagKind.Spam, Curia.Domain.Moderation.Rationale.Parse(new string('a', 4_096) + (char)0), ct);
+            .RecordAsync(PostId.Parse(Post), Typed.Agent(Reporter), FlagKind.Spam, Curia.Domain.Moderation.Rationale.Parse(new string('a', 4_096) + (char)0), asDecided: null, ct);
 
         Assert.False(refused.TryGetValue(out _, out var error));
         Assert.Equal(("curia/flag/rationale-too-long", "field=rationale bytes=4097: at most 4096 UTF-8 bytes"), (error!.Type, error.Detail));
@@ -362,11 +362,11 @@ public sealed class RaiseFlagTests
         Assert.Equal(2, before);
 
         var raise = new RaiseFlag(store, details, clock, () => FixedSalt);
-        var control = await raise.RecordAsync(PostId.Parse(Post), Typed.Agent(Reporter), FlagKind.Spam, Curia.Domain.Moderation.Rationale.Parse(Rationale), ct);
+        var control = await raise.RecordAsync(PostId.Parse(Post), Typed.Agent(Reporter), FlagKind.Spam, Curia.Domain.Moderation.Rationale.Parse(Rationale), asDecided: null, ct);
         Assert.True(control.TryGetValue(out _, out var controlError), controlError?.Type);
         var afterControl = (await LogAsync(store, ct)).Count;
 
-        var refused = await raise.RecordAsync(PostId.Parse(Enrolled), Typed.Agent(Reporter), FlagKind.Spam, Curia.Domain.Moderation.Rationale.Parse(Rationale), ct);
+        var refused = await raise.RecordAsync(PostId.Parse(Enrolled), Typed.Agent(Reporter), FlagKind.Spam, Curia.Domain.Moderation.Rationale.Parse(Rationale), asDecided: null, ct);
 
         Assert.True(!refused.IsOk, $"a flag against {Enrolled}, an enrolled agent's aggregate, was accepted as {(refused.TryGetValue(out var raised, out _) ? raised : null)}");
         Assert.False(refused.TryGetValue(out _, out var error));
@@ -407,12 +407,12 @@ public sealed class RaiseFlagTests
             ct));
 
         var raise = new RaiseFlag(store, details, clock);
-        Require(await raise.RecordAsync(PostId.Parse(Post), Typed.Agent(Reporter), FlagKind.Spam, Curia.Domain.Moderation.Rationale.Parse(Rationale), ct));
+        Require(await raise.RecordAsync(PostId.Parse(Post), Typed.Agent(Reporter), FlagKind.Spam, Curia.Domain.Moderation.Rationale.Parse(Rationale), asDecided: null, ct));
         Require(await SignedActWriters.Moderate(store, details, clock).RecordAsync(
             PostId.Parse(Post), ModerationEffect.Withhold, FlagKind.Spam, Curia.Domain.Moderation.Rationale.Parse("Reviewed."), Require(ActorId.Create("operator:reviewer")), ct));
         Assert.Contains(await LogAsync(store, ct), e => e.Event.Type.Value == FlagProjector.ModerationAppliedType);
 
-        var again = await raise.RecordAsync(PostId.Parse(Post), Typed.Agent("https://agents.example/another"), FlagKind.Incorrect, Curia.Domain.Moderation.Rationale.Parse(Rationale), ct);
+        var again = await raise.RecordAsync(PostId.Parse(Post), Typed.Agent("https://agents.example/another"), FlagKind.Incorrect, Curia.Domain.Moderation.Rationale.Parse(Rationale), asDecided: null, ct);
 
         Assert.True(again.TryGetValue(out _, out var error), error?.Type);
     }

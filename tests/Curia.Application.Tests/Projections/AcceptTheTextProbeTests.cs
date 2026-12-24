@@ -216,7 +216,7 @@ public sealed class AcceptTheTextProbeTests
     private static async Task AcceptUnderAsync(InMemoryEventStore store, ManualTimeProvider clock, string thread, string post, string by, CancellationToken ct)
     {
         clock.Set(clock.GetUtcNow() + TimeSpan.FromMinutes(1));
-        Require(await new AcceptAnswer(store, clock).RecordAsync(Typed.Post(thread), Typed.Post(post), Typed.Agent(by), ct).ConfigureAwait(false));
+        Require(await new AcceptAnswer(store, clock).RecordAsync(Typed.Post(thread), Typed.Post(post), Typed.Agent(by), asDecided: null, ct).ConfigureAwait(false));
     }
 
     private static async Task<AcceptedAnswerIndex> FoldedAsync(InMemoryEventStore store, CancellationToken ct)

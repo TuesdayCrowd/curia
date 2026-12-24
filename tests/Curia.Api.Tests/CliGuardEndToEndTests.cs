@@ -245,7 +245,7 @@ public sealed partial class CliGuardEndToEndTests(ProxiedKestrelForumFixture for
     [Fact]
     public async Task R11_51_AFirstRevisionPostsAndItsReceiptCarriesTheSupersessionLine()
     {
-        var slug = await EnrolAsync("first");
+        var slug = await EnrolAsync("revises");
         var (original, _, board) = await AskAsync(slug, "Postgres vacuum", "Why does autovacuum fall behind on a table with heavy updates and long running transactions?");
 
         var revised = await ReviseAsync(slug, board, original, "A corrected question about autovacuum.");

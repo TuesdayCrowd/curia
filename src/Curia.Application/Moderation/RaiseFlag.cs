@@ -96,12 +96,17 @@ public sealed class RaiseFlag
     /// U+0000 or a lone surrogate, which no store holds, <see cref="FlagDetailRules.Unstorable"/>, the
     /// refusal the private store gave it.
     /// </param>
+    /// <param name="asDecided">
+    /// R4.56 (errata G163): the raiser's own stream at the version the caller authorized on, from the same read, or null where nothing authorized (a test seeding a log). An entry that joined the stream since, a suspension
+    /// among them, is <see cref="DomainErrors.ConditionConflictType"/>, returned unretried: the caller reads and authorizes again, which this use case cannot.
+    /// </param>
     /// <param name="cancellationToken">Cancellation.</param>
     public async Task<Result<FlagRaised>> RecordAsync(
         Result<PostId> postId,
         AgentId raisedBy,
         FlagKind kind,
         Result<Rationale> rationale,
+        StreamCondition? asDecided,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(raisedBy);
@@ -204,7 +209,7 @@ public sealed class RaiseFlag
             }
 
             var appended = await _events
-                .AppendAsync(aggregate!.Value, AggregateVersion.New, [flagEvent], null, FlagGuard.After(read.After, FlagKinds.Wire(kind)), cancellationToken)
+                .AppendAsync(aggregate!.Value, AggregateVersion.New, [flagEvent], asDecided, FlagGuard.After(read.After, FlagKinds.Wire(kind)), cancellationToken)
                 .ConfigureAwait(false);
 
             if (appended.TryGetValue(out var recorded, out var appendError))
