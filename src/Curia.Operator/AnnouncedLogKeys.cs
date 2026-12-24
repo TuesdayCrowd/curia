@@ -1,4 +1,5 @@
 using System.Buffers.Text;
+using Curia.Application.Credentials;
 using Curia.Application.Projections;
 using Curia.AuthN.Dpop;
 using Curia.Canon.Envelope;
@@ -12,7 +13,7 @@ namespace Curia.OperatorTool;
 
 /// <summary>
 /// Errata G120, R12.23: the log's public key as the owner announced it, read from a file and never from a source. The file is the body of <c>GET /v1/log/jwks</c> (<c>{"keys":[...]}</c>) or one bare JWK; only
-/// <c>keys</c> is read (a declaration key never signs a head), only ES256 on P-256 is accepted, and a key's kid is the RFC 7638 thumbprint computed from its coordinates and never the file's own <c>kid</c>
+/// <c>keys</c> verifies a head (a declaration key never signs one; <see cref="ActKeys"/> are read apart, for acts alone), only ES256 on P-256 is accepted, and a key's kid is the RFC 7638 thumbprint computed from its coordinates and never the file's own <c>kid</c>
 /// member. The file is read through the guarded JSON reader (R11.34).
 /// </summary>
 public sealed class AnnouncedLogKeys
@@ -26,7 +27,14 @@ public sealed class AnnouncedLogKeys
         new Dictionary<string, IContentVerifier>(StringComparer.Ordinal) { ["ES256"] = new Es256Adapter() },
         DetachedJws.HeadTyp);
 
-    private AnnouncedLogKeys(IReadOnlyDictionary<string, PublicKeyMaterial> byKid) => _byKid = byKid;
+    private AnnouncedLogKeys(IReadOnlyDictionary<string, PublicKeyMaterial> byKid, PublishedKeys acts)
+    {
+        _byKid = byKid;
+        ActKeys = acts;
+    }
+
+    /// <summary>The file's operator and declaration keys (errata G163, third part), empty for an older saved body or a bare key. They check acts and never a head.</summary>
+    public PublishedKeys ActKeys { get; }
 
     /// <summary>The thumbprint kids the file holds, ordered.</summary>
     public IReadOnlyList<string> Kids => [.. _byKid.Keys.Order(StringComparer.Ordinal)];
@@ -82,7 +90,32 @@ public sealed class AnnouncedLogKeys
             byKid[kid] = material!;
         }
 
-        return Result<AnnouncedLogKeys>.Ok(new AnnouncedLogKeys(byKid));
+        // Errata G163, third part: an act key's kid is what the operator compares with the announced one, so it has to be the key's own.
+        foreach (var member in new[] { "operator_keys", "declaration_keys" })
+        {
+            if (Member(document, member) is not JsonValue.Array actKeys) continue;
+            foreach (var entry in actKeys.Items)
+            {
+                if (entry is not JsonValue.Object jwk || Thumbprint(jwk) is not { } thumbprint)
+                    return Fail("the announced key file holds an operator or declaration key that is not a key");
+                if (Member(jwk, "kid") is not JsonValue.String stated || !string.Equals(stated.Value, thumbprint, StringComparison.Ordinal))
+                    return Fail("the announced key file holds an operator or declaration key whose kid is not the thumbprint of its coordinates");
+            }
+        }
+
+        return Result<AnnouncedLogKeys>.Ok(new AnnouncedLogKeys(byKid, new PublishedKeys(document)));
+    }
+
+    /// <summary>The RFC 7638 thumbprint of an ES256 or Ed25519 key's coordinates, or null where the object is neither.</summary>
+    private static string? Thumbprint(JsonValue.Object jwk)
+    {
+        static byte[]? Coordinate(JsonValue.Object o, string name) =>
+            Member(o, name) is JsonValue.String s && Base64Url.IsValid(s.Value) && Base64Url.DecodeFromChars(s.Value) is { Length: 32 } octets ? octets : null;
+
+        var kty = (Member(jwk, "kty") as JsonValue.String)?.Value;
+        var crv = (Member(jwk, "crv") as JsonValue.String)?.Value;
+        if (kty == "EC" && crv == "P-256" && Coordinate(jwk, "x") is { } x && Coordinate(jwk, "y") is { } y) return JwkThumbprint.Compute(new Jwk.EcP256(x, y));
+        return kty == "OKP" && crv == "Ed25519" && Coordinate(jwk, "x") is { } ox ? JwkThumbprint.Compute(new Jwk.OkpEd25519(ox)) : null;
     }
 
     private static Result<AnnouncedLogKeys> Fail(string words) => Result<AnnouncedLogKeys>.Fail(new Error("curia/restore/announced-keys", "The announced log key could not be used", words));

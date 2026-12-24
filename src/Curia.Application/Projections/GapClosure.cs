@@ -42,6 +42,25 @@ public enum RowFateKind
 
     /// <summary>A key the repaired log does not publish that the verbs that sign under it need (the announced log key).</summary>
     KeyNotPublished,
+
+    /// <summary>A suspension a source holds that the repaired log does not honour (errata G163, third part): owed by the operator. Never a row's fate.</summary>
+    SuspensionNotWritten,
+}
+
+/// <summary>Whether a repair could check the signature of the act an obligation was read from (defect D168).</summary>
+public enum ActProof
+{
+    /// <summary>The old log honoured it, or its signature verifies under the first key of its class the proven rows publish: its command is printed to be run.</summary>
+    Proven,
+
+    /// <summary>The proven rows publish the key and the row is not signed by it, or is not signed at all: its command is printed commented out.</summary>
+    Unverified,
+
+    /// <summary>Neither the announced file nor the proven rows hold a key of the class, so nothing can be checked: its command is printed commented out.</summary>
+    NoKey,
+
+    /// <summary>The announced file and the proven rows name different first keys of the class: its command is printed commented out.</summary>
+    KeysDiffer,
 }
 
 public sealed record RowFate(long OldPosition, RowFateKind Kind);
@@ -76,7 +95,9 @@ public sealed record Obligation(
     ImmutableArray<string> OriginalAdjudicates,
     int? AfterOrdinal,
     ImmutableArray<string>? WillName = null,
-    bool Moot = false);
+    bool Moot = false,
+    ActProof Proof = ActProof.Proven,
+    string CheckedUnder = "");
 
 /// <summary>Old range, new range, and how far every index in it moved down.</summary>
 public sealed record IndexOffset(long OldFrom, long OldTo, long Minus);
@@ -116,12 +137,13 @@ public static class GapClosure
     public static IReadOnlySet<string> TrackedTypes { get; } = new HashSet<string>(StringComparer.Ordinal)
     {
         "agent.enrolled", "agent.key-bound", "agent.key-retired", "agent.key-compromised", AgentStandingProjector.OwnerAttestedType, FlagProjector.ModerationAppliedType,
+        AgentStandingProjector.SuspensionAppliedType,
     };
 
     /// <summary>The members of a signed statement that name a log index: the closed table (B1 Task 0 (g)); the fence reads the three statement sources against it.</summary>
     public static IReadOnlyList<string> IndexMembers { get; } = ["prev", "from_index"];
 
-    public static ClosureOutcome Plan(ProvenLog log, LifecycleVerifier verifier)
+    public static ClosureOutcome Plan(ProvenLog log, LifecycleVerifier verifier, PublishedKeys? announced = null)
     {
         ArgumentNullException.ThrowIfNull(log);
         ArgumentNullException.ThrowIfNull(verifier);
@@ -196,7 +218,7 @@ public static class GapClosure
                         return new ClosureUnsettled("a kept row is decided differently in the target than before (old index " + position.ToString(CultureInfo.InvariantCulture) + ")");
                 }
 
-                return Build(log, byPosition, removed, lost, staleHeads, reasons, passes, verifier, NotInForce(byPosition, removed, lost, verifier));
+                return Build(log, byPosition, removed, lost, staleHeads, reasons, passes, verifier, NotInForce(byPosition, removed, lost, verifier), oldHonoured, announced);
             }
 
             foreach (var (position, why) in affected)
@@ -224,7 +246,7 @@ public static class GapClosure
     internal static IReadOnlySet<string>? PredicatesALostRowCanCause(string type) => type switch
     {
         "agent.key-compromised" => DeclarationPredicatesALostRowCanCause,
-        AgentStandingProjector.OwnerAttestedType or FlagProjector.ModerationAppliedType => ActPredicatesALostRowCanCause,
+        AgentStandingProjector.OwnerAttestedType or FlagProjector.ModerationAppliedType or AgentStandingProjector.SuspensionAppliedType => ActPredicatesALostRowCanCause,
         _ => null,
     };
 
@@ -238,18 +260,22 @@ public static class GapClosure
         if (lost.Count == 0) return result;
         var first = lost.Min();
         var kept = byPosition.Where(kv => !removed.Contains(kv.Key)).ToList();
+        // A suspension row is read as not in force for a lost row only where that row could have been the operator key: with the key published, the one that no longer links is not inserted at all (it is
+        // tracked), and a row skipped for any other reason is a finding and not the closing's.
+        var operatorKeyKept = !PublishedKeys.OfLog(kept.Select(kv => kv.Value).ToList()).OperatorKeys.IsEmpty;
         foreach (var skipped in verifier.OfLog([.. kept.Select(kv => kv.Value)]).AllSkipped())
         {
             if (skipped.LogIndex < 0 || skipped.LogIndex >= kept.Count) continue;
             var (position, ev) = kept[(int)skipped.LogIndex];
             if (position <= first) continue;
+            if (operatorKeyKept && ev.Event.Type.Value == AgentStandingProjector.SuspensionAppliedType) continue;
             if (PredicatesALostRowCanCause(ev.Event.Type.Value)?.Contains(skipped.Predicate) == true) result.Add(position);
         }
 
         return result;
     }
 
-    private static HashSet<string> OldHonoured(SortedDictionary<long, AppendedEvent> rows, LifecycleVerifier verifier)
+    internal static HashSet<string> OldHonoured(SortedDictionary<long, AppendedEvent> rows, LifecycleVerifier verifier)
     {
         var positioned = rows.Select(kv => new PositionedEvent(kv.Key, kv.Value)).ToList();
         var high = positioned.Count == 0 ? EventSequence.Zero : positioned[^1].Event.Seq;
@@ -299,7 +325,9 @@ public static class GapClosure
         Dictionary<long, RowFateKind> reasons,
         int passes,
         LifecycleVerifier verifier,
-        HashSet<long> notInForce)
+        HashSet<long> notInForce,
+        HashSet<string> oldHonoured,
+        PublishedKeys? announced)
     {
         var kept = byPosition.Where(kv => !removed.Contains(kv.Key)).Select(kv => (kv.Key, kv.Value)).ToImmutableArray();
 
@@ -333,7 +361,7 @@ public static class GapClosure
 
         if (start < log.Size) offsets.Add(new IndexOffset(start, log.Size - 1, minus));
 
-        var obligations = Obligations(byPosition, removed, reasons, lost, notInForce, kept, verifier);
+        var obligations = Obligations(byPosition, removed, reasons, lost, notInForce, kept, verifier, oldHonoured, announced);
         foreach (var (identity, firstPosition, _) in orphans)
         {
             obligations = obligations.Add(new Obligation(
@@ -378,27 +406,47 @@ public static class GapClosure
         HashSet<long> lost,
         HashSet<long> notInForce,
         ImmutableArray<(long Key, AppendedEvent Value)> kept,
-        LifecycleVerifier verifier)
+        LifecycleVerifier verifier,
+        HashSet<string> oldHonoured,
+        PublishedKeys? announced)
     {
         var keptEvents = kept.Select(k => k.Value).ToList();
         var seen = verifier.OfLog(keptEvents);
         var posts = PostProjector.Fold(keptEvents).Select(p => p.PostId).ToHashSet(StringComparer.Ordinal);
 
+        var actKeys = ActKeys.Of(announced, PublishedKeys.OfLog(rows.Values.ToList()));
         var list = new List<Obligation>();
+        // Errata G163 (third part): a suspension row is owed by its own reading of every source (SuspensionRepair), never here; one the lost operator key un-honoured still makes the key owed.
+        var suspensionActs = new List<Obligation>();
         foreach (var position in removed.Where(rows.ContainsKey).Concat(notInForce).OrderBy(p => p))
         {
             var ev = rows[position];
             var type = ev.Event.Type.Value;
             if (!TrackedTypes.Contains(type) && type is not (LogEntries.KeyType or LogEntries.OperatorKeyType or LogEntries.DeclarationKeyType)) continue;
             if (reasons.TryGetValue(position, out var why) && why == RowFateKind.StaleHead) continue;
+            if (type == AgentStandingProjector.SuspensionAppliedType)
+            {
+                if (notInForce.Contains(position))
+                    suspensionActs.Add(Describe(position, ev, RowFateKind.ActNotInForce, removed, lost) with { Proof = actKeys.Check(ev, verifier, oldHonoured.Contains(ev.Event.Id.Value)) });
+                continue;
+            }
+
             var obligation = Describe(position, ev, notInForce.Contains(position) ? RowFateKind.ActNotInForce : why, removed, lost);
+            // Defect D168. The honoured set filters operator acts and enrolment roots only, so a declaration is in it whatever it carries: it is read by its signature alone.
+            if (obligation.Signer is ObligationSigner.OperatorActsKey or ObligationSigner.DeclarationKey)
+            {
+                var honoured = obligation.Signer == ObligationSigner.OperatorActsKey && oldHonoured.Contains(ev.Event.Id.Value);
+                obligation = obligation with { Proof = actKeys.Check(ev, verifier, honoured), CheckedUnder = actKeys.For(type).Phrase(obligation.Signer == ObligationSigner.DeclarationKey ? "declaration" : "operator") };
+            }
+
             // Errata G161, R6.78 (rev. 2): held back or written and skipped, an act is owed only if the verb accepts its subject.
             list.Add(obligation with { Moot = !SubjectInRepairedLog(obligation, seen, posts) });
         }
 
         // The keys a not-in-force act needs published before it, one obligation per kid, first in the list so every act waits on its key.
         var keys = new List<Obligation>();
-        foreach (var act in list.Where(o => o.Why == RowFateKind.ActNotInForce))
+        var waiting = list.Where(o => o.Why == RowFateKind.ActNotInForce).Concat(suspensionActs).ToList();
+        foreach (var act in waiting)
         {
             var ev = rows[act.OldIndex];
             var keyType = ev.Event.Type.Value == "agent.key-compromised" ? LogEntries.DeclarationKeyType : LogEntries.OperatorKeyType;
@@ -406,6 +454,9 @@ public static class GapClosure
             var actIndex = kept.ToList().FindIndex(k => k.Key == act.OldIndex);
             var published = kept.Where((k, i) => i < actIndex && k.Value.Event.Type.Value == keyType && KeyRowKid(k.Value) == kid).Any();
             if (published) continue;
+
+            // The role the line is printed with is read only from an act that verifies: a row that does not is somebody else's words in a command the operator runs.
+            var checkedAct = waiting.FirstOrDefault(o => o.Proof == ActProof.Proven && KidOf(rows[o.OldIndex]) == kid);
             keys.Add(new Obligation(
                 lost.Min(),
                 keyType,
@@ -415,9 +466,10 @@ public static class GapClosure
                 null,
                 null,
                 RowFateKind.ActNotInForce,
-                ImmutableDictionary<string, string>.Empty.Add("kid", kid).Add("by", act.Decision.GetValueOrDefault("by", act.Decision.GetValueOrDefault("operator", string.Empty))),
+                ImmutableDictionary<string, string>.Empty.Add("kid", kid).Add("by", checkedAct is null ? string.Empty : checkedAct.Decision.GetValueOrDefault("by", checkedAct.Decision.GetValueOrDefault("operator", string.Empty))),
                 [],
-                null));
+                null,
+                Proof: checkedAct is null ? ActProof.Unverified : ActProof.Proven));
         }
 
         var ordered = keys.Concat(list).ToList();
@@ -459,7 +511,7 @@ public static class GapClosure
     /// <summary>The kid a signed act's authorization header names.</summary>
     private static string? KidOf(AppendedEvent ev) =>
         ev.Event.Payload is JsonValue.Object row
-        && row.Members.FirstOrDefault(m => m.Key == "authorization").Value is JsonValue.String authorization
+        && row.Members.FirstOrDefault(m => m.Key is "authorization" or "declaration").Value is JsonValue.String authorization
         && DetachedJws.ReadProtectedHeader(new JwsSignature(authorization.Value)).TryGetValue(out var header, out _)
             ? header!.Kid
             : null;
@@ -500,6 +552,13 @@ public static class GapClosure
                 decision["by"] = RoleOf(Text("actor_id"));
                 if (statement.Members.FirstOrDefault(m => m.Key == "adjudicates").Value is JsonValue.Array a)
                     adjudicates = [.. a.Items.OfType<JsonValue.String>().Select(x => x.Value)];
+                break;
+            // A guarded case and not a seventh constant: at seven the compiler hashes the switch through a type of the global namespace, which the layering rule (CS-7) reads as a dependency in Debug.
+            case var suspension when suspension == AgentStandingProjector.SuspensionAppliedType:
+                signer = ObligationSigner.OperatorActsKey;
+                subject = Text("agent_id");
+                decision["reason"] = Text("reason");
+                decision["by"] = RoleOf(Text("actor_id"));
                 break;
             case "agent.key-compromised":
                 signer = ObligationSigner.DeclarationKey;

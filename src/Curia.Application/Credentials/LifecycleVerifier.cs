@@ -459,6 +459,19 @@ public sealed class LifecycleVerifier
     internal IReadOnlyDictionary<string, IContentVerifier> Verifiers => _verifiers;
 
     /// <summary>
+    /// Errata G163 (third part), D168: whether an operator act's or a declaration's row is signed by the first key of its class that <paramref name="keys"/> lists, whether or not it still links. A repair
+    /// and the audit that reads its record ask this; it honours nothing and decides nothing the Forum serves.
+    /// </summary>
+    public bool SignatureHolds(AppendedEvent row, PublishedKeys keys)
+    {
+        ArgumentNullException.ThrowIfNull(row);
+        ArgumentNullException.ThrowIfNull(keys);
+        return string.Equals(row.Event.Type.Value, LifecycleAppendGuard.KeyCompromisedType, StringComparison.Ordinal)
+            ? LifecycleFold.DeclarationSignatureHolds(row, keys, _verifiers)
+            : OperatorActFold.SignatureHolds(row, keys, _verifiers);
+    }
+
+    /// <summary>
     /// Verifies <paramref name="log"/>, which is the whole log from its start (R6.47) or a prefix of it: a log index is a position in it. No overload takes a per-aggregate read.
     /// </summary>
     public VerifiedLog OfLog(IReadOnlyList<AppendedEvent> log)

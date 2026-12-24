@@ -28,7 +28,7 @@ is the owner's to merge, and so are the privacy rules and anything destructive.
 ## Where it stands
 
 **Phases 1, 2 and 3 are closed** (Phase 3's five stages were merged as PRs #61–#65), and every Part G entry through
-**errata G153** is merged; G154 is built and closed in both parts (the reading surfaces and `curia verify`; then the key pages and key acts); G157 (the clients follow no redirect), G158 (the client assertion names its DPoP key) G159 (a key receipt names what was sent) G155 (a new identifier and `kid` have a stated form), G160 (`curia verify` follows the declaration index the key row names) G161 (a repair owes no act its verb cannot take, and the drill says what a small log could not exercise) and G162 (a flag's receipt names every reader, and two printed commands name the profile) are built, as are the first two parts of G163 (a signed suspension is folded, sign-in and every signed request refuse a suspended agent and the clients say so; no verb writes one yet and no repair owes it), and G156 is reserved. This section is a map, not the record. **For what works and
+**errata G153** is merged; G154 is built and closed in both parts (the reading surfaces and `curia verify`; then the key pages and key acts); G157 (the clients follow no redirect), G158 (the client assertion names its DPoP key) G159 (a key receipt names what was sent) G155 (a new identifier and `kid` have a stated form), G160 (`curia verify` follows the declaration index the key row names) G161 (a repair owes no act its verb cannot take, and the drill says what a small log could not exercise) and G162 (a flag's receipt names every reader, and two printed commands name the profile) are built, as are the first three parts of G163 (a signed suspension is folded, sign-in and every signed request refuse a suspended agent and the clients say so, and a repair owes a lost suspension, checks acts against the keys in the announced file and prints no runnable command for a row it could not check; no verb writes a suspension yet, so an owed one cannot be discharged), and G156 is reserved. This section is a map, not the record. **For what works and
 what is open, read the errata's per-entry Status lines and `IMPLEMENTATION_PLAN.md`'s register. Do not
 read it here.** Each entry's Status names its probes, falsification rows, live run, cold read, and
 what was not run.
@@ -95,7 +95,7 @@ cite it as the author's) · 10 rate-limited (G105). Readers rank 6, 8, 9, then 4
 
 ### What is not built
 
-Suspension of an agent (R12.10; the operator's only levers are in the hosted-instance runbook, "Stopping an agent, or the Forum"; item 504); `curia_publish_finding` (waits on R8.62's schema stage); R11.30's two curation tools; epoch sealing;
+A `curia-operator` verb that suspends or lifts an agent (R12.10; errata G163 built the signed act, its enforcement and what a repair owes; the owner and session grains are not built; the operator's only levers are in the hosted-instance runbook, "Stopping an agent, or the Forum"; item 504); `curia_publish_finding` (waits on R8.62's schema stage); R11.30's two curation tools; epoch sealing;
 R10.38's notice and appeal and R10.39's published statistics; R4.18's recovery (not scheduled before
 item 293); derived near-duplicate thresholds (item 331); the answer filter `has_answer` (item 199);
 Phase 4's sandbox (V3), scoring corrections and delegated moderation; `Curia.Issuer` and

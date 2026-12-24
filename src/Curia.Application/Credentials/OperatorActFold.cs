@@ -205,12 +205,40 @@ internal static class OperatorActFold
         long index = log[position].LogIndex;
         var appended = log[position].Event;
 
+        if (Form(appended, kind, out var row, out var statementText, out var statement) is { } malformed) return malformed;
+
+        // 4. prev is not the log index of the previous honoured act row of the stream of the row's own type or, when there is none, of the stream's root (its first event, if of the row's root type); or the aggregate's first event is not that root.
+        // A kind that names prev_leaf also names that row's leaf hash, computed here from the row and never read from a stored one (R4.55): an index is used again after a truncation, a leaf is not.
+        if (stream.Previous(kind) is not { } previous || Find(statement!, "prev") is not JsonValue.Number prev || prev.Value != log[previous].LogIndex) return OperatorActPredicates.BrokenLink;
+        if (kind.NamesPrevLeaf && !IsLeafOf(Text(statement!, "prev_leaf"), log[previous].Event)) return OperatorActPredicates.BrokenLink;
+
+        return Signature(row!, statementText!, published.OperatorKeys, index, verifiers);
+    }
+
+    /// <summary>
+    /// Errata G163 (third part), D168: whether the row is an act the operator's first published key signed, whatever its place in a chain: R6.67's steps 1 to 3, 5 and 7, and of step 6 only that the header
+    /// names that key. Step 4 is not asked and neither is the key's position, because a repair reads rows that no longer link. It honours nothing.
+    /// </summary>
+    internal static bool SignatureHolds(AppendedEvent appended, PublishedKeys published, IReadOnlyDictionary<string, IContentVerifier> verifiers) =>
+        KindOf(appended.Event.Type.Value) is { } kind
+        && Form(appended, kind, out var row, out var statementText, out _) is null
+        && Signature(row!, statementText!, published.OperatorKeys, long.MaxValue, verifiers) is null;
+
+    /// <summary>R6.67's steps 1 to 3.</summary>
+    private static string? Form(AppendedEvent appended, Kind kind, out JsonValue.Object? row, out string? statementText, out JsonValue.Object? statement)
+    {
+        row = null;
+        statementText = null;
+        statement = null;
+
         // 1. The payload is not an object; or it has no statement member that is a string.
-        if (appended.Event.Payload is not JsonValue.Object row) return OperatorActPredicates.StatementMismatch;
-        if (Find(row, "statement") is not JsonValue.String statementText) return OperatorActPredicates.NotSigned;
+        if (appended.Event.Payload is not JsonValue.Object payload) return OperatorActPredicates.StatementMismatch;
+        if (Find(payload, "statement") is not JsonValue.String text) return OperatorActPredicates.NotSigned;
+        row = payload;
+        statementText = text.Value;
 
         // 2. The statement is a JSON object with a string typ that is not this type's current one.
-        var statement = ParseObject(statementText.Value);
+        statement = ParseObject(text.Value);
         if (statement is not null && Find(statement, "typ") is JsonValue.String typ && !string.Equals(typ.Value, kind.StatementTyp, StringComparison.Ordinal))
         {
             // This kind's typ is excluded above, so a match is another kind's.
@@ -219,19 +247,20 @@ internal static class OperatorActFold
 
         // 3. The statement is not its own canonical form, or not the closed form of its kind, or the row disagrees with it, or its subject or actor is not the stream's, or the moderator is not human.
         if (statement is null
-            || !IsOwnCanonicalForm(statement, statementText.Value)
+            || !IsOwnCanonicalForm(statement, text.Value)
             || !IsClosedForm(statement, kind)
-            || !RowAgrees(row, statement)
+            || !RowAgrees(payload, statement)
             || !string.Equals(Text(statement, kind.SubjectMember), appended.AggregateId.Value, StringComparison.Ordinal)
             || !string.Equals(Text(statement, "actor_id"), appended.Event.Actor?.Value, StringComparison.Ordinal)
             || (kind.HumanModeratorOnly && !string.Equals(Text(statement, "moderator"), Human, StringComparison.Ordinal)))
             return OperatorActPredicates.StatementMismatch;
 
-        // 4. prev is not the log index of the previous honoured act row of the stream of the row's own type or, when there is none, of the stream's root (its first event, if of the row's root type); or the aggregate's first event is not that root.
-        // A kind that names prev_leaf also names that row's leaf hash, computed here from the row and never read from a stored one (R4.55): an index is used again after a truncation, a leaf is not.
-        if (stream.Previous(kind) is not { } previous || Find(statement, "prev") is not JsonValue.Number prev || prev.Value != log[previous].LogIndex) return OperatorActPredicates.BrokenLink;
-        if (kind.NamesPrevLeaf && !IsLeafOf(Text(statement, "prev_leaf"), log[previous].Event)) return OperatorActPredicates.BrokenLink;
+        return null;
+    }
 
+    /// <summary>R6.67's steps 5 to 7, for a row at <paramref name="index"/>.</summary>
+    private static string? Signature(JsonValue.Object row, string statementText, ImmutableArray<OperatorKey> keys, long index, IReadOnlyDictionary<string, IContentVerifier> verifiers)
+    {
         // 5. No authorization that is a detached JWS (a compact JWS whose payload part is empty, R6.67 step 5) whose protected header is a JSON object the ADMIT profile accepts (a repeated member refuses it), whose typ is the act's and whose alg is ES256.
         if (Find(row, "authorization") is not JsonValue.String authorization
             || authorization.Value.Split('.') is not [var headerSegment, "", _]
@@ -242,14 +271,13 @@ internal static class OperatorActFold
             return OperatorActPredicates.TypMismatch;
 
         // 6. The header kid names no operator key published at an earlier log index than the row; or names one that is not the first. "The" key is the first the log holds (R6.66).
-        var keys = published.OperatorKeys;
         var named = keys.FirstOrDefault(k => string.Equals(k.Kid, header.Kid, StringComparison.Ordinal) && k.LogIndex < index);
         if (named is null) return OperatorActPredicates.KeyUnpublished;
         if (named.LogIndex != keys[0].LogIndex) return OperatorActPredicates.KeyNotFirst;
 
         // 7. The authorization does not verify over the statement's canonical form under that key. The one step that calls the primitive, so the last.
         if (ClosedJwk.Read(named.Jwk, named.Kid)?.Material(named.Kid) is not { } material
-            || !KeyActs.CanonicalOf(statementText.Value).TryGetValue(out var canonical, out _)
+            || !KeyActs.CanonicalOf(statementText).TryGetValue(out var canonical, out _)
             || !new DetachedJws(NoSigners, verifiers, HeaderTyp).Verify(canonical, new JwsSignature(authorization.Value), material).IsOk)
             return OperatorActPredicates.SignatureInvalid;
 

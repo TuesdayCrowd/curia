@@ -151,6 +151,23 @@ public sealed class RestoreRepairWordsTests
         foreach (var (name, sentence) in words) Assert.Equal(sentence, spans[name]);
     }
 
+    /// <summary>SUSW (errata G163, third part): every sentence of <see cref="RestoreRepairSuspensionWording"/> is a span of the errata's <c>**G163 words (third part).**</c> paragraph, and the paragraph holds no span the class lacks.</summary>
+    [Fact]
+    public void SUSW_EverySentenceOfTheSuspensionWordsIsASpanOfTheErrataAndTheOtherWayRound()
+    {
+        var text = Errata();
+        var at = text.IndexOf("**G163 words (third part).**", StringComparison.Ordinal);
+        Assert.True(at >= 0, "the errata holds no G163 words (third part) paragraph");
+        var paragraph = text[at..text.IndexOf("\n\n", at, StringComparison.Ordinal)];
+        var spans = System.Text.RegularExpressions.Regex.Matches(paragraph, @"\*(\w+):\* `([^`]*)`").ToDictionary(m => m.Groups[1].Value, m => m.Groups[2].Value, StringComparer.Ordinal);
+
+        var words = typeof(RestoreRepairSuspensionWording).GetFields(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static)
+            .Where(f => f.IsLiteral && f.FieldType == typeof(string))
+            .ToDictionary(f => f.Name, f => (string)f.GetRawConstantValue()!, StringComparer.Ordinal);
+        Assert.Equal(words.Keys.Order(StringComparer.Ordinal), spans.Keys.Order(StringComparer.Ordinal));
+        foreach (var (name, sentence) in words) Assert.Equal(sentence, spans[name]);
+    }
+
     /// <summary>
     /// RRW9 (errata G126, R10.123 words): every sentence of <see cref="RestoreRepairReadsCleanWording"/> is a span of the errata's <c>**R10.123 words.**</c> paragraph, and the paragraph holds no span the class lacks. A constant
     /// added without a span is red, not quiet. Red until the errata entry carries the paragraph (Task 6).
