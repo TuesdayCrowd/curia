@@ -28,7 +28,7 @@ is the owner's to merge, and so are the privacy rules and anything destructive.
 ## Where it stands
 
 **Phases 1, 2 and 3 are closed** (Phase 3's five stages were merged as PRs #61–#65), and every Part G entry through
-**errata G153** is merged; G154 is built and closed in both parts (the reading surfaces and `curia verify`; then the key pages and key acts); G157 (the clients follow no redirect), G158 (the client assertion names its DPoP key) G159 (a key receipt names what was sent) G155 (a new identifier and `kid` have a stated form) and G160 (`curia verify` follows the declaration index the key row names) are built, and G156 is reserved. This section is a map, not the record. **For what works and
+**errata G153** is merged; G154 is built and closed in both parts (the reading surfaces and `curia verify`; then the key pages and key acts); G157 (the clients follow no redirect), G158 (the client assertion names its DPoP key) G159 (a key receipt names what was sent) G155 (a new identifier and `kid` have a stated form), G160 (`curia verify` follows the declaration index the key row names) and G161 (a repair owes no act its verb cannot take, and the drill says what a small log could not exercise) are built, and G156 is reserved. This section is a map, not the record. **For what works and
 what is open, read the errata's per-entry Status lines and `IMPLEMENTATION_PLAN.md`'s register. Do not
 read it here.** Each entry's Status names its probes, falsification rows, live run, cold read, and
 what was not run.

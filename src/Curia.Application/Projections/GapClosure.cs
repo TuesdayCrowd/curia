@@ -218,6 +218,17 @@ public static class GapClosure
     };
 
     /// <summary>
+    /// The predicates of a skipped row that a lost row can cause, by the row's type: an operator act's or a declaration's; null for any other row. The one definition, read by <see cref="NotInForce"/>
+    /// and by <see cref="AuditReconciliation"/>'s moot rows (errata G161).
+    /// </summary>
+    internal static IReadOnlySet<string>? PredicatesALostRowCanCause(string type) => type switch
+    {
+        "agent.key-compromised" => DeclarationPredicatesALostRowCanCause,
+        AgentStandingProjector.OwnerAttestedType or FlagProjector.ModerationAppliedType => ActPredicatesALostRowCanCause,
+        _ => null,
+    };
+
+    /// <summary>
     /// The operator acts and declarations the repaired log keeps and its folds skip for a predicate a lost row can cause, with a lost position before them (architect's ruling of 2026-12-13, B2): the old fold skipped
     /// them too when the lost row was their key, so "affected" never saw them. A lost position is the only evidence the repair has that they may have been in force; where none precedes the act, the source skipped it.
     /// </summary>
@@ -232,11 +243,7 @@ public static class GapClosure
             if (skipped.LogIndex < 0 || skipped.LogIndex >= kept.Count) continue;
             var (position, ev) = kept[(int)skipped.LogIndex];
             if (position <= first) continue;
-            var type = ev.Event.Type.Value;
-            var causes = type == "agent.key-compromised" ? DeclarationPredicatesALostRowCanCause
-                : type is AgentStandingProjector.OwnerAttestedType or FlagProjector.ModerationAppliedType ? ActPredicatesALostRowCanCause
-                : null;
-            if (causes is not null && causes.Contains(skipped.Predicate)) result.Add(position);
+            if (PredicatesALostRowCanCause(ev.Event.Type.Value)?.Contains(skipped.Predicate) == true) result.Add(position);
         }
 
         return result;
@@ -385,7 +392,8 @@ public static class GapClosure
             if (!TrackedTypes.Contains(type) && type is not (LogEntries.KeyType or LogEntries.OperatorKeyType or LogEntries.DeclarationKeyType)) continue;
             if (reasons.TryGetValue(position, out var why) && why == RowFateKind.StaleHead) continue;
             var obligation = Describe(position, ev, notInForce.Contains(position) ? RowFateKind.ActNotInForce : why, removed, lost);
-            list.Add(obligation.Why == RowFateKind.ActNotInForce ? obligation : obligation with { Moot = !SubjectInRepairedLog(obligation, seen, posts) });
+            // Errata G161, R6.78 (rev. 2): held back or written and skipped, an act is owed only if the verb accepts its subject.
+            list.Add(obligation with { Moot = !SubjectInRepairedLog(obligation, seen, posts) });
         }
 
         // The keys a not-in-force act needs published before it, one obligation per kid, first in the list so every act waits on its key.

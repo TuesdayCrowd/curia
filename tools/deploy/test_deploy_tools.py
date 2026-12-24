@@ -724,6 +724,178 @@ class MootVerdict(unittest.TestCase):
             world.close()
 
 
+class DrillPreconditions(unittest.TestCase):
+    """RDL11 to RDL14 (errata G161): where P1 cuts its older copy, what each repair and damage row needs before it damages anything, and the two new assertions of P4 and P7."""
+
+    E, H, M, A, K, P = "agent.enrolled", "log.head", "moderation.applied", "agent.owner-attested", "log.operator-key", "post.accepted"
+
+    # the SPEC's table, one case that lacks what the row needs (and only that) and one that holds it: (type, aggregate) in log order
+    CASES = {
+        "K1": ([(H, "l")], [(E, "a")]),
+        "K2": ([(H, "l")], [(E, "a")]),
+        "K3": ([(H, "l")], [(E, "a")]),
+        "P2": ([(H, "l")], [(E, "a")]),
+        "P1": ([(H, "l"), (E, "a")], [(E, "a"), (H, "l")]),
+        "P3": ([(P, "p1"), (M, "p1"), (P, "p2")], [(P, "p2"), (P, "p1"), (M, "p1")]),
+        "P4": ([(P, "p1")], [(M, "p1")]),
+        "P5": ([(M, "p1"), (K, "k")], [(K, "k"), (M, "p1")]),
+        "P6": ([(E, "a"), (K, "k"), (A, "a")], [(E, "a"), (K, "k"), (M, "p1")]),
+        "P7": ([(M, "p1"), (K, "k")], [(K, "k"), (A, "a")]),
+        "P8": ([(M, "p1"), (E, "a")], [(E, "a"), (A, "b")]),
+    }
+
+    def setUp(self):
+        self.drill = load_module("drill_rdl11", DRILL)
+        self.throwaway = load_module("throwaway_rdl11", THROWAWAY)
+        self.admin = admin_url_from_env()
+        self.world = self.throwaway.World(self.admin, "drill").create()
+        self.addCleanup(self.world.close)
+
+    def fill(self, rows):
+        sql = "ALTER TABLE events DISABLE TRIGGER USER; TRUNCATE events RESTART IDENTITY CASCADE"
+        if rows:
+            values = ", ".join(f"('e{i}', '{t}', '{a}', '{{}}'::jsonb, now())" for i, (t, a) in enumerate(rows))
+            sql += f"; INSERT INTO events (event_id, event_type, aggregate_id, payload, server_ts) VALUES {values}"
+        rc, _, err = self.throwaway.psql(self.admin, self.world.name, sql)
+        self.assertEqual(0, rc, err)
+
+    def test_RDL11_p1s_older_copy_ends_at_the_first_head_after_the_first_enrolment(self):
+        # seq 1 is the head the runbook signs before any agent enrols; 2 the enrolment; 3 the first head over it; 4 and 5 later rows.
+        self.fill([(self.H, "l"), (self.E, "a"), (self.H, "l"), (self.P, "p"), (self.H, "l")])
+        rc, _, err = self.throwaway.psql(self.admin, self.world.name, self.drill.older_cut_sql("", ""))
+        self.assertEqual(0, rc, err)
+        self.assertEqual("1,2,3", self.throwaway.psql(self.admin, self.world.name, "SELECT string_agg(seq::text, ',' ORDER BY seq) FROM events")[1])
+        self.assertIn("older_cut_sql", inspect_source(self.drill.repair_rows))
+
+    def rows_over(self, rows):
+        """damage_rows and repair_rows over a log of `rows`, with every copy refused: a row whose precondition holds gets as far as asking for its copy, and no row can PASS."""
+        import types
+        self.fill(rows)
+        real = self.drill.psql
+        self.drill.psql = lambda admin, db, sql: real(admin, db, sql) if db == self.world.name else (1, "", "stubbed: no copy")
+        self.drill.make_copy = lambda admin, template, sql=None: ("curia_drill_stub", "stubbed: no copy")
+        report = self.drill.Report()
+        args = types.SimpleNamespace(operator_cmd="op", npgsql_base="Host=x", log_keys_file="k", operator_acts_key_file="k", forum_cmd="f", testis_bin="t", model_dir="m", head_file="h")
+        try:
+            self.drill.damage_rows(report, self.admin, self.world.name, args, tempfile.gettempdir())
+            self.drill.repair_rows(report, self.admin, self.world.name, args, tempfile.gettempdir(), None)
+        finally:
+            self.drill.psql = real
+        return report.rows
+
+    def test_RDL12_a_row_whose_precondition_fails_is_not_checked_says_what_the_log_lacks_and_a_row_that_has_it_runs(self):
+        for row, (missing, present) in sorted(self.CASES.items()):
+            with self.subTest(row=row, arm="missing"):
+                status, reason = self.rows_over(missing)[row]
+                self.assertEqual(self.drill.NOT_CHECKED, status, reason)
+                self.assertTrue(reason.startswith("this log holds no "), reason)
+            with self.subTest(row=row, arm="present"):
+                status, reason = self.rows_over(present)[row]
+                self.assertNotEqual(self.drill.PASS, status, reason)
+                self.assertFalse(reason.startswith("this log holds no "), reason)
+
+    def test_RDL12b_k4_damages_derived_state_only_and_runs_on_a_log_with_no_enrolment(self):
+        status, reason = self.rows_over([(self.H, "l")])["K4"]
+        self.assertFalse(reason.startswith("this log holds no "), reason)
+        self.assertNotEqual(self.drill.PASS, status)
+
+
+class DrillReissueAssertions(unittest.TestCase):
+    """RDL13 and RDL14: P4 reads the audit with the repair's file, and P7 does not expect a moot obligation to be superseded."""
+
+    def run_row(self, row, mode, obligations, printed, audit_with_file=0, superseded_lines=0, r10_with="PASS"):
+        import types
+        drill = load_module("drill_rdl13_%s_%s_%s_%s" % (row, audit_with_file, superseded_lines, r10_with), DRILL)
+        d = tempfile.mkdtemp()
+        key = os.path.join(d, "key.pem")
+        open(key, "w").write("x")
+
+        def run_repair(args, copies, target, out):
+            os.makedirs(out, exist_ok=True)
+            json.dump({"obligations": obligations}, open(os.path.join(out, "obligations.json"), "w"))
+            open(os.path.join(out, "reissue-operator.txt"), "w").write("\n".join(printed) + "\n")
+            open(os.path.join(out, "agent-actions.txt"), "w").close()
+            return types.SimpleNamespace(returncode=9, stdout="", stderr="")
+
+        def run(argv, **_):
+            if "--obligations" in argv:
+                return types.SimpleNamespace(returncode=audit_with_file, stdout="superseded  log_index=1\n" * superseded_lines, stderr="")
+            if argv[-1] == "lifecycle-audit":
+                return types.SimpleNamespace(returncode=7, stdout="skipped  log_index=1  type=moderation.applied  aggregate=x\n", stderr="")
+            return types.SimpleNamespace(returncode=0, stdout="", stderr="")
+
+        verbs, rows18 = [], []
+
+        def run_obligations(args, target, path, abandoned=()):
+            verbs.append(1)
+            return types.SimpleNamespace(returncode=7 if mode != "moot" and len(verbs) == 1 else 0, stdout="", stderr="")
+
+        def r18(*_):
+            rows18.append(1)
+            return ("FAIL" if mode != "moot" and len(rows18) == 1 else "PASS"), "x"
+
+        drill.subprocess = types.SimpleNamespace(run=run)
+        drill.run_repair, drill.run_obligations, drill.r18 = run_repair, run_obligations, r18
+        drill.r10 = lambda args, readiness, target, files: ((r10_with if files else "FAIL"), "x")
+        drill.psql = lambda admin, db, sql: (0, "P1" if sql == drill.MODERATED_WITHOUT_ROOT_SQL else "t", "")
+        report = drill.Report()
+        args = types.SimpleNamespace(operator_cmd="op", npgsql_base="Host=x", log_keys_file="k", operator_acts_key_file=key)
+        drill.reissue_row(report, row, lambda off, on: "x", mode, "postgresql://127.0.0.1/postgres", "restored", args, d, types.SimpleNamespace(WARNING="warning: "), lambda sql=None: ("curia_drill_stub", None), "", "")
+        return report.rows[row]
+
+    MOOT = [{"type": "moderation.applied", "subject": "P1", "moot": True}]
+
+    def test_RDL13_p4_fails_when_the_audit_with_the_repairs_file_exits_7_or_r10_does_not_pass(self):
+        self.assertEqual("PASS", self.run_row("P4", "moot", self.MOOT, [])[0], self.run_row("P4", "moot", self.MOOT, [])[1])
+        self.assertEqual("FAIL", self.run_row("P4", "moot", self.MOOT, [], audit_with_file=7)[0])
+        self.assertEqual("FAIL", self.run_row("P4", "moot", self.MOOT, [], r10_with="FAIL")[0])
+
+    def test_RDL14_p7_expects_one_superseded_line_per_act_that_is_not_moot(self):
+        obligations = [{"type": "moderation.applied", "subject": "P1", "moot": True}, {"type": "moderation.applied", "subject": "P2", "moot": False}]
+        printed = ["curia-operator publish-operator-key --by drill", "curia-operator moderate --post P2 --by drill"]
+        status, reason = self.run_row("P7", "superseded", obligations, printed, superseded_lines=1)
+        self.assertEqual("PASS", status, reason)
+        self.assertEqual("FAIL", self.run_row("P7", "superseded", obligations, printed, superseded_lines=2)[0])
+
+
+class DrillOnASmallLog(unittest.TestCase):
+    """RDL15 and RDL16 (errata G161): P2 on a log that holds an enrolment and no act, and the live world's post ids."""
+
+    def p2(self, obligations, verb_exit, r18_status):
+        import types
+        drill = load_module("drill_rdl15_%s_%s" % (verb_exit, len(obligations)), DRILL)
+
+        def run_repair(args, copies, target, out):
+            os.makedirs(out, exist_ok=True)
+            json.dump({"obligations": obligations}, open(os.path.join(out, "obligations.json"), "w"))
+            return types.SimpleNamespace(returncode=9, stdout="content lost, position proven", stderr="")
+
+        drill.run_repair = run_repair
+        drill.run_obligations = lambda *_: types.SimpleNamespace(returncode=verb_exit)
+        drill.r18 = lambda *_: (r18_status, "x")
+        report = drill.Report()
+        drill.p2_row(report, "postgresql://127.0.0.1/postgres", types.SimpleNamespace(), tempfile.mkdtemp(), None, lambda sql=None: ("curia_drill_stub", None), "", "")
+        return report.rows["P2"]
+
+    AGENT = [{"ordinal": 1, "type": "agent.enrolled", "subject": "urn:a"}]
+
+    def test_RDL15_p2_expects_exit_9_and_a_passing_r18_where_only_an_agent_owes(self):
+        status, reason = self.p2(self.AGENT, 9, "PASS")
+        self.assertEqual("PASS", status, reason)
+        self.assertEqual("FAIL", self.p2(self.AGENT, 7, "FAIL")[0])
+        act = self.AGENT + [{"ordinal": 2, "type": "moderation.applied", "subject": "p"}]
+        self.assertEqual("PASS", self.p2(act, 7, "FAIL")[0])
+        self.assertEqual("FAIL", self.p2(act, 9, "PASS")[0])
+        waiting = self.AGENT + [{"ordinal": 2, "type": "agent.owner-attested", "subject": "urn:a", "after": 1}]
+        self.assertEqual("PASS", self.p2(waiting, 9, "PASS")[0], "an act waiting on the agent is the agent's to unblock")
+        self.assertEqual("PASS", self.p2([{"ordinal": 1, "type": "moderation.applied", "subject": "p", "moot": True}], 0, "PASS")[0])
+
+    def test_RDL16_the_live_world_reads_each_post_id_once_however_often_a_receipt_prints_it(self):
+        live = load_module("live_rdl16", LIVE)
+        a, b = "01" + "A" * 24, "01" + "B" * 24
+        self.assertEqual([a, b], live.post_ids([f"posted {a}\nread: curia read '{a}'", f"posted {b} {b}"]))
+
+
 FAULT = os.path.join(os.path.dirname(HERE), "fault-harness", "fault.sh")
 
 

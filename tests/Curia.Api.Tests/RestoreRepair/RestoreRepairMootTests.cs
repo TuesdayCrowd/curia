@@ -3,6 +3,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Text.Json;
 using Curia.Api.Tests.RestoreCheck;
+using Curia.Application.Projections;
 using Curia.Canon.Canonical;
 using Curia.Canon.Json;
 using Curia.Domain;
@@ -208,7 +209,10 @@ public sealed class RestoreRepairMootTests
     public async Task MOO15_AKeyPublicationIsDecidedByContentAndNeverNotCheckableHere()
     {
         await using var truth = await RestoreWorld.CreateAsync(publish: false);
-        foreach (var i in new[] { 0, 1, 2, 3 }) await AppendAsync(truth, VectorRow("attestation-honoured", i));
+        // the vector's enrolment row is given the reason every enrolment the Forum writes carries, so that the verb accepts the agent (errata G161)
+        var root = VectorRow("attestation-honoured", 0);
+        await AppendAsync(truth, root with { Payload = root.Payload.TrimEnd().TrimEnd('}') + ",\"reason\":\"enrolled for a test\"}" });
+        foreach (var i in new[] { 1, 2, 3 }) await AppendAsync(truth, VectorRow("attestation-honoured", i));
         await truth.Log.PublishKeyAsync(LogEntries.KeyType, truth.Key);
         await truth.SignAsync();
         await truth.FillAsync(1);
@@ -245,5 +249,103 @@ public sealed class RestoreRepairMootTests
         await using var target2 = await RestoreWorld.CreateAsync(truth.Key, publish: false);
         var kept = await RepairAsync(truth, truth.Connection, target2.Connection);
         Assert.DoesNotContain("does not publish the announced log key", kept.Out, StringComparison.Ordinal);
+    }
+
+    // ---- errata G161: the act the repair writes and the folds skip is moot with the one it holds back, and the audit given the file says so (ROE1, ROE2) ----
+
+    /// <summary>The withhold-then-restore vector: enrolment 0, key binding 1, operator key 2, a post 3, its withholding 4, its restore 5, then the log key, a head over them and a filler.</summary>
+    private static async Task<RestoreWorld> ModeratedTwiceLogAsync()
+    {
+        var world = await RestoreWorld.CreateAsync(publish: false);
+        var ts = VectorRow("moderation-withhold-then-restore", 3).ServerTs;
+        foreach (var i in new[] { 0, 1, 2 }) await AppendAsync(world, VectorRow("moderation-withhold-then-restore", i));
+        await AppendAsync(world, PostRow(Post, ts));
+        foreach (var i in new[] { 4, 5 }) await AppendAsync(world, VectorRow("moderation-withhold-then-restore", i));
+        await world.Log.PublishKeyAsync(LogEntries.KeyType, world.Key);
+        await world.SignAsync();
+        await world.FillAsync(1);
+        return world;
+    }
+
+    private static async Task<(int Exit, string Out)> AuditAsync(RestoreWorld target, Run? repair = null)
+    {
+        string[] args = repair is null ? ["lifecycle-audit"] : ["lifecycle-audit", "--obligations", Path.Combine(repair.Dir, "out", "obligations.json")];
+        var run = await VerifiedStopSupport.OperatorAsync(target.Forum, Ct, args);
+        return (run.Exit, run.Out + run.Err);
+    }
+
+    /// <summary>The report's own first step: the derived columns and tables, which the repair writes none of, so that the audit's output is the lifecycle's and nothing else.</summary>
+    private static async Task BackfillAsync(RestoreWorld target)
+    {
+        foreach (var verb in new[] { "backfill-leaves", "backfill-nodes", "backfill-posture" })
+        {
+            var run = await VerifiedStopSupport.OperatorAsync(target.Forum, Ct, [verb]);
+            Assert.True(run.Exit == 0, run.Out + run.Err);
+        }
+    }
+
+    private const string Scriptor = "agent://curia.example/tuesdaycrowd/scriptor";
+
+    [Fact]
+    public async Task ROE1_APostModeratedTwiceWhoseRootIsLostOwesNothingAndTheAuditWithTheFileNamesTheInertRowMoot()
+    {
+        await using var truth = await ModeratedTwiceLogAsync();
+        await using var damaged = await WithRowLostAsync(truth, 3);
+        await using var target = await RestoreWorld.CreateAsync(truth.Key, publish: false);
+        var run = await RepairAsync(truth, damaged.Connection, target.Connection);
+
+        Assert.True(run.Exit == 9, run.Out);
+        Assert.DoesNotContain("curia-operator moderate", run.Out, StringComparison.Ordinal);
+        await BackfillAsync(target);
+        var obligations = await ObligationsAsync(run, target.Connection);
+        Assert.True(obligations.Exit == 0, obligations.Out);
+        Assert.Contains("open 0  done 2", obligations.Out, StringComparison.Ordinal);
+
+        var without = await AuditAsync(target);
+        var with = await AuditAsync(target, run);
+
+        // the restore was at 5; the post and the withholding before it are gone, so it sits at 3
+        Assert.Equal((7, $"honoured 2  skipped 1\nskipped  log_index=3  type=moderation.applied  aggregate=\"{Post}\"  predicate=act-broken-link\n"), without);
+        Assert.Equal((0, $"honoured 2  skipped 0  superseded 0  orphaned 0  moot 1\nmoot  log_index=3  type=moderation.applied  aggregate=\"{Post}\"  by obligation 2\n{RestoreRepairMootAuditWording.MootRow}\n"), with);
+
+        // the post's root hand-inserted: the excuse goes
+        await InsertAsync(target, PostRow(Post, VectorRow("moderation-withhold-then-restore", 3).ServerTs));
+        Assert.Equal(7, (await ObligationsAsync(run, target.Connection)).Exit);
+        var back = await AuditAsync(target, run);
+        Assert.True(back.Exit == 7, back.Out);
+        Assert.DoesNotContain("moot", back.Out, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ROE2_ATwiceMadeAttestationOfAnAgentWhoseEnrolmentRootIsLostIsMootAndOnlyTheAgentOwes()
+    {
+        const string vector = "second-owner-is-honoured-and-does-not-rebind";
+        await using var truth = await RestoreWorld.CreateAsync(publish: false);
+        foreach (var i in new[] { 0, 1, 2, 3, 4 }) await AppendAsync(truth, VectorRow(vector, i));
+        await truth.Log.PublishKeyAsync(LogEntries.KeyType, truth.Key);
+        await truth.SignAsync();
+        await truth.FillAsync(1);
+        await using var damaged = await WithRowLostAsync(truth, 0);
+        await using var target = await RestoreWorld.CreateAsync(truth.Key, publish: false);
+        var run = await RepairAsync(truth, damaged.Connection, target.Connection);
+
+        Assert.True(run.Exit == 9, run.Out);
+        Assert.DoesNotContain("curia-operator attest-owner", run.Out, StringComparison.Ordinal);
+        await BackfillAsync(target);
+        var obligations = await ObligationsAsync(run, target.Connection);
+        // 9 and not 0: the agent's own enrolment is still owed, and only that
+        Assert.True(obligations.Exit == 9, obligations.Out);
+        Assert.Contains("open operator 0  open agent 1", obligations.Out, StringComparison.Ordinal);
+
+        var with = await AuditAsync(target, run);
+        Assert.True(with.Exit == 0, with.Out);
+        Assert.StartsWith("honoured 0  skipped 0  superseded 0  orphaned 1  moot 1\n", with.Out, StringComparison.Ordinal);
+        Assert.Contains($"moot  log_index=2  type=agent.owner-attested  aggregate=\"{Scriptor}\"  by obligation 2\n", with.Out, StringComparison.Ordinal);
+
+        await InsertAsync(target, VectorRow(vector, 0));
+        Assert.Equal(7, (await ObligationsAsync(run, target.Connection)).Exit);
+        var back = await AuditAsync(target, run);
+        Assert.True(back.Exit == 7, back.Out);
+        Assert.DoesNotContain("moot", back.Out, StringComparison.Ordinal);
     }
 }

@@ -183,4 +183,22 @@ public sealed class RestoreRepairWordsTests
         Assert.Equal(Curia.Application.Ports.AuthorKeyErrors.AlreadyEnrolledTitle, spans["Already enrolled"]);
         Assert.Equal(Curia.Application.Credentials.EnrollmentErrors.IdentifierReservedTitle, spans["Identifier reserved"]);
     }
+
+    /// <summary>ROE3 (errata G161, R10.147 words): the sentence the audit says after its moot lines is the span of the errata's <c>**R10.147 words.**</c> paragraph, read both ways as RRW9 reads its own.</summary>
+    [Fact]
+    public void ROE3_EverySentenceOfTheMootRowWordsIsASpanOfTheErrataAndTheOtherWayRound()
+    {
+        var text = Errata();
+        var at = text.IndexOf("**R10.147 words.**", StringComparison.Ordinal);
+        Assert.True(at >= 0, "the errata holds no R10.147 words paragraph");
+        var paragraph = text[at..text.IndexOf("\n\n", at, StringComparison.Ordinal)];
+        var spans = System.Text.RegularExpressions.Regex.Matches(paragraph, @"\*([\w -]+):\* `([^`]*)`").ToDictionary(m => m.Groups[1].Value, m => m.Groups[2].Value, StringComparer.Ordinal);
+        var names = new Dictionary<string, string>(StringComparer.Ordinal) { ["MootRow"] = "Moot row" };
+
+        var words = typeof(RestoreRepairMootAuditWording).GetFields(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static)
+            .Where(f => f.IsLiteral && f.FieldType == typeof(string))
+            .ToDictionary(f => f.Name, f => (string)f.GetRawConstantValue()!, StringComparer.Ordinal);
+        Assert.Equal(words.Keys.Select(n => names[n]).Order(StringComparer.Ordinal), spans.Keys.Order(StringComparer.Ordinal));
+        foreach (var (name, sentence) in words) Assert.Equal(sentence, spans[names[name]]);
+    }
 }
