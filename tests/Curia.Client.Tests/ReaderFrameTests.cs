@@ -605,7 +605,7 @@ public sealed class ReaderFrameTests
         Assert.NotNull(duplicate);
         Assert.Equal(2, duplicate.Answers.Length);
 
-        var frame = Output.DuplicateFrame(duplicate, await Program.DuplicateAnswersAsync(log.Client(), duplicate, ct));
+        var frame = Output.DuplicateFrame(duplicate, await Program.DuplicateAnswersAsync(log.Client(), duplicate, ct), TestProfiles.Named("a-one"));
 
         Assert.True(HasLineBeginning(frame, "content   FAILED:"), $"no mismatch line (R10.71):\n{DisplayLiteral.Of(frame)}");
         Assert.DoesNotContain("zyzzyva", frame, StringComparison.Ordinal);

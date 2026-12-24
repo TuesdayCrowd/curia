@@ -34,7 +34,7 @@ public sealed class DuplicateWordsTests
         return refusal.AsDuplicate ?? throw new InvalidOperationException("the edited document did not read as a duplicate refusal");
     }
 
-    private static string Frame(DuplicateRefusalDocument duplicate) => Output.DuplicateFrame(duplicate, []);
+    private static string Frame(DuplicateRefusalDocument duplicate) => Output.DuplicateFrame(duplicate, [], TestProfiles.Named("a-one"));
 
     private static string LineBeginning(string frame, string label) => frame.Split('\n').Single(l => l.StartsWith(label, StringComparison.Ordinal))[label.Length..].Trim();
 
@@ -48,7 +48,22 @@ public sealed class DuplicateWordsTests
 
         Assert.Equal(PublishedWordsAfter15.Recorded(), LineBeginning(frame, "recorded"));
         Assert.Equal(PublishedWordsAfter15.AcceptedNone(1), LineBeginning(frame, "accepted"));
-        Assert.Equal(PublishedWordsAfter15.AddLine(Hints.Comment(StubLog.PostId).Text), LineBeginning(frame, "to add"));
+        Assert.Equal(PublishedWordsAfter15.AddLine(Hints.Comment(StubLog.PostId, "a-one").Text), LineBeginning(frame, "to add"));
+    }
+
+    /// <summary>
+    /// IRD8 (errata G162, R11.82 (b)): a canonical post id that is not a shell word leaves the add line as the withheld sentence, and nothing is appended to it: no <c>--agent</c> after a sentence, where it would read as part of a command to copy.
+    /// </summary>
+    [Fact]
+    public void R11_82_IRD8_AnIdThatIsNoShellWordLeavesTheWithheldSentenceWithNothingAfterIt()
+    {
+        using var log = new StubLog();
+        var frame = Frame(Duplicate(log, document => document["canonical"]!.AsObject()["post_id"] = "01X'; rm -rf /"));
+
+        var line = LineBeginning(frame, "to add");
+        Assert.Contains(PrintedCommand.Withheld, line, StringComparison.Ordinal);
+        Assert.EndsWith(PrintedCommand.Withheld + ")", line, StringComparison.Ordinal);
+        Assert.DoesNotContain("--agent", line, StringComparison.Ordinal);
     }
 
     /// <summary>

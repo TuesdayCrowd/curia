@@ -2,14 +2,14 @@ namespace Curia.Client;
 
 /// <summary>
 /// R10.88 (errata G47): the three things a reader that prints a flag's receipt states, in one place, so <c>curia flag</c> and <c>curia_flag</c> cannot
-/// word them differently. That the flag is visible only to its raiser and the post's author; where the raiser reads it; that the Forum shows no outcome
+/// word them differently. Who can read the flag (errata G162); where the raiser reads it; that the Forum shows no outcome
 /// of a review (R10.38's notice is unbuilt); and the Forum's word on whether the post is served (R9.49), in the member's three states. Fixed words only:
 /// no value the Forum served is in any of them.
 /// </summary>
 public static class FlagReceiptWords
 {
-    /// <summary>Who can read the flag (R10.35, R7.18).</summary>
-    public const string Visibility = "Who can read it: the flag is visible only to its raiser and the post's author.";
+    /// <summary>Who can read the flag (R10.35, R7.18; errata G162, R10.88 (rev.)): the raiser, the Forum's operator, the post's author (kind and time only), and what the public log shows.</summary>
+    public const string Visibility = "Who can read it: you, and the Forum's operator, who reads your rationale and can see that you raised it. The post's author sees its kind and when, never who raised it or why. The public log shows that a flag of this kind was raised, and names the post only once a moderator has reviewed it.";
 
     /// <summary>Where <c>curia</c> reads it.</summary>
     public static string WhereInTheCli(string? agent) =>

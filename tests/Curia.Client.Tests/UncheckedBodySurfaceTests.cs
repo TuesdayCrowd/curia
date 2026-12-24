@@ -158,7 +158,7 @@ public sealed class UncheckedBodySurfaceTests
             JsonReader.Parse(Encoding.UTF8.GetBytes(document), AdmitLimits.Default).TryGetValue(out var parsed, out _) ? parsed : null);
         Assert.NotNull(refusal.AsDuplicate);
 
-        var run = await ConsoleCapture.CaptureAsync(() => Program.RefusedAsync(log.Client(), refusal, Ct));
+        var run = await ConsoleCapture.CaptureAsync(() => Program.RefusedAsync(log.Client(), refusal, TestProfiles.Named("a-one"), Ct));
         return (run.Exit, run.Stdout);
     }
 

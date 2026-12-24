@@ -58,7 +58,7 @@ public sealed class FlagReceiptToolWordsTests : IDisposable
     [InlineData("true", "served")]
     [InlineData("false", "not-served")]
     [InlineData(null, "not-stated")]
-    public async Task R10_88_CHN36_CuriaFlagToolStatesTheThreeThings(string? member, string state)
+    public async Task R10_88_IRD1_CHN36_CuriaFlagToolStatesTheThreeThings(string? member, string state)
     {
         var (visibility, noOutcome, where) = PublishedChainWords.FlagStatements();
         var words = PublishedChainWords.ServedWords();
@@ -73,6 +73,23 @@ public sealed class FlagReceiptToolWordsTests : IDisposable
 
         var missing = new[] { visibility, noOutcome, where, word }.Where(w => !receipt.Contains(w, StringComparison.Ordinal)).ToArray();
         Assert.True(missing.Length == 0, $"curia_flag ({state}) lacks: {string.Join("; ", missing.Select(m => $"\"{m}\""))}. Actual: {receipt}");
+    }
+
+    /// <summary>
+    /// IRD2 (errata G162, D165): the receipt holds the whole visibility sentence, and the description an agent reads before it raises a flag names the operator as a reader of the rationale; neither page holds
+    /// <c>visible only to</c>.
+    /// </summary>
+    [Fact]
+    public async Task R10_88_IRD2_TheToolsReceiptAndDescriptionNameTheOperator()
+    {
+        using var log = new StubLog();
+        var description = ToolCatalogue.Build(AliceTools(log)).Single(t => t.ProtocolTool.Name == "curia_flag").ProtocolTool.Description!;
+        var receipt = await FlagReceiptAsync("true");
+
+        Assert.Contains(PublishedChainWords.FlagStatements().Visibility, receipt, StringComparison.Ordinal);
+        Assert.Contains("the Forum's operator, who reads your rationale and can see that you raised it", description, StringComparison.Ordinal);
+        Assert.DoesNotContain("visible only to", description, StringComparison.Ordinal);
+        Assert.DoesNotContain("visible only to", receipt, StringComparison.Ordinal);
     }
 
     /// <summary>CHN36. A member that is no boolean is a malformed receipt, so the tool refuses and does not say the post is not served.</summary>

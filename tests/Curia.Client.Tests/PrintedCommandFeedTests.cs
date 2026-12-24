@@ -35,7 +35,8 @@ public sealed class PrintedCommandFeedTests
         // FEED: Hints.Verify
         new("Hints.Verify", v => Hints.Verify(v).Text, v => ["verify", v]),
         // FEED: Hints.Comment
-        new("Hints.Comment", v => Hints.Comment(v).Text, v => ["comment", "--parent", v, "--body", "<your comment>"]),
+        new("Hints.Comment", v => Hints.Comment(v, "a-one").Text, v => ["comment", "--parent", v, "--body", "<your comment>", "--agent", "a-one"]),
+        new("Hints.Comment (profile)", v => Hints.Comment(Plain, v).Text, v => ["comment", "--parent", Plain, "--body", "<your comment>", "--agent", v]),
         // FEED: Hints.Thread
         new("Hints.Thread", v => Hints.Thread(v).Text, v => ["thread", v]),
         // FEED: Hints.MoreBoard

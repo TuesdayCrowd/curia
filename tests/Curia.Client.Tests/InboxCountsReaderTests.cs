@@ -137,7 +137,7 @@ public sealed class InboxCountsReaderTests : IDisposable
         var refusal = new Refusal(RefusalKind.Conflict, 409, new Curia.Domain.Primitives.Error("curia/posts/duplicate-question", "duplicate"), Parse(document.ToJsonString()));
         var duplicate = refusal.AsDuplicate;
         Assert.NotNull(duplicate);
-        return Output.DuplicateFrame(duplicate, []);
+        return Output.DuplicateFrame(duplicate, [], TestProfiles.Named("a-one"));
     }
 
     /// <summary>

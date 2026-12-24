@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Text.RegularExpressions;
 using Curia.Domain.Authorization;
 using Curia.Domain.Tests.Authorization;
 using Curia.Tests.Shared;
@@ -83,6 +84,31 @@ public sealed class WhoamiAndReceiptTierWordsTests : IDisposable
         Assert.DoesNotContain("NOT COMPLETED", stdout, StringComparison.Ordinal);
         Assert.Contains(PublishedSweepWords.WhoamiOpening, stdout, StringComparison.Ordinal);
         Assert.Contains(PublishedStanding.Whoami(), stdout, StringComparison.Ordinal);
+    }
+
+    private static void AssertTheGuardSentenceOnce(string page, string slug)
+    {
+        var sentence = PublishedInviteeWords.GuardSentence($"`curia keys --agent '{slug}'`");
+        var folded = CliRun.Fold(page);
+        Assert.True(Regex.Count(folded, Regex.Escape(sentence), RegexOptions.CultureInvariant, TimeSpan.FromSeconds(5)) == 1, "the page states the guard sentence once: " + sentence + "\nActual: " + page);
+        Assert.DoesNotContain("does not enable", folded, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("is enabled", folded, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>IRD4 (errata G162, R10.148), the receipt: it lists rotate and retire, says once that a Forum can refuse them and which command shows what it enables, and states neither way.</summary>
+    [Fact]
+    public async Task R10_148_IRD4_TheReceiptSaysAForumCanRefuseRotateAndRetire() => AssertTheGuardSentenceOnce(await ReceiptAsync(), "b");
+
+    /// <summary>IRD4, <c>whoami</c>: the same sentence once, for the profile it ran as.</summary>
+    [Fact]
+    public async Task R10_148_IRD4_WhoamiSaysAForumCanRefuseRotateAndRetire()
+    {
+        var home = HomeWith(DateTimeOffset.UtcNow.AddDays(-3).ToString("O", System.Globalization.CultureInfo.InvariantCulture));
+
+        var (exit, stdout, _) = await NeverCompletedKit.RunAsync(home, "whoami", "--agent", "b");
+
+        Assert.Equal(0, exit);
+        AssertTheGuardSentenceOnce(stdout, "b");
     }
 
     private async Task<string> ReceiptAsync()

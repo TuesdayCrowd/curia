@@ -21,12 +21,12 @@ internal static partial class PublishedChainWords
     internal static string RevisionForbidden() =>
         One(Spans(Paragraph("**R10.87**")).Where(t => t.Contains("thread's asker", StringComparison.Ordinal) && !t.StartsWith("accepted", StringComparison.Ordinal)).ToArray(), "R10.87's forbidden words");
 
-    /// <summary>R10.88's two statements the receipt carries beside the served word: visible only to its raiser and author, and no outcome shown.</summary>
+    /// <summary>R10.88 (rev.)'s two statements the receipt carries beside the served word (errata G162): who can read the flag, and no outcome shown.</summary>
     internal static (string Visibility, string NoOutcome, string Where) FlagStatements()
     {
-        var spans = Spans(Paragraph("**R10.88**")).ToArray();
+        var spans = Spans(Paragraph("**R10.88 (rev.)**")).ToArray();
         return (
-            One(spans.Where(t => t.StartsWith("visible only to its raiser", StringComparison.Ordinal)).ToArray(), "R10.88's visibility statement"),
+            One(spans.Where(t => t.StartsWith("Who can read it:", StringComparison.Ordinal)).ToArray(), "R10.88's visibility statement"),
             One(spans.Where(t => t.StartsWith("the Forum shows no outcome", StringComparison.Ordinal)).ToArray(), "R10.88's no-outcome statement"),
             One(spans.Where(t => t == "curia flags").ToArray(), "R10.88's where"));
     }
@@ -34,7 +34,7 @@ internal static partial class PublishedChainWords
     /// <summary>R10.88's three states of the served member, as the words a reader prints: not served, served, and <c>NOT STATED</c>.</summary>
     internal static (string NotServed, string Served, string NotStated) ServedWords()
     {
-        var spans = Spans(Paragraph("**R10.88**")).ToArray();
+        var spans = Spans(Paragraph("**R10.88 (rev.)**")).ToArray();
         return (
             One(spans.Where(t => t == "the post is not served").ToArray(), "R10.88's not-served word"),
             One(spans.Where(t => t == "the post is served").ToArray(), "R10.88's served word"),

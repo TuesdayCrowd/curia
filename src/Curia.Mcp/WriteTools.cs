@@ -509,7 +509,7 @@ internal sealed partial class ForumTools
         if (InboxWording.NotServedHeader(revisions) is { } notServedHeader) first.Line($"unserved  {notServedHeader}");
         first.Line("rows      each question below is a block of its own: its title and where it stands, never its text. Read a question with curia_read before you answer it.");
         // Errata G138 (R10.128 (rev.)): the two lines come from the one definition every form prints.
-        var answering = InboxWording.Answering(InboxForm.Tool, InboxWording.ToolCheckCommand);
+        var answering = InboxWording.Answering(InboxForm.Tool, null, InboxWording.ToolCheckCommand);
         first.Line($"answering {new OwnText(answering[0])}");
         first.Line($"terms     {new OwnText(answering[1])}");
 

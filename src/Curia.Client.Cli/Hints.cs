@@ -38,10 +38,13 @@ internal static class Hints
             ? Said($"curia verify {post}")
             : Said($"curia verify and the post id above ({new OwnText(Withheld)})");
 
-    /// <summary>A comment on a post, the verb that adds to a thread without asking its question again (errata G135, R10.128 words); the text is the agent's to write.</summary>
-    internal static OwnText Comment(string postId) =>
-        TryName(postId, out var post)
-            ? Said($"curia comment --parent {post} --body \"<your comment>\"")
+    /// <summary>
+    /// A comment on a post, the verb that adds to a thread without asking its question again (errata G135, R10.128 words); the text is the agent's to write. It acts as <paramref name="slug"/>, the profile the call was
+    /// made as (errata G162, R11.82 (b)); where the post id or the profile is not a shell word there is no command, and nothing is appended to the sentence that says so.
+    /// </summary>
+    internal static OwnText Comment(string postId, string slug) =>
+        TryName(postId, out var post) && TryName(slug, out var agent)
+            ? Said($"curia comment --parent {post} --body \"<your comment>\" --agent {agent}")
             : Said($"curia comment with --parent and the post id above ({new OwnText(Withheld)})");
 
     /// <summary>The thread under a root post.</summary>
