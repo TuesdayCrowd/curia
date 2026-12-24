@@ -106,7 +106,7 @@ public sealed class AccessPolicyTests
     }
 
     /// <summary>
-    /// TRW9. R7.24 (rev.) names as many causes as the PDP gives: the paragraph in force is the revision (eight causes, the acceptance budget among them),
+    /// TRW9. R7.24 (rev. 2) names as many causes as the PDP gives: the paragraph in force is the second revision (nine causes, the acceptance budget and suspension among them),
     /// and the enumerator varies the acceptance count over {0, the tier's budget} so that the accept denial is reached rather than dropped.
     /// </summary>
     [Fact]
@@ -114,7 +114,7 @@ public sealed class AccessPolicyTests
     {
         var causes = PublishedAcceptBudget.Causes();
 
-        Assert.Equal(8, causes.Length);
+        Assert.Equal(9, causes.Length);
         Assert.Equal(causes.Length, ObservedDenialReasons().Count);
     }
 

@@ -10,8 +10,8 @@ namespace Curia.Canon.Tests.Vectors;
 /// </summary>
 public sealed class OperatorActsFamilyTests
 {
-    /// <summary>The number of cases, counted from the plan's table (vectors 1 to 33), Amendment 1 (34 to 38) and Amendment 4 (39 to 60) and Amendment 5 (61 to 72) and Amendment 6 (73 and 74) and Amendment 8 (75 and 76) and errata G97 (77); the generator's count is the oracle, and this literal is the control.</summary>
-    private const int Cases = 77;
+    /// <summary>The number of cases, counted from the plan's table (vectors 1 to 33), Amendment 1 (34 to 38) and Amendment 4 (39 to 60) and Amendment 5 (61 to 72) and Amendment 6 (73 and 74) and Amendment 8 (75 and 76) and errata G97 (77) and errata G163 (78 to 100, the suspension cases); the generator's count is the oracle, and this literal is the control.</summary>
+    private const int Cases = 100;
 
     /// <summary>R6.67's predicates, by the names the Forum publishes and no others (the eight slugs of the procedure's steps).</summary>
     private static readonly string[] Predicates =
@@ -90,7 +90,9 @@ public sealed class OperatorActsFamilyTests
                 Assert.True(at < entries, $"{name}: a row names a log index the case does not hold");
                 last = at;
                 var type = row.GetProperty("type").GetString();
-                Assert.True(type == (stream == "agent" ? "agent.owner-attested" : "moderation.applied"), $"{name}: row type {type} in a {stream} stream");
+                Assert.True(
+                    stream == "agent" ? type is "agent.owner-attested" or "agent.suspension-applied" : type == "moderation.applied",
+                    $"{name}: row type {type} in a {stream} stream");
                 var verdict = row.GetProperty("verdict").GetString();
                 Assert.True(verdict is "honoured" or "skipped", $"{name}: verdict {verdict}");
                 Assert.True(
@@ -105,6 +107,8 @@ public sealed class OperatorActsFamilyTests
                 Assert.True(state.GetProperty("owner").ValueKind is JsonValueKind.String or JsonValueKind.Null, $"{name}: owner");
                 Assert.True(state.GetProperty("verified").ValueKind is JsonValueKind.True or JsonValueKind.False, $"{name}: verified");
                 if (state.GetProperty("owner").ValueKind == JsonValueKind.Null) Assert.Equal(JsonValueKind.False, state.GetProperty("verified").ValueKind);
+                // Absent reads false (errata G163): only the suspension cases state it.
+                if (state.TryGetProperty("suspended", out var suspended)) Assert.True(suspended.ValueKind is JsonValueKind.True or JsonValueKind.False, $"{name}: suspended");
             }
             else
             {

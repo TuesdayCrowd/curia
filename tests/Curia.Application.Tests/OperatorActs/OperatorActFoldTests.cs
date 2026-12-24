@@ -8,6 +8,7 @@ using Curia.Application.Tests.Credentials;
 using Curia.Canon.Json;
 using Curia.Canon.Jws;
 using Curia.Domain;
+using Curia.Domain.Credentials;
 using Xunit;
 
 namespace Curia.Application.Tests.OperatorActs;
@@ -59,7 +60,8 @@ internal static class ActVectors
         if (stream == "agent")
         {
             AgentStandingProjector.Fold(events).TryGetValue(subject, out var standing);
-            return $"owner {standing?.OwnerId ?? "none"}; verified {Word(standing?.OwnerVerified ?? false)}";
+            var suspended = standing is not null && CredentialLifecycle.Project(standing.CredentialHistory).Match(s => s == CredentialState.Suspended, e => throw new InvalidOperationException(e.Type));
+            return $"owner {standing?.OwnerId ?? "none"}; verified {Word(standing?.OwnerVerified ?? false)}{(suspended ? "; suspended" : string.Empty)}";
         }
 
         var moderation = FlagProjector.Fold(events);
@@ -73,7 +75,7 @@ internal static class ActVectors
         if (stream == "agent")
         {
             var owner = state.TryGetProperty("owner", out var o) && o.ValueKind == JsonValueKind.String ? o.GetString() : null;
-            return $"owner {owner ?? "none"}; verified {Word(state.TryGetProperty("verified", out var v) && v.ValueKind == JsonValueKind.True)}";
+            return $"owner {owner ?? "none"}; verified {Word(state.TryGetProperty("verified", out var v) && v.ValueKind == JsonValueKind.True)}{(state.TryGetProperty("suspended", out var s) && s.ValueKind == JsonValueKind.True ? "; suspended" : string.Empty)}";
         }
 
         return $"served {Word(state.GetProperty("served").GetBoolean())}";
@@ -94,7 +96,7 @@ public sealed class OperatorActFoldTests
     private const string PostP1 = "01K4CQ4B0000000000000000P1";
 
     /// <summary>
-    /// OAS8: the fold decides every one of the 77 cases' rows as <c>expected.json</c> says (index, verdict, predicate), and the raw projectors fed <see cref="HonouredEvents"/> alone say what its
+    /// OAS8: the fold decides every one of the 100 cases' rows as <c>expected.json</c> says (index, verdict, predicate), and the raw projectors fed <see cref="HonouredEvents"/> alone say what its
     /// <c>state</c> says (the owner and whether it is verified; whether the post is served). Every disagreement is collected and the test fails once with the whole list.
     /// </summary>
     [Fact]
@@ -102,7 +104,7 @@ public sealed class OperatorActFoldTests
     {
         var failures = new List<string>();
         var cases = ActVectors.Cases();
-        Assert.True(cases.Length == 77, $"Expected: 77 cases  Actual: {cases.Length}");
+        Assert.True(cases.Length == 100, $"Expected: 100 cases  Actual: {cases.Length}");
         foreach (var name in cases)
         {
             try
@@ -116,8 +118,9 @@ public sealed class OperatorActFoldTests
                 var want = string.Join(";", expected.RootElement.GetProperty("rows").EnumerateArray()
                     .Select(r => $"{r.GetProperty("log_index").GetInt64()} {r.GetProperty("verdict").GetString()} {(r.TryGetProperty("predicate", out var p) ? p.GetString() : "-")}"));
                 // The stream's own rows: an agent's stream is its attestation rows and a post's its moderation rows (vector 75's aggregate is both, and holds one row of each kind).
-                var rowType = stream == "agent" ? "agent.owner-attested" : "moderation.applied";
-                var got = ActVectors.Rows(ActVectors.Decide(log).Where(d => d.Aggregate == subject && d.Type == rowType));
+                // An agent's stream holds two kinds of act (errata G163): attestations and suspensions.
+                var got = ActVectors.Rows(ActVectors.Decide(log).Where(d => d.Aggregate == subject
+                    && (stream == "agent" ? d.Type is "agent.owner-attested" or "agent.suspension-applied" : d.Type == "moderation.applied")));
                 if (want != got) failures.Add($"{name} rows: Expected: [{want}]  Actual: [{got}]");
 
                 var wantState = ActVectors.StateOf(stream, expected.RootElement);
@@ -312,7 +315,7 @@ public sealed class OperatorActFoldTests
                     var rows = ActVectors.Decide(mutated);
                     decided++;
                     var type = log[i].Event.Type.Value;
-                    if (type is "agent.owner-attested" or "moderation.applied")
+                    if (type is "agent.owner-attested" or "moderation.applied" or "agent.suspension-applied")
                     {
                         var row = rows.Single(r => r.LogIndex == i);
                         Assert.True(row.Predicate is not null && OperatorActPredicates.All.Contains(row.Predicate), $"{name} row {i} payload {replacement}: Expected: a skip by one of the eight  Actual: {ActVectors.Row(row)}");
@@ -336,7 +339,7 @@ public sealed class OperatorActFoldTests
     }
 
     /// <summary>
-    /// OAS30a, the cost, deterministic: over each of the 77 cases the primitive is called once for each row that reaches step 7 (a row <c>expected.json</c> says is honoured, or skipped as
+    /// OAS30a, the cost, deterministic: over each of the 100 cases the primitive is called once for each row that reaches step 7 (a row <c>expected.json</c> says is honoured, or skipped as
     /// <c>act-signature-invalid</c>) and for no other, except that a case whose <c>meta.json</c> carries <c>primitive_calls</c> states its total (a row can reach step 7 without the primitive being called: a key
     /// off its curve, and a header R6.37 refuses, are <c>act-signature-invalid</c> and cost no verification, vectors 62, 66 and 67); and asking a <see cref="VerifiedLog"/> for <c>HonouredEvents</c> a second time, or for the skipped act rows, verifies nothing again.
     /// </summary>

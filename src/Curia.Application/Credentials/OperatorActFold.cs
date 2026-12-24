@@ -8,6 +8,7 @@ using Curia.Canon.Envelope;
 using Curia.Canon.Json;
 using Curia.Canon.Jws;
 using Curia.Domain;
+using Curia.Domain.Acta;
 using Curia.Domain.Credentials;
 using Curia.Domain.Moderation;
 
@@ -36,7 +37,7 @@ public static class OperatorActPredicates
 internal sealed record ActDecision(long LogIndex, string Type, string Aggregate, string? Predicate);
 
 /// <summary>
-/// R6.67 (errata G70): every operator-act row of a log (<c>agent.owner-attested</c>, <c>moderation.applied</c>) decided against its stream's honoured prefix and the operator key the log publishes, in log order,
+/// R6.67 (errata G70, G163): every operator-act row of a log (<c>agent.owner-attested</c>, <c>moderation.applied</c>, <c>agent.suspension-applied</c>) decided against its stream's honoured prefix and the operator key the log publishes, in log order,
 /// <b>the first step that applies deciding it</b>, the signature last (it is the one step that costs, ruling 11). A skipped row moves nothing a later row is decided against. The decision is the rows only: it
 /// computes no owner and no verified flag (R4.1's binding stays the raw projectors', fed <see cref="HonouredEvents"/>). It never throws and never returns a failure for a payload: any JSON value in the payload
 /// position decides to a row with one of <see cref="OperatorActPredicates.All"/>, or to honoured.
@@ -49,6 +50,7 @@ internal static class OperatorActFold
     private const string HeaderAlg = "ES256";
     private const string AttestationTyp = "curia.owner-attestation/1";
     private const string ModerationTyp = "curia.moderation/1";
+    private const string SuspensionTyp = "curia.suspension/1";
     private const string Human = "human";
 
     private static readonly IReadOnlyDictionary<string, IContentSigner> NoSigners = new Dictionary<string, IContentSigner>(StringComparer.Ordinal);
@@ -61,8 +63,19 @@ internal static class OperatorActFold
         Texts,
     }
 
-    /// <summary>One kind of act: its row type, its statement's current <c>typ</c>, its stream's root type, its subject member and the closed form of its statement (R6.67 step 3).</summary>
-    private sealed record Kind(string RowType, string StatementTyp, string RootType, string SubjectMember, (string Name, Member Type)[] Form, bool IsModeration);
+    /// <summary>
+    /// One kind of act: its row type, its statement's current <c>typ</c>, its stream's root type, its subject member and the closed form of its statement (R6.67 step 3), with the closed values of the
+    /// members a consumer reads, whether a human moderator must sign it, and whether it names the leaf of the row at <c>prev</c> beside its index (R4.55). Every test that differs by kind is one of these.
+    /// </summary>
+    private sealed record Kind(
+        string RowType,
+        string StatementTyp,
+        string RootType,
+        string SubjectMember,
+        (string Name, Member Type)[] Form,
+        Func<JsonValue.Object, bool> ValuesClosed,
+        bool HumanModeratorOnly = false,
+        bool NamesPrevLeaf = false);
 
     private static readonly Kind Attestation = new(
         AgentStandingProjector.OwnerAttestedType,
@@ -73,7 +86,7 @@ internal static class OperatorActFold
             ("actor_id", Member.Text), ("agent_id", Member.Text), ("method", Member.Text), ("owner_id", Member.Text), ("owner_verified", Member.Flag),
             ("prev", Member.Index), ("reason", Member.Text), ("typ", Member.Text),
         ],
-        IsModeration: false);
+        statement => OwnerVerificationMethods.Parse(Text(statement, "method") ?? string.Empty).IsOk);
 
     private static readonly Kind Moderation = new(
         FlagProjector.ModerationAppliedType,
@@ -84,26 +97,38 @@ internal static class OperatorActFold
             ("actor_id", Member.Text), ("adjudicates", Member.Texts), ("category", Member.Text), ("digest", Member.Text), ("effect", Member.Text),
             ("moderator", Member.Text), ("post_id", Member.Text), ("prev", Member.Index), ("rationale", Member.Text), ("typ", Member.Text),
         ],
-        IsModeration: true);
+        statement => ModerationEffects.Parse(Text(statement, "effect") ?? string.Empty).IsOk && FlagKinds.Parse(Text(statement, "category") ?? string.Empty).IsOk,
+        HumanModeratorOnly: true);
 
-    /// <summary>What the fold knows of one stream (the events of one aggregate) as it walks the log: its first event, which is its root if it is of the root's type, and the last act row it honoured of each kind (R6.67 step 4: each kind chains to its own).</summary>
-    private sealed class Stream(long firstIndex, string firstType)
+    private static readonly Kind Suspension = new(
+        AgentStandingProjector.SuspensionAppliedType,
+        SuspensionTyp,
+        Attestation.RootType,
+        Attestation.SubjectMember,
+        [
+            ("actor_id", Member.Text), ("agent_id", Member.Text), ("effect", Member.Text), ("prev", Member.Index), ("prev_leaf", Member.Text), ("reason", Member.Text),
+            ("typ", Member.Text),
+        ],
+        statement => SuspensionTerms.Allows(Text(statement, "effect") ?? string.Empty, Text(statement, "reason") ?? string.Empty),
+        NamesPrevLeaf: true);
+
+    private static readonly Kind[] Kinds = [Attestation, Moderation, Suspension];
+
+    /// <summary>
+    /// What the fold knows of one stream (the events of one aggregate) as it walks the log: where its first event is, which is its root if it is of the root's type, and where the last act row it honoured of each
+    /// kind is (R6.67 step 4: each kind chains to its own). It keeps positions in the rows being decided and never a row: nothing of a request outlives it in a field (R7.4).
+    /// </summary>
+    private sealed class Stream(int first, string firstType)
     {
-        internal long FirstIndex { get; } = firstIndex;
+        private readonly Dictionary<Kind, int> _lastHonoured = new(ReferenceEqualityComparer.Instance);
 
-        internal string FirstType { get; } = firstType;
+        /// <summary>The position of the row a kind's next act names in <c>prev</c>: the last it honoured of that kind or, when there is none, the stream's root; null when the stream has no root of the kind's type.</summary>
+        internal int? Previous(Kind kind) =>
+            !string.Equals(firstType, kind.RootType, StringComparison.Ordinal) ? null
+            : _lastHonoured.TryGetValue(kind, out var last) ? last
+            : first;
 
-        internal long? LastHonouredAttestation { get; set; }
-
-        internal long? LastHonouredModeration { get; set; }
-
-        internal long? LastHonoured(Kind kind) => kind.IsModeration ? LastHonouredModeration : LastHonouredAttestation;
-
-        internal void Honour(Kind kind, long index)
-        {
-            if (kind.IsModeration) LastHonouredModeration = index;
-            else LastHonouredAttestation = index;
-        }
+        internal void Honour(Kind kind, int position) => _lastHonoured[kind] = position;
     }
 
     /// <summary>
@@ -148,7 +173,7 @@ internal static class OperatorActFold
             var appended = log[n].Event;
             var type = appended.Event.Type.Value;
             var aggregate = appended.AggregateId.Value;
-            if (!streams.TryGetValue(aggregate, out var stream)) streams[aggregate] = stream = new Stream(i, type);
+            if (!streams.TryGetValue(aggregate, out var stream)) streams[aggregate] = stream = new Stream(n, type);
 
             var kind = KindOf(type);
             if (kind is null) continue;
@@ -157,12 +182,12 @@ internal static class OperatorActFold
             {
                 // A row of the prefix: its decision is the prior's, and it moves its stream's state as it did (an honoured row is the stream's last of its kind).
                 var decided = prior[carried++];
-                if (decided.Predicate is null) stream.Honour(kind, i);
+                if (decided.Predicate is null) stream.Honour(kind, n);
                 continue;
             }
 
-            var predicate = Decide(i, appended, kind, stream, published, verifiers);
-            if (predicate is null) stream.Honour(kind, i);
+            var predicate = Decide(log, n, kind, stream, published, verifiers);
+            if (predicate is null) stream.Honour(kind, n);
             decisions.Add(new ActDecision(i, type, aggregate, predicate));
         }
 
@@ -172,14 +197,14 @@ internal static class OperatorActFold
     /// <summary>Whether <paramref name="type"/> is an operator act's row type (R6.67): the one place outside the projectors that names them, so a view that must know whether a row is an act asks here.</summary>
     internal static bool IsActType(string type) => KindOf(type) is not null;
 
-    private static Kind? KindOf(string type) =>
-        string.Equals(type, Attestation.RowType, StringComparison.Ordinal) ? Attestation
-        : string.Equals(type, Moderation.RowType, StringComparison.Ordinal) ? Moderation
-        : null;
+    private static Kind? KindOf(string type) => Array.Find(Kinds, kind => string.Equals(type, kind.RowType, StringComparison.Ordinal));
 
     /// <summary>R6.67's seven steps, in order: the slug of the first predicate that applies, or null when the row is honoured.</summary>
-    private static string? Decide(long index, AppendedEvent appended, Kind kind, Stream stream, PublishedKeys published, IReadOnlyDictionary<string, IContentVerifier> verifiers)
+    private static string? Decide(IReadOnlyList<PositionedEvent> log, int position, Kind kind, Stream stream, PublishedKeys published, IReadOnlyDictionary<string, IContentVerifier> verifiers)
     {
+        long index = log[position].LogIndex;
+        var appended = log[position].Event;
+
         // 1. The payload is not an object; or it has no statement member that is a string.
         if (appended.Event.Payload is not JsonValue.Object row) return OperatorActPredicates.StatementMismatch;
         if (Find(row, "statement") is not JsonValue.String statementText) return OperatorActPredicates.NotSigned;
@@ -188,8 +213,8 @@ internal static class OperatorActFold
         var statement = ParseObject(statementText.Value);
         if (statement is not null && Find(statement, "typ") is JsonValue.String typ && !string.Equals(typ.Value, kind.StatementTyp, StringComparison.Ordinal))
         {
-            var other = ReferenceEquals(kind, Attestation) ? ModerationTyp : AttestationTyp;
-            return string.Equals(typ.Value, other, StringComparison.Ordinal) ? OperatorActPredicates.StatementMismatch : OperatorActPredicates.UnknownKind;
+            // This kind's typ is excluded above, so a match is another kind's.
+            return Kinds.Any(k => string.Equals(typ.Value, k.StatementTyp, StringComparison.Ordinal)) ? OperatorActPredicates.StatementMismatch : OperatorActPredicates.UnknownKind;
         }
 
         // 3. The statement is not its own canonical form, or not the closed form of its kind, or the row disagrees with it, or its subject or actor is not the stream's, or the moderator is not human.
@@ -199,13 +224,13 @@ internal static class OperatorActFold
             || !RowAgrees(row, statement)
             || !string.Equals(Text(statement, kind.SubjectMember), appended.AggregateId.Value, StringComparison.Ordinal)
             || !string.Equals(Text(statement, "actor_id"), appended.Event.Actor?.Value, StringComparison.Ordinal)
-            || (kind.IsModeration && !string.Equals(Text(statement, "moderator"), Human, StringComparison.Ordinal)))
+            || (kind.HumanModeratorOnly && !string.Equals(Text(statement, "moderator"), Human, StringComparison.Ordinal)))
             return OperatorActPredicates.StatementMismatch;
 
         // 4. prev is not the log index of the previous honoured act row of the stream of the row's own type or, when there is none, of the stream's root (its first event, if of the row's root type); or the aggregate's first event is not that root.
-        var root = string.Equals(stream.FirstType, kind.RootType, StringComparison.Ordinal) ? stream.FirstIndex : (long?)null;
-        var expectedPrev = stream.LastHonoured(kind) ?? root;
-        if (expectedPrev is null || Find(statement, "prev") is not JsonValue.Number prev || prev.Value != expectedPrev.Value) return OperatorActPredicates.BrokenLink;
+        // A kind that names prev_leaf also names that row's leaf hash, computed here from the row and never read from a stored one (R4.55): an index is used again after a truncation, a leaf is not.
+        if (stream.Previous(kind) is not { } previous || Find(statement, "prev") is not JsonValue.Number prev || prev.Value != log[previous].LogIndex) return OperatorActPredicates.BrokenLink;
+        if (kind.NamesPrevLeaf && !IsLeafOf(Text(statement, "prev_leaf"), log[previous].Event)) return OperatorActPredicates.BrokenLink;
 
         // 5. No authorization that is a detached JWS (a compact JWS whose payload part is empty, R6.67 step 5) whose protected header is a JSON object the ADMIT profile accepts (a repeated member refuses it), whose typ is the act's and whose alg is ES256.
         if (Find(row, "authorization") is not JsonValue.String authorization
@@ -230,6 +255,9 @@ internal static class OperatorActFold
 
         return null;
     }
+
+    private static bool IsLeafOf(string? stated, AppendedEvent row) =>
+        LogLeaf.Hash(row).TryGetValue(out var leaf, out _) && string.Equals(stated, LogEntries.Prefixed(leaf), StringComparison.Ordinal);
 
     /// <summary>The protected header's base64url segment decodes to text the ADMIT profile accepts as a JSON object: a repeated member name, at any depth, is no object (R6.67 step 5).</summary>
     private static bool IsAdmittedObject(string headerSegment) =>
@@ -263,11 +291,8 @@ internal static class OperatorActFold
             if (!ok) return false;
         }
 
-        // The closed form closes the values of the members a consumer reads (R6.67 step 3): R4.24's four proofs, the four effects, R10.35's seven flag types.
-        var valuesOk = kind.IsModeration
-            ? ModerationEffects.Parse(Text(statement, "effect") ?? string.Empty).IsOk && FlagKinds.Parse(Text(statement, "category") ?? string.Empty).IsOk
-            : OwnerVerificationMethods.Parse(Text(statement, "method") ?? string.Empty).IsOk;
-        return valuesOk && string.Equals(Text(statement, "typ"), kind.StatementTyp, StringComparison.Ordinal);
+        // The closed form closes the values of the members a consumer reads (R6.67 step 3): R4.24's four proofs, the four effects, R10.35's seven flag types, a suspension's effect and that effect's reasons (R4.55).
+        return kind.ValuesClosed(statement) && string.Equals(Text(statement, "typ"), kind.StatementTyp, StringComparison.Ordinal);
     }
 
     /// <summary>Every member the row states beside <c>statement</c> and <c>authorization</c> is the statement's member of the same name and equals it; a row member that is neither is a disagreement.</summary>

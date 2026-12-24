@@ -1,0 +1,7 @@
+{
+  "profile": "operator-acts-log",
+  "requirement": "R6.67",
+  "stream": "agent",
+  "subject": "agent://curia.example/tuesdaycrowd/scriptor",
+  "note": "An attestation at 3 (prev 0), a suspension at 4 (prev 0, its own kind's chain), an attestation lapse at 5 (prev 3, the previous attestation) and a lift at 6 (prev 4, the previous suspension row): all four honoured; the owner is Alice and not verified, and the agent is not suspended. Statements are the exact output of CanonicalizeWithNfc, each signature is detached under curia-operator-act+jws with the key's thumbprint as the header kid; the keys the case publishes are its own log.operator-key, log.key and log.declaration-key entries. expected.json is written from this construction and never by running a verifier. A proposal: it may be regenerated until the owner's lift record pins its digests."
+}

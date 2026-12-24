@@ -38,6 +38,8 @@ internal static partial class LifecycleCases
     private const string OaOperatorKeysAggregate = "log:operator-keys";
     private const string OaAttested = "agent.owner-attested";
     private const string OaModerated = "moderation.applied";
+    private const string OaSuspensionType = "agent.suspension-applied";
+    private const string OaSuspensionTyp = "curia.suspension/1";
     private const string OaPost = "01K4CQ4B0000000000000000P1";
     private const string OaPost2 = "01K4CQ4B0000000000000000P2";
     private const string OaDigest = "sha256:1111111111111111111111111111111111111111111111111111111111111111";
@@ -156,6 +158,165 @@ internal static partial class LifecycleCases
         public string? HeaderKid { get; init; }
         public bool NoStatement { get; init; }
         public OaForm Form { get; init; } = new();
+    }
+
+    /// <summary>
+    /// A suspension row to build (R4.55). The defaults are a genuine suspension of the agent for <c>moderation</c> by <c>operator:ops</c>, signed by the operator key. <see cref="PrevLeaf"/> is the leaf hash of
+    /// the entry at <see cref="Prev"/> unless the case names another one.
+    /// </summary>
+    private sealed record OaSuspend(long Prev)
+    {
+        public string Effect { get; init; } = "suspend";
+        public string Reason { get; init; } = "moderation";
+        public string Agent { get; init; } = LifecycleCases.Agent;
+        public string StatementTyp { get; init; } = OaSuspensionTyp;
+        public string? PrevLeaf { get; init; }
+        public bool NoPrevLeaf { get; init; }
+        public P256LogKey? Signer { get; init; }
+        public string? HeaderKid { get; init; }
+        public bool NoStatement { get; init; }
+        public OaForm Form { get; init; } = new();
+    }
+
+    /// <summary>The members a suspension row states beside <c>statement</c> and <c>authorization</c>.</summary>
+    private static readonly string[] SuspensionRowMembers = ["actor_id", "agent_id", "effect", "reason"];
+
+    private static int Add(this Log log, OaSuspend s, P256LogKey o) => log.Add(OaSuspensionType, Agent, OaActor, SuspensionPayload(log, s, o));
+
+    /// <summary>The leaf hash of the case's entry at <paramref name="index"/>, as the entry file states it (R6.46).</summary>
+    private static string OaLeaf(Log log, long index) => Prefixed(MerkleTree.LeafHash(
+        CanonicalJson.Canonicalize(log.Entries[(int)index]).Match(b => b, e => throw new InvalidOperationException($"canonicalize failed: {e.Type}")).Span));
+
+    private static JsonValue SuspensionPayload(Log log, OaSuspend s, P256LogKey operatorKey)
+    {
+        var members = new List<(string, JsonValue)>
+        {
+            ("actor_id", Str(OaActor)),
+            ("agent_id", Str(s.Agent)),
+            ("effect", Str(s.Effect)),
+            ("prev", Num(s.Prev)),
+            ("prev_leaf", Str(s.PrevLeaf ?? OaLeaf(log, s.Prev))),
+            ("reason", Str(s.Reason)),
+            ("typ", Str(s.StatementTyp)),
+        };
+        if (s.NoPrevLeaf) members.RemoveAll(m => m.Item1 == "prev_leaf");
+
+        var row = new List<(string, JsonValue)>
+        {
+            ("actor_id", Str(OaActor)),
+            ("agent_id", Str(s.Agent)),
+            ("effect", Str(s.Effect)),
+            ("reason", Str(s.Reason)),
+        };
+        return Signed(row, WithMembers(s.Form, members), s.Signer ?? operatorKey, s.HeaderKid, null, s.NoStatement, operatorKey, s.Form);
+    }
+
+    /// <summary>
+    /// The suspension cases (R4.55, R6.67 with a third kind). Each begins with the agent's enrolment (which states a reason, as the Forum writes it, so the credential is active), its binding and the operator
+    /// key at 0 to 2, unless the case says otherwise; an <c>attestation</c> in them is the genuine one of case 1.
+    /// </summary>
+    private static IEnumerable<OaCase> OaSuspensionCases(Key k0, P256LogKey o, OaAttest a1)
+    {
+        var suspend = new OaSuspend(0);
+        var lift = new OaSuspend(3) { Effect = "lift", Reason = "review-complete" };
+        var stranger = ConformanceLogKeys.Unpublished;
+
+        Log Base()
+        {
+            var log = new Log();
+            log.Add("agent.enrolled", Agent, Agent, Obj(("agent_id", Str(Agent)), ("kid", Str(k0.Kid)), ("reason", Str("enrolled"))));
+            AddBinding(log, k0);
+            log.PublishOaKey(OaOperatorKeyType, OaOperatorKeysAggregate, o);
+            return log;
+        }
+
+        static JsonObject State(bool suspended, string? owner = null, bool verified = false) => new() { ["owner"] = owner, ["verified"] = verified, ["suspended"] = suspended };
+
+        static OaRow Honoured(int index) => OaRow.Honoured(index, OaSuspensionType);
+
+        static OaRow Skipped(int index, string predicate) => OaRow.Skipped(index, OaSuspensionType, predicate);
+
+        OaCase Case(string name, string note, Action<Log> build, IReadOnlyList<OaRow> rows, JsonObject state)
+        {
+            var log = Base();
+            build(log);
+            return new OaCase(name, note, Agent, "agent", log, rows, state);
+        }
+
+        yield return Case("suspension-honoured", "A genuine suspension at 3 (prev 0, prev_leaf the enrolment's leaf): honoured, and the agent is suspended.",
+            log => log.Add(suspend, o), [Honoured(3)], State(true));
+        yield return Case("suspension-then-lifted", "A suspension for anomaly at 3, then a lift (review-complete) at 4 whose prev is 3 and whose prev_leaf is the suspension's leaf: both honoured, not suspended.",
+            log => { log.Add(suspend with { Reason = "anomaly" }, o); log.Add(lift, o); }, [Honoured(3), Honoured(4)], State(false));
+        yield return Case("suspension-lifted-as-in-error", "A suspension at the owner's request at 3, then a lift with the reason in-error at 4: both honoured, not suspended.",
+            log => { log.Add(suspend with { Reason = "owner-request" }, o); log.Add(lift with { Reason = "in-error" }, o); }, [Honoured(3), Honoured(4)], State(false));
+        yield return Case("suspension-unsigned-suspends-nobody", "A row with a suspension's members and no statement and no authorization, as a holder of the database credential could write: act-unsigned, and the agent is not suspended.",
+            log => log.Add(suspend with { NoStatement = true }, o), [Skipped(3, "act-unsigned")], State(false));
+        yield return Case("suspension-unsigned-lift-leaves-it", "A genuine suspension at 3, then an unsigned lift at 4: act-unsigned, and the agent stays suspended (an unhonoured row leaves the previous state).",
+            log => { log.Add(suspend, o); log.Add(lift with { NoStatement = true }, o); }, [Honoured(3), Skipped(4, "act-unsigned")], State(true));
+        yield return Case("suspension-bad-signature-lift-leaves-it", "A genuine suspension at 3, then a lift at 4 whose header names the operator key and whose signature is another key's: act-signature-invalid, and the agent stays suspended.",
+            log => { log.Add(suspend, o); log.Add(lift with { Signer = stranger, HeaderKid = o.Kid }, o); }, [Honoured(3), Skipped(4, "act-signature-invalid")], State(true));
+
+        yield return Case("suspension-and-attestation-chains-are-separate", "An attestation at 3 (prev 0), a suspension at 4 (prev 0, its own kind's chain), an attestation lapse at 5 (prev 3, the previous attestation) and a lift at 6 (prev 4, the previous suspension row): all four honoured; the owner is Alice and not verified, and the agent is not suspended.",
+            log =>
+            {
+                log.Add(a1, o);
+                log.Add(suspend, o);
+                log.Add(a1 with { Verified = false, Prev = 3 }, o);
+                log.Add(lift with { Prev = 4 }, o);
+            },
+            [OaRow.Honoured(3, OaAttested), Honoured(4), OaRow.Honoured(5, OaAttested), Honoured(6)], State(false, OaAlice));
+        yield return Case("suspension-does-not-chain-to-an-attestation", "An attestation at 3, then a suspension at 4 whose prev is 3 with 3's leaf: the previous honoured suspension row is none, so prev must be the root 0: act-broken-link, and the agent is not suspended.",
+            log => { log.Add(a1, o); log.Add(suspend with { Prev = 3 }, o); }, [OaRow.Honoured(3, OaAttested), Skipped(4, "act-broken-link")], State(false, OaAlice, true));
+        yield return Case("suspension-state-read-from-statement", "A genuine suspension whose row states only statement and authorization: honoured, and the agent is suspended, because the state is the statement's.",
+            log => log.Add(suspend with { Form = new OaForm { OmitRow = SuspensionRowMembers } }, o), [Honoured(3)], State(true));
+        yield return Case("suspension-lift-names-another-rows-leaf", "A genuine suspension at 3, then a validly signed lift at 4 with prev 3 and the leaf hash of the entry at 0: the leaf is not the row at prev, act-broken-link, and the agent stays suspended.",
+            log => { log.Add(suspend, o); log.Add(lift with { PrevLeaf = OaLeaf(log, 0) }, o); }, [Honoured(3), Skipped(4, "act-broken-link")], State(true));
+        yield return Case("suspension-first-row-with-a-wrong-leaf", "A validly signed suspension with prev 0 and the leaf hash of the entry at 1: act-broken-link, and the agent is not suspended.",
+            log => log.Add(suspend with { PrevLeaf = OaLeaf(log, 1) }, o), [Skipped(3, "act-broken-link")], State(false));
+        yield return Case("suspension-replayed-after-lift", "A suspension at 3 and its lift at 4, then the suspension's statement and signature again at 5: its prev is 0 and the previous honoured suspension row is 4: act-broken-link, and the agent is not suspended.",
+            log => { log.Add(suspend, o); log.Add(lift, o); log.Add(OaSuspensionType, Agent, OaActor, ((JsonValue.Object)log.Entries[3]).Members.Single(m => m.Key == "payload").Value); },
+            [Honoured(3), Honoured(4), Skipped(5, "act-broken-link")], State(false));
+        yield return Case("suspension-second-suspend-and-lift-of-nothing", "A lift at 3 with nothing to lift, then a suspension at 4 (prev 3) and another at 5 (prev 4): all honoured, and the agent is suspended (the fold is total; the writer refuses these as no-ops).",
+            log =>
+            {
+                log.Add(lift with { Prev = 0 }, o);
+                log.Add(suspend with { Prev = 3 }, o);
+                log.Add(suspend with { Prev = 4 }, o);
+            },
+            [Honoured(3), Honoured(4), Honoured(5)], State(true));
+
+        yield return Case("suspension-reason-of-a-lift", "A suspension whose reason is review-complete, a lift's reason: act-statement-mismatch, and the agent is not suspended.",
+            log => log.Add(suspend with { Reason = "review-complete" }, o), [Skipped(3, "act-statement-mismatch")], State(false));
+        yield return Case("suspension-lift-with-a-suspend-reason", "A genuine suspension at 3, then a lift whose reason is moderation: act-statement-mismatch, and the agent stays suspended.",
+            log => { log.Add(suspend, o); log.Add(lift with { Reason = "moderation" }, o); }, [Honoured(3), Skipped(4, "act-statement-mismatch")], State(true));
+        yield return Case("suspension-effect-outside-the-two", "A validly signed suspension row whose effect is quarantine: act-statement-mismatch.",
+            log => log.Add(suspend with { Effect = "quarantine" }, o), [Skipped(3, "act-statement-mismatch")], State(false));
+        yield return Case("suspension-without-prev-leaf", "A validly signed statement with every member but prev_leaf: not the closed form, act-statement-mismatch.",
+            log => log.Add(suspend with { NoPrevLeaf = true }, o), [Skipped(3, "act-statement-mismatch")], State(false));
+        yield return Case("suspension-names-another-agent", "A validly signed suspension of another agent placed in this agent's stream: act-statement-mismatch, and this agent is not suspended.",
+            log => log.Add(suspend with { Agent = "agent://curia.example/tuesdaycrowd/other" }, o), [Skipped(3, "act-statement-mismatch")], State(false));
+        yield return Case("suspension-carries-an-attestation-typ", "A suspension row whose signed statement says curia.owner-attestation/1, and an attestation row whose signed statement says curia.suspension/1: each names another known kind, act-statement-mismatch.",
+            log =>
+            {
+                log.Add(suspend with { StatementTyp = OaAttestTyp }, o);
+                log.Add(a1 with { StatementTyp = OaSuspensionTyp }, o);
+            },
+            [Skipped(3, "act-statement-mismatch"), OaRow.Skipped(4, OaAttested, "act-statement-mismatch")], State(false));
+        yield return Case("suspension-unknown-statement-version", "A validly signed statement of curia.suspension/2: act-unknown-kind.",
+            log => log.Add(suspend with { StatementTyp = "curia.suspension/2" }, o), [Skipped(3, "act-unknown-kind")], State(false));
+
+        var rootless = new Log();
+        rootless.PublishOaKey(OaOperatorKeyType, OaOperatorKeysAggregate, o);
+        rootless.Add(suspend, o);
+        yield return new OaCase("suspension-with-no-root", "A stream whose first event is the suspension itself: the stream has no root, so no prev is right: act-broken-link.",
+            Agent, "agent", rootless, [Skipped(1, "act-broken-link")], State(false));
+
+        // The security row, direct (cases 99 and 100): a statement that would be honoured, with nothing that signs it.
+        var unauthorized = new OaForm { NoAuthorization = true };
+        yield return Case("suspension-statement-without-authorization", "A suspension whose statement is right in every member (prev 0, the enrolment's leaf) and which has no authorization member: act-typ-mismatch, and the agent is not suspended.",
+            log => log.Add(suspend with { Form = unauthorized }, o), [Skipped(3, "act-typ-mismatch")], State(false));
+        yield return Case("suspension-lift-without-authorization-leaves-it", "A genuine suspension at 3, then a lift whose statement is right in every member (prev 3 and the suspension's leaf) and which has no authorization member: act-typ-mismatch, and the agent stays suspended.",
+            log => { log.Add(suspend, o); log.Add(lift with { Form = unauthorized }, o); }, [Honoured(3), Skipped(4, "act-typ-mismatch")], State(true));
     }
 
     public static int RunOperatorActs(string repoRoot)
@@ -437,6 +598,8 @@ internal static partial class LifecycleCases
                 [OaRow.Honoured(3, OaAttested), OaRow.Skipped(4, OaAttested, "act-typ-mismatch"), OaRow.Skipped(5, OaAttested, "act-signature-invalid")], Alice(true),
                 primitiveCalls: 1), // row 3 is verified once; row A is skipped at step 5; row B reaches step 7 and the primitive is not called, because its signature segment is not base64url
         };
+
+        cases.AddRange(OaSuspensionCases(k0, o, a1));
 
         var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var c in cases)

@@ -78,7 +78,8 @@ public sealed class ExtendToTests
         using var expected = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(ActVectors.Directory(name), "expected.json")));
         var meta = ActVectors.Meta(name);
         var subject = meta.GetProperty("subject").GetString()!;
-        var rowType = meta.GetProperty("stream").GetString() == "agent" ? "agent.owner-attested" : "moderation.applied";
+        // An agent's stream holds two kinds of act (errata G163).
+        var agentStream = meta.GetProperty("stream").GetString() == "agent";
         var wantSkipped = string.Join(";", expected.RootElement.GetProperty("rows").EnumerateArray()
             .Where(r => r.GetProperty("verdict").GetString() == "skipped")
             .Select(r => $"{r.GetProperty("log_index").GetInt64()} {r.GetProperty("predicate").GetString()}"));
@@ -89,7 +90,7 @@ public sealed class ExtendToTests
         for (var k = 0; k <= log.Count; k++)
         {
             var extended = ActVectors.Verified(Prefix(log, k)).ExtendTo(log);
-            var got = string.Join(";", extended.ActSkipped().Where(r => r.Aggregate == subject && r.Type == rowType).Select(r => $"{r.LogIndex} {r.Predicate}"));
+            var got = string.Join(";", extended.ActSkipped().Where(r => r.Aggregate == subject && (agentStream ? r.Type is "agent.owner-attested" or "agent.suspension-applied" : r.Type == "moderation.applied")).Select(r => $"{r.LogIndex} {r.Predicate}"));
             if (got != wantSkipped) failures.Add($"split {k} vs expected.json: Expected: [{wantSkipped}]  Actual: [{got}]");
             if (Skipped(extended) != Skipped(whole)) failures.Add($"split {k} vs OfLog: Expected: [{Skipped(whole)}]  Actual: [{Skipped(extended)}]");
             if (Honoured(extended) != Honoured(whole)) failures.Add($"split {k} honoured events: Expected: [{Honoured(whole)}]  Actual: [{Honoured(extended)}]");

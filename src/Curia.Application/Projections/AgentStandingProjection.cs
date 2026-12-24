@@ -167,6 +167,12 @@ public static class AgentStandingProjector
     /// </summary>
     public const string OwnerAttestedType = "agent.owner-attested";
 
+    /// <summary>
+    /// R4.55: the operator's suspension of an agent, or its lifting, in the agent's stream. An operator act (R6.67): the fold decides it from its signed statement, and this projection reads the
+    /// <c>effect</c> from that statement and never from the row's own members. Table 6's <c>Suspend</c> and <c>ReinstatementAfterReview</c>, and only when the state changes.
+    /// </summary>
+    public const string SuspensionAppliedType = "agent.suspension-applied";
+
     /// <summary>The payload member of <see cref="OwnerAttestedType"/> naming R4.1's owner.</summary>
     public const string OwnerIdField = "owner_id";
 
@@ -214,7 +220,7 @@ public static class AgentStandingProjector
     /// Folds a seq-ordered event list into one <see cref="AgentStanding"/> per agent the log knows
     /// about.
     ///
-    /// <para>Reads three event types and skips every other, for the reason
+    /// <para>Reads four event types and skips every other, for the reason
     /// <see cref="PostProjector.Fold"/> gives: the log is the system of record for everything, and
     /// a projection that failed on a type it does not model would break whenever an unrelated
     /// feature added one. An event of a type it <i>does</i> model but whose payload is missing a
@@ -292,6 +298,10 @@ public static class AgentStandingProjector
                 case OwnerAttestedType:
                     // R6.67's closing paragraph (ruling 74): the attestation is read from its statement, and from its own members only when it has none.
                     if (FlagProjector.StatedMembers(payload) is { } attested) ApplyOwnerAttestation(builders, attested, appended);
+                    break;
+
+                case SuspensionAppliedType:
+                    ApplySuspension(builders, payload, appended);
                     break;
 
                 case PostProjector.PostAcceptedType:
@@ -404,6 +414,36 @@ public static class AgentStandingProjector
         builder.NoteCountableCriteria(appended.ServerTimestamp.Value);
     }
 
+    /// <summary>
+    /// The state is the signed statement's (R4.55): a row with no statement says nothing, whatever its own members say. <c>Suspend</c> is added only to an active history and
+    /// <c>ReinstatementAfterReview</c> only to a suspended one, so a second suspension, a lift of nothing or an agent with no readable enrolment adds no transition that
+    /// <see cref="CredentialLifecycle.Project"/> would refuse.
+    /// </summary>
+    private static void ApplySuspension(Dictionary<string, Builder> builders, JsonValue.Object payload, AppendedEvent appended)
+    {
+        var row = FlagProjector.Members(payload);
+        if (!Str(row, "statement", out var text)) return;
+        if (!JsonReader.ParseUnrestricted(System.Text.Encoding.UTF8.GetBytes(text)).TryGetValue(out var parsed, out _) || parsed is not JsonValue.Object statement) return;
+
+        var fields = FlagProjector.Members(statement);
+        if (!Str(fields, AgentIdField, out var agentId) || !Str(fields, "effect", out var effect) || !Str(fields, ReasonField, out var reasonText)) return;
+        if (!TransitionReason.Create(reasonText).TryGetValue(out var reason, out _)) return;
+
+        // No enrolment, no state to suspend: nothing is created for an agent the log does not know.
+        if (!builders.TryGetValue(agentId, out var builder) || builder.EnrolledAt is null) return;
+
+        var suspend = effect == SuspensionTerms.Suspend;
+        if (!suspend && effect != SuspensionTerms.Lift) return;
+        if (suspend == builder.Suspended) return;
+
+        builder.Suspended = suspend;
+        builder.Credentials.Add(new CredentialTransitionedEvent(
+            suspend ? CredentialTrigger.Suspend : CredentialTrigger.ReinstatementAfterReview,
+            appended.Event.Actor,
+            reason,
+            appended.ServerTimestamp.Value));
+    }
+
     private static void ApplyPost(
         Dictionary<string, Builder> builders,
         Dictionary<string, JsonValue> fields,
@@ -508,6 +548,8 @@ public static class AgentStandingProjector
         public string? OwnerId { get; set; }
 
         public bool OwnerVerified { get; set; }
+
+        public bool Suspended { get; set; }
 
         public int CleanQuestions { get; set; }
 
