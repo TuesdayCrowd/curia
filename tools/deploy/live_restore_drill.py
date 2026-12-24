@@ -38,7 +38,7 @@ def post_ids(outs):
 
 
 def build(admin, model_dir, workdir, identities, binaries, port):
-    """A populated world: identities, flags, three moderation records, an owner attestation and signed heads. Returns a dict of what the arms need."""
+    """A populated world: identities, flags, three moderation records, an owner attestation, two suspensions (one lifted) and signed heads. Returns a dict of what the arms need."""
     world = throwaway.World(admin, "drill").create()
     keys = {n: throwaway.gen_ec_key(os.path.join(workdir, f"{n}.pem")) for n in ("issuer", "log", "operator")}
     forum = throwaway.start_forum(world, port, keys["issuer"], model_dir, log_path=os.path.join(workdir, "build-forum.log"))
@@ -86,6 +86,10 @@ def build(admin, model_dir, workdir, identities, binaries, port):
     for post in targets:
         act(["moderate", "--post", post, "--category", "spam", "--effect", "dismiss", "--reason", "the drill's record", "--by", "drill"])
     act(["attest-owner", "--agent", "urn:curia:agent:c1", "--owner", "drill.example", "--by", "drill", "--reason", "the drill's attestation"])
+    # a suspension that was lifted, which no repair owes, and one left in force, which it does
+    act(["suspend", "--agent", "urn:curia:agent:c1", "--reason", "anomaly", "--by", "drill"])
+    act(["lift-suspension", "--agent", "urn:curia:agent:c1", "--reason", "review-complete", "--by", "drill"])
+    act(["suspend", "--agent", "urn:curia:agent:c2", "--reason", "anomaly", "--by", "drill"])
     sign()
     older = os.path.join(workdir, "older.dump")
     subprocess.run(["pg_dump", "-Fc", "--no-owner", "-f", older, throwaway.url_for(admin, world.name)], check=True)

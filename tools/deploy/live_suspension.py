@@ -122,7 +122,8 @@ def main(argv):
         expect("repair", repair, 9, "next, in this order:", "curia-operator suspend --agent")
 
         parsed = urllib.parse.urlparse(args.admin_url)
-        owner = f"Host={parsed.hostname or 'localhost'};Port={parsed.port or 5432};Database={target.name};Username={parsed.username or getpass.getuser()}"
+        host, port = throwaway.npgsql_address(args.admin_url)
+        owner = f"Host={host};Port={port};Database={target.name};Username={parsed.username or getpass.getuser()}"
         for verb in ("backfill-leaves", "backfill-nodes", "backfill-posture"):
             e = dict(throwaway.operator_env(target), CURIA_EVENTS_POSTGRES=owner)
             expect(verb, subprocess.run(shlex.split(binaries["operator"]) + [verb], env=e, capture_output=True, text=True, timeout=900, check=False), 0)

@@ -5,6 +5,7 @@ using System.Net;
 using System.Text;
 using System.Text.RegularExpressions;
 using Curia.Tests.Shared;
+using Microsoft.Extensions.Configuration;
 using Xunit;
 
 namespace Curia.Architecture.Tests;
@@ -1221,6 +1222,54 @@ public sealed partial class DeploymentDocsTests
         }
 
         Assert.True(problems.Count == 0, string.Join("; ", problems));
+    }
+
+    /// <summary>
+    /// DPK9b (the VM rehearsal of 2026-12-24). Each of the runbook's numbered bad origins that <c>PublicOrigin</c> refuses is quoted in the words the Forum prints for that very example: DPK9 holds only that the
+    /// words are in the source somewhere, so the trailing slash was quoted in a sentence no start printed for it. Case 1 (nothing set) is an empty value; case 5 is HostingGuard's and not read here.
+    /// </summary>
+    [Fact]
+    public void G83_DPK9b_EveryQuotedBadOriginIsRefusedInTheWordsQuotedForIt()
+    {
+        var problems = new List<string>();
+        var lines = Section(Runbook("hosted-instance"), "What a refused start looks like").Split('\n');
+        var read = 0;
+        for (var i = 0; i < lines.Length; i++)
+        {
+            var item = Regex.Match(lines[i], @"^([1-4])\. ", RegexOptions.None, TimeSpan.FromSeconds(5));
+            if (!item.Success) continue;
+            var number = item.Groups[1].Value;
+            var quote = lines.Skip(i + 1).First(l => l.StartsWith("> ", StringComparison.Ordinal))[2..].Trim();
+            var examples = Regex.Matches(lines[i], "`([^`]+)`", RegexOptions.None, TimeSpan.FromSeconds(5)).Select(m => m.Groups[1].Value).ToList();
+            if (number == "1") examples = [string.Empty];
+            if (examples.Count == 0) problems.Add($"case {number} gives no example origin to try");
+            read++;
+            foreach (var example in examples)
+            {
+                var configuration = new ConfigurationBuilder().AddInMemoryCollection([new(Curia.Api.PublicOrigin.ConfigurationKey, example)]).Build();
+                if (Curia.Api.PublicOrigin.Read(configuration).TryGetValue(out _, out var error)) problems.Add($"case {number}: '{example}' is accepted");
+                else if (!error!.Detail!.Contains(quote, StringComparison.Ordinal)) problems.Add($"case {number}: '{example}' prints \"{error.Detail}\", not the quoted \"{quote}\"");
+            }
+        }
+
+        if (read != 4) problems.Add($"the section numbers {read} bad-origin cases, not 4");
+        Assert.True(problems.Count == 0, string.Join("; ", problems));
+    }
+
+    /// <summary>
+    /// DPK9c (the VM rehearsal of 2026-12-24). Two steps a clean Debian could not take as written: the model fetch under a clone made as root, which needs its directory made first and read back as the
+    /// Forum's user, and the Rust build of the verifier, which needs a C linker the invitation did not name. A probe of the words only: the steps themselves were not rerun.
+    /// </summary>
+    [Fact]
+    public void G83_DPK9c_TheModelDirectoryIsMadeBeforeTheFetchAndRustComesWithItsLinker()
+    {
+        var order = Section(Runbook("hosted-instance"), "Start order");
+        var make = order.IndexOf("install -d -m 0755 -o \"$(id -un)\" /srv/curia/model", StringComparison.Ordinal);
+        var fetch = order.IndexOf("fetch-model.py --out /srv/curia/model", StringComparison.Ordinal);
+        Assert.True(make >= 0 && make < fetch, "the start order does not make /srv/curia/model for the fetching login before it fetches");
+        Assert.Contains("runuser -u curia -- sh -c 'cat /srv/curia/model/*", order, StringComparison.Ordinal);
+        foreach (var name in new[] { "hosted-instance", "invitation" })
+            Assert.Contains("build-essential", Runbook(name), StringComparison.Ordinal);
     }
 
     [GeneratedRegex(@"\s+")]

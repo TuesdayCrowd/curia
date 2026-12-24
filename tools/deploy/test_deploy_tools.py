@@ -17,6 +17,7 @@ import sys
 import tempfile
 import threading
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SCRIPT = os.path.join(HERE, "readiness.py")
@@ -533,7 +534,7 @@ class ThrowawayFence(unittest.TestCase):
             shutil.rmtree(stubs, ignore_errors=True)
 
     def test_RSD12_a_remote_host_is_refused_before_anything_runs(self):
-        for url in ("postgresql://u@db.example.com:5432/postgres", "postgresql://u@203.0.113.7/postgres", "postgresql://u@10.1.2.3/postgres", "postgresql://u@localhost/postgres?host=db.example.com"):
+        for url in ("postgresql:///postgres?host=db.example.com", "postgresql:///postgres?host=/var/run/postgresql,db.example.com", "postgresql://u@db.example.com:5432/postgres", "postgresql://u@203.0.113.7/postgres", "postgresql://u@10.1.2.3/postgres", "postgresql://u@localhost/postgres?host=db.example.com"):
             run, calls = self.stubbed(["create", "--admin-url", url])
             self.assertEqual(2, run.returncode, url + run.stderr)
             self.assertEqual("", calls, f"{url}: a tool was run: {calls}")
@@ -551,6 +552,25 @@ class ThrowawayFence(unittest.TestCase):
             throwaway.check_admin_url(url)
         with self.assertRaises(throwaway.Refused):
             throwaway.check_admin_url("postgresql://u@localhost,db.example.com/postgres")
+
+    def test_RSD12_a_host_libpq_would_take_from_the_environment_is_held_to_the_fence(self):
+        """libpq fills in what the URL leaves out: PGHOST for a missing host, PGHOSTADDR even beside one, and a service file for either."""
+        throwaway = load_module("throwaway_fence_env", THROWAWAY)
+        clean = {k: v for k, v in os.environ.items() if not k.startswith("PG")}
+        for url, env, refused in (
+                ("postgresql:///postgres", {"PGHOST": "db.example.com"}, True),
+                ("postgresql:///postgres", {"PGHOSTADDR": "203.0.113.7"}, True),
+                ("postgresql://localhost/postgres", {"PGHOSTADDR": "203.0.113.7"}, True),
+                ("postgresql:///postgres", {"PGSERVICE": "hosted"}, True),
+                ("postgresql:///postgres?service=hosted", {}, True),
+                ("postgresql:///postgres", {"PGHOST": "/var/run/postgresql"}, False),
+                ("postgresql://localhost/postgres", {"PGHOST": "db.example.com"}, False)):
+            with self.subTest(url=url, env=env), mock.patch.dict(os.environ, {**clean, **env}, clear=True):
+                if refused:
+                    with self.assertRaises(throwaway.Refused):
+                        throwaway.check_admin_url(url)
+                else:
+                    throwaway.check_admin_url(url)
 
 
 # The single-object losses of Task 0 (plan Amendment 1, A5): 13 read PASS on the base drill, and 5 failed only by accident (an unnamed exit 5). Each row names the check that must go red for its own cause.
@@ -731,7 +751,7 @@ class MootVerdict(unittest.TestCase):
         world = throwaway.World(admin, "drill").create()
         try:
             rows = [("post.accepted", "P1"), ("post.accepted", "P3"), ("moderation.applied", "P1"), ("moderation.applied", "P2"), ("moderation.applied", "P2"), ("moderation.applied", "P3")]
-            values = ", ".join(f"('e{i}', '{t}', '{a}', '{{}}'::jsonb, now())" for i, (t, a) in enumerate(rows))
+            values = ", ".join(f"('e{i}', '{t}', '{a}', '{json.dumps({'effect': e[0]} if e else {})}'::jsonb, now())" for i, (t, a, *e) in enumerate(rows))
             rc, _, err = throwaway.psql(admin, world.name, f"ALTER TABLE events DISABLE TRIGGER USER; INSERT INTO events (event_id, event_type, aggregate_id, payload, server_ts) VALUES {values}")
             self.assertEqual(0, rc, err)
             self.assertEqual("P2", throwaway.psql(admin, world.name, drill.MODERATED_WITHOUT_ROOT_SQL)[1])
@@ -769,7 +789,7 @@ class DrillPreconditions(unittest.TestCase):
     def fill(self, rows):
         sql = "ALTER TABLE events DISABLE TRIGGER USER; TRUNCATE events RESTART IDENTITY CASCADE"
         if rows:
-            values = ", ".join(f"('e{i}', '{t}', '{a}', '{{}}'::jsonb, now())" for i, (t, a) in enumerate(rows))
+            values = ", ".join(f"('e{i}', '{t}', '{a}', '{json.dumps({'effect': e[0]} if e else {})}'::jsonb, now())" for i, (t, a, *e) in enumerate(rows))
             sql += f"; INSERT INTO events (event_id, event_type, aggregate_id, payload, server_ts) VALUES {values}"
         rc, _, err = self.throwaway.psql(self.admin, self.world.name, sql)
         self.assertEqual(0, rc, err)
@@ -809,16 +829,94 @@ class DrillPreconditions(unittest.TestCase):
                 self.assertNotEqual(self.drill.PASS, status, reason)
                 self.assertFalse(reason.startswith("this log holds no "), reason)
 
+    def test_RDL12c_a_suspension_leaves_an_obligation_only_while_it_is_in_force(self):
+        s = "agent.suspension-applied"
+        held, lifted = (s, "b", "suspend"), [(s, "b", "suspend"), (s, "b", "lift")]
+        for row in ("P5", "P6", "P7", "P8"):
+            first = [(self.E, "a"), (self.K, "k")]
+            with self.subTest(row=row, arm="in force"):
+                self.assertFalse(self.rows_over(first + [held])[row][1].startswith("this log holds no "))
+            with self.subTest(row=row, arm="lifted"):
+                self.assertTrue(self.rows_over(first + lifted)[row][1].startswith("this log holds no "))
+            with self.subTest(row=row, arm="suspended again"):
+                self.assertFalse(self.rows_over(first + lifted + [held])[row][1].startswith("this log holds no "))
+
     def test_RDL12b_k4_damages_derived_state_only_and_runs_on_a_log_with_no_enrolment(self):
         status, reason = self.rows_over([(self.H, "l")])["K4"]
         self.assertFalse(reason.startswith("this log holds no "), reason)
         self.assertNotEqual(self.drill.PASS, status)
 
 
+class ASocketAdminUrl(unittest.TestCase):
+    """RDL17 (the VM rehearsal of 2026-12-24): an admin URL with no host, the only kind the stock Debian postgres account can use."""
+
+    def setUp(self):
+        self.drill = load_module("drill_rdl17", DRILL)
+        self.throwaway = self.drill.throwaway
+
+    def test_RDL17a_url_for_keeps_the_empty_host(self):
+        for admin, want in (("postgresql:///postgres", "postgresql:///db"),
+                            ("postgresql:///postgres?host=/var/run/postgresql", "postgresql:///db?host=/var/run/postgresql"),
+                            ("postgresql://postgres@/postgres", "postgresql://postgres@/db"),
+                            ("postgresql://u@localhost:5433/postgres?sslmode=disable", "postgresql://u@localhost:5433/db?sslmode=disable")):
+            self.assertEqual(want, self.throwaway.url_for(admin, "db"), admin)
+
+    def connections(self, admin, shown=(0, "/run/pg, /tmp", "")):
+        """(the owner connection, the throwaway role's base) for an admin URL, with psql answering `shown` to SHOW unix_socket_directories."""
+        asked = []
+
+        def psql(url, database, sql, **_):
+            asked.append(sql)
+            return shown
+
+        with mock.patch.object(self.throwaway, "psql", psql):
+            world = self.throwaway.World(admin, "drill", name="curia_drill_x")
+            return self.drill.owner_connection(admin, "curia_drill_x"), world.npgsql_base(), asked
+
+    def test_RDL17b_with_no_host_the_servers_own_socket_directory_is_used(self):
+        owner, base, asked = self.connections("postgresql://postgres@/postgres")
+        self.assertEqual("Host=/run/pg;Port=5432;Username=postgres;Database=curia_drill_x", owner)
+        self.assertTrue(base.startswith("Host=/run/pg;Port=5432;Username=curia_drill_x_r;"), base)
+        self.assertEqual({"SHOW unix_socket_directories"}, set(asked))
+
+    def test_RDL17c_with_no_host_the_urls_host_parameter_is_used_and_nothing_is_asked(self):
+        owner, base, asked = self.connections("postgresql:///postgres?host=/var/run/postgresql&port=5433&user=postgres")
+        self.assertEqual("Host=/var/run/postgresql;Port=5433;Username=postgres;Database=curia_drill_x", owner)
+        self.assertTrue(base.startswith("Host=/var/run/postgresql;Port=5433;"), base)
+        self.assertEqual([], asked)
+
+    def test_RDL17d_a_named_host_is_unchanged_and_an_unreadable_socket_setting_leaves_localhost(self):
+        owner, _, asked = self.connections("postgresql://u:p%40@127.0.0.1:5433/postgres")
+        self.assertEqual("Host=127.0.0.1;Port=5433;Username=u;Password=p@;Database=curia_drill_x", owner)
+        self.assertEqual([], asked)
+        owner, _, _ = self.connections("postgresql://u@/postgres", shown=(1, "", "permission denied"))
+        self.assertTrue(owner.startswith("Host=localhost;"), owner)
+
+
+class TheDrillKnowsEveryActType(unittest.TestCase):
+    """RDL18: the act types the drill counts are the ones the Forum's fold decides, so a new kind turns this red."""
+
+    def test_RDL18_act_types_are_the_folds_kinds(self):
+        def source(*parts):
+            with open(os.path.join(REPO, "src", "Curia.Application", *parts), encoding="utf-8") as f:
+                return f.read()
+
+        fold = source("Credentials", "OperatorActFold.cs")
+        kinds = [k.strip() for k in re.search(r"Kind\[\] Kinds = \[([^\]]+)\];", fold).group(1).split(",")]
+        projections = os.path.join(REPO, "src", "Curia.Application", "Projections")
+        constants = {}
+        for name in os.listdir(projections):
+            if name.endswith(".cs"):
+                for const, value in re.findall(r'const string (\w+Type) = "([^"]+)"', source("Projections", name)):
+                    constants[const] = value
+        decided = {constants[re.search(rf"Kind {k} = new\(\s*\w+\.(\w+Type),", fold).group(1)] for k in kinds}
+        self.assertEqual(decided, set(load_module("drill_rdl18", DRILL).ACT_TYPES))
+
+
 class DrillReissueAssertions(unittest.TestCase):
     """RDL13 and RDL14: P4 reads the audit with the repair's file, and P7 does not expect a moot obligation to be superseded."""
 
-    def run_row(self, row, mode, obligations, printed, audit_with_file=0, superseded_lines=0, r10_with="PASS"):
+    def run_row(self, row, mode, obligations, printed, audit_with_file=0, superseded_lines=0, r10_with="PASS", suspension_rows=0, suspension_lines=0):
         import types
         drill = load_module("drill_rdl13_%s_%s_%s_%s" % (row, audit_with_file, superseded_lines, r10_with), DRILL)
         d = tempfile.mkdtemp()
@@ -834,7 +932,8 @@ class DrillReissueAssertions(unittest.TestCase):
 
         def run(argv, **_):
             if "--obligations" in argv:
-                return types.SimpleNamespace(returncode=audit_with_file, stdout="superseded  log_index=1\n" * superseded_lines, stderr="")
+                text = "superseded  log_index=1\n" * superseded_lines + "superseded  log_index=2  type=agent.suspension-applied  aggregate=a  by the suspension state\n" * suspension_lines
+                return types.SimpleNamespace(returncode=audit_with_file, stdout=text, stderr="")
             if argv[-1] == "lifecycle-audit":
                 return types.SimpleNamespace(returncode=7, stdout="skipped  log_index=1  type=moderation.applied  aggregate=x\n", stderr="")
             return types.SimpleNamespace(returncode=0, stdout="", stderr="")
@@ -852,7 +951,8 @@ class DrillReissueAssertions(unittest.TestCase):
         drill.subprocess = types.SimpleNamespace(run=run)
         drill.run_repair, drill.run_obligations, drill.r18 = run_repair, run_obligations, r18
         drill.r10 = lambda args, readiness, target, files: ((r10_with if files else "FAIL"), "x")
-        drill.psql = lambda admin, db, sql: (0, "P1" if sql == drill.MODERATED_WITHOUT_ROOT_SQL else "t", "")
+        answers = {drill.MODERATED_WITHOUT_ROOT_SQL: "P1", drill.SUSPENSION_ROWS_SQL: str(suspension_rows)}
+        drill.psql = lambda admin, db, sql: (0, answers.get(sql, "t"), "")
         report = drill.Report()
         args = types.SimpleNamespace(operator_cmd="op", npgsql_base="Host=x", log_keys_file="k", operator_acts_key_file=key)
         drill.reissue_row(report, row, lambda off, on: "x", mode, "postgresql://127.0.0.1/postgres", "restored", args, d, types.SimpleNamespace(WARNING="warning: "), lambda sql=None: ("curia_drill_stub", None), "", "")
@@ -871,6 +971,19 @@ class DrillReissueAssertions(unittest.TestCase):
         status, reason = self.run_row("P7", "superseded", obligations, printed, superseded_lines=1)
         self.assertEqual("PASS", status, reason)
         self.assertEqual("FAIL", self.run_row("P7", "superseded", obligations, printed, superseded_lines=2)[0])
+
+    def test_RDL14b_p7_counts_the_suspension_rows_of_the_log_apart_from_the_acts(self):
+        obligations = [{"type": "moderation.applied", "subject": "P2", "moot": False}, {"type": "agent.suspension-applied", "subject": "a", "moot": False}]
+        printed = ["curia-operator publish-operator-key --by drill", "curia-operator moderate --post P2 --by drill"]
+
+        def p7(acts, lines, rows=2):
+            return self.run_row("P7", "superseded", obligations, printed, superseded_lines=acts, suspension_lines=lines, suspension_rows=rows)
+
+        status, reason = p7(1, 2)
+        self.assertEqual("PASS", status, reason)
+        self.assertEqual("FAIL", p7(1, 1)[0], "a suspension or lift row the audit does not explain")
+        self.assertEqual("FAIL", p7(0, 3)[0], "a suspension line does not stand in for an act")
+        self.assertEqual("FAIL", p7(2, 2)[0])
 
 
 class DrillOnASmallLog(unittest.TestCase):
