@@ -1,12 +1,14 @@
 # Runbook: the reverse proxy in front of the Forum (errata G83, R7.33)
 
-Audience: the Forum's operator. The recipe is nginx, in four files under `deploy/proxy/` so that the file that is exercised
+Audience: the Forum's operator. The recipe is nginx, in five files under `deploy/proxy/` so that the file that is exercised
 is the file that ships: `deploy/proxy/curia-http.conf` (the http context: the three limit zones), `deploy/proxy/curia-locations.conf`
-(everything a server needs to be the Forum's front), `deploy/proxy/curia-enrolment-allow.conf` (the operator's addresses, which ships with none) and
-`deploy/proxy/nginx.conf` (the whole file an operator copies, which includes the first two; the locations file includes the third by name, so the four are copied together). Each is read by `DeploymentDocsTests` against the rule it carries, and a model of the recipe runs in
+(everything a server needs to be the Forum's front), `deploy/proxy/curia-enrolment-allow.conf` (the operator's addresses, which ships with none),
+`deploy/proxy/curia-deny.conf` (the addresses the operator refuses, which ships with none) and
+`deploy/proxy/nginx.conf` (the whole file an operator copies, which includes the first two; the locations file includes the third by name and the http file
+the fourth, so the five are copied together). Each is read by `DeploymentDocsTests` against the rule it carries, and a model of the recipe runs in
 front of a real Forum in CI (`ProxyForwardingTests`). **What the model cannot show is that nginx honours a stanza as the
 model reads it**; the recipe's own header says what nginx ran and when. A platform's edge (a managed load balancer) is not
-shipped here: it must do the five things below, and `tools/deploy/readiness.py` is the only check.
+shipped here: it must do the five things below, and give the operator a way to refuse an address, and `tools/deploy/readiness.py` is the only check.
 
 ## The five obligations
 
@@ -76,6 +78,19 @@ from one address, computed and not run). A listed address gains no tier and no e
 
 **The edge is the first control and the Forum's own gate is the second** (errata G95, R7.37, R11.128). The Forum answers `POST /v1/agents` and `GET /v1/enroll/nonce` `403` `curia/enrol/closed` unless it was started with `CURIA_ENROLMENT=open` (the default is closed), so an edge-less or edited deployment no longer opens the log; neither control makes the other unnecessary. A window opens **both**, the Forum's setting and its restart first and then the allow list (`docs/runbooks/hosted-instance.md`, "Invitations"). The edge masks the Forum's gate from outside while it is closed, so readiness R13 cannot observe the Forum's state then: the Forum's start line (`EventId 7037`) and a loopback request on the host do.
 
+## Refusing an address
+
+`curia-deny.conf` is a list of addresses the edge refuses (register item 504). Each line is one entry of an nginx `geo` block, not a
+`deny` directive: `203.0.113.7 1;`. A listed address gets `403` on every route of the TLS server, `/health` and enrolment included, as
+`curia/edge/address-denied` (RFC 6749's object at `/oauth/token`), whether or not the enrolment allow file lists it. The refusal is made
+before nginx chooses a location, so no location's own `allow`, `deny` or limit is read first, and a denied request is not counted by a
+limit. An `allow`/`deny` pair at server level would not do this: a location that has its own, as the enrolment one does, does not
+inherit the server's. The port-80 server still answers its redirect to a listed address and passes nothing to the Forum.
+
+How to use it, and what it does not stop: `docs/runbooks/hosted-instance.md`, "Stopping an agent, or the Forum". The deny list is
+effective only while the Forum listens on loopback, behind this edge. The shipped `nginx.conf` listens on IPv4 only; add an IPv6
+`listen` and an IPv6 caller is a different address from its IPv4 one.
+
 ## The body cap, and what it is not
 
 `client_max_body_size 1m` is R6.39's submission size (1 MiB, 1,048,576 bytes), read from the white paper by the probe. A body of
@@ -98,7 +113,9 @@ no credential, so the burst limit above and the owner's memory limit are what bo
 
 ## Installing it
 
-Copy the four files to `/etc/nginx/` (the locations file includes the allow file by name), edit the three things `deploy/proxy/nginx.conf`'s header names (the upstream's address,
+**When you copy them again, do not overwrite `curia-deny.conf` or `curia-enrolment-allow.conf`**: the shipped ones are empty, and an empty deny list admits every address you had refused.
+
+Copy the five files to `/etc/nginx/` (the locations file includes the allow file by name, and the http file the deny file), edit the three things `deploy/proxy/nginx.conf`'s header names (the upstream's address,
 the literal name in the port-80 redirect, the certificate paths), and check the whole file before reloading:
 
 ```bash
@@ -135,6 +152,7 @@ public and carries no limit: the readiness script's R1 reads it from the public 
 | a foreign `Host` is the Forum's refusal, not the edge's | PXY7; readiness R2 |
 | every spelling of the nonce and token routes the Forum accepts is limited at the table's burst, the spellings sharing one budget, and no limiting location is an exact match | `DeploymentDocsTests` DPK4f, DPK12; `ProxyForwardingTests` PXY14, PXY14r (the red twin: the exact-match recipe leaks), PXY14c (a model of nginx: the differential through a real nginx is the live run's) |
 | the enrolment route is closed by a case-insensitive pattern, with the allow file before `deny all`, a readable `403`, the shipped file listing no address, and the third zone at the table | `DeploymentDocsTests` DPK4, DPK4e; `ProxyForwardingTests` PXY8 to PXY13 (a model of nginx: the differential through a real nginx is the live run's) |
+| the deny list ships empty, is read by `geo`, refuses every path with the right shape of answer, and is in the lists of files to copy | `DeploymentDocsTests` DPK13 (the text only: that nginx honours it is the live run named in the file's header) |
 | the enrolment closure is observed from outside, in two spellings | readiness R13 (`RDY17`, `RDY18`) |
 | the monitor line and the by-address sentence above | `RunbookMonitorLineTests` DPK8 |
 | the Forum bounds a body at R6.39's size plus one byte, on every route, in both environments | `BodyBoundTests` BND1 to BND5, BND7 to BND9; `BodyBoundKestrelTests` BND6 and BND2k (both environments; the undeclared path); `DeploymentDocsTests` BND11 |

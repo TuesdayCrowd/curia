@@ -19,7 +19,7 @@ namespace Curia.Architecture.Tests;
 [SuppressMessage("Naming", "CA1707:Identifiers should not contain underscores", Justification = "Test names carry the requirement IDs they enforce verbatim.")]
 public sealed partial class DeploymentDocsTests
 {
-    private static readonly string[] NewRunbooks = ["hosted-instance", "reverse-proxy", "head-timer", "operator-keys", "backup-restore"];
+    private static readonly string[] NewRunbooks = ["hosted-instance", "reverse-proxy", "head-timer", "operator-keys", "backup-restore", "issuer-key-compromise", "log-key-compromise"];
 
     private static string Root => PublishedEdge.RepoRoot();
 
@@ -621,6 +621,116 @@ public sealed partial class DeploymentDocsTests
 
         Assert.True(problems.Count == 0, string.Join("; ", problems));
     }
+
+    // ---------------------------------------------------------------- DPK13, DPK14 (register item 504): the operator can stop something
+
+    /// <summary>
+    /// DPK13 (register item 504). The edge deny list: shipped with no directive (a shipped address is a refusal nobody chose) and every address its comments show is in a documentation range;
+    /// read by a <c>geo</c> block, so it is decided in the server rewrite phase, before any location and therefore before the enrolment location's own <c>allow</c> and <c>deny</c>; every listed
+    /// address is refused whatever the path, the token route in RFC 6749's shape and every other in a problem document that is not the enrolment closure's; and the file is in every list of the files copied together.
+    /// <b>This reads text and is not nginx</b>: that nginx honours it is the live run the file's header records.
+    /// </summary>
+    [Fact]
+    public void Item504_DPK13_ADeniedAddressIsRefusedByTheRecipeOnEveryRoute()
+    {
+        var problems = new List<string>();
+        var recipe = Recipe.Load();
+
+        const string Deny = "deploy/proxy/curia-deny.conf";
+        if (!File.Exists(Path.Combine(Root, "deploy", "proxy", "curia-deny.conf"))) Assert.Fail($"{Deny} is not shipped");
+        foreach (var d in NginxConf.Parse(Text(Deny))) problems.Add($"the shipped curia-deny.conf holds '{d.Text}': a shipped address is a refusal nobody chose");
+        foreach (var address in AddressLike().Matches(Text(Deny)).Select(m => m.Value))
+            if (!(address.StartsWith("203.0.113.", StringComparison.Ordinal) || address.StartsWith("198.51.100.", StringComparison.Ordinal) || address.StartsWith("192.0.2.", StringComparison.Ordinal) || address.StartsWith("2001:db8:", StringComparison.Ordinal)))
+                problems.Add($"curia-deny.conf shows the address {address}, which is not in a documentation range");
+
+        var geo = NginxConf.Find(recipe.Http, "geo").FirstOrDefault(g => g.Args.SequenceEqual(["$curia_listed"]));
+        if (geo is null) problems.Add("curia-http.conf has no geo $curia_listed block");
+        else
+        {
+            if (!geo.Children("include").Any(i => i.Args.SequenceEqual(["curia-deny.conf"]))) problems.Add("geo $curia_listed does not include curia-deny.conf");
+            if (!geo.Children("default").Any(d => d.Args.SequenceEqual([string.Empty]))) problems.Add("geo $curia_listed does not default to the empty string: an unlisted address would be refused");
+        }
+
+        var map = NginxConf.Find(recipe.Http, "map").FirstOrDefault(m => m.Args.SequenceEqual(["$curia_listed:$uri", "$curia_refusal"]));
+        if (map is null) problems.Add("curia-http.conf has no map \"$curia_listed:$uri\" $curia_refusal");
+
+        // The server-level refusals: not inside any location, so no location's allow, deny, limit or error_page is reached first.
+        var answers = new Dictionary<string, (int Status, string Body, string ContentType)>(StringComparer.Ordinal);
+        foreach (var refusal in recipe.Locations.Where(d => d.Name == "if" && d.Args.Count == 3 && d.Args[0] == "($curia_refusal"))
+        {
+            var value = refusal.Args[2].TrimEnd(')');
+            var code = refusal.Children("return").FirstOrDefault()?.Args[0];
+            var target = recipe.Locations.Where(d => d.Name == "error_page" && d.Args.Count > 1 && d.Args[0] == code).Select(d => d.Args[^1]).FirstOrDefault();
+            if (target is not null && NamedAnswer(recipe.Locations, target) is { } answer) answers[value] = answer;
+            else problems.Add($"the server-level refusal '{value}' reaches no named answer");
+        }
+
+        if (map is not null)
+        {
+            string Refusal(string listed, string path)
+            {
+                foreach (var row in map.Block!.Where(r => r.Name.StartsWith('~')))
+                {
+                    var any = row.Name.StartsWith("~*", StringComparison.Ordinal);
+                    if (Regex.IsMatch($"{listed}:{path}", row.Name[(any ? 2 : 1)..], any ? RegexOptions.IgnoreCase : RegexOptions.None, TimeSpan.FromSeconds(1))) return row.Args[0];
+                }
+
+                return string.Empty;
+            }
+
+            foreach (var path in new[] { "/v1/posts", "/v1/agents", "/V1/Agents/", "/v1/enroll/nonce", "/health", "/", "/v1/log/head", "/oauth/jwks", "/oauth/token/x" })
+                if (Refusal("1", path) != "other") problems.Add($"a listed address at {path} is '{Refusal("1", path)}', not the problem document's refusal");
+            foreach (var path in new[] { "/oauth/token", "/OAUTH/Token", "/oauth/token/" })
+                if (Refusal("1", path) != "token") problems.Add($"a listed address at {path} is '{Refusal("1", path)}', not the token route's refusal");
+            foreach (var path in new[] { "/v1/posts", "/oauth/token", "/health", "/x:1/oauth/token" })
+                if (Refusal(string.Empty, path).Length != 0) problems.Add($"an unlisted address is refused at {path}");
+            if (Refusal("deny", "/v1/posts") != "other") problems.Add("a listed address whose line gives another value than 1 is admitted: a typo would open what the operator meant to close");
+        }
+
+        var type = "curia/edge/address-denied";
+        if (!answers.TryGetValue("other", out var other)) problems.Add("no server-level refusal for 'other'");
+        else if (other.Status != 403 || other.ContentType != "application/problem+json" || !other.Body.Contains($"\"type\":\"{type}\"", StringComparison.Ordinal) || other.Body.Contains(PublishedEdge.EnrolmentClosedType(), StringComparison.Ordinal))
+            problems.Add($"the refusal is {other.Status} {other.ContentType} {other.Body}, not a 403 problem document of type {type}");
+        if (!answers.TryGetValue("token", out var token)) problems.Add("no server-level refusal for 'token'");
+        else if (token.Status != 403 || token.ContentType != "application/json" || !token.Body.Contains("\"error\":\"unauthorized_client\"", StringComparison.Ordinal))
+            problems.Add($"the token route's refusal is {token.Status} {token.ContentType} {token.Body}, not RFC 6749's object");
+
+        var header = string.Join('\n', Text("deploy/proxy/nginx.conf").Split('\n').TakeWhile(l => l.StartsWith('#')));
+        if (!header.Contains("curia-deny.conf", StringComparison.Ordinal)) problems.Add("nginx.conf's header does not list curia-deny.conf among the files copied together");
+        var proxy = Flat(Runbook("reverse-proxy"));
+        foreach (var needed in new[] { "curia-deny.conf", "five files under `deploy/proxy/`", "Copy the five files" })
+            if (!proxy.Contains(needed, StringComparison.Ordinal)) problems.Add($"reverse-proxy.md does not say '{needed}'");
+        if (!Flat(Runbook("hosted-instance")).Contains("/etc/nginx/curia-deny.conf", StringComparison.Ordinal)) problems.Add("hosted-instance.md does not name /etc/nginx/curia-deny.conf");
+
+        Assert.True(problems.Count == 0, string.Join("; ", problems));
+    }
+
+    /// <summary>
+    /// DPK14 (register item 504). The stopping section says that no suspension exists and names each of the four things the operator can do; the two key-compromise runbooks each say which requirement
+    /// is not met; the backup cadence is stated in the backup runbook and in the owner's list; and no runbook still says the issuer-key and log-key procedures are unwritten.
+    /// </summary>
+    [Fact]
+    public void Item504_DPK14_StoppingKeyCompromiseAndBackupCadenceAreWritten()
+    {
+        var problems = new List<string>();
+        var hosted = Runbook("hosted-instance");
+        var stopping = Section(hosted, "Stopping an agent, or the Forum");
+        foreach (var needed in new[] { "No suspension of an agent exists", "curia-operator moderate", "CURIA_ENROLMENT", "curia-deny.conf", "systemctl stop curia-forum", "lifecycle guard", "issuer-key-compromise.md", "log-key-compromise.md" })
+            if (!Flat(stopping).Contains(needed, StringComparison.Ordinal)) problems.Add($"the stopping section does not say '{needed}'");
+
+        foreach (var (name, requirement) in new[] { ("issuer-key-compromise", "R12.12"), ("log-key-compromise", "R12.17") })
+            if (!Flat(Runbook(name)).Contains($"{requirement} is not met", StringComparison.Ordinal)) problems.Add($"{name}.md does not say '{requirement} is not met'");
+
+        if (!Flat(Section(Runbook("backup-restore"), "Cadence")).Contains("every day", StringComparison.Ordinal)) problems.Add("backup-restore.md's Cadence section does not say 'every day'");
+        if (!Flat(Section(hosted, "Announcing")).Contains("backup", StringComparison.OrdinalIgnoreCase)) problems.Add("hosted-instance.md's Announcing section names no backup");
+        if (Flat(Runbook("key-compromise")).Contains("does not cover issuer-key or log-key compromise (R12.12, R12.17; plan D8)", StringComparison.Ordinal)
+            && !Flat(Runbook("key-compromise")).Contains("issuer-key-compromise.md", StringComparison.Ordinal)) problems.Add("key-compromise.md does not point at the other two runbooks");
+
+        Assert.True(problems.Count == 0, string.Join("; ", problems));
+    }
+
+    [GeneratedRegex(@"\b(?:\d{1,3}\.){3}\d{1,3}\b|\b[0-9a-fA-F]{1,4}:[0-9a-fA-F]{1,4}:[0-9a-fA-F:]*")]
+    private static partial Regex AddressLike();
 
     // ---------------------------------------------------------------- DPK5
 
