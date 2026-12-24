@@ -3,7 +3,7 @@ namespace Curia.Application.Projections;
 /// <summary>
 /// Errata G163 (third part), R10.122 words: what <c>restore-repair</c>, <c>restore-obligations</c> and <c>lifecycle-audit --obligations</c> say of suspensions, and what a command printed from a row that could not
 /// be checked says about itself (defect D168), typed once. A class of its own, as <see cref="RestoreRepairMootWording"/> is, so that R10.122's paragraph and the probe that reads it are not edited.
-/// No verb writes a suspension yet, so no sentence here prints a command for one.
+/// The one command a repair prints for a suspension is <c>suspend</c>, for an owed one; no sentence here prints a lift.
 /// </summary>
 public static class RestoreRepairSuspensionWording
 {
@@ -13,7 +13,13 @@ public static class RestoreRepairSuspensionWording
     public const string NoOne = "none";
 
     public const string Unwritten =
-        "A {0} for {1} is in {2} and is not in this repaired log. {3} This tool will not run it for you and prints no command. This build has no verb that writes a suspension or a lift: if your own record agrees, record it with a build that has one.";
+        "A {0} for {1} is in {2} and is not in this repaired log. {3} This tool will not run it for you and prints no command. If your own record agrees, type the command yourself.";
+
+    public const string OwedAbove =
+        "A {0} for {1} is in {2} and is not in this repaired log. {3} What to run for this agent is under its obligation above.";
+
+    public const string KeptOwedAbove =
+        "A {0} for {1} is in the repaired log and the Forum does not honour it, so it changes nothing there. {2} What to run for this agent is under its obligation above.";
 
     public const string InTail = "a copy's rows no head proves";
 
@@ -22,7 +28,7 @@ public static class RestoreRepairSuspensionWording
     public const string NotInserted = "the proven rows this repair did not insert";
 
     public const string Kept =
-        "A {0} for {1} is in the repaired log and the Forum does not honour it, so it changes nothing there. {2} This tool will not run it for you and prints no command. This build has no verb that writes a suspension or a lift: if your own record agrees, record it with a build that has one.";
+        "A {0} for {1} is in the repaired log and the Forum does not honour it, so it changes nothing there. {2} This tool will not run it for you and prints no command. If your own record agrees, type the command yourself.";
 
     public const string Verifies = "It verifies under {0}.";
 
@@ -47,11 +53,6 @@ public static class RestoreRepairSuspensionWording
 
     public const string Owed = "a suspension a copy holds and this repaired log does not honour: the agent is not suspended until it is recorded again";
 
-    public const string NoVerb =
-        "this build of curia-operator has no verb that writes a suspension, so no command is printed; the obligation stays open until a build that has the verb records it";
-
-    public const string ToRecord = "what to record then: suspend {0}, reason {1}, by {2}";
-
     public const string Unverified =
         "unverified: this row is not signed by {0}, so the command below is printed commented out and is not proof that you did this; compare with your own record before you type it";
 
@@ -67,10 +68,18 @@ public static class RestoreRepairSuspensionWording
     public const string NoRoleInRow =
         "the act that waits on this key carries no role: the line below is commented out; put your own role where it says ROLE";
 
-    public const string SuspensionUnchecked = "unverified: this row could not be checked against one key you can rely on; compare with your own record";
+    public const string NeedsKey =
+        "the repaired log publishes no operator key, so publish yours first (curia-operator publish-operator-key --by 'ROLE'), then run the line below";
+
+    public const string Incomplete =
+        "a value of this row cannot be printed whole, so the command below is printed commented out; read obligations.json and type it yourself";
 
     public const string SupersededBySuspension =
         "superseded by the suspension state: the Forum skips each row above for good, and who is suspended is decided by the rows it honours";
+
+    public const string AgentSuspendedNow = "the agent is suspended now";
+
+    public const string AgentNotSuspendedNow = "the agent is not suspended now";
 
     public const string Discharge = "an honoured suspension of this agent beyond those the repair left";
 }

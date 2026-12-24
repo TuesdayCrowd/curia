@@ -124,6 +124,8 @@ public sealed class OperatorActsFenceTests
         ("Curia.Application.Projections.AgentStandingProjector", "the projector reads an attestation's members from the events it is handed (honoured ones, from a VerifiedLog)"),
         ("Curia.Application.Projections.FlagProjector", "the projector reads a moderation record from the events it is handed (honoured ones, from a VerifiedLog)"),
         ("Curia.Application.Credentials.AttestOwner", "the writer appends an attestation"),
+        ("Curia.Application.Credentials.RecordSuspension", "the writer appends a suspension or a lift (errata G163, R12.29)"),
+        ("Curia.Application.Credentials.SuspensionRecords", "the operator's listing reads the suspensions the fold honoured (errata G163, R12.29); it honours none itself"),
         ("Curia.OperatorTool.RestoreRepairVerb", "the repair names the moderation-record type once, to ask the flag details which flags a re-issued record will name (errata G122); it decides nothing by it"),
         ("Curia.OperatorTool.ObligationText", "the repair report names, per obligation, the operator's own verb that signs the act again (errata G122); it decides nothing by the type"),
         ("Curia.OperatorTool.ObligationsFileReader", "restore-obligations and lifecycle-audit --obligations decide an obligation done by the honoured rows' content (errata G122); the folds decide which rows are honoured"),

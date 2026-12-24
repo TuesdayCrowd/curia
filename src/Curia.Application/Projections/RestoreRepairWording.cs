@@ -18,7 +18,7 @@ public static class RestoreRepairWording
     public const string Interim =
         "until each is recorded the Forum acts as if it had not happened: a key a dropped retirement retired is live again, a post a dropped moderation record withheld is served again, a post a dropped declaration disputed is not disputed, an owner a dropped attestation verified is not verified";
 
-    public const string Operator = "you sign these with your own keys, in this order; a line that says \"after\" waits for the agent's row";
+    public const string Operator = "you sign these with your own keys, in this order";
 
     public const string Agent = "only the agent's own key can sign this again: {0} must run curia {1} again once the Forum serves the repaired log; tell them now";
 

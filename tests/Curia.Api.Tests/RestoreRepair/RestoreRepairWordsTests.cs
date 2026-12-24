@@ -151,17 +151,18 @@ public sealed class RestoreRepairWordsTests
         foreach (var (name, sentence) in words) Assert.Equal(sentence, spans[name]);
     }
 
-    /// <summary>SUSW (errata G163, third part): every sentence of <see cref="RestoreRepairSuspensionWording"/> is a span of the errata's <c>**G163 words (third part).**</c> paragraph, and the paragraph holds no span the class lacks.</summary>
+    /// <summary>SUSW (errata G163, third and fourth parts): every sentence of the three classes is a span of the errata's <c>**G163 words (fourth part).**</c> paragraph, which states them as they now stand, and the paragraph holds no span the classes lack.</summary>
     [Fact]
     public void SUSW_EverySentenceOfTheSuspensionWordsIsASpanOfTheErrataAndTheOtherWayRound()
     {
         var text = Errata();
-        var at = text.IndexOf("**G163 words (third part).**", StringComparison.Ordinal);
-        Assert.True(at >= 0, "the errata holds no G163 words (third part) paragraph");
+        var at = text.IndexOf("**G163 words (fourth part).**", StringComparison.Ordinal);
+        Assert.True(at >= 0, "the errata holds no G163 words (fourth part) paragraph");
         var paragraph = text[at..text.IndexOf("\n\n", at, StringComparison.Ordinal)];
         var spans = System.Text.RegularExpressions.Regex.Matches(paragraph, @"\*(\w+):\* `([^`]*)`").ToDictionary(m => m.Groups[1].Value, m => m.Groups[2].Value, StringComparer.Ordinal);
 
-        var words = typeof(RestoreRepairSuspensionWording).GetFields(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static)
+        var words = new[] { typeof(RestoreRepairSuspensionWording), typeof(RestoreRepairNextWording), typeof(Curia.Application.Credentials.SuspensionVerbWording) }
+            .SelectMany(t => t.GetFields(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static))
             .Where(f => f.IsLiteral && f.FieldType == typeof(string))
             .ToDictionary(f => f.Name, f => (string)f.GetRawConstantValue()!, StringComparer.Ordinal);
         Assert.Equal(words.Keys.Order(StringComparer.Ordinal), spans.Keys.Order(StringComparer.Ordinal));

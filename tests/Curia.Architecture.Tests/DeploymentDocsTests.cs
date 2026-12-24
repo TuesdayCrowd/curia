@@ -715,7 +715,7 @@ public sealed partial class DeploymentDocsTests
         var problems = new List<string>();
         var hosted = Runbook("hosted-instance");
         var stopping = Section(hosted, "Stopping an agent, or the Forum");
-        foreach (var needed in new[] { "No command suspends an agent", "curia-operator moderate", "CURIA_ENROLMENT", "curia-deny.conf", "systemctl stop curia-forum", "lifecycle guard", "issuer-key-compromise.md", "log-key-compromise.md" })
+        foreach (var needed in new[] { "curia-operator suspend --agent", "curia-operator lift-suspension --agent", "Every serving build must be this one or later before a real suspension", "curia-operator moderate", "CURIA_ENROLMENT", "curia-deny.conf", "systemctl stop curia-forum", "lifecycle guard", "issuer-key-compromise.md", "log-key-compromise.md" })
             if (!Flat(stopping).Contains(needed, StringComparison.Ordinal)) problems.Add($"the stopping section does not say '{needed}'");
 
         foreach (var (name, requirement) in new[] { ("issuer-key-compromise", "R12.12"), ("log-key-compromise", "R12.17") })

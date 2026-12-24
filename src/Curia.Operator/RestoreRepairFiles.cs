@@ -40,7 +40,7 @@ internal static class RestoreRepairFiles
         _ => "operator-publication",
     };
 
-    internal static async Task<RestoreRepairFileSet> WriteAsync(string outDir, string keysPath, ProvenLog log, ClosurePlan plan, SuspensionAssessment suspensions, LifecycleVerifier verifier, CancellationToken ct)
+    internal static async Task<RestoreRepairFileSet> WriteAsync(string outDir, string keysPath, ProvenLog log, ClosurePlan plan, SuspensionAssessment suspensions, bool keysDisagree, LifecycleVerifier verifier, CancellationToken ct)
     {
         Directory.CreateDirectory(outDir);
         var roots = verifier.OfLog(plan.Proven.Rows).HonouredEvents.Events.Count(e => e.Event.Type.Value == "agent.enrolled");
@@ -68,13 +68,13 @@ internal static class RestoreRepairFiles
         var document = Obj([.. members]);
         await File.WriteAllBytesAsync(Path.Combine(outDir, "obligations.json"), Bytes(document), ct).ConfigureAwait(false);
 
-        var operatorLines = new StringBuilder("# Signed with your own keys, in this order. A line that says \"after\" waits for the agent's row. This file is a list, not a script.\n");
+        var operatorLines = new StringBuilder("# Commands for your own keys, in this order. A line that says \"after\" waits for the obligation it names. This file is a list, not a script.\n");
         var agentLines = new StringBuilder();
         var k = 0;
         foreach (var ob in plan.Obligations)
         {
             k++;
-            var lines = ObligationText.Instructions(ob, k, plan.Obligations).ToList();
+            var lines = ObligationText.Held(ObligationText.Instructions(ob, k, plan.Obligations), keysDisagree).ToList();
             if (ob.Signer == ObligationSigner.Agent)
             {
                 agentLines.AppendLine(RestoreRepairEvidence.Line($"# obligation {k.ToString(N)}: {ObligationText.Describe(ob)}"));

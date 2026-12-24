@@ -24,16 +24,31 @@ public sealed class RepairSuspensionTests
 
     private static Task<RestoreWorld> Empty(RepairActWorld w) => RestoreWorld.CreateAsync(w.World.Key, publish: false);
 
+    /// <summary>The line for the rows the world writes: the reason and role are the ones signed into them.</summary>
+    private const string SuspendLine = "curia-operator suspend --agent '" + Agent + "' --reason anomaly --by 'ops'";
+
+    /// <summary>The same line for a row nothing could check: the role the row names is not carried.</summary>
+    private const string Unchecked = "curia-operator suspend --agent '" + Agent + "' --reason anomaly --by 'ROLE'";
+
     private static int Count(string text, string part) => text.Split(part).Length - 1;
 
-    private static void OwesOneSuspension(Repair repair)
+    /// <summary>One suspension owed. <paramref name="runnable"/> is false where nothing could check the row, and then the line is there as a comment.</summary>
+    private static void OwesOneSuspension(Repair repair, bool runnable = true)
     {
         Assert.True(repair.Exit == 9, repair.Out);
         Assert.Equal(1, Count(repair.Obligations, "\"type\":\"" + Obligation + "\""));
-        Assert.Contains("no command is printed", repair.Out, StringComparison.Ordinal);
-        Assert.DoesNotContain(repair.Runnable, l => l.Contains("suspen", StringComparison.Ordinal) || l.Contains("lift", StringComparison.Ordinal));
-        Assert.DoesNotContain("curia-operator suspend", repair.Out + repair.Reissue, StringComparison.Ordinal);
-        Assert.DoesNotContain("curia-operator lift", repair.Out + repair.Reissue, StringComparison.Ordinal);
+        if (runnable)
+        {
+            Assert.Equal(SuspendLine, Assert.Single(repair.Runnable, l => l.Contains("suspen", StringComparison.Ordinal)));
+        }
+        else
+        {
+            Assert.DoesNotContain(repair.Runnable, l => l.Contains("suspen", StringComparison.Ordinal));
+            Assert.Contains("# " + Unchecked, repair.Reissue, StringComparison.Ordinal);
+        }
+
+        Assert.DoesNotContain(repair.Runnable, l => l.Contains("lift-suspension", StringComparison.Ordinal));
+        Assert.DoesNotContain("curia-operator lift-suspension --", repair.Out + repair.Reissue, StringComparison.Ordinal);
     }
 
     private static void OwesNoSuspension(Repair repair)
@@ -283,7 +298,7 @@ public sealed class RepairSuspensionTests
 
         using var repair = await w.RepairAsync(target, damaged);
 
-        OwesOneSuspension(repair);
+        OwesOneSuspension(repair, runnable: false);
         // an older saved body holds no operator key: no act verifies, so no role is taken and the line is a comment
         Assert.Contains("# curia-operator publish-operator-key --by 'ROLE'", repair.Reissue, StringComparison.Ordinal);
         Assert.Contains("after obligation 1 is recorded", repair.Out, StringComparison.Ordinal);
@@ -306,6 +321,71 @@ public sealed class RepairSuspensionTests
         Assert.Contains("skipped 1", planted.Out, StringComparison.Ordinal);
     }
 
+    /// <summary>The printed line, run as printed against the repaired database, discharges the obligation and suspends the agent there.</summary>
+    [Fact]
+    public async Task SUS29_TheCommandTheRepairPrintsDischargesTheObligation()
+    {
+        await using var w = await RepairActWorld.CreateAsync();
+        await w.ProveAsync();
+        await w.SuspensionAsync("suspend", w.Root);
+        await using var target = await Empty(w);
+        using var repair = await w.RepairAsync(target, w.World);
+        await BackfillAsync(target);
+        Assert.Equal(7, (await ObligationsAsync(repair, target)).Exit);
+
+        var run = await w.RunPrintedAsync(SuspendLine, target);
+
+        Assert.True(run.Exit == 0, run.Out);
+        var done = await ObligationsAsync(repair, target);
+        Assert.True(done.Exit == 0, done.Out);
+        Assert.Contains("the agent is suspended now", done.Out, StringComparison.Ordinal);
+        var list = await w.OperatorAsync(target, "suspensions");
+        Assert.Contains("suspended  " + Quoted, list.Out, StringComparison.Ordinal);
+        var audit = await AuditAsync(repair, target);
+        Assert.True(audit.Exit == 0, audit.Out);
+    }
+
+    /// <summary>A suspension that was lifted, both lost: it is owed again, and cleared by running the line and then lifting. The obligation stays done and nobody is left suspended.</summary>
+    [Fact]
+    public async Task SUS30_AnOwedSuspensionThatWasReallyLiftedIsClearedBySuspendingAndThenLifting()
+    {
+        await using var w = await RepairActWorld.CreateAsync();
+        await w.ProveAsync();
+        var suspended = await w.SuspensionAsync("suspend", w.Root);
+        await w.SuspensionAsync("lift", suspended);
+        await using var target = await Empty(w);
+        using var repair = await w.RepairAsync(target, w.World);
+        await BackfillAsync(target);
+
+        var run = await w.RunPrintedAsync(SuspendLine, target);
+        Assert.True(run.Exit == 0, run.Out);
+        var lift = await w.OperatorAsync(target, "lift-suspension", "--agent", Agent, "--reason", "review-complete", "--by", "ops");
+        Assert.True(lift.Exit == 0, lift.Out);
+
+        var done = await ObligationsAsync(repair, target);
+        Assert.True(done.Exit == 0, done.Out);
+        Assert.Contains("the agent is not suspended now", done.Out, StringComparison.Ordinal);
+        Assert.Equal("none", (await w.OperatorAsync(target, "suspensions")).Out.Trim());
+    }
+
+    /// <summary>A line read from a row nothing could check is a comment, whatever it says.</summary>
+    [Fact]
+    public async Task SUS31_ASuspensionNothingCouldCheckPrintsItsCommandCommentedOut()
+    {
+        await using var w = await RepairActWorld.CreateAsync();
+        var suspended = await w.SuspensionAsync("suspend", w.Root);
+        await w.ProveAsync();
+        await using var damaged = await w.CopyAsync();
+        await LoseAsync(damaged, w.Root + 2);
+        await using var target = await Empty(w);
+
+        using var repair = await w.RepairAsync(target, damaged);
+
+        Assert.Contains("# " + Unchecked, repair.Reissue, StringComparison.Ordinal);
+        Assert.DoesNotContain(SuspendLine, repair.Runnable);
+        Assert.True(suspended > 0);
+    }
+
     [Fact]
     public async Task SUS13_WithTheAgentsRootLostTheSuspensionIsMoot()
     {
@@ -320,7 +400,7 @@ public sealed class RepairSuspensionTests
 
         Assert.True(repair.Exit == 9, repair.Out);
         Assert.Contains("moot: the agent it names is not in the repaired log", repair.Out, StringComparison.Ordinal);
-        Assert.DoesNotContain("no command is printed; the obligation stays open", repair.Out, StringComparison.Ordinal);
+        Assert.DoesNotContain("curia-operator suspend", repair.Out, StringComparison.Ordinal);
     }
 
     private static JsonValue.Object Unsigned(JsonValue.Object row) => new([.. row.Members.Where(m => m.Key != "authorization")]);
