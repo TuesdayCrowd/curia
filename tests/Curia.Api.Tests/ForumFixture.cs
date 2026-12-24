@@ -266,7 +266,7 @@ public class ForumFixture : WebApplicationFactory<Program>, IAsyncLifetime
     /// </summary>
     internal async Task<Func<string?>?> OperatorActsKeyForAsync(IReadOnlyList<string> args, CancellationToken ct)
     {
-        if (args.Count == 0 || args[0] is not ("attest-owner" or "moderate")) return null;
+        if (args.Count == 0 || args[0] is not ("attest-owner" or "moderate" or "suspend" or "lift-suspension")) return null;
 
         var pem = await OperatorActsKeyAsync(ct);
         return () => pem;
@@ -394,7 +394,7 @@ public class ForumFixture : WebApplicationFactory<Program>, IAsyncLifetime
             ct));
     }
 
-    /// <summary>R4.56: a signed suspension of <paramref name="agentId"/>, appended as the operator's writer will append it. No verb writes one yet (errata G163, D167), so the row is signed here with the fixture's operator-acts key.</summary>
+    /// <summary>R4.56: a signed suspension of <paramref name="agentId"/>, appended as the operator's writer will append it. The row is signed here with the fixture's operator-acts key and not by the verb, which refuses a lift of nothing that a probe uses to move a stream.</summary>
     internal Task SuspendAsync(string agentId, CancellationToken ct, string reason = "moderation") => SuspensionRowAsync(agentId, "suspend", reason, ct);
 
     /// <summary>The lift of <see cref="SuspendAsync"/>. A lift of nothing is an honoured row that changes nothing (R6.67), which a probe uses to move a stream for no reason.</summary>
@@ -414,7 +414,7 @@ public class ForumFixture : WebApplicationFactory<Program>, IAsyncLifetime
         var prev = chained.Count > 0 ? chained[^1] : rows.First(i => log[i].Event.Type.Value == AgentStandingProjector.EnrolledType);
         var leaf = "sha256:" + Convert.ToHexStringLower(Require(Curia.Domain.Acta.LogLeaf.Hash(log[prev])).AsSpan());
 
-        // The statement's writer is internal to the application and has no public caller until the verb is built.
+        // The statement's writer is internal to the application.
         var statements = typeof(AgentStandingProjector).Assembly.GetType("Curia.Application.Credentials.OperatorActStatements", throwOnError: true)!;
         var signed = statements.GetMethod("SignSuspension", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!
             .Invoke(null, ["operator:fixture", agentId, effect, (long)prev, leaf, reason, signer])!;

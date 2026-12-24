@@ -144,6 +144,8 @@ public static class Program
                 $"error: Curia__Lifecycle__Enabled is refused ({gateError!.Type}: {gateError.Title}; {gateError.Detail}). " +
                 "The lifecycle guard is on until the owner lifts it (R4.38 (add.)); the setting is none until then.")
                 .ConfigureAwait(false);
+            if (args.Length > 0 && args[0] == "restore-repair")
+                await Console.Error.WriteLineAsync(RestoreRepairVerb.ExitMeaning(ExitCode.Environment)).ConfigureAwait(false);
             return ExitCode.Environment;
         }
 
@@ -409,6 +411,34 @@ public static class OperatorCommands
               new post or as a revision of the withheld post, which the Forum accepts and serves by
               its id.
 
+          curia-operator suspend --agent <agent-id> --reason moderation|anomaly|owner-request --by <operator-role>
+
+              Suspends one agent (R12.10, R12.29): from its next request the Forum refuses it
+              wherever it signs in, and records no post, vote, flag, acceptance or key act of it.
+              It can still read what anyone reads. No post is withheld, no key ends, no vote
+              changes. The record, its reason word and <operator-role> (a role name, never a
+              person's) are public in the log and are never removed. It works only if every build
+              serving the Forum is this one or a later one. Signed, re-read and refused as
+              attest-owner is (the operator-acts key; exit 2 for an unpublished key, an agent that
+              is not enrolled, an agent already suspended or a reason that is not one of the three;
+              exit 7 for a row the Forum does not honour; exit 3 in an environment that also holds
+              the log key or the declaration key). There is no prompt: lift-suspension undoes it.
+
+          curia-operator lift-suspension --agent <agent-id> --reason review-complete|in-error --by <operator-role>
+
+              Lifts an agent's suspension: from its next request it signs in again, with whatever
+              keys are still live, so do not lift one whose key may be in other hands. review-complete
+              says the suspension was reviewed; in-error says it should not have happened. The same
+              key, checks and exit codes as suspend; an agent that is not suspended is refused.
+
+          curia-operator suspensions [--agent <agent-id>]
+
+              Lists the suspensions in force, from the rows the Forum honours: the agent, since when,
+              the reason, who recorded it and the log index; "none" when there is none. With --agent
+              it says whether that agent is suspended and lists the posts, votes and verifications
+              the log records as its own, which is what to withhold with moderate after a key was
+              taken. Needs only CURIA_EVENTS_POSTGRES and writes nothing.
+
           curia-operator flags [--post <post-id>] [--open] [--raisers]
 
               Lists flags and why they were raised -- the review queue, out of band. Each
@@ -427,9 +457,9 @@ public static class OperatorCommands
                                      only; never in the same environment as the log key or the
                                      operator-acts key)
           CURIA_OPERATOR_ACTS_SIGNING_KEY_PEM
-                                     the operator-acts key (publish-operator-key, attest-owner and
-                                     moderate only; never in the same environment as the log key
-                                     or the declaration key, R12.18)
+                                     the operator-acts key (publish-operator-key, attest-owner,
+                                     moderate, suspend and lift-suspension only; never in the same
+                                     environment as the log key or the declaration key, R12.18)
           Curia__Lifecycle__Enabled  none, or a comma list over rotation, retirement and compromise
                                      that this build's approval record approves; it is read before
                                      any verb runs, so a kind the record does not approve refuses
@@ -444,7 +474,8 @@ public static class OperatorCommands
              kind this build does not approve, or the environment holds the key the verb does not
              run with (R12.18): the declaration key and the operator-acts key for sign-head, the
              log key and the operator-acts key for publish-declaration-key and compromise, the log
-             key and the declaration key for publish-operator-key, attest-owner and moderate
+             key and the declaration key for publish-operator-key, attest-owner, moderate, suspend and
+             lift-suspension
           4  the lifecycle guard refuses this verb -- nothing was read, signed or written
           5  the Forum's store could not complete the verb (curia/store/unavailable) -- what it
              appended, if anything, is not known: read the log before running it again; sign-head
@@ -456,8 +487,10 @@ public static class OperatorCommands
              written; stderr names the log indices or the nodes. Or backfill-nodes stopped at a node that differs. Or lifecycle-audit found a lifecycle or operator-act
              row the Forum does not honour, or such a stored leaf, or a ledger or moderation key that disagrees with the log (errata G94) --
              nothing was written; stdout names the rows; compromise appended a declaration, and
-             attest-owner or moderate appended an act, that the Forum then skips -- the row is in
-             the log, stderr names its index and the predicate, nothing is marked or changed
+             attest-owner, moderate, suspend or lift-suspension appended an act, that the Forum then skips -- the row is in
+             the log, stderr names its index and the predicate, nothing is marked or changed. Or suspend or lift-suspension
+             appended its act and cannot report it as the agent's state: it could not be read back, or a later act changed
+             the state -- the row is in the log and stderr says which
         """;
 
     /// <summary>
@@ -541,6 +574,9 @@ public static class OperatorCommands
     /// <summary>The refusal a store fault is answered with (R11.71's type, spelled as the Forum spells it).</summary>
     private const string StoreUnavailableType = "curia/store/unavailable";
 
+    /// <summary>A word this tool prints for the operator to replace. Left in, a role or a reason would name nobody in a public row that nothing removes (errata G163, fourth part).</summary>
+    private static bool IsPlaceholder(string arg) => arg is "ROLE" or "operator:ROLE" or "REASON" or "CATEGORY" or "POST-ID" or "AGENT";
+
     private static async Task<int> RunVerbAsync(
         IReadOnlyList<string> args,
         string connectionString,
@@ -564,6 +600,9 @@ public static class OperatorCommands
         if (IsHelpRequest(args))
             return await HelpAsync(args, stdout).ConfigureAwait(false);
 
+        if (args.Skip(1).Any(IsPlaceholder))
+            return await UsageErrorAsync(stderr, SuspensionVerbWording.Placeholder).ConfigureAwait(false);
+
         if (args[0] == "sign-head")
             return await SignHeadAsync(args.Skip(1).ToArray(), connectionString, clock, lifecycleGate, stdout, stderr, readLogSigningKeyPem, readDeclarationSigningKeyPem, readOperatorActsSigningKeyPem, cancellationToken)
                 .ConfigureAwait(false);
@@ -582,6 +621,14 @@ public static class OperatorCommands
 
         if (args[0] == "moderate")
             return await ModerateAsync(args.Skip(1).ToArray(), connectionString, clock, lifecycleGate, stdout, stderr, readLogSigningKeyPem, readDeclarationSigningKeyPem, readOperatorActsSigningKeyPem, cancellationToken)
+                .ConfigureAwait(false);
+
+        if (args[0] is SuspensionVerbs.Suspend or SuspensionVerbs.LiftSuspension)
+            return await SuspensionVerbs.WriteAsync(args[0], args.Skip(1).ToArray(), connectionString, clock, lifecycleGate, stdout, stderr, readLogSigningKeyPem, readDeclarationSigningKeyPem, readOperatorActsSigningKeyPem, cancellationToken)
+                .ConfigureAwait(false);
+
+        if (args[0] == SuspensionVerbs.List)
+            return await SuspensionVerbs.ListAsync(args.Skip(1).ToArray(), connectionString, clock, lifecycleGate, stdout, stderr, cancellationToken)
                 .ConfigureAwait(false);
 
         if (args[0] == "lifecycle-audit")
@@ -883,7 +930,7 @@ public static class OperatorCommands
     }
 
     /// <summary>The verifier every lifecycle decision of this tool goes through (errata G68): the same two algorithms the Forum accepts.</summary>
-    private static readonly LifecycleVerifier Verifier = new(new Dictionary<string, IContentVerifier>(StringComparer.Ordinal)
+    internal static readonly LifecycleVerifier Verifier = new(new Dictionary<string, IContentVerifier>(StringComparer.Ordinal)
     {
         ["EdDSA"] = new Ed25519Adapter(),
         ["ES256"] = new Es256Adapter(),
@@ -1940,7 +1987,7 @@ public static class OperatorCommands
         return string.Join('\n', lines[start..end]).TrimEnd();
     }
 
-    private static async Task<int> UsageErrorAsync(TextWriter stderr, string message)
+    internal static async Task<int> UsageErrorAsync(TextWriter stderr, string message)
     {
         await stderr.WriteLineAsync("error: " + message).ConfigureAwait(false);
         return ExitCode.Usage;
@@ -2009,14 +2056,25 @@ public static class OperatorCommands
             : await store.AppendAsync(aggregate, version, [new DomainEvent(eventId, eventType, actor, payload)], null, guard, cancellationToken).ConfigureAwait(false);
     }
 
-    private static async Task<int> RefuseAsync(TextWriter stderr, Error error)
+    /// <summary>
+    /// The exit code of a refused act. A row the Forum recorded and skips is the audit's finding, not a refusal of the request (errata G68, ruling 81): the same exit code as lifecycle-audit, and so is an act
+    /// that was appended and cannot be reported as the agent's state (errata G163, fourth part).
+    /// </summary>
+    public static int RefusalExit(Error error)
+    {
+        ArgumentNullException.ThrowIfNull(error);
+        return error.Type is KeyActErrors.NotHonouredType or ActErrors.NotHonouredType or SuspensionActErrors.UnreadType or SuspensionActErrors.SupersededType
+            ? ExitCode.LifecycleRowsSkipped
+            : ExitCode.Refused;
+    }
+
+    internal static async Task<int> RefuseAsync(TextWriter stderr, Error error)
     {
         await stderr.WriteLineAsync(
             $"error: {error.Title} ({error.Type}){(error.Detail is { Length: > 0 } d ? ": " + d : string.Empty)}")
             .ConfigureAwait(false);
 
-        // A row the Forum recorded and skips is the audit's finding, not a refusal of the request (errata G68, ruling 81): the same exit code as lifecycle-audit.
-        return error.Type is KeyActErrors.NotHonouredType or ActErrors.NotHonouredType ? ExitCode.LifecycleRowsSkipped : ExitCode.Refused;
+        return RefusalExit(error);
     }
 
     private sealed record Parsed(

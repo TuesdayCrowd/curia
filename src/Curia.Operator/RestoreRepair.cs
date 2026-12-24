@@ -83,7 +83,35 @@ public static class RestoreRepairVerb
     }
 
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope", Justification = "The source is opened in a try that only refuses a value that is no connection string, and is disposed by the await using that follows it.")]
+    /// <summary>The verb, and after any exit but 0 one line that says what the code means (errata G163, fourth part).</summary>
     public static async Task<int> RunAsync(
+        IReadOnlyList<string> argv,
+        Func<string, string?> readVariable,
+        TimeProvider clock,
+        TextWriter stdout,
+        TextWriter stderr,
+        CancellationToken cancellationToken)
+    {
+        var exit = await RunVerbAsync(argv, readVariable, clock, stdout, stderr, cancellationToken).ConfigureAwait(false);
+        if (ExitMeaning(exit) is { } meaning)
+            await (exit == ExitCode.RepairedWithLoss ? stdout : stderr).WriteLineAsync(meaning).ConfigureAwait(false);
+        return exit;
+    }
+
+    /// <summary>What each exit of <c>restore-repair</c> means; null for 0 and for a code this verb does not return.</summary>
+    internal static string? ExitMeaning(int exit) => exit switch
+    {
+        ExitCode.Usage => RestoreRepairNextWording.ExitUsage,
+        ExitCode.Refused => RestoreRepairNextWording.ExitRefused,
+        ExitCode.Environment => RestoreRepairNextWording.ExitEnvironment,
+        ExitCode.StoreFault => RestoreRepairNextWording.ExitStore,
+        ExitCode.NotChecked => RestoreRepairNextWording.ExitNotChecked,
+        ExitCode.RepairedWithLoss => RestoreRepairNextWording.ExitLoss,
+        _ => null,
+    };
+
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope", Justification = "Each source is disposed by the await using that follows its opening.")]
+    private static async Task<int> RunVerbAsync(
         IReadOnlyList<string> argv,
         Func<string, string?> readVariable,
         TimeProvider clock,
@@ -278,7 +306,13 @@ public static class RestoreRepairVerb
         // Errata G163 (third part): suspensions, read from every row of every source. One that waits on a lost operator key waits on its publication.
         var suspensions = SuspensionRepair.Assess(copies, log, plan, Verifier, announced.ActKeys);
         var operatorKey = plan.Obligations.ToList().FindIndex(o => o.Signer == ObligationSigner.KeyPublication && o.EventType == LogEntries.OperatorKeyType);
-        plan = plan with { Obligations = plan.Obligations.AddRange(suspensions.Obligations.Select(o => operatorKey >= 0 && !o.Moot ? o with { AfterOrdinal = operatorKey + 1 } : o)) };
+        // Where the key is not owed and the repaired log publishes none (it was lost with rows no head proves), the printed command would be refused, so it says what comes first.
+        var publishesNone = PublishedKeys.OfLog(plan.Proven.Rows).OperatorKeys.IsEmpty;
+        plan = plan with { Obligations = plan.Obligations.AddRange(suspensions.Obligations.Select(o =>
+            o.Moot ? o
+            : operatorKey >= 0 ? o with { AfterOrdinal = operatorKey + 1 }
+            : publishesNone ? o with { Decision = o.Decision.Add(ObligationText.NeedsOperatorKey, "true") }
+            : o)) };
         if (AnnouncedKeyObligation.For(plan, announced.Kids) is { } logKey) plan = plan with { Obligations = plan.Obligations.Add(logKey) };
         if (plan.Proven.Rows.Length == 0)
         {
@@ -316,7 +350,7 @@ public static class RestoreRepairVerb
             }
         }
 
-        var files = await RestoreRepairFiles.WriteAsync(parsed.Out!, parsed.KeysPath!, log, plan, suspensions, Verifier, cancellationToken).ConfigureAwait(false);
+        var files = await RestoreRepairFiles.WriteAsync(parsed.Out!, parsed.KeysPath!, log, plan, suspensions, ObligationText.KeysDisagree(announced!, log), Verifier, cancellationToken).ConfigureAwait(false);
         await ReportAsync(stdout, announced, copies.Count, log, plan, suspensions, unverifiedRetained, files, cancellationToken).ConfigureAwait(false);
 
         var lossless = plan.Obligations.IsEmpty
@@ -350,18 +384,25 @@ public static class RestoreRepairVerb
             await o.WriteLineAsync(RestoreRepairWording.Fill(RestoreRepairWording.Unresolved, log.Size, reason.ToString())).ConfigureAwait(false);
 
         var removedPositions = plan.Fates.Count(f => f.Kind is not RowFateKind.Inserted and not RowFateKind.KeptNotHonoured and not RowFateKind.ActNotInForce);
+        var lostPositions = lostEntries.Count + lostBlocks.Sum(b => b.Length);
         if (removedPositions > 0)
         {
             await o.WriteLineAsync("old index range -> new index range, minus k").ConfigureAwait(false);
             foreach (var off in plan.Offsets)
                 await o.WriteLineAsync($"  {off.OldFrom.ToString(N)}..{off.OldTo.ToString(N)} -> {(off.OldFrom - off.Minus).ToString(N)}..{(off.OldTo - off.Minus).ToString(N)}  minus {off.Minus.ToString(N)}").ConfigureAwait(false);
             var firstRemoved = plan.Fates.Where(f => f.Kind is not RowFateKind.Inserted and not RowFateKind.KeptNotHonoured and not RowFateKind.ActNotInForce).Min(f => f.OldPosition);
-            await o.WriteLineAsync(RestoreRepairWording.Fill(RestoreRepairWording.Closed, lostEntries.Count + lostBlocks.Sum(b => b.Length))).ConfigureAwait(false);
+            await o.WriteLineAsync(RestoreRepairWording.Fill(RestoreRepairWording.Closed, lostPositions)).ConfigureAwait(false);
+            if (removedPositions > lostPositions)
+                await o.WriteLineAsync(RestoreRepairWording.Fill(RestoreRepairNextWording.GapRows, removedPositions - lostPositions)).ConfigureAwait(false);
             await o.WriteLineAsync(RestoreRepairWording.Fill(RestoreRepairWording.Consequence, firstRemoved)).ConfigureAwait(false);
         }
 
         foreach (var group in plan.Fates.GroupBy(f => f.Kind).OrderBy(g => g.Key))
             await o.WriteLineAsync($"fate  {group.Key}  {group.Count().ToString(N)}").ConfigureAwait(false);
+
+        var skippedRows = plan.Fates.Count(f => f.Kind is RowFateKind.ActNotInForce or RowFateKind.KeptNotHonoured);
+        if (skippedRows > 0)
+            await o.WriteLineAsync(RestoreRepairWording.Fill(RestoreRepairNextWording.Inserted, kept, skippedRows, plan.Fates.Count(f => f.Kind == RowFateKind.Inserted))).ConfigureAwait(false);
 
         var excludedObligations = plan.Obligations.Where(x => x.Why is not (RowFateKind.KeptNotHonoured or RowFateKind.ActNotInForce or RowFateKind.KeyNotPublished or RowFateKind.SuspensionNotWritten)).ToList();
         if (excludedObligations.Count > 0)
@@ -370,20 +411,38 @@ public static class RestoreRepairVerb
             await o.WriteLineAsync(RestoreRepairWording.Interim).ConfigureAwait(false);
         }
 
+        var written = plan.Obligations.Count(x => x.Why == RowFateKind.ActNotInForce && !x.Moot);
+        if (written > 0) await o.WriteLineAsync(RestoreRepairWording.Fill(RestoreRepairNextWording.WrittenCount, written)).ConfigureAwait(false);
+
+        var differ = ObligationText.KeysDisagree(announced, log);
+        var runnable = false;
+        var commands = false;
         var ordinal = 0;
         foreach (var ob in plan.Obligations)
         {
             ordinal++;
             await o.WriteLineAsync($"obligation {ordinal.ToString(N)}  {ObligationText.Describe(ob)}").ConfigureAwait(false);
-            foreach (var line in ObligationText.Instructions(ob, ordinal, plan.Obligations)) await o.WriteLineAsync("  " + line).ConfigureAwait(false);
+            foreach (var line in ObligationText.Held(ObligationText.Instructions(ob, ordinal, plan.Obligations), differ))
+            {
+                if (ob.Signer != ObligationSigner.Agent && ObligationText.IsCommand(line))
+                {
+                    commands = true;
+                    runnable |= !line.StartsWith('#');
+                }
+
+                await o.WriteLineAsync("  " + line).ConfigureAwait(false);
+            }
         }
 
-        if (plan.Obligations.Any(x => x.Signer != ObligationSigner.Agent && !x.Moot)) await o.WriteLineAsync(RestoreRepairWording.Operator).ConfigureAwait(false);
+        if (runnable) await o.WriteLineAsync(RestoreRepairWording.Operator).ConfigureAwait(false);
+        if (plan.Obligations.Any(x => x.AfterOrdinal is not null && !x.Moot)) await o.WriteLineAsync(RestoreRepairNextWording.AfterLines).ConfigureAwait(false);
         await o.WriteLineAsync(RestoreRepairWording.NotTyped).ConfigureAwait(false);
-        if (log.Tail.Length > 0) await o.WriteLineAsync(RestoreRepairWording.Fill(RestoreRepairWording.Tail, log.Tail.Length)).ConfigureAwait(false);
+        var tailChecked = suspensions.Unwritten.Any(r => r.Place == SuspensionRowPlace.Tail && r.Proof != ActProof.NoKey);
+        if (log.Tail.Length > 0) await o.WriteLineAsync(RestoreRepairWording.Fill(tailChecked ? RestoreRepairNextWording.TailSomeChecked : RestoreRepairWording.Tail, log.Tail.Length)).ConfigureAwait(false);
         if (log.SetAside.Length > 0) await o.WriteLineAsync($"set aside  {log.SetAside.Length.ToString(N)} row(s) no head proves into the log, in set-aside.jsonl").ConfigureAwait(false);
+        var owedAgents = plan.Obligations.Where(x => x.EventType == AgentStandingProjector.SuspensionAppliedType && !x.Moot).Select(x => x.Subject).ToHashSet(StringComparer.Ordinal);
         foreach (var row in suspensions.Unwritten)
-            await o.WriteLineAsync(ObligationText.Unwritten(row)).ConfigureAwait(false);
+            await o.WriteLineAsync(ObligationText.Unwritten(row, owedAgents.Contains(row.Agent))).ConfigureAwait(false);
         if (unverifiedRetained > 0)
             await o.WriteLineAsync($"retained  {unverifiedRetained.ToString(N)} retained head(s) {RestoreCheckWording.NotVerifiedReason}: counted, never trusted").ConfigureAwait(false);
         foreach (var line in ObligationText.CheckedLines(announced, log, plan, suspensions))
@@ -394,16 +453,21 @@ public static class RestoreRepairVerb
             suspensions.Suspended.IsEmpty ? RestoreRepairSuspensionWording.NoOne : string.Join(", ", suspensions.Suspended.Select(DisplayLiteral.Of)))).ConfigureAwait(false);
         await o.WriteLineAsync($"files  {files.Description}").ConfigureAwait(false);
 
-        await o.WriteLineAsync("next, in this order:").ConfigureAwait(false);
-        foreach (var step in new[]
-        {
-            "curia-operator backfill-leaves, backfill-nodes and backfill-posture with the target's owner connection (the verb wrote no derived column and no derived table)",
-            "copy the operational tables the log does not prove: pg_dump --data-only -t agent_keys -t flag_details from the best source into the target (the Forum honours them only as the log binds them)",
-            "curia-operator sign-head (the repaired log is a new tree; nothing here signed it)",
-            "curia-operator restore-check over the target, then start the Forum on it",
-            $"curia-operator restore-obligations --obligations {files.ObligationsName} --source-var <the target's variable>, and then readiness with --restore-obligations",
-        })
-            await o.WriteLineAsync("  " + step).ConfigureAwait(false);
+        string[] steps = differ
+            ? [RestoreRepairNextWording.StopNothing, RestoreRepairNextWording.StopAsk, RestoreRepairNextWording.StopAgain]
+            :
+            [
+                RestoreRepairNextWording.StepBackfill,
+                RestoreRepairNextWording.StepCopy,
+                RestoreRepairNextWording.StepSignHead,
+                RestoreRepairNextWording.StepCheck,
+                .. commands ? (string[])[RestoreRepairNextWording.StepLines, RestoreRepairNextWording.StepSignAgain] : [RestoreRepairNextWording.StepNoLines],
+                RestoreRepairWording.Fill(RestoreRepairNextWording.StepObligations, files.ObligationsName),
+                RestoreRepairNextWording.StepOpen,
+                RestoreRepairNextWording.StepReadiness,
+            ];
+        await o.WriteLineAsync(differ ? RestoreRepairNextWording.NextStop : RestoreRepairNextWording.Next).ConfigureAwait(false);
+        foreach (var step in steps) await o.WriteLineAsync("  " + step).ConfigureAwait(false);
         await o.WriteLineAsync(RestoreRepairWording.DoNotAnnounce).ConfigureAwait(false);
     }
 }
@@ -412,6 +476,9 @@ public static class RestoreRepairVerb
 public static class ObligationText
 {
     private static readonly CultureInfo N = CultureInfo.InvariantCulture;
+
+    /// <summary>The decision member of an owed suspension whose repaired log publishes no operator key and owes none: <c>publish-operator-key</c> comes before the printed line.</summary>
+    internal const string NeedsOperatorKey = "needs_operator_key";
 
     /// <summary>A key publication's line. Its role is read from an act that verified; where none did, the line is commented out and names no role (errata G163, third part).</summary>
     private static IEnumerable<string> Publication(string verb, Obligation o)
@@ -427,7 +494,7 @@ public static class ObligationText
     }
 
     /// <summary>Whether every character shows as itself: no control, direction or other format character, line or paragraph separator, private or unassigned code point.</summary>
-    private static bool IsPlain(string value) => value.All(c => char.GetUnicodeCategory(c) is not (UnicodeCategory.Control or UnicodeCategory.Format or UnicodeCategory.Surrogate
+    internal static bool IsPlain(string value) => value.All(c => char.GetUnicodeCategory(c) is not (UnicodeCategory.Control or UnicodeCategory.Format or UnicodeCategory.Surrogate
         or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator or UnicodeCategory.PrivateUse or UnicodeCategory.OtherNotAssigned));
 
     /// <summary>Which key each class of act was checked against, said once, where the repair checked any (errata G163, third part).</summary>
@@ -438,7 +505,7 @@ public static class ObligationText
         var declarationUsed = plan.Obligations.Any(x => x.Signer == ObligationSigner.DeclarationKey || x.EventType == LogEntries.DeclarationKeyType);
         foreach (var (used, choice, word, name) in new[] { (operatorUsed, keys.Operator, "operator", "Operator act and suspension"), (declarationUsed, keys.Declaration, "declaration", "Declaration") })
         {
-            if (!used) continue;
+            if (!used && choice.Source != ActKeySource.Differ) continue;
             if (choice.Source == ActKeySource.Differ)
             {
                 yield return RestoreRepairWording.Fill(RestoreRepairSuspensionWording.Differ, word, DisplayLiteral.Of(choice.Kid), DisplayLiteral.Of(choice.RowsKid));
@@ -451,8 +518,11 @@ public static class ObligationText
         }
     }
 
-    /// <summary>The report's line for a suspension or a lift a source holds and the repaired log does not (errata G163, third part). It prints no command.</summary>
-    public static string Unwritten(UnwrittenSuspension row)
+    /// <summary>
+    /// The report's line for a suspension or a lift a source holds and the repaired log does not (errata G163, third part). It prints no command. Where the agent has an owed suspension it points at that
+    /// obligation instead of saying that no command is printed (fourth part).
+    /// </summary>
+    public static string Unwritten(UnwrittenSuspension row, bool owed)
     {
         ArgumentNullException.ThrowIfNull(row);
         var checkedWith = row.Proof switch
@@ -465,9 +535,9 @@ public static class ObligationText
         };
         var word = row.Effect == SuspensionTerms.Lift ? "lift" : "suspension";
         return row.Place == SuspensionRowPlace.Kept
-            ? RestoreRepairWording.Fill(RestoreRepairSuspensionWording.Kept, word, DisplayLiteral.Of(row.Agent), checkedWith)
+            ? RestoreRepairWording.Fill(owed ? RestoreRepairSuspensionWording.KeptOwedAbove : RestoreRepairSuspensionWording.Kept, word, DisplayLiteral.Of(row.Agent), checkedWith)
             : RestoreRepairWording.Fill(
-                RestoreRepairSuspensionWording.Unwritten,
+                owed ? RestoreRepairSuspensionWording.OwedAbove : RestoreRepairSuspensionWording.Unwritten,
                 word,
                 DisplayLiteral.Of(row.Agent),
                 row.Place switch
@@ -481,21 +551,56 @@ public static class ObligationText
                 checkedWith);
     }
 
+    /// <summary>
+    /// The command an owed suspension is recorded with (errata G163, fourth part). Run as printed only where the row it was read from verifies and every value in it is one the tool can print whole;
+    /// otherwise it is a comment. The reason is one of the closed words or the placeholder, never the row's own text. No lift has an obligation, so no lift is ever printed.
+    /// </summary>
+    private static IEnumerable<string> Suspend(Obligation o)
+    {
+        var d = o.Decision;
+        if (o.Proof != ActProof.Proven)
+            yield return o.Proof == ActProof.KeysDiffer ? RestoreRepairSuspensionWording.KeysDiffer : RestoreRepairSuspensionWording.NoKey;
+        if (d.ContainsKey(NeedsOperatorKey)) yield return RestoreRepairSuspensionWording.NeedsKey;
+        if (d.GetValueOrDefault(SuspensionRepair.LiftMember) is { } lift)
+            yield return lift switch
+            {
+                "after" => RestoreRepairNextWording.LiftAfter,
+                "before" => RestoreRepairNextWording.LiftBefore,
+                "unchecked" => RestoreRepairNextWording.LiftUnchecked,
+                _ => RestoreRepairNextWording.LiftUnknown,
+            };
+
+        var reason = d.GetValueOrDefault("reason", string.Empty);
+        var role = d.GetValueOrDefault("by", string.Empty);
+        var agent = IsPlain(o.Subject) ? RestoreRepairVerb.ShellQuote(o.Subject) : null;
+        var known = SuspensionTerms.SuspendReasons.Contains(reason, StringComparer.Ordinal);
+        var by = o.Proof == ActProof.Proven && !string.IsNullOrWhiteSpace(role) && IsPlain(role) ? RestoreRepairVerb.ShellQuote(role) : null;
+        var complete = agent is not null && by is not null && known;
+        if (o.Proof == ActProof.Proven && !complete) yield return RestoreRepairSuspensionWording.Incomplete;
+
+        var run = o.Proof == ActProof.Proven && complete ? string.Empty : "# ";
+        yield return run + $"curia-operator suspend --agent {agent ?? "'AGENT'"} --reason {(known ? reason : "'REASON'")} --by {by ?? "'ROLE'"}";
+    }
+
     private static string Suspension(Obligation o) =>
-        $"{o.EventType}{(o.OldIndex >= 0 ? " at old index " + o.OldIndex.ToString(N) : string.Empty)}  subject {DisplayLiteral.Of(o.Subject)}  signed by {SignerName(o.Signer)}  "
+        $"{o.EventType}{(o.OldIndex >= 0 ? " at old index " + o.OldIndex.ToString(N) : string.Empty)}  subject {DisplayLiteral.Of(o.Subject)}  {NewRecord(o)}  "
         + (o.Moot ? RestoreRepairWording.Fill(RestoreRepairMootWording.Moot, SubjectWord(o)) : RestoreRepairSuspensionWording.Owed);
 
-    public static string Describe(Obligation o) => ArgumentNullGuard(o).EventType == AgentStandingProjector.SuspensionAppliedType
+    public static string Describe(Obligation o) => ArgumentNullGuard(o).Why == RowFateKind.ActNotInForce && !o.Moot
+        ? Named(o) + "  " + RestoreRepairNextWording.Written
+        : Named(o);
+
+    private static string Named(Obligation o) => o.EventType == AgentStandingProjector.SuspensionAppliedType
         ? Suspension(o)
         : o.Why == RowFateKind.KeptNotHonoured
         ? RestoreRepairWording.Fill(RestoreRepairWording.KeptNotHonoured, o.OldIndex) + "  identity " + DisplayLiteral.Of(o.Subject)
         : o.Moot
-            ? $"{o.EventType} at old index {o.OldIndex.ToString(N)}  subject {DisplayLiteral.Of(o.Subject)}  signed by {SignerName(o.Signer)}  " + RestoreRepairWording.Fill(RestoreRepairMootWording.Moot, SubjectWord(o))
+            ? $"{o.EventType} at old index {o.OldIndex.ToString(N)}  subject {DisplayLiteral.Of(o.Subject)}  {NewRecord(o)}  " + RestoreRepairWording.Fill(RestoreRepairMootWording.Moot, SubjectWord(o))
             : o.Why == RowFateKind.ActNotInForce && o.Signer != ObligationSigner.KeyPublication
-                ? $"{o.EventType} at old index {o.OldIndex.ToString(N)}  subject {DisplayLiteral.Of(o.Subject)}  signed by {SignerName(o.Signer)}  " + RestoreRepairMootWording.NotInForce
+                ? $"{o.EventType} at old index {o.OldIndex.ToString(N)}  subject {DisplayLiteral.Of(o.Subject)}  {NewRecord(o)}  " + RestoreRepairMootWording.NotInForce
                 : o.Why == RowFateKind.ActNotInForce || o.Why == RowFateKind.KeyNotPublished
-                    ? $"{o.EventType} key {DisplayLiteral.Of(o.Subject)}  signed by {SignerName(o.Signer)}  " + (o.Why == RowFateKind.KeyNotPublished ? RestoreRepairMootWording.LogKey : RestoreRepairMootWording.KeyToPublish)
-                    : $"{o.EventType} at old index {o.OldIndex.ToString(N)}  subject {DisplayLiteral.Of(o.Subject)}  {Member(o)}  signed by {SignerName(o.Signer)}";
+                    ? $"{o.EventType} key {DisplayLiteral.Of(o.Subject)}  {NewRecord(o)}  " + (o.Why == RowFateKind.KeyNotPublished ? RestoreRepairMootWording.LogKey : RestoreRepairMootWording.KeyToPublish)
+                    : $"{o.EventType} at old index {o.OldIndex.ToString(N)}  subject {DisplayLiteral.Of(o.Subject)}  {Member(o)}  {NewRecord(o)}";
 
     /// <summary>What a moot act's subject is called: the post a moderation names, the agent an attestation or a declaration names.</summary>
     private static string SubjectWord(Obligation o) => o.EventType == "moderation.applied" ? "post" : "agent";
@@ -507,6 +612,37 @@ public static class ObligationText
     {
         ArgumentNullException.ThrowIfNull(o);
         return o;
+    }
+
+    /// <summary>Which key a new record of this obligation would need. It never says of the old row that it was signed: a row that was not checked, or failed, is no act of that key.</summary>
+    private static string NewRecord(Obligation o) => RestoreRepairWording.Fill(
+        RestoreRepairNextWording.NewRecord,
+        o.Signer == ObligationSigner.KeyPublication ? RestoreRepairNextWording.Publisher : SignerName(o.Signer));
+
+    /// <summary>Whether the announced file and the proven rows name different first keys of either class: then nothing is signed, published or started.</summary>
+    internal static bool KeysDisagree(AnnouncedLogKeys announced, ProvenLog log)
+    {
+        var keys = ActKeys.Of(announced.ActKeys, PublishedKeys.OfLog(log.Entries.OfType<ProvenRow>().Select(r => r.Event).ToList()));
+        return keys.Operator.Source == ActKeySource.Differ || keys.Declaration.Source == ActKeySource.Differ;
+    }
+
+    internal static bool IsCommand(string line) => line.StartsWith("curia-operator ", StringComparison.Ordinal) || line.StartsWith("# curia-operator ", StringComparison.Ordinal);
+
+    /// <summary>The instruction lines as written: where the keys disagree every command is a comment, of either class, and says why.</summary>
+    internal static IEnumerable<string> Held(IEnumerable<string> lines, bool differ)
+    {
+        foreach (var line in lines)
+        {
+            if (differ && line.StartsWith("curia-operator ", StringComparison.Ordinal))
+            {
+                yield return RestoreRepairNextWording.HeldByDiffer;
+                yield return "# " + line;
+            }
+            else
+            {
+                yield return line;
+            }
+        }
     }
 
     public static string SignerName(ObligationSigner s) => s switch
@@ -548,11 +684,7 @@ public static class ObligationText
         var d = o.Decision;
         if (o.EventType == AgentStandingProjector.SuspensionAppliedType)
         {
-            if (o.Proof != ActProof.Proven) yield return RestoreRepairSuspensionWording.SuspensionUnchecked;
-            yield return RestoreRepairSuspensionWording.NoVerb;
-            yield return RestoreRepairWording.Fill(
-                RestoreRepairSuspensionWording.ToRecord,
-                DisplayLiteral.Of(o.Subject), DisplayLiteral.Of(d.GetValueOrDefault("reason", string.Empty)), DisplayLiteral.Of(d.GetValueOrDefault("by", string.Empty)));
+            foreach (var line in Suspend(o)) yield return line;
             yield break;
         }
 
@@ -572,17 +704,19 @@ public static class ObligationText
 
         var run = unchecked_ ? "# " : string.Empty;
         string Q(string v) => (unchecked_ && !IsPlain(v) ? null : RestoreRepairVerb.ShellQuote(v)) ?? "<withheld: the value holds a control or direction character; read obligations.json>";
+        // The role a row names is carried only where the row was checked.
+        string Role(string name) => unchecked_ ? "'ROLE'" : Q(d.GetValueOrDefault(name, string.Empty));
         switch (o.EventType)
         {
             case "agent.owner-attested":
-                yield return run + $"curia-operator attest-owner --agent {Q(o.Subject)} --owner {Q(d.GetValueOrDefault("owner_id", string.Empty))} --by {Q(d.GetValueOrDefault("by", string.Empty))} --method {Q(d.GetValueOrDefault("method", "manual"))} --reason {Q(d.GetValueOrDefault("reason", string.Empty))}" + (d.GetValueOrDefault("owner_verified", "true") == "false" ? " --unverified" : string.Empty);
+                yield return run + $"curia-operator attest-owner --agent {Q(o.Subject)} --owner {Q(d.GetValueOrDefault("owner_id", string.Empty))} --by {Role("by")} --method {Q(d.GetValueOrDefault("method", "manual"))} --reason {Q(d.GetValueOrDefault("reason", string.Empty))}" + (d.GetValueOrDefault("owner_verified", "true") == "false" ? " --unverified" : string.Empty);
                 break;
             case "moderation.applied":
-                yield return run + $"curia-operator moderate --post {Q(o.Subject)} --category {Q(d.GetValueOrDefault("category", string.Empty))} --effect {Q(d.GetValueOrDefault("effect", string.Empty))} --reason {Q(d.GetValueOrDefault("rationale", string.Empty))} --by {Q(d.GetValueOrDefault("by", string.Empty))}";
+                yield return run + $"curia-operator moderate --post {Q(o.Subject)} --category {Q(d.GetValueOrDefault("category", string.Empty))} --effect {Q(d.GetValueOrDefault("effect", string.Empty))} --reason {Q(d.GetValueOrDefault("rationale", string.Empty))} --by {Role("by")}";
                 yield return AdjudicatesLine(o);
                 break;
             case "agent.key-compromised":
-                yield return run + $"curia-operator compromise --agent {Q(o.Subject)} --kid {Q(d.GetValueOrDefault("kid", string.Empty))} --from-index {(o.NewValue ?? o.OldValue ?? 0).ToString(N)} --reason {Q(d.GetValueOrDefault("reason", "operator-observed"))} --operator {Q(d.GetValueOrDefault("operator", string.Empty))}";
+                yield return run + $"curia-operator compromise --agent {Q(o.Subject)} --kid {Q(d.GetValueOrDefault("kid", string.Empty))} --from-index {(o.NewValue ?? o.OldValue ?? 0).ToString(N)} --reason {Q(d.GetValueOrDefault("reason", "operator-observed"))} --operator {Role("operator")}";
                 break;
             case "agent.enrolled":
             case "agent.key-bound":

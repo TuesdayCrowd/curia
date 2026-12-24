@@ -101,7 +101,12 @@ internal static class ObligationsFileReader
                 var before = int.TryParse(item.Decision.GetValueOrDefault("honoured_suspends"), NumberStyles.None, CultureInfo.InvariantCulture, out var n) ? n : int.MaxValue;
                 var now = rows.Count(t => t.Row.AggregateId.Value == item.Subject
                     && GapClosure.StatementOf(t.Row.Event.Payload).TryGetValue(out var st, out _) && Text(st!, "effect") == SuspensionTerms.Suspend);
-                return (now > before, RestoreRepairSuspensionWording.Discharge);
+                if (now <= before) return (false, RestoreRepairSuspensionWording.Discharge);
+
+                // Done does not say stopped: a later lift does not reopen the obligation.
+                var last = rows.Where(t => t.Row.AggregateId.Value == item.Subject).Select(t => GapClosure.StatementOf(t.Row.Event.Payload).TryGetValue(out var st, out _) ? Text(st!, "effect") : null).LastOrDefault();
+                return (true, RestoreRepairSuspensionWording.Discharge + "; "
+                    + (last == SuspensionTerms.Suspend ? RestoreRepairSuspensionWording.AgentSuspendedNow : RestoreRepairSuspensionWording.AgentNotSuspendedNow));
             }
 
             case "agent.owner-attested":

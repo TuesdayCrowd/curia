@@ -135,6 +135,7 @@ public static class SuspensionRepair
                 var statement = GapClosure.StatementOf(row.Payload).TryGetValue(out var s, out _) ? s! : new JsonValue.Object([]);
                 var actor = Text(statement, "actor_id") ?? string.Empty;
                 var count = honoured.Count(e => e.AggregateId.Value == g.Key && GapClosure.StatementOf(e.Event.Payload).TryGetValue(out var st, out _) && Text(st!, "effect") == SuspensionTerms.Suspend);
+                var lift = LiftOrder(row, rows);
                 var takes = standings.GetValueOrDefault(g.Key)?.EnrolledAt is not null
                     && OperatorActStatements.ChainOf(repaired, g.Key, AgentStandingProjector.EnrolledType, AgentStandingProjector.SuspensionAppliedType).Prev is not null;
                 return new Obligation(
@@ -149,7 +150,8 @@ public static class SuspensionRepair
                     ImmutableDictionary<string, string>.Empty
                         .Add("reason", Text(statement, "reason") ?? string.Empty)
                         .Add("by", actor.StartsWith("operator:", StringComparison.Ordinal) ? actor["operator:".Length..] : actor)
-                        .Add("honoured_suspends", count.ToString(CultureInfo.InvariantCulture)),
+                        .Add("honoured_suspends", count.ToString(CultureInfo.InvariantCulture))
+                        .AddRange(lift is null ? [] : [new KeyValuePair<string, string>(LiftMember, lift)]),
                     [],
                     null,
                     Moot: !takes,
@@ -178,6 +180,39 @@ public static class SuspensionRepair
             .ToImmutableArray();
 
         return new SuspensionAssessment(obligations, unwritten, suspended, skipped, rows.Count > 0);
+    }
+
+    /// <summary>The decision member of an owed suspension whose agent a source also holds a lift of: <c>after</c>, <c>before</c>, <c>unknown</c> or, where no lift held could be checked, <c>unchecked</c>.</summary>
+    public const string LiftMember = "lift";
+
+    /// <summary>
+    /// Where the lifts a source holds of this agent stand against the owed suspension, as far as the chain proves it: a signed statement names by leaf the suspension row it follows, so one row is later than another
+    /// where the chain of verified rows leads from it back to the other. Null where no lift is held. Only verified lifts are ordered: one signed later outranks one of unknown order, and both outrank an earlier one.
+    /// </summary>
+    private static string? LiftOrder(Seen suspension, IReadOnlyList<Seen> rows)
+    {
+        var verified = rows.Where(r => r.Verified).ToDictionary(r => r.Leaf, r => r.PrevLeaf, StringComparer.Ordinal);
+
+        bool Follows(Seen later, Seen earlier)
+        {
+            var at = later.Verified ? later.PrevLeaf : null;
+            for (var i = 0; i < rows.Count && at is not null; i++)
+            {
+                if (string.Equals(at, earlier.Leaf, StringComparison.Ordinal)) return true;
+                at = verified.GetValueOrDefault(at);
+            }
+
+            return false;
+        }
+
+        var held = rows.Where(r => r.Effect == SuspensionTerms.Lift && string.Equals(r.Agent, suspension.Agent, StringComparison.Ordinal)).ToList();
+        if (held.Count == 0) return null;
+
+        // Only a verified lift says anything of order: a row anyone with the database could write is no evidence that a suspension was lifted.
+        var lifts = held.Where(r => r.Verified).ToList();
+        if (lifts.Count == 0) return "unchecked";
+        if (lifts.Any(l => Follows(l, suspension))) return "after";
+        return lifts.All(l => Follows(suspension, l)) ? "before" : "unknown";
     }
 
     /// <summary>The row's leaf hash, or its event id where it has none: one name per distinct row the sources hold.</summary>

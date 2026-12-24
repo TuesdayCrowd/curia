@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Text;
@@ -20,7 +21,7 @@ namespace Curia.Api.Tests.RestoreRepair;
 
 /// <summary>
 /// A log with one enrolled agent, the test's own operator key and acts signed with it, as the operator's verbs would sign them (R6.66): the statement's canonical form, a detached ES256 JWS under
-/// <c>curia-operator-act+jws</c>, and the row's members beside them. No suspension verb exists yet, so the tests of errata G163's third part write the rows themselves.
+/// <c>curia-operator-act+jws</c>, and the row's members beside them. The tests write the rows themselves, so that what a repair reads is not what the writer under test made.
 /// </summary>
 internal sealed class RepairActWorld : IAsyncDisposable
 {
@@ -28,10 +29,37 @@ internal sealed class RepairActWorld : IAsyncDisposable
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private RepairActWorld(RestoreWorld world, OperatorActsSigningKey key)
+    private readonly string _pem;
+
+    private RepairActWorld(RestoreWorld world, string pem, OperatorActsSigningKey key)
     {
+        _pem = pem;
         World = world;
         Key = key;
+    }
+
+    /// <summary>Runs a printed <c>curia-operator</c> line against <paramref name="target"/> with this world's operator-acts key: a shell splits the line into words, and the tool gets them.</summary>
+    internal async Task<(int Exit, string Out)> RunPrintedAsync(string line, RestoreWorld target)
+    {
+        Assert.StartsWith("curia-operator ", line, StringComparison.Ordinal);
+        var shell = new ProcessStartInfo("/bin/sh") { RedirectStandardOutput = true };
+        shell.ArgumentList.Add("-c");
+        shell.ArgumentList.Add("printf '%s\\n' " + line["curia-operator ".Length..]);
+        using var process = Process.Start(shell)!;
+        var words = (await process.StandardOutput.ReadToEndAsync(Ct)).Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        await process.WaitForExitAsync(Ct);
+        return await OperatorAsync(target, words);
+    }
+
+    /// <summary>The operator tool over <paramref name="target"/>, holding this world's operator-acts key and no other.</summary>
+    internal async Task<(int Exit, string Out)> OperatorAsync(RestoreWorld target, params string[] args)
+    {
+        using var stdout = new StringWriter();
+        using var stderr = new StringWriter();
+        var exit = await OperatorCommands.RunAsync(
+            args, target.Connection, target.Forum.Clock, target.Forum.PermissiveGate(), OperatorCommands.LoadDeclarationSigner, stdout, stderr, Ct,
+            readOperatorActsSigningKeyPem: () => _pem);
+        return (exit, stdout.ToString() + stderr.ToString());
     }
 
     internal RestoreWorld World { get; }
@@ -54,8 +82,10 @@ internal sealed class RepairActWorld : IAsyncDisposable
     /// <summary><paramref name="before"/> filler rows, then the enrolment root and its key binding, then the operator key.</summary>
     internal static async Task<RepairActWorld> CreateAsync(int before = 2)
     {
+        var pem = OperatorActsSigningKey.GeneratePem();
+        var key = OperatorActsSigningKey.FromPem(pem);
         var world = await RestoreWorld.CreateAsync(publish: false);
-        var w = new RepairActWorld(world, OperatorActsSigningKey.FromPem(OperatorActsSigningKey.GeneratePem()));
+        var w = new RepairActWorld(world, pem, key);
         await world.FillAsync(before);
         w.Root = before;
         await world.Log.AppendAsync(Agent, "agent.enrolled", Parse(VectorPayload(0)));

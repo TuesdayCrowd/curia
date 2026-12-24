@@ -80,7 +80,7 @@ internal static class OperatorActStatements
 
     /// <summary>
     /// A suspension's or a lift's statement: exactly <c>actor_id</c>, <c>agent_id</c>, <c>effect</c>, <c>prev</c>, <c>prev_leaf</c>, <c>reason</c>, <c>typ</c>. <paramref name="prevLeaf"/> is the leaf hash
-    /// of the log entry at <paramref name="prev"/> (R4.55). No production code appends what this signs yet: the verb is a later part of errata G163.
+    /// of the log entry at <paramref name="prev"/> (R4.55). Only <see cref="RecordSuspension"/> appends what this signs.
     /// </summary>
     internal static Result<Signed> SignSuspension(
         string actorId, string agentId, string effect, long prev, string prevLeaf, string reason, IOperatorActSigner signer) =>
