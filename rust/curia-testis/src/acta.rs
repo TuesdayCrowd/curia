@@ -1111,7 +1111,7 @@ fn json_error(e: &serde_json::Error) -> String {
     format!("{kind}, at line {}, column {}", e.line(), e.column())
 }
 
-fn raw_members(
+pub(crate) fn raw_members(
     json: &[u8],
     what: &'static str,
 ) -> Result<HashMap<String, Box<RawValue>>, ActaError> {

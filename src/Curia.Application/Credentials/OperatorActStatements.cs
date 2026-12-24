@@ -12,7 +12,7 @@ using Curia.Domain.Primitives;
 namespace Curia.Application.Credentials;
 
 /// <summary>
-/// What an operator-act writer composes and signs (errata G70, R6.67): the two closed statement forms, the detached ES256 JWS over a statement's canonical bytes, and the two reads a writer makes of
+/// What an operator-act writer composes and signs (errata G70, G163, R6.67): the three closed statement forms, the detached ES256 JWS over a statement's canonical bytes, and the two reads a writer makes of
 /// the log before it signs, the stream's <c>prev</c> and whether the key it holds is the first operator key the log published. Written from R6.67's text, step 3's closed forms and step 4's
 /// <c>prev</c>, and not from the fold that decides the rows: the two are separate artifacts that must agree, and a test (OAS13) is where they meet.
 /// </summary>
@@ -26,6 +26,9 @@ internal static class OperatorActStatements
 
     /// <summary>The statement <c>typ</c> of a moderation record (R6.67 step 2).</summary>
     internal const string ModerationTyp = "curia.moderation/1";
+
+    /// <summary>The statement <c>typ</c> of a suspension or its lifting (R4.55).</summary>
+    internal const string SuspensionTyp = "curia.suspension/1";
 
     /// <summary>The row's member that holds the statement as its own canonical text (R6.67 step 1).</summary>
     internal const string StatementMember = "statement";
@@ -72,6 +75,25 @@ internal static class OperatorActStatements
                 new("prev", new JsonValue.Number(prev)),
                 new("rationale", new JsonValue.String(rationale)),
                 new("typ", new JsonValue.String(ModerationTyp)),
+            ]),
+            signer);
+
+    /// <summary>
+    /// A suspension's or a lift's statement: exactly <c>actor_id</c>, <c>agent_id</c>, <c>effect</c>, <c>prev</c>, <c>prev_leaf</c>, <c>reason</c>, <c>typ</c>. <paramref name="prevLeaf"/> is the leaf hash
+    /// of the log entry at <paramref name="prev"/> (R4.55). No production code appends what this signs yet: the verb is a later part of errata G163.
+    /// </summary>
+    internal static Result<Signed> SignSuspension(
+        string actorId, string agentId, string effect, long prev, string prevLeaf, string reason, IOperatorActSigner signer) =>
+        Sign(
+            new JsonValue.Object(
+            [
+                new("actor_id", new JsonValue.String(actorId)),
+                new("agent_id", new JsonValue.String(agentId)),
+                new("effect", new JsonValue.String(effect)),
+                new("prev", new JsonValue.Number(prev)),
+                new("prev_leaf", new JsonValue.String(prevLeaf)),
+                new("reason", new JsonValue.String(reason)),
+                new("typ", new JsonValue.String(SuspensionTyp)),
             ]),
             signer);
 

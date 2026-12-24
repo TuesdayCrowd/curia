@@ -1,8 +1,8 @@
 //! R6.67 (errata G70): which operator-act rows the Forum acts on.
 //!
-//! An operator act is an `agent.owner-attested` row (in the stream of the attested agent) or a
-//! `moderation.applied` row (in the stream of the moderated post). [`operator_acts`] decides every such
-//! row of one stream by R6.67's seven steps, the first that applies deciding, each row against the
+//! An operator act is an `agent.owner-attested` or `agent.suspension-applied` row (in the stream of the
+//! agent) or a `moderation.applied` row (in the stream of the moderated post). [`operator_acts`] decides
+//! every such row of one stream by R6.67's seven steps, the first that applies deciding, each row against the
 //! honoured prefix of the stream and the keys the log's own entries publish (R6.66), and returns the
 //! rows with the state the honoured rows alone decide. A skipped row changes nothing a later row is
 //! decided against.
@@ -19,10 +19,11 @@ use std::collections::BTreeSet;
 use base64::Engine;
 use serde_json::{Map, Value};
 
-use crate::acta::{self, LogKey};
+use crate::acta::{self, format_digest, LogKey};
 use crate::jwk::{Jwk, JwkSet};
 use crate::jws;
 use crate::lifecycle::{LogEntry, Row, Verdict, LOG_DECLARATION_KEY, LOG_KEY};
+use crate::merkle::{self, Hash};
 
 /// The entry type that publishes an operator-acts key (R6.66).
 pub const LOG_OPERATOR_KEY: &str = "log.operator-key";
@@ -30,6 +31,8 @@ pub const LOG_OPERATOR_KEY: &str = "log.operator-key";
 pub const OWNER_ATTESTED: &str = "agent.owner-attested";
 /// The entry type of a moderation record (R10.60).
 pub const MODERATION_APPLIED: &str = "moderation.applied";
+/// The entry type of a suspension or its lifting (R4.55).
+pub const SUSPENSION_APPLIED: &str = "agent.suspension-applied";
 
 const ENROLLED: &str = "agent.enrolled";
 const POST_ACCEPTED: &str = "post.accepted";
@@ -38,6 +41,8 @@ const POST_ACCEPTED: &str = "post.accepted";
 pub const ATTESTATION_TYP: &str = "curia.owner-attestation/1";
 /// The current statement `typ` of a moderation record.
 pub const MODERATION_TYP: &str = "curia.moderation/1";
+/// The current statement `typ` of a suspension or its lifting.
+pub const SUSPENSION_TYP: &str = "curia.suspension/1";
 /// The header `typ` of an operator act's signature (R6.66).
 pub const ACT_HEADER_TYP: &str = "curia-operator-act+jws";
 
@@ -63,6 +68,58 @@ const MODERATION_MEMBERS: [&str; 10] = [
     "rationale",
     "typ",
 ];
+const SUSPENSION_MEMBERS: [&str; 7] = [
+    "actor_id",
+    "agent_id",
+    "effect",
+    "prev",
+    "prev_leaf",
+    "reason",
+    "typ",
+];
+
+/// The three kinds of act, and everything that differs between them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    Attestation,
+    Moderation,
+    Suspension,
+}
+
+impl Kind {
+    const ALL: [Kind; 3] = [Kind::Attestation, Kind::Moderation, Kind::Suspension];
+
+    fn row_type(self) -> &'static str {
+        match self {
+            Kind::Attestation => OWNER_ATTESTED,
+            Kind::Moderation => MODERATION_APPLIED,
+            Kind::Suspension => SUSPENSION_APPLIED,
+        }
+    }
+
+    fn typ(self) -> &'static str {
+        match self {
+            Kind::Attestation => ATTESTATION_TYP,
+            Kind::Moderation => MODERATION_TYP,
+            Kind::Suspension => SUSPENSION_TYP,
+        }
+    }
+
+    fn members(self) -> &'static [&'static str] {
+        match self {
+            Kind::Attestation => &ATTESTATION_MEMBERS,
+            Kind::Moderation => &MODERATION_MEMBERS,
+            Kind::Suspension => &SUSPENSION_MEMBERS,
+        }
+    }
+
+    fn subject_member(self) -> &'static str {
+        match self {
+            Kind::Attestation | Kind::Suspension => "agent_id",
+            Kind::Moderation => "post_id",
+        }
+    }
+}
 
 /// R6.67's predicates, by the names it gives and no others.
 pub mod predicate {
@@ -89,11 +146,15 @@ pub mod predicate {
 }
 
 /// One entry of the log as R6.67 reads it: the crate's log-entry reader's fields, and the event's actor
-/// (which R6.67 step 3 compares with the statement's `actor_id` and `LogEntry` does not carry).
+/// (which R6.67 step 3 compares with the statement's `actor_id`) and the entry's leaf hash (which a
+/// suspension's `prev_leaf` names), neither of which `LogEntry` carries.
 #[derive(Debug, Clone)]
 pub struct ActEntry {
     pub entry: LogEntry,
     pub actor_id: String,
+    /// The entry's leaf hash, computed from the `entry` member itself (R6.46); `None` where it has no
+    /// canonical form. The document's own `leaf_hash` is not read.
+    leaf: Option<Hash>,
 }
 
 impl ActEntry {
@@ -107,14 +168,26 @@ impl ActEntry {
             .and_then(Value::as_str)
             .ok_or("no string `actor_id`")?
             .to_string();
-        Ok(ActEntry { entry, actor_id })
+        let leaf = acta::raw_members(document, "entry document")
+            .ok()
+            .and_then(|members| {
+                members
+                    .get("entry")
+                    .and_then(|raw| crate::canonicalize(raw.get().as_bytes()).ok())
+            })
+            .map(|canonical| merkle::leaf_hash(&canonical));
+        Ok(ActEntry {
+            entry,
+            actor_id,
+            leaf,
+        })
     }
 }
 
 /// Which stream is under test.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Stream {
-    /// An agent's stream: `agent.owner-attested` rows, rooted at `agent.enrolled`.
+    /// An agent's stream: `agent.owner-attested` and `agent.suspension-applied` rows, rooted at `agent.enrolled`.
     Agent,
     /// A post's stream: `moderation.applied` rows, rooted at `post.accepted`.
     Post,
@@ -123,10 +196,12 @@ pub enum Stream {
 /// What the honoured rows decide.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum State {
-    /// An agent's owner binding (R4.1) and whether that owner is verified.
+    /// An agent's owner binding (R4.1), whether that owner is verified, and whether the agent is
+    /// suspended (R4.56: the latest honoured suspension row says `suspend`).
     Agent {
         owner: Option<String>,
         verified: bool,
+        suspended: bool,
     },
     /// Whether a post is served (R10.61).
     Post { served: bool },
@@ -146,9 +221,9 @@ pub fn operator_acts(log: &[ActEntry], stream: Stream, subject: &str) -> Acts {
     ordered.sort_by_key(|e| e.entry.log_index);
     let keys = OperatorKeys::read(&ordered);
 
-    let (act_type, root_type) = match stream {
-        Stream::Agent => (OWNER_ATTESTED, ENROLLED),
-        Stream::Post => (MODERATION_APPLIED, POST_ACCEPTED),
+    let (act_kinds, root_type): (&[Kind], &str) = match stream {
+        Stream::Agent => (&[Kind::Attestation, Kind::Suspension], ENROLLED),
+        Stream::Post => (&[Kind::Moderation], POST_ACCEPTED),
     };
     let events: Vec<&&ActEntry> = ordered
         .iter()
@@ -158,18 +233,32 @@ pub fn operator_acts(log: &[ActEntry], stream: Stream, subject: &str) -> Acts {
     let root = events
         .first()
         .filter(|e| e.entry.event_type == root_type)
-        .map(|e| e.entry.log_index);
+        .map(|e| Previous::of(e));
 
     let mut rows = Vec::new();
-    let mut prev = root;
+    // Step 4: each kind chains to its own last honoured row, and both start at the root.
+    let mut prev_attestation = root;
+    let mut prev_moderation = root;
+    let mut prev_suspension = root;
     let mut owner: Option<String> = None;
     let mut verified = false;
+    let mut suspended = false;
     let mut held: BTreeSet<String> = BTreeSet::new();
-    for event in events.iter().filter(|e| e.entry.event_type == act_type) {
-        let verdict = decide(event, stream, subject, root, prev, &keys);
-        match verdict {
+    for event in &events {
+        let Some(&kind) = act_kinds
+            .iter()
+            .find(|k| k.row_type() == event.entry.event_type)
+        else {
+            continue;
+        };
+        let prev = match kind {
+            Kind::Attestation => &mut prev_attestation,
+            Kind::Moderation => &mut prev_moderation,
+            Kind::Suspension => &mut prev_suspension,
+        };
+        let verdict = match decide(event, kind, subject, *prev, &keys) {
             Ok(act) => {
-                prev = Some(event.entry.log_index);
+                *prev = Some(Previous::of(event));
                 match act {
                     Honoured::Attestation {
                         owner_id,
@@ -193,27 +282,46 @@ pub fn operator_acts(log: &[ActEntry], stream: Stream, subject: &str) -> Acts {
                         // A dismissal holds and releases nothing (R10.61).
                         _ => {}
                     },
+                    Honoured::Suspension { suspend } => suspended = suspend,
                 }
-                rows.push(Row {
-                    log_index: event.entry.log_index,
-                    event_type: event.entry.event_type.clone(),
-                    verdict: Verdict::Honoured,
-                });
+                Verdict::Honoured
             }
-            Err(predicate) => rows.push(Row {
-                log_index: event.entry.log_index,
-                event_type: event.entry.event_type.clone(),
-                verdict: Verdict::Skipped(predicate),
-            }),
-        }
+            Err(predicate) => Verdict::Skipped(predicate),
+        };
+        rows.push(Row {
+            log_index: event.entry.log_index,
+            event_type: event.entry.event_type.clone(),
+            verdict,
+        });
     }
     let state = match stream {
-        Stream::Agent => State::Agent { owner, verified },
+        Stream::Agent => State::Agent {
+            owner,
+            verified,
+            suspended,
+        },
         Stream::Post => State::Post {
             served: held.is_empty(),
         },
     };
     Acts { rows, state }
+}
+
+/// The row a kind's next act names: its log index in `prev` and, for a suspension, its leaf hash in
+/// `prev_leaf`.
+#[derive(Clone, Copy)]
+struct Previous {
+    log_index: u64,
+    leaf: Option<Hash>,
+}
+
+impl Previous {
+    fn of(event: &ActEntry) -> Self {
+        Previous {
+            log_index: event.entry.log_index,
+            leaf: event.leaf,
+        }
+    }
 }
 
 /// What an honoured row says, once decided.
@@ -226,32 +334,19 @@ enum Honoured {
         effect: String,
         category: String,
     },
+    Suspension {
+        suspend: bool,
+    },
 }
 
 /// One row, R6.67's steps in order, the first that applies deciding.
 fn decide(
     event: &ActEntry,
-    stream: Stream,
+    kind: Kind,
     subject: &str,
-    root: Option<u64>,
-    prev: Option<u64>,
+    prev: Option<Previous>,
     keys: &OperatorKeys,
 ) -> Result<Honoured, &'static str> {
-    let (current_typ, other_typ, members, subject_member) = match stream {
-        Stream::Agent => (
-            ATTESTATION_TYP,
-            MODERATION_TYP,
-            &ATTESTATION_MEMBERS[..],
-            "agent_id",
-        ),
-        Stream::Post => (
-            MODERATION_TYP,
-            ATTESTATION_TYP,
-            &MODERATION_MEMBERS[..],
-            "post_id",
-        ),
-    };
-
     // 1.
     let Some(payload) = event.entry.payload.as_object() else {
         return Err(predicate::ACT_STATEMENT_MISMATCH);
@@ -267,8 +362,8 @@ fn decide(
         .and_then(|o| o.get("typ"))
         .and_then(Value::as_str)
     {
-        if typ != current_typ {
-            return Err(if typ == other_typ {
+        if typ != kind.typ() {
+            return Err(if Kind::ALL.iter().any(|k| k.typ() == typ) {
                 predicate::ACT_STATEMENT_MISMATCH
             } else {
                 predicate::ACT_UNKNOWN_KIND
@@ -280,18 +375,28 @@ fn decide(
     let Some(fields) = parsed else {
         return Err(predicate::ACT_STATEMENT_MISMATCH);
     };
-    if !is_closed_form(statement, &fields, members)
+    if !is_closed_form(statement, &fields, kind)
         || !row_agrees_with_statement(payload, &fields)
-        || fields.get(subject_member).and_then(Value::as_str) != Some(subject)
+        || fields.get(kind.subject_member()).and_then(Value::as_str) != Some(subject)
         || fields.get("actor_id").and_then(Value::as_str) != Some(event.actor_id.as_str())
-        || (stream == Stream::Post
+        || (kind == Kind::Moderation
             && fields.get("moderator").and_then(Value::as_str) != Some("human"))
     {
         return Err(predicate::ACT_STATEMENT_MISMATCH);
     }
 
     // 4.
-    if root.is_none() || fields.get("prev").and_then(Value::as_u64) != prev {
+    let Some(previous) = prev else {
+        return Err(predicate::ACT_BROKEN_LINK);
+    };
+    if fields.get("prev").and_then(Value::as_u64) != Some(previous.log_index) {
+        return Err(predicate::ACT_BROKEN_LINK);
+    }
+    // R4.55: the leaf of the row at `prev`, computed from the row and never read from `leaf_hash`.
+    if kind == Kind::Suspension
+        && previous.leaf.map(|leaf| format_digest(&leaf)).as_deref()
+            != fields.get("prev_leaf").and_then(Value::as_str)
+    {
         return Err(predicate::ACT_BROKEN_LINK);
     }
 
@@ -336,14 +441,17 @@ fn decide(
             .unwrap_or_default()
             .to_string()
     };
-    Ok(match stream {
-        Stream::Agent => Honoured::Attestation {
+    Ok(match kind {
+        Kind::Attestation => Honoured::Attestation {
             owner_id: text("owner_id"),
             owner_verified: fields.get("owner_verified").and_then(Value::as_bool) == Some(true),
         },
-        Stream::Post => Honoured::Moderation {
+        Kind::Moderation => Honoured::Moderation {
             effect: text("effect"),
             category: text("category"),
+        },
+        Kind::Suspension => Honoured::Suspension {
+            suspend: text("effect") == "suspend",
         },
     })
 }
@@ -359,7 +467,8 @@ fn statement_object(text: &str) -> Option<Map<String, Value>> {
 
 /// R6.67 step 3's first clause, the statement alone: its own canonical form (JCS and NFC), exactly its kind's
 /// members, each of its type.
-fn is_closed_form(statement: &str, fields: &Map<String, Value>, members: &[&str]) -> bool {
+fn is_closed_form(statement: &str, fields: &Map<String, Value>, kind: Kind) -> bool {
+    let members = kind.members();
     crate::canonicalize_with_nfc(statement.as_bytes())
         .ok()
         .as_deref()
@@ -367,7 +476,8 @@ fn is_closed_form(statement: &str, fields: &Map<String, Value>, members: &[&str]
         && fields.len() == members.len()
         && members.iter().all(|m| fields.contains_key(*m))
         && members.iter().all(|m| member_type_ok(fields, m))
-        && members.iter().all(|m| member_value_ok(fields, m))
+        && members.iter().all(|m| member_value_ok(fields, kind, m))
+        && (kind != Kind::Suspension || suspension_terms_ok(fields))
 }
 
 /// R4.24's four proofs.
@@ -387,16 +497,29 @@ const CATEGORIES: [&str; 7] = [
 
 /// R6.67 step 3: the closed form closes the values of `method`, `effect` and `category`, so that no honoured row carries
 /// a value a consumer cannot read.
-fn member_value_ok(fields: &Map<String, Value>, name: &str) -> bool {
-    let allowed: &[&str] = match name {
-        "method" => &METHODS,
-        "effect" => &EFFECTS,
-        "category" => &CATEGORIES,
+fn member_value_ok(fields: &Map<String, Value>, kind: Kind, name: &str) -> bool {
+    let allowed: &[&str] = match (kind, name) {
+        (Kind::Attestation, "method") => &METHODS,
+        (Kind::Moderation, "effect") => &EFFECTS,
+        (Kind::Moderation, "category") => &CATEGORIES,
         _ => return true,
     };
     fields[name]
         .as_str()
         .is_some_and(|value| allowed.contains(&value))
+}
+
+/// R4.55's two effects, and for each the reasons it may give.
+fn suspension_terms_ok(fields: &Map<String, Value>) -> bool {
+    let reasons: &[&str] = match fields.get("effect").and_then(Value::as_str) {
+        Some("suspend") => &["moderation", "anomaly", "owner-request"],
+        Some("lift") => &["review-complete", "in-error"],
+        _ => return false,
+    };
+    fields
+        .get("reason")
+        .and_then(Value::as_str)
+        .is_some_and(|reason| reasons.contains(&reason))
 }
 
 fn member_type_ok(fields: &Map<String, Value>, name: &str) -> bool {

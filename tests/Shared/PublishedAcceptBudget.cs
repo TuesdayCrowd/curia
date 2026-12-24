@@ -48,14 +48,14 @@ internal static partial class PublishedAcceptBudget
         return [.. problems];
     }
 
-    /// <summary>R7.24 (rev.)'s list of causes, one per element, the parentheticals taken off.</summary>
+    /// <summary>R7.24 (rev. 2)'s list of causes, one per element, the parentheticals taken off.</summary>
     internal static string[] Causes()
     {
-        var paragraph = Paragraph("**R7.24 (rev.)**");
+        var paragraph = Paragraph("**R7.24 (rev. 2)**");
         const string marker = "SHALL name its cause:";
         var at = paragraph.IndexOf(marker, StringComparison.Ordinal);
         if (at < 0)
-            throw new InvalidOperationException("R7.24 (rev.) no longer reads 'SHALL name its cause:'");
+            throw new InvalidOperationException("R7.24 (rev. 2) no longer reads 'SHALL name its cause:'");
 
         var list = paragraph[(at + marker.Length)..];
         list = list[..list.IndexOf(". ", StringComparison.Ordinal)];
@@ -63,8 +63,8 @@ internal static partial class PublishedAcceptBudget
         return list.Split([", ", " or "], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
     }
 
-    /// <summary>R7.24 (rev.)'s paragraph, for a fact that looks for a phrase in it.</summary>
-    internal static string CauseParagraph() => Paragraph("**R7.24 (rev.)**");
+    /// <summary>R7.24 (rev. 2)'s paragraph, for a fact that looks for a phrase in it.</summary>
+    internal static string CauseParagraph() => Paragraph("**R7.24 (rev. 2)**");
 
     /// <summary>R8.79's problem type: the code span that follows its <c>503</c> code span.</summary>
     internal static string ContendedType() => One(Contended(), Paragraph("**R8.79**"), "R8.79's problem type");

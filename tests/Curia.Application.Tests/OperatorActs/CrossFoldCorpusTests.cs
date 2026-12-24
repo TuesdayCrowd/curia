@@ -18,7 +18,7 @@ using Xunit;
 namespace Curia.Application.Tests.OperatorActs;
 
 /// <summary>
-/// PR N2 (errata G70, R6.67), Task 6, OAS29: the C# fold and the independently written Rust fold, decided over one generated corpus. 500 small logs of up to eight operator acts (owner attestations or moderation
+/// PR N2 (errata G70, R6.67), Task 6, OAS29: the C# fold and the independently written Rust fold, decided over one generated corpus. 500 small logs of up to eight operator acts (in an agent's stream owner attestations and suspensions or lifts, mixed, or in a post's moderation
 /// records), each act genuine or carrying one deliberate fault drawn from R6.67's eight predicates, are written in the vector shape to a temporary directory; <c>expected.json</c> is written from the C# fold's decisions
 /// (never by hand), and <c>cargo test --test operator_acts</c> is run over the directory (<c>CURIA_OPERATOR_ACTS_DIR</c>). The Rust test fails on any row or state it decides differently, and prints the number of cases it
 /// decided; this test fails unless that number is the corpus's.
@@ -47,6 +47,8 @@ public sealed class CrossFoldCorpusTests
     private static readonly string[] Owners = ["owner:alice", "owner:bob", "owner:carol", "owner:dave"];
     private static readonly string[] Effects = ["withhold", "quarantine", "restore", "dismiss"];
     private static readonly string[] Categories = ["spam", "injection", "incorrect", "duplicate"];
+    private static readonly (string Effect, string Reason)[] Suspensions =
+        [("suspend", "moderation"), ("suspend", "owner-request"), ("lift", "review-complete"), ("lift", "in-error")];
 
     /// <summary>The fault drawn for an act: 0 genuine, then one per predicate of R6.67, in the order of <see cref="OperatorActPredicates.All"/> after the first, shifted by one so that 0 is no fault.</summary>
     private static readonly string?[] Intended =
@@ -62,7 +64,8 @@ public sealed class CrossFoldCorpusTests
         OperatorActPredicates.SignatureInvalid,
     ];
 
-    private readonly record struct ActSpec(int Fault, int Variant);
+    /// <summary>One act. <paramref name="IsSuspension"/> is read in an agent's stream only (errata G163): a suspension or lift, else an attestation.</summary>
+    private readonly record struct ActSpec(int Fault, int Variant, bool IsSuspension);
 
     private readonly record struct LogSpec(bool IsPostStream, IReadOnlyList<ActSpec> Acts);
 
@@ -121,14 +124,15 @@ public sealed class CrossFoldCorpusTests
         var jwk = O(("alg", S("EdDSA")), ("crv", S("Ed25519")), ("kid", S("conformance-ed25519-minimal")), ("kty", S("OKP")), ("x", S("HRzJlnTufZYYTZyCDBpyP5ldQ38JlbCeDOQHgIozgg8")));
         void Add(string aggregate, string type, string actor, JsonValue payload) => log.Entries.Add(EntryFile(log.Entries.Count, aggregate, type, actor, payload));
 
-        Add(Agent, "agent.enrolled", Agent, O(("agent_id", S(Agent)), ("kid", S("conformance-ed25519-minimal"))));
+        Add(Agent, "agent.enrolled", Agent, O(("agent_id", S(Agent)), ("kid", S("conformance-ed25519-minimal")), ("reason", S("enrolled"))));
         Add(Agent, "agent.key-bound", Agent, O(("agent_id", S(Agent)), ("jwk", jwk), ("kid", S("conformance-ed25519-minimal"))));
         Add("log:operator-keys", "log.operator-key", "operator", O(("jwk", first.PublicJwk()), ("kid", S(first.Kid)), ("valid_from", S("2026-09-01T00:00:00Z"))));
         if (spec.IsPostStream)
             Add(Post, "post.accepted", Agent, O(("digest", S(Digest)), ("post_id", S(Post))));
 
         // The stream's root is its first event: agent.enrolled at 0, or post.accepted after the log's three key entries.
-        long lastHonoured = spec.IsPostStream ? 3 : 0;
+        long lastAttestationOrModeration = spec.IsPostStream ? 3 : 0;
+        long lastSuspension = 0;
         var secondPublished = false;
 
         foreach (var act in spec.Acts)
@@ -140,8 +144,15 @@ public sealed class CrossFoldCorpusTests
             }
 
             var index = log.Entries.Count;
-            var prev = act.Fault == 4 ? 999 : lastHonoured;
-            var signed = spec.IsPostStream
+            var suspension = !spec.IsPostStream && act.IsSuspension;
+            var lastHonoured = suspension ? lastSuspension : lastAttestationOrModeration;
+            // A suspension's broken link is, for half of them, the right index under the leaf of another entry (errata G163): the key binding's, which no prev may name.
+            var wrongLeaf = suspension && act.Fault == 4 && act.Variant % 2 == 1;
+            var prev = act.Fault == 4 && !wrongLeaf ? 999 : lastHonoured;
+            string LeafAt(long at) => at < log.Entries.Count ? Curia.Domain.Acta.LogEntries.Prefixed(Require(Curia.Domain.Acta.LogLeaf.Hash(Read(log)[(int)at]))) : "sha256:" + new string('0', 64);
+            var signed = suspension
+                ? Require(OperatorActStatements.SignSuspension(Actor, Agent, Suspensions[act.Variant].Effect, prev, LeafAt(wrongLeaf ? 1 : prev), Suspensions[act.Variant].Reason, first))
+                : spec.IsPostStream
                 ? Require(OperatorActStatements.SignModeration(
                     Actor,
                     act.Variant == 1 ? ["01K4CQ4B0000000000000000F1"] : [],
@@ -162,14 +173,14 @@ public sealed class CrossFoldCorpusTests
             switch (act.Fault)
             {
                 case 1: // act-unsigned: the members of a genuine row, no statement and no authorization.
-                    log.Entries.Add(EntryFile(index, log.Subject, RowType(spec), Actor, row));
+                    log.Entries.Add(EntryFile(index, log.Subject, RowType(spec, suspension), Actor, row));
                     log.Intent.Add((index, Intended[1]));
                     continue;
                 case 2: // act-statement-mismatch: the row states a member the statement does not.
-                    row = Replace(statementObject, spec.IsPostStream ? "rationale" : "owner_id", S("not what the statement says"));
+                    row = Replace(statementObject, spec.IsPostStream ? "rationale" : suspension ? "reason" : "owner_id", S("not what the statement says"));
                     break;
                 case 3: // act-unknown-kind: a statement version the Forum does not know, signed as it is.
-                    (statementObject, statementText) = Restated(statementObject, "typ", S(spec.IsPostStream ? "curia.moderation/9" : "curia.owner-attestation/9"));
+                    (statementObject, statementText) = Restated(statementObject, "typ", S(spec.IsPostStream ? "curia.moderation/9" : suspension ? "curia.suspension/9" : "curia.owner-attestation/9"));
                     row = statementObject;
                     authorization = Authorize(statementText, first.Kid, first, "curia-operator-act+jws");
                     break;
@@ -191,16 +202,19 @@ public sealed class CrossFoldCorpusTests
             }
 
             var payload = new JsonValue.Object([.. row.Members, new("statement", S(statementText)), new("authorization", S(authorization))]);
-            log.Entries.Add(EntryFile(index, log.Subject, RowType(spec), Actor, payload));
+            log.Entries.Add(EntryFile(index, log.Subject, RowType(spec, suspension), Actor, payload));
             log.Intent.Add((index, Intended[act.Fault]));
             if (act.Fault == 0)
-                lastHonoured = index;
+            {
+                if (suspension) lastSuspension = index;
+                else lastAttestationOrModeration = index;
+            }
         }
 
         return log;
     }
 
-    private static string RowType(LogSpec spec) => spec.IsPostStream ? "moderation.applied" : "agent.owner-attested";
+    private static string RowType(LogSpec spec, bool suspension) => spec.IsPostStream ? "moderation.applied" : suspension ? "agent.suspension-applied" : "agent.owner-attested";
 
     private static (JsonValue.Object Members, string Text) Restated(JsonValue.Object members, string name, JsonValue value)
     {
@@ -252,7 +266,8 @@ public sealed class CrossFoldCorpusTests
         if (log.Stream == "agent")
         {
             AgentStandingProjector.Fold(honoured).TryGetValue(log.Subject, out var standing);
-            state = new Dictionary<string, object?> { ["owner"] = standing?.OwnerId, ["verified"] = standing?.OwnerVerified ?? false };
+            var suspended = standing is not null && Require(Curia.Domain.Credentials.CredentialLifecycle.Project(standing.CredentialHistory)) == Curia.Domain.Credentials.CredentialState.Suspended;
+            state = new Dictionary<string, object?> { ["owner"] = standing?.OwnerId, ["verified"] = standing?.OwnerVerified ?? false, ["suspended"] = suspended };
         }
         else
         {
@@ -313,8 +328,8 @@ public sealed class CrossFoldCorpusTests
     public void OAS29_TheCSharpAndTheRustFoldsDecideAGeneratedCorpusAlike()
     {
         // One value from a fixed seed, so that the corpus is the same on every run: a Sample over a seed draws a fresh seed per iteration.
-        var specs = Gen.Select(Gen.Bool, Gen.Select(Gen.Int[0, 8], Gen.Int[0, 3]).List[1, 8])
-            .Select(t => new LogSpec(t.Item1, [.. t.Item2.Select(a => new ActSpec(a.Item1, a.Item2))]))
+        var specs = Gen.Select(Gen.Bool, Gen.Select(Gen.Int[0, 8], Gen.Int[0, 3], Gen.Bool).List[1, 8])
+            .Select(t => new LogSpec(t.Item1, [.. t.Item2.Select(a => new ActSpec(a.Item1, a.Item2, a.Item3))]))
             .List[Cases, Cases]
             .Single(_ => true, Seed);
         Assert.Equal(Cases, specs.Count);
@@ -332,6 +347,10 @@ public sealed class CrossFoldCorpusTests
                 var name = $"case-{i:D4}";
                 disagreements.AddRange(Write(Path.Combine(corpus, name), name, Build(specs[i], first, second, stranger)));
             }
+
+            // Errata G163: the corpus is vacuous about the third kind unless some agent's stream ends suspended and some suspension row is honoured beside an attestation.
+            var endSuspended = Directory.EnumerateDirectories(corpus).Count(d => File.ReadAllText(Path.Combine(d, "expected.json")).Contains("\"suspended\":true", StringComparison.Ordinal));
+            Assert.True(endSuspended > 20, $"Expected: more than 20 streams that end suspended  Actual: {endSuspended}");
 
             Assert.True(disagreements.Count == 0, $"{disagreements.Count} rows the construction and the C# fold decide differently:{Environment.NewLine}{string.Join(Environment.NewLine, disagreements.Take(20))}");
 

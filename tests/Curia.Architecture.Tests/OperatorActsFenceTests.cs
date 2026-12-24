@@ -116,7 +116,7 @@ public sealed class OperatorActsFenceTests
     }
 
     /// <summary>The event types an operator act is written under: a literal that names one decides something by it, so it is a second door beside the raw callees (Task 6b, ruling 97).</summary>
-    private static readonly string[] ActTypeLiterals = ["agent.owner-attested", "moderation.applied"];
+    private static readonly string[] ActTypeLiterals = ["agent.owner-attested", "moderation.applied", "agent.suspension-applied"];
 
     private static readonly (string Type, string Reason)[] AllowedLiteralOwners =
     [
@@ -164,7 +164,7 @@ public sealed class OperatorActsFenceTests
         Assert.True(stale.Length == 0, $"Expected: every allowed owner holds an act-type literal  Actual: {stale.Length} that holds none: {string.Join(", ", stale)}");
     }
 
-    /// <summary>OAS12b: no type but those the allow-list names holds a literal that equals or contains <c>agent.owner-attested</c> or <c>moderation.applied</c>, in any shipped assembly (a <c>const</c> hole is folded into its neighbouring literal, hence "contains").</summary>
+    /// <summary>OAS12b: no type but those the allow-list names holds a literal that equals or contains <c>agent.owner-attested</c>, <c>moderation.applied</c> or <c>agent.suspension-applied</c>, in any shipped assembly (a <c>const</c> hole is folded into its neighbouring literal, hence "contains").</summary>
     [Fact]
     public void OAS12b_NoTypeButTheActsOwnersNamesAnActEventType()
     {

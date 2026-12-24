@@ -219,6 +219,9 @@ public static class AccessPolicy
     /// <summary>R7.30: the reason of an <c>(own)</c> denial by a route that has established that the resource exists. Issued by a route, never by <c>Decide</c>.</summary>
     internal const string OwnResourceFoundReason = "table-10/own-resource-found";
 
+    /// <summary>R4.56, Table 6's <c>suspended</c> row: the reason of every denial of a suspended principal.</summary>
+    internal const string SuspendedReason = "table-6/suspended";
+
     private static readonly FrozenDictionary<string, string> DenialTitles =
         new Dictionary<string, string>(StringComparer.Ordinal)
         {
@@ -231,9 +234,10 @@ public static class AccessPolicy
             ["table-11/flag-budget-exhausted"] = "Not permitted: today's flag budget is spent",
             ["table-11/accept-budget-exhausted"] = "Not permitted: today's acceptance budget is spent",
             ["table-11/quarantined-read-only"] = "Not permitted: this credential is quarantined and may only read and retire its key",
+            [SuspendedReason] = "Not permitted: the Forum's operator has suspended this agent",
         }.ToFrozenDictionary(StringComparer.Ordinal);
 
-    /// <summary>The reasons a denial can carry, in no order (the PDP's eight and R7.30's): the keys of the title table, so a reason added to the PDP without a title fails its completeness fact.</summary>
+    /// <summary>The reasons a denial can carry, in no order (the PDP's nine and R7.30's): the keys of the title table, so a reason added to the PDP without a title fails its completeness fact.</summary>
     public static IReadOnlyCollection<string> DenialReasons => DenialTitles.Keys;
 
     /// <summary>R7.24: the title of a denial, chosen from its reason and from nothing else. An unknown or absent reason is neutral.</summary>
@@ -256,6 +260,11 @@ public static class AccessPolicy
 
     private static Result<AuthorizationDecision> Evaluate(AuthorizationRequest request, ResourceActionRow row)
     {
+        // R4.56: a suspended credential is permitted nothing, whatever the resource, the action or the tier. First, and before the owner-authentication row too: a suspended principal's tier is computed as
+        // anonymous (TierPolicy), and without this arm it would be granted whatever anonymous is granted. What it may still read it reads without signing in, which this decision is never asked about.
+        if (request.CredentialState is CredentialState.Suspended)
+            return Result<AuthorizationDecision>.Ok(new AuthorizationDecision(DecisionEffect.Deny, SuspendedReason, GrantQualifier.None));
+
         var cell = row[request.Tier.Tier];
 
         // The `agent`/`enroll` row. Answered before anything else because it is not a

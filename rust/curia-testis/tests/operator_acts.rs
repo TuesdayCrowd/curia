@@ -24,8 +24,8 @@ fn vectors() -> Vec<OperatorActsVector> {
         let corpus = Corpus::load(&conformance_dir()).expect("the corpus loads");
         assert_eq!(
             corpus.operator_acts.len(),
-            77,
-            "conformance/operator-acts/ holds 77 cases"
+            100,
+            "conformance/operator-acts/ holds 100 cases"
         );
         return corpus.operator_acts;
     };
@@ -115,12 +115,18 @@ fn compare(decided: &Acts, expected: &Value) -> Result<(), String> {
     }
     let state = &expected["state"];
     match &decided.state {
-        State::Agent { owner, verified } => {
+        State::Agent {
+            owner,
+            verified,
+            suspended,
+        } => {
             let want_owner = state["owner"].as_str().map(str::to_string);
             let want_verified = state["verified"].as_bool().ok_or("no state.verified")?;
-            if *owner != want_owner || *verified != want_verified {
+            // Absent reads false (errata G163): only the suspension cases state it.
+            let want_suspended = state["suspended"].as_bool().unwrap_or(false);
+            if *owner != want_owner || *verified != want_verified || *suspended != want_suspended {
                 return Err(format!(
-                    "state: expected owner {want_owner:?} verified {want_verified}, got owner {owner:?} verified {verified}"
+                    "state: expected owner {want_owner:?} verified {want_verified} suspended {want_suspended}, got owner {owner:?} verified {verified} suspended {suspended}"
                 ));
             }
         }
