@@ -42,6 +42,9 @@
     <Compile Include="../../tools/GenerateEnvelopeFixtures/LifecycleCases.cs" Link="Generator/LifecycleCases.cs" />
     <Compile Include="../../tools/GenerateEnvelopeFixtures/LifecycleCases.Compromise.cs" Link="Generator/LifecycleCases.Compromise.cs" />
     <Compile Include="../../tools/GenerateEnvelopeFixtures/LifecycleCases.Honoured.cs" Link="Generator/LifecycleCases.Honoured.cs" />
+    <Compile Include="../Shared/FakeNormalizers.cs" Link="Shared/FakeNormalizers.cs" />
+    <Compile Include="../Shared/PublishedHostWords.cs" Link="Shared/PublishedHostWords.cs" />
+    <Compile Include="../Shared/InvariantProcess.cs" Link="Shared/InvariantProcess.cs" />
     <Compile Include="../Shared/PublishedReadersLastWords.cs" Link="Shared/PublishedReadersLastWords.cs" />
     <Compile Include="../Shared/PublishedNameWords.cs" Link="Shared/PublishedNameWords.cs" />
     <Compile Include="../Shared/PublishedMissingKeyWords.cs" Link="Shared/PublishedMissingKeyWords.cs" />

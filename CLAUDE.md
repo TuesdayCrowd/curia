@@ -70,6 +70,7 @@ log ceiling is **13,029 events** (R11.110; readiness R12 warns above 9,772).
   routes each read a bounded plan in one snapshot and never the whole log (G87 parts 5–7, G88, G91,
   G93, G94 with `db/0011`, G103). `ReadClause` is a closed list. An accessor outside the plan throws
   `OutOfScopeException` and never answers "none".
+- **Host Unicode (G164, part 1 of 3).** The signed bytes are normalized by the host's ICU. The Forum (exit 78) and `curia-operator` (exit 3) refuse a host that does not compose as Unicode 16.0 (ICU 76+); `curia` signs and verifies nothing (exit 8) and `curia-mcp` does not start where the normalizer is absent or older than Unicode 10.0 (`HostNormalization`, `HostCheck`: a new `curia` verb that signs nothing and checks nothing joins the list there, every other one is refused). The ADMIT rule for unassigned code points and the tokenizer pin fix are not built; until the pin fix a Debian 13 Forum does not start (EventId 7018).
 - **Hosting.** One public origin, `CURIA_PUBLIC_ORIGIN` (G82, replaces `Curia:Issuer`/`Audience`). A
   foreign `Host` is refused. The Forum's own body bound is 1 MiB + 1 (G84). A hosted Forum is never
   Development (G85). A refused start prints one line and exits 78 (G99). The deployment pack is

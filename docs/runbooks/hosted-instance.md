@@ -164,6 +164,8 @@ What the box needs: a checkout of this repository at a **named commit or tag** (
 the instance runs), the .NET SDK `global.json` pins, **PostgreSQL 18 with the pgvector extension** (the version CI runs, the `pgvector/pgvector:pg18`
 image; on the database host, which may be another machine), `python3` (the model fetch and the readiness script), and `openssl` for the keys.
 
+**The box's ICU library** (errata G164, R11.182). The Forum and `curia-operator` need **ICU 76 or later**: .NET normalizes the signed text with the system's ICU. **Debian 13** and **Ubuntu 26.04** ship it; **Debian 12** and **Ubuntu 24.04** do not, and there the Forum does not start (exit 78) and `curia-operator` exits 3, each with one line naming `curia/unicode/host-unsupported`. **Debian 13 meets this floor, but the Forum does not start on it until the tokenizer pin fix (index version 2, errata G164's third part) is in the build**: until then the start is refused for the letter-and-case tables (EventId 7018). Ubuntu 26.04 has not been run as a whole system; only its ICU package was tried. **Never set `DOTNET_SYSTEM_GLOBALIZATION_INVARIANT`** (in the shell, the unit or the environment file): with it nothing is normalized, and the programs refuse to run. A client host needs ICU 60 or later.
+
 **The first three commands**, in this order:
 
 ```bash

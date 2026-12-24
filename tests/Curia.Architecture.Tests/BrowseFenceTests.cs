@@ -51,6 +51,7 @@ public sealed class BrowseFenceTests
         ["AgentWording"] = "the words of the two usage refusals of the identity verbs (errata G59, R11.82); the screen holds no identity",
         ["AgentResolver"] = "the one place the identity verbs choose which profile they act as (errata G59, R11.82); the screen holds no identity and never calls it",
         ["AgentResolution"] = "the closed result of that choice",
+        ["HostCheck"] = "which commands a host that does not normalize refuses (errata G164, R11.182); asked by the entry point before any screen starts",
     };
 
     /// <summary>Spec 6: the members of <c>System.Console</c> the screen's one writer and reader may reach.</summary>

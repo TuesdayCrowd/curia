@@ -11,6 +11,7 @@ using Curia.Application.Retrieval;
 using Curia.Domain.Search;
 using Curia.Application.Projections;
 using Curia.Canon.Jws;
+using Curia.Canon.Unicode;
 using Curia.Canon.Sodium;
 using Curia.Domain;
 using Curia.Domain.Authorization;
@@ -116,10 +117,14 @@ public sealed class Program
         }
     }
 
-    /// <summary>Separated from <see cref="Main"/> so tests can host the same wiring in-process.</summary>
-    public static WebApplication Build(WebApplicationBuilder builder)
+    /// <summary>Separated from <see cref="Main"/> so tests can host the same wiring in-process. <paramref name="nfc"/> is the normalizer the host check asks about (R11.182): the runtime's own unless a test says.</summary>
+    public static WebApplication Build(WebApplicationBuilder builder, Func<string, string>? nfc = null)
     {
         ArgumentNullException.ThrowIfNull(builder);
+
+        // Errata G164, R11.182: the signed bytes are normalized by the host's ICU library. First, so that this line is the one printed and nothing is read on a host that cannot keep them.
+        if (!HostNormalization.ComposesUnicode16(nfc))
+            throw new StartRefusedException($"{HostNormalization.Code}: {HostNormalization.ForumRefusal}");
 
         // R11.130: the host logs a hosted service's failed start at Critical, with its stack, before it reaches Main: the same words twice and a stack for a refusal. That one category is silenced; a fault's
         // stack still reaches the operator through the unhandled exception on standard error, and a check's own Error line (7014, 7018...) is another category and stays.

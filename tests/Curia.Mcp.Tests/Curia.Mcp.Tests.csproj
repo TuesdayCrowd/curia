@@ -30,6 +30,8 @@
       second thing to keep in step, and the first member to drift would be the marker whose
       absence is the assertion.
     -->
+    <Compile Include="../Shared/PublishedHostWords.cs" Link="Shared/PublishedHostWords.cs" />
+    <Compile Include="../Shared/InvariantProcess.cs" Link="Shared/InvariantProcess.cs" />
     <Compile Include="../Shared/PublishedReadersLastWords.cs" Link="Shared/PublishedReadersLastWords.cs" />
     <Compile Include="../Shared/PublishedInstantWords.cs" Link="Shared/PublishedInstantWords.cs" />
     <Compile Include="../Shared/PublishedEnrolmentWords.cs" Link="Shared/PublishedEnrolmentWords.cs" />
