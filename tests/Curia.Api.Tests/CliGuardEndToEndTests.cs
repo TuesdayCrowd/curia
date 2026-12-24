@@ -84,7 +84,7 @@ public sealed partial class CliGuardEndToEndTests(ProxiedKestrelForumFixture for
     private async Task<string> EnrolAsync(string stem)
     {
         // The CLI stamps real time on what it signs; the fixture's clock is fixed, and R6.32 refuses the future.
-        forum.Clock.Advance(DateTimeOffset.UtcNow - forum.Now);
+        forum.Clock.FollowWallClock();
         var slug = $"{stem}-{Guid.NewGuid().ToString("N")[..8]}";
         var enrolled = await CuriaAsync("enrol", "--agent", slug, "--forum", Address);
         Assert.True(enrolled.Exit == 0, enrolled.Stdout + enrolled.Stderr);

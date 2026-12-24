@@ -284,6 +284,8 @@ public sealed class ServedRoutesReadCostTests(ForumFixture forum) : IClassFixtur
             }),
         ];
 
+        await PadAsync(Unrelated, Padding);
+        await AnalyseAsync();
         foreach (var (_, request) in routes) _ = await request();
         var small = await MeasureAsync(routes);
         Assert.True(small.Heap > 0 && small.Index > 0, $"NOT REACHED: the four requests moved the counters by {small}");
@@ -299,10 +301,9 @@ public sealed class ServedRoutesReadCostTests(ForumFixture forum) : IClassFixtur
                 FROM generate_series(1, {Flood.ToString(CultureInfo.InvariantCulture)}) g;
                 """, connection))
                 await fill.ExecuteNonQueryAsync(Ct);
-            await using var vacuum = new NpgsqlCommand("VACUUM (ANALYZE) events;", connection);
-            await vacuum.ExecuteNonQueryAsync(Ct);
         }
 
+        await AnalyseAsync();
         foreach (var (_, request) in routes) _ = await request();
         var big = await MeasureAsync(routes);
         TestContext.Current.SendDiagnosticMessage($"RB6: with {Flood} more rows the four requests fetched {small.Heap} -> {big.Heap} heap tuples and read {small.Index} -> {big.Index} index entries");
@@ -371,40 +372,58 @@ public sealed class ServedRoutesReadCostTests(ForumFixture forum) : IClassFixtur
                 return ((int)response.StatusCode).ToString(CultureInfo.InvariantCulture);
             }));
 
+        await PadAsync(Unrelated, Padding);
+        await AnalyseAsync();
         foreach (var (_, request) in routes) _ = await request();
         var small = await MeasureAsync(routes);
         Assert.True(small.Heap > 0, $"NOT REACHED: the requests moved the counters by {small}");
 
-        const int Padding = 2000;
-        await using (var connection = new NpgsqlConnection(forum.ConnectionString))
-        {
-            await connection.OpenAsync(Ct);
-            await using (var fill = new NpgsqlCommand(
-                """
-                INSERT INTO events (event_id, event_type, aggregate_id, actor_id, payload, leaf_hash)
-                SELECT 'bw3-' || g || '-' || @s, 'post.accepted', 'bw3-' || g || '-' || @s, (@authors)[1 + g % cardinality(@authors)],
-                       jsonb_build_object('post_id', 'bw3-' || g || '-' || @s, 'canonical', '{}', 'signature', 's', 'digest', 'sha256:' || md5('bw3' || g || @s) || md5('x' || g || @s),
-                                          'author', (@authors)[1 + g % cardinality(@authors)], 'board', 'bw3pad' || (g % 6), 'kind', 'comment', 'server_ts', '2026-11-28T00:00:00Z', 'risk_flags', '[]'::jsonb),
-                       decode(md5('x' || g || @s) || md5('y' || g || @s), 'hex')
-                FROM generate_series(1, @n) g;
-                """, connection))
-            {
-                fill.Parameters.AddWithValue("s", Guid.NewGuid().ToString("N")[..8]);
-                fill.Parameters.AddWithValue("authors", paddingAuthors);
-                fill.Parameters.AddWithValue("n", Padding);
-                await fill.ExecuteNonQueryAsync(Ct);
-            }
+        await PadAsync(paddingAuthors, Padding);
 
-            await using var vacuum = new NpgsqlCommand("VACUUM (ANALYZE) events;", connection);
-            await vacuum.ExecuteNonQueryAsync(Ct);
-        }
-
+        await AnalyseAsync();
         foreach (var (_, request) in routes) _ = await request();
         var big = await MeasureAsync(routes);
         TestContext.Current.SendDiagnosticMessage($"BW3: with {Padding} more posts by the authors the {routes.Count} requests fetched {small.Heap} -> {big.Heap} heap tuples");
 
         const int Constant = 12;
         Assert.True(big.Heap <= small.Heap + Constant * routes.Count, $"heap tuples fetched grew from {small.Heap} to {big.Heap} with {Padding} more posts by the pages' authors (allowed: {Constant} for each of {routes.Count} requests)");
+    }
+
+    private const int Padding = 2000;
+
+    /// <summary>The authors of the rows both measurements stand on: nobody any request names.</summary>
+    private static readonly string[] Unrelated = ["urn:curia:agent:bw3-unrelated-a", "urn:curia:agent:bw3-unrelated-b"];
+
+    /// <summary>Posts by <paramref name="authors"/> in turn, on boards no request names, each a comment under nothing a page shows.</summary>
+    private async Task PadAsync(string[] authors, int count)
+    {
+        await using var connection = new NpgsqlConnection(forum.ConnectionString);
+        await connection.OpenAsync(Ct);
+        await using var fill = new NpgsqlCommand(
+            """
+            INSERT INTO events (event_id, event_type, aggregate_id, actor_id, payload, leaf_hash)
+            SELECT 'bw3-' || g || '-' || @s, 'post.accepted', 'bw3-' || g || '-' || @s, (@authors)[1 + g % cardinality(@authors)],
+                   jsonb_build_object('post_id', 'bw3-' || g || '-' || @s, 'canonical', '{}', 'signature', 's', 'digest', 'sha256:' || md5('bw3' || g || @s) || md5('x' || g || @s),
+                                      'author', (@authors)[1 + g % cardinality(@authors)], 'board', 'bw3pad' || (g % 6), 'kind', 'comment', 'server_ts', '2026-11-28T00:00:00Z', 'risk_flags', '[]'::jsonb),
+                   decode(md5('x' || g || @s) || md5('y' || g || @s), 'hex')
+            FROM generate_series(1, @n) g;
+            """, connection);
+        fill.Parameters.AddWithValue("s", Guid.NewGuid().ToString("N")[..8]);
+        fill.Parameters.AddWithValue("authors", authors);
+        fill.Parameters.AddWithValue("n", count);
+        await fill.ExecuteNonQueryAsync(Ct);
+    }
+
+    /// <summary>
+    /// Both measurements of a comparison are taken on a large analysed table (item 498 (a)). Without statistics the planner's choice is chance, and on the scene's few hundred rows its choice with statistics is a
+    /// sequential scan: the first figure was then the whole table (1,617 tuples for the four page requests, against 184 after the padding), which hid any growth below the difference.
+    /// </summary>
+    private async Task AnalyseAsync()
+    {
+        await using var connection = new NpgsqlConnection(forum.ConnectionString);
+        await connection.OpenAsync(Ct);
+        await using var vacuum = new NpgsqlCommand("VACUUM (ANALYZE) events;", connection);
+        await vacuum.ExecuteNonQueryAsync(Ct);
     }
 
     private async Task<(long Heap, long Index)> StatsAsync()

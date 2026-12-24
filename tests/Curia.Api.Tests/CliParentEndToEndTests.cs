@@ -68,7 +68,7 @@ public sealed partial class CliParentEndToEndTests(KestrelForumFixture forum) : 
         for (var i = 0; i < TierPolicy.T1MinimumCleanQuestions; i++)
             await tools.AskAsync(board, $"Warmup {i} {Guid.NewGuid():N}", $"warmup body {i} {Guid.NewGuid():N}", null, null, ct);
 
-        forum.Clock.Advance(DateTimeOffset.UtcNow - forum.Now);
+        forum.Clock.FollowWallClock();
 
         Assert.Equal(0, (await CuriaAsync(ct, "enrol", "--agent", "asker-p", "--forum", address)).Exit);
         var asked = await CuriaAsync(ct, FirstAsk.Args("asker-p", board, "Which entry does this pin", "a question body", address, makesBoard: false));

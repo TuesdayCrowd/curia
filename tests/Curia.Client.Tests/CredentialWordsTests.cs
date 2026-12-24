@@ -1,6 +1,5 @@
 using System.Collections.Concurrent;
 using System.Diagnostics.CodeAnalysis;
-using System.Net;
 using System.Text;
 using System.Text.RegularExpressions;
 using Curia.Client;
@@ -220,81 +219,12 @@ public sealed partial class CredentialWordsTests : IDisposable
     /// <summary>A loopback Forum that answers the token endpoint and every other request with the problem document of a flag whose rationale carried a credential.</summary>
     private sealed class RationaleRefusingForum : IDisposable
     {
-        private readonly HttpListener _listener;
-        private readonly Task _loop;
+        private readonly LoopbackHttp _server = new(request => request.Path == "/oauth/token"
+            ? LoopbackResponse.Text(200, "application/json", """{"access_token":"stub-token","token_type":"DPoP","expires_in":300,"scope":"flag:create"}""")
+            : LoopbackResponse.Text(422, "application/problem+json", """{"type":"curia/flag/rationale-rejected","title":"The flag's rationale was rejected by ingest screening","detail":"ConnectionStringPassword@14"}"""));
 
-        internal RationaleRefusingForum()
-        {
-            for (var attempt = 1; ; attempt++)
-            {
-                int port;
-                using (var probe = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0))
-                {
-                    probe.Start();
-                    port = ((IPEndPoint)probe.LocalEndpoint).Port;
-                    probe.Stop();
-                }
+        internal Uri Address => _server.Address;
 
-                var listener = new HttpListener();
-                var address = new Uri($"http://127.0.0.1:{port}");
-                listener.Prefixes.Add(address.ToString());
-                try
-                {
-                    listener.Start();
-                }
-                catch (HttpListenerException) when (attempt < 10)
-                {
-                    listener.Close();
-                    continue;
-                }
-
-                _listener = listener;
-                Address = address;
-                break;
-            }
-
-            _loop = Task.Run(LoopAsync);
-        }
-
-        internal Uri Address { get; }
-
-        private async Task LoopAsync()
-        {
-            while (_listener.IsListening)
-            {
-                HttpListenerContext context;
-                try
-                {
-                    context = await _listener.GetContextAsync().ConfigureAwait(false);
-                }
-                catch (Exception ex) when (ex is HttpListenerException or ObjectDisposedException or InvalidOperationException)
-                {
-                    return;
-                }
-
-                var (status, body, type) = (context.Request.Url?.AbsolutePath ?? string.Empty) == "/oauth/token"
-                    ? (200, """{"access_token":"stub-token","token_type":"DPoP","expires_in":300,"scope":"flag:create"}""", "application/json")
-                    : (422, """{"type":"curia/flag/rationale-rejected","title":"The flag's rationale was rejected by ingest screening","detail":"ConnectionStringPassword@14"}""", "application/problem+json");
-                var bytes = Encoding.UTF8.GetBytes(body);
-                context.Response.StatusCode = status;
-                context.Response.ContentType = type;
-                context.Response.ContentLength64 = bytes.Length;
-                await context.Response.OutputStream.WriteAsync(bytes).ConfigureAwait(false);
-                context.Response.Close();
-            }
-        }
-
-        public void Dispose()
-        {
-            _listener.Close();
-            try
-            {
-                _loop.Wait(TimeSpan.FromSeconds(5));
-            }
-            catch (AggregateException)
-            {
-                // The listener was closed under the loop; that is how it stops.
-            }
-        }
+        public void Dispose() => _server.Dispose();
     }
 }

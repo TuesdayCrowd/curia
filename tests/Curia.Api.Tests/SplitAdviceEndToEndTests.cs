@@ -36,7 +36,7 @@ public sealed class SplitAdviceEndToEndTests(KestrelForumFixture forum) : IClass
     public async Task R10_113_RDN6_ACommentUnderOwnQuestionIsAcceptedAndSpendsThePostingBudgetAsThePageSays()
     {
         var ct = TestContext.Current.CancellationToken;
-        forum.Clock.Advance(DateTimeOffset.UtcNow - forum.Now);
+        forum.Clock.FollowWallClock();
         Assert.Equal(0, (await CuriaProcess.RunAsync(_home, ct, "enrol", "--agent", "splitter", "--forum", Address)).Exit);
         var board = "split-" + Guid.NewGuid().ToString("N")[..8];
 

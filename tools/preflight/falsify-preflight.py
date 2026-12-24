@@ -150,6 +150,83 @@ def _():
     return any(s.job == "dotnet" for s in steps) and any(s.job == "spec" for s in steps), sorted({s.job for s in steps})
 
 
+def with_tree(committed, uncommitted, untracked, then):
+    """Run `then` against a stand-in checkout: git's three answers are given, and the files are written to a temporary root.
+    Each of the three is {path: added line}. No git command runs."""
+    def fake(*args):
+        part = committed if args[-1].endswith("...HEAD") else uncommitted if args[-1] == "HEAD" else None
+        if args[0] == "ls-files":
+            return "".join(f"{n}\n" for n in untracked)
+        if part is None:
+            raise AssertionError(f"an unexpected git command: {args}")
+        if "--name-only" in args:
+            return "".join(f"{n}\n" for n in part)
+        return "".join(f"+++ b/{n}\n+{line}\n" for n, line in part.items())
+
+    kept = preflight.git, preflight.ROOT
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        for name, line in {**committed, **uncommitted, **untracked}.items():
+            (root / name).parent.mkdir(parents=True, exist_ok=True)
+            (root / name).write_text(line + "\n", encoding="utf-8")
+        preflight.git, preflight.ROOT = fake, root
+        try:
+            return then()
+        finally:
+            preflight.git, preflight.ROOT = kept
+
+
+API = "tests/Curia.Api.Tests/"
+# Built from parts, so that this file holds no machine path itself.
+LEAK = "/" + "Users/somebody/x"
+
+
+def plan():
+    return preflight.api_plan("origin/main", None, None, False, False)
+
+
+@row("(v) an Api class changed and not committed is run")
+def _():
+    said = with_tree({}, {API + "AlphaTests.cs": "x"}, {}, plan)
+    return said[0] == "FullyQualifiedName~AlphaTests", said
+
+
+@row("(v) an untracked Api class is run, beside a committed one")
+def _():
+    said = with_tree({API + "BetaTests.cs": "x"}, {}, {API + "ReadCost/GammaTests.cs": "x"}, plan)
+    return said[0] == "FullyQualifiedName~BetaTests|FullyQualifiedName~GammaTests", said
+
+
+@row("(v) no changed class gives no filter and a reason to print")
+def _():
+    said = with_tree({"README.md": "x"}, {}, {}, plan)
+    return said[0] is None and "no Api test class changed" in said[1], said
+
+
+@row("(v) the other ways the step does not run each give a reason")
+def _():
+    said = [preflight.api_plan("origin/main", None, None, True, False), preflight.api_plan("origin/main", None, None, False, True)]
+    return all(f is None and why for f, why in said), said
+
+
+@row("(vi) a machine path in an uncommitted line is linted")
+def _():
+    said = with_tree({}, {"docs/a.md": LEAK}, {}, lambda: preflight.lint("origin/main"))
+    return len(said) == 1 and said[0].startswith("docs/a.md: a machine path"), said
+
+
+@row("(vi) a machine path in an untracked file is linted")
+def _():
+    said = with_tree({}, {}, {"docs/new.md": LEAK}, lambda: preflight.lint("origin/main"))
+    return len(said) == 1 and said[0].startswith("docs/new.md: a machine path"), said
+
+
+@row("(vi) local working material under .superpowers/ is not linted")
+def _():
+    said = with_tree({}, {}, {".superpowers/note.md": LEAK}, lambda: preflight.lint("origin/main"))
+    return said == [], said
+
+
 def main():
     bad = 0
     for name, fn in rows:

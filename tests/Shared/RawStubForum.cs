@@ -29,8 +29,8 @@ internal sealed class RawStubForum : IDisposable
 
     private readonly TcpListener _listener;
     private readonly CancellationTokenSource _stop = new();
-    private readonly ConcurrentBag<TcpClient> _open = [];
-    private readonly Task _loop;
+    private readonly Thread _loop;
+    private readonly ConcurrentQueue<(Thread Thread, TcpClient Client)> _serving = new();
     private int _boardListReads;
     private int _assertedReads;
     private bool _disposed;
@@ -41,10 +41,14 @@ internal sealed class RawStubForum : IDisposable
         _listener = new TcpListener(IPAddress.Loopback, 0);
         _listener.Start();
         Address = new Uri($"http://127.0.0.1:{((IPEndPoint)_listener.LocalEndpoint).Port}");
-        _loop = Task.Run(AcceptAsync);
+        _loop = new Thread(Accept) { IsBackground = true, Name = "raw-stub-accept" };
+        _loop.Start();
     }
 
     internal Uri Address { get; }
+
+    /// <summary>How many of the stub's threads are running: the accept thread and one for each connection not yet finished.</summary>
+    internal int Threads => (_loop.IsAlive ? 1 : 0) + _serving.Count(s => s.Thread.IsAlive);
 
     internal UnheardBehaviour Behaviour { get; set; }
 
@@ -75,32 +79,34 @@ internal sealed class RawStubForum : IDisposable
     /// <summary>The body of every lifecycle POST read, while <see cref="ServeLifecycle"/> is set.</summary>
     internal ConcurrentQueue<string> LifecycleBodies { get; } = new();
 
-    private async Task AcceptAsync()
+    // Every call below blocks on a thread of the stub's own, so that no answer, close or reset waits for a thread-pool thread (item 449).
+    private void Accept()
     {
         while (!_stop.IsCancellationRequested)
         {
             TcpClient client;
             try
             {
-                client = await _listener.AcceptTcpClientAsync(_stop.Token).ConfigureAwait(false);
+                client = _listener.AcceptTcpClient();
             }
-            catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException or SocketException)
+            catch (Exception ex) when (ex is ObjectDisposedException or SocketException or InvalidOperationException)
             {
                 return;
             }
 
-            _open.Add(client);
-            _ = Task.Run(() => ServeAsync(client));
+            var serving = new Thread(() => Serve(client)) { IsBackground = true, Name = "raw-stub-serve" };
+            _serving.Enqueue((serving, client));
+            serving.Start();
         }
     }
 
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "A stub connection that fails is the client's business; the stub only records what it read.")]
-    private async Task ServeAsync(TcpClient client)
+    private void Serve(TcpClient client)
     {
         try
         {
             var stream = client.GetStream();
-            var (method, rawPath, body) = await ReadRequestAsync(stream).ConfigureAwait(false);
+            var (method, rawPath, body) = ReadRequest(stream);
 
             // The route is the path without its query: a submission asks the serving boundary for its marking in the query (R10.51, R11.156), which the real Forum reads and this stub does not need.
             var queryAt = rawPath.IndexOf('?', StringComparison.Ordinal);
@@ -109,9 +115,9 @@ internal sealed class RawStubForum : IDisposable
 
             if (method == "POST" && path == "/oauth/token")
             {
-                if (StallToken) await Task.Delay(Timeout.Infinite, _stop.Token).ConfigureAwait(false);
+                if (StallToken) Stall();
 
-                await RespondAsync(stream, 200, "application/json", Token).ConfigureAwait(false);
+                Respond(stream, 200, "application/json", Token);
                 client.Close();
                 return;
             }
@@ -119,25 +125,25 @@ internal sealed class RawStubForum : IDisposable
             if (method == "POST" && path == "/v1/posts")
             {
                 Submissions.Enqueue(body);
-                await ApplyBehaviourAsync(client).ConfigureAwait(false);
+                ApplyBehaviour(client);
                 return;
             }
 
             if (ServeLifecycle && method == "POST" && path.StartsWith("/v1/agents/", StringComparison.Ordinal) && (path.EndsWith("/keys", StringComparison.Ordinal) || path.EndsWith("/retire", StringComparison.Ordinal)))
             {
                 LifecycleBodies.Enqueue(body);
-                await ApplyBehaviourAsync(client).ConfigureAwait(false);
+                ApplyBehaviour(client);
                 return;
             }
 
             if (ServeLifecycle && KeySet is { } keySet && method == "GET" && path.StartsWith("/v1/jwks", StringComparison.Ordinal))
             {
-                await RespondAsync(stream, 200, "application/json", keySet).ConfigureAwait(false);
+                Respond(stream, 200, "application/json", keySet);
                 client.Close();
                 return;
             }
 
-            if (StallReads) await Task.Delay(Timeout.Infinite, _stop.Token).ConfigureAwait(false);
+            if (StallReads) Stall();
 
             // Errata G63 (R11.88): this stub serves no list of boards, so it is an older Forum to the board check, and every client test that drives ask over it takes the
             // NOT STATED branch. The branch must not be passed through unasserted (trap 192): a test that read the list here must say so with ExpectOlderForumLine and end with AssertOlderForumAsserted.
@@ -154,7 +160,7 @@ internal sealed class RawStubForum : IDisposable
                 Interlocked.Increment(ref _boardListReads);
             }
 
-            await RespondAsync(stream, 404, "application/problem+json", """{"type":"curia/request/no-route","title":"No route","detail":null}""").ConfigureAwait(false);
+            Respond(stream, 404, "application/problem+json", """{"type":"curia/request/no-route","title":"No route","detail":null}""");
             client.Close();
         }
         catch (Exception)
@@ -163,13 +169,20 @@ internal sealed class RawStubForum : IDisposable
         }
     }
 
+    /// <summary>Never answers: waits until the stub is disposed, then fails the connection as a cancelled wait did.</summary>
+    private void Stall()
+    {
+        _stop.Token.WaitHandle.WaitOne();
+        throw new OperationCanceledException(_stop.Token);
+    }
+
     /// <summary>What the stub does with a request it has read and will not answer: nothing (a stall), a FIN, or an RST.</summary>
-    private async Task ApplyBehaviourAsync(TcpClient client)
+    private void ApplyBehaviour(TcpClient client)
     {
         switch (Behaviour)
         {
             case UnheardBehaviour.Stall:
-                await Task.Delay(Timeout.Infinite, _stop.Token).ConfigureAwait(false);
+                Stall();
                 break;
             case UnheardBehaviour.Fin:
                 client.Close();
@@ -181,14 +194,14 @@ internal sealed class RawStubForum : IDisposable
         }
     }
 
-    private static async Task<(string Method, string Path, string Body)> ReadRequestAsync(NetworkStream stream)
+    private static (string Method, string Path, string Body) ReadRequest(NetworkStream stream)
     {
         var buffer = new List<byte>();
         var one = new byte[1];
         var head = string.Empty;
         while (!head.EndsWith("\r\n\r\n", StringComparison.Ordinal))
         {
-            if (await stream.ReadAsync(one).ConfigureAwait(false) == 0) throw new IOException("closed before the request head ended");
+            if (stream.Read(one) == 0) throw new IOException("closed before the request head ended");
             buffer.Add(one[0]);
             head = Encoding.ASCII.GetString([.. buffer]);
         }
@@ -204,7 +217,7 @@ internal sealed class RawStubForum : IDisposable
         var read = 0;
         while (read < length)
         {
-            var n = await stream.ReadAsync(body.AsMemory(read)).ConfigureAwait(false);
+            var n = stream.Read(body.AsSpan(read));
             if (n == 0) throw new IOException("closed before the request body ended");
             read += n;
         }
@@ -212,13 +225,13 @@ internal sealed class RawStubForum : IDisposable
         return (first[0], first[1], Encoding.UTF8.GetString(body));
     }
 
-    private static async Task RespondAsync(NetworkStream stream, int status, string contentType, string body)
+    private static void Respond(NetworkStream stream, int status, string contentType, string body)
     {
         var bytes = Encoding.UTF8.GetBytes(body);
         var head = $"HTTP/1.1 {status} X\r\nContent-Type: {contentType}\r\nContent-Length: {bytes.Length}\r\nConnection: close\r\n\r\n";
-        await stream.WriteAsync(Encoding.ASCII.GetBytes(head)).ConfigureAwait(false);
-        await stream.WriteAsync(bytes).ConfigureAwait(false);
-        await stream.FlushAsync().ConfigureAwait(false);
+        stream.Write(Encoding.ASCII.GetBytes(head));
+        stream.Write(bytes);
+        stream.Flush();
     }
 
     /// <summary>
@@ -256,16 +269,12 @@ internal sealed class RawStubForum : IDisposable
         _stop.Cancel();
         _listener.Stop();
         _listener.Dispose();
-        foreach (var client in _open) client.Close();
-        try
+        _loop.Join(TimeSpan.FromSeconds(5));
+        foreach (var (thread, client) in _serving)
         {
-            _loop.Wait(TimeSpan.FromSeconds(5));
+            client.Close();
+            thread.Join(TimeSpan.FromSeconds(5));
         }
-        catch (AggregateException)
-        {
-            // The loop ends by its token or its listener closing; either is how it stops.
-        }
-
         _stop.Dispose();
         GC.SuppressFinalize(this);
     }

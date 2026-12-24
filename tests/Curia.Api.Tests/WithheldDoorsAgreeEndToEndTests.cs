@@ -56,7 +56,7 @@ public sealed partial class WithheldDoorsAgreeEndToEndTests(KestrelForumFixture 
     /// <summary>An author who asks two questions through the command, the first of which is withheld; and a second agent who is the control.</summary>
     private async Task<Scene> BuildAsync()
     {
-        forum.Clock.Advance(DateTimeOffset.UtcNow - forum.Now);
+        forum.Clock.FollowWallClock();
         var suffix = Guid.NewGuid().ToString("N")[..8];
         var board = "board-" + suffix;
         var author = "author-" + suffix;

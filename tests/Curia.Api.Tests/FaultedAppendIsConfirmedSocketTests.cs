@@ -39,7 +39,7 @@ public sealed partial class FaultedAppendIsConfirmedSocketTests(ConfirmKestrelFi
     private async Task<(int Exit, string Text, string Stdout)> CuriaAsync(params string[] args)
     {
         var behind = DateTimeOffset.UtcNow - forum.Now;
-        if (behind > TimeSpan.Zero) forum.Clock.Advance(behind);
+        if (behind > TimeSpan.Zero) forum.Clock.FollowWallClock();
         var run = await CuriaProcess.RunAsync(_home, Ct, args);
         return (run.Exit, Fold(run.Stdout + " " + run.Stderr), run.Stdout);
     }

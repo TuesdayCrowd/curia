@@ -80,7 +80,7 @@ public sealed class TierRefusalEndToEndTests(KestrelForumFixture forum) : IClass
         var t1Tools = ToolsFor(t1);
         for (var i = 0; i < TierPolicy.T1MinimumCleanQuestions; i++)
             await t1Tools.AskAsync(board, $"Warmup {i} {Guid.NewGuid():N}", $"warmup body {i} {Guid.NewGuid():N}", null, null, Ct);
-        forum.Clock.Advance(DateTimeOffset.UtcNow - forum.Now);
+        forum.Clock.FollowWallClock();
 
         var t0 = await EnrolAsync("tier-zero");
         var asked = Flatten(await ToolsFor(t0).AskAsync(board, $"Which finch {Guid.NewGuid():N}", "A question about a finch.", null, null, Ct));

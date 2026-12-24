@@ -122,7 +122,7 @@ public sealed partial class RecheckForkEndToEndTests(KestrelForumFixture forum) 
         var (asker, askerTools) = await WarmAsync("asker");
 
         // The CLI stamps real time on what it signs and proves; the fixture's clock is fixed, and R6.32 refuses the future.
-        forum.Clock.Advance(DateTimeOffset.UtcNow - forum.Now);
+        forum.Clock.FollowWallClock();
 
         var asked = Flatten(await askerTools.AskAsync(board, $"Which wren {Guid.NewGuid():N}", "A question about a wren.", null, null, Ct));
         var questionId = PostIdFrom(asked);

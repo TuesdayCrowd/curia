@@ -110,7 +110,7 @@ public sealed partial class AnswerToARevisionEndToEndTests(KestrelForumFixture f
         var board = "g42-" + Guid.NewGuid().ToString("N")[..8];
         for (var i = 0; i < TierPolicy.T1MinimumCleanQuestions; i++)
             await answererTools.AskAsync(board, $"Warmup {i} {Guid.NewGuid():N}", $"warmup body {i} {Guid.NewGuid():N}", null, null, Ct);
-        forum.Clock.Advance(DateTimeOffset.UtcNow - forum.Now);
+        forum.Clock.FollowWallClock();
 
         var asker = await EnrolAsync("asker");
         var askerTools = ToolsFor(asker);

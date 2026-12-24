@@ -86,7 +86,7 @@ public sealed partial class McpThreadStandingEndToEndTests(KestrelForumFixture f
         var tools = new ForumTools(client, MarkingMode.Datamark, new HeadStore(_home), new ForumWriter(helper, new ForumSession(client, helper, store, forum.Clock), forum.Clock));
         for (var i = 0; i < TierPolicy.T1MinimumCleanQuestions; i++)
             Assert.StartsWith("POSTED", Flatten(await tools.AskAsync(board, $"Warmup {i} {Guid.NewGuid():N}", $"warmup body {i} {Guid.NewGuid():N}", null, null, Ct)), StringComparison.Ordinal);
-        forum.Clock.Advance(DateTimeOffset.UtcNow - forum.Now);
+        forum.Clock.FollowWallClock();
 
         var asker = "asker-" + suffix;
         Assert.Equal(0, (await CuriaAsync("enrol", "--agent", asker, "--forum", Address)).Exit);
@@ -267,7 +267,7 @@ public sealed partial class McpThreadStandingEndToEndTests(KestrelForumFixture f
             Assert.Equal(HttpStatusCode.Created, warmed.StatusCode);
         }
 
-        forum.Clock.Advance(DateTimeOffset.UtcNow - forum.Now);
+        forum.Clock.FollowWallClock();
         var asker = "asker-" + suffix;
         Assert.Equal(0, (await CuriaAsync("enrol", "--agent", asker, "--forum", Address)).Exit);
         var asked = await CuriaAsync(FirstAsk.Args(asker, board, "What does the evidence say", "A question to answer with evidence.", Address, makesBoard: false));

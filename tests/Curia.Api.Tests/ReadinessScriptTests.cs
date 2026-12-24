@@ -360,7 +360,7 @@ public sealed partial class ReadinessScriptTests(ReadinessForumFixture started) 
         var states = new List<string> { (await ReadinessAsync(["--origin", origin, "--only", "R7"])).Status("R7") };
         _ = await RunOperatorAsync(f, ["sign-head", "--by", "ops"], logKey: () => logPem);
         states.Add((await ReadinessAsync(["--origin", origin, "--only", "R7"])).Status("R7"));
-        f.Clock.Advance(DateTimeOffset.UtcNow - f.Now);
+        f.Clock.FollowWallClock();
         _ = await RunOperatorAsync(f, ["sign-head", "--by", "ops"], logKey: () => logPem);
         var now = await ReadinessAsync(["--origin", origin, "--only", "R7"]);
         states.Add(now.Status("R7"));
@@ -562,7 +562,7 @@ public sealed partial class ReadinessScriptTests(ReadinessForumFixture started) 
         await using var f = await NewAsync<ReadinessForumFixture>();
         _ = f.Client;
         var logPem = LogSigningKey.GeneratePem();
-        f.Clock.Advance(DateTimeOffset.UtcNow - f.Now);
+        f.Clock.FollowWallClock();
         _ = await RunOperatorAsync(f, ["sign-head", "--by", "ops"], logKey: () => logPem);
         var r = await ReadinessAsync(["--origin", Origin(f), "--allow-http", "--expect-enrolment", "open"]);
         var unrun = UnrunChecks;

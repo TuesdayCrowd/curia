@@ -13,11 +13,9 @@ internal sealed class StubLogListener : IDisposable
 {
     private static readonly HashSet<string> NotForwarded = new(StringComparer.OrdinalIgnoreCase) { "Host", "Content-Length", "Connection", "Transfer-Encoding", "Expect", "Keep-Alive" };
 
-    private readonly HttpListener _listener;
+    private readonly LoopbackHttp _server;
     private readonly HttpClient _upstream;
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<int, TcpListener> Reserved = [];
-
-    private readonly Task _serving;
 
     /// <summary>Errata G146 (R11.168): a loopback address held for a stub built before its listener, so the stub's profile records the Forum the test dials; the listener takes the port when it binds.</summary>
     internal static Uri Reserve()
@@ -33,91 +31,40 @@ internal sealed class StubLogListener : IDisposable
     {
         ArgumentNullException.ThrowIfNull(log);
         _upstream = log.RawClient();
-
-        // A port found free by the probe can be taken before the listener binds it (another test class running beside this one), so the bind is
-        // tried again on a new port, as RecordingForum does: "Address already in use" was seen once on 2026-12-18 under a parallel run.
-        for (var attempt = 0; ; attempt++)
-        {
-            int port;
-            if (Reserved.TryRemove(log.ServedForum.Port, out var held))
-            {
-                held.Dispose();
-                port = log.ServedForum.Port;
-            }
-            else
-            {
-                using var probe = new TcpListener(IPAddress.Loopback, 0);
-                probe.Start();
-                port = ((IPEndPoint)probe.LocalEndpoint).Port;
-                probe.Stop();
-            }
-
-            var listener = new HttpListener();
-            listener.Prefixes.Add($"http://127.0.0.1:{port}/");
-            try
-            {
-                listener.Start();
-            }
-            catch (HttpListenerException) when (attempt < 10)
-            {
-                listener.Close();
-                continue;
-            }
-
-            _listener = listener;
-            Address = new Uri($"http://127.0.0.1:{port}");
-            break;
-        }
-
-        _serving = Task.Run(ServeAsync);
+        Reserved.TryRemove(log.ServedForum.Port, out var held);
+        _server = new LoopbackHttp(Forward, held);
     }
 
-    internal Uri Address { get; }
+    internal Uri Address => _server.Address;
 
-    private async Task ServeAsync()
+    /// <summary>The stub's handler answers on the connection's own thread; it is in memory, so the wait is on work already done.</summary>
+    private LoopbackResponse Forward(LoopbackRequest request)
     {
-        while (_listener.IsListening)
+        using var forwarded = new HttpRequestMessage(new HttpMethod(request.Method), request.Path + request.Query);
+        if (request.Method != "GET" && request.Method != "HEAD") forwarded.Content = new ByteArrayContent(request.Body);
+        foreach (var (name, value) in request.Headers.Where(h => !NotForwarded.Contains(h.Key)))
         {
-            HttpListenerContext context;
-            try
-            {
-                context = await _listener.GetContextAsync();
-            }
-            catch (Exception ex) when (ex is HttpListenerException or ObjectDisposedException or InvalidOperationException)
-            {
-                return;
-            }
-
-            using var forwarded = new HttpRequestMessage(new HttpMethod(context.Request.HttpMethod), context.Request.Url!.PathAndQuery);
-            using var buffer = new MemoryStream();
-            await context.Request.InputStream.CopyToAsync(buffer);
-            if (context.Request.HttpMethod != "GET" && context.Request.HttpMethod != "HEAD") forwarded.Content = new ByteArrayContent(buffer.ToArray());
-            foreach (var name in context.Request.Headers.AllKeys.OfType<string>().Where(n => !NotForwarded.Contains(n)))
-            {
-                var value = context.Request.Headers[name]!;
-                if (!forwarded.Headers.TryAddWithoutValidation(name, value)) forwarded.Content?.Headers.TryAddWithoutValidation(name, value);
-            }
-
-            using var answer = await _upstream.SendAsync(forwarded);
-            var bytes = await answer.Content.ReadAsByteArrayAsync();
-            context.Response.StatusCode = (int)answer.StatusCode;
-            foreach (var header in answer.Headers.Concat(answer.Content.Headers).Where(h => !NotForwarded.Contains(h.Key)))
-            {
-                if (header.Key.Equals("Content-Type", StringComparison.OrdinalIgnoreCase)) context.Response.ContentType = string.Join(", ", header.Value);
-                else context.Response.AddHeader(header.Key, string.Join(", ", header.Value));
-            }
-
-            context.Response.ContentLength64 = bytes.Length;
-            await context.Response.OutputStream.WriteAsync(bytes);
-            context.Response.Close();
+            if (!forwarded.Headers.TryAddWithoutValidation(name, value)) forwarded.Content?.Headers.TryAddWithoutValidation(name, value);
         }
+
+#pragma warning disable CA2025 // the task is complete at GetResult, before either is disposed
+        using var answer = _upstream.SendAsync(forwarded).GetAwaiter().GetResult();
+        var bytes = answer.Content.ReadAsByteArrayAsync().GetAwaiter().GetResult();
+#pragma warning restore CA2025
+        var headers = new List<KeyValuePair<string, string>>();
+        var type = "application/octet-stream";
+        foreach (var header in answer.Headers.Concat(answer.Content.Headers).Where(h => !NotForwarded.Contains(h.Key)))
+        {
+            if (header.Key.Equals("Content-Type", StringComparison.OrdinalIgnoreCase)) type = string.Join(", ", header.Value);
+            else headers.Add(new(header.Key, string.Join(", ", header.Value)));
+        }
+
+        return new LoopbackResponse((int)answer.StatusCode, type, bytes, headers);
     }
 
     public void Dispose()
     {
-        _listener.Close();
-        _serving.Wait(TimeSpan.FromSeconds(5));
+        _server.Dispose();
         _upstream.Dispose();
-        GC.SuppressFinalize(this);
     }
 }

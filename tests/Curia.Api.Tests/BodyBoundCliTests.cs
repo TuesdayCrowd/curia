@@ -29,7 +29,7 @@ public sealed class BodyBoundCliTests(KestrelForumFixture forum) : IClassFixture
     public async Task R11_137_CLW4_AnActPastTheBoundIsRefusedLocallyAsAContentRefusalThatKeepsNothing()
     {
         var ct = TestContext.Current.CancellationToken;
-        forum.Clock.Advance(DateTimeOffset.UtcNow - forum.Now);
+        forum.Clock.FollowWallClock();
         Assert.Equal(0, (await CuriaProcess.RunAsync(_home, ct, "enrol", "--agent", "bound-asker", "--forum", Address)).Exit);
         var bodyFile = Path.Combine(_home, "big.txt");
         await File.WriteAllTextAsync(bodyFile, new string('a', 300_000), ct);

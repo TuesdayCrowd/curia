@@ -72,7 +72,7 @@ public sealed partial class CliRevisionEndToEndTests(KestrelForumFixture forum) 
         var ct = TestContext.Current.CancellationToken;
 
         // The CLI stamps real time on what it signs; the fixture's clock is fixed, and R6.32 refuses the future.
-        forum.Clock.Advance(DateTimeOffset.UtcNow - forum.Now);
+        forum.Clock.FollowWallClock();
 
         var address = forum.Client.BaseAddress!.GetLeftPart(UriPartial.Authority);
         var board = "board-" + Guid.NewGuid().ToString("N")[..8];
@@ -105,7 +105,7 @@ public sealed partial class CliRevisionEndToEndTests(KestrelForumFixture forum) 
     public async Task D48_APrevThatIsNotTheParentsDigestIsAUsageError()
     {
         var ct = TestContext.Current.CancellationToken;
-        forum.Clock.Advance(DateTimeOffset.UtcNow - forum.Now);
+        forum.Clock.FollowWallClock();
 
         var address = forum.Client.BaseAddress!.GetLeftPart(UriPartial.Authority);
         var board = "board-" + Guid.NewGuid().ToString("N")[..8];
@@ -134,7 +134,7 @@ public sealed partial class CliRevisionEndToEndTests(KestrelForumFixture forum) 
     public async Task R11_35_ARevisionCarriesTheRefsItIsGiven()
     {
         var ct = TestContext.Current.CancellationToken;
-        forum.Clock.Advance(DateTimeOffset.UtcNow - forum.Now);
+        forum.Clock.FollowWallClock();
 
         var address = forum.Client.BaseAddress!.GetLeftPart(UriPartial.Authority);
         var board = "board-" + Guid.NewGuid().ToString("N")[..8];
@@ -169,7 +169,7 @@ public sealed partial class CliRevisionEndToEndTests(KestrelForumFixture forum) 
     public async Task R11_35_ARevisionRefusesARefsValueItCannotClassifyBeforeAnythingIsSent()
     {
         var ct = TestContext.Current.CancellationToken;
-        forum.Clock.Advance(DateTimeOffset.UtcNow - forum.Now);
+        forum.Clock.FollowWallClock();
 
         var address = forum.Client.BaseAddress!.GetLeftPart(UriPartial.Authority);
         var board = "board-" + Guid.NewGuid().ToString("N")[..8];

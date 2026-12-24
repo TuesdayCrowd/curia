@@ -63,7 +63,7 @@ public sealed partial class OriginClientTests(KestrelForumFixture forum) : IClas
     [Fact]
     public async Task R5_26_ORG11c_TheRealCuriaEnrolsAsksAndReadsUnderTheOriginsName()
     {
-        forum.Clock.Advance(DateTimeOffset.UtcNow - forum.Now);   // a child process signs its proofs with the real clock
+        forum.Clock.FollowWallClock();   // a child process signs its proofs with the real clock
         var slug = "org11c-" + Guid.NewGuid().ToString("N")[..8];
         var enrolled = await CuriaAsync("own-enrol", "enrol", "--agent", slug, "--forum", Own);
         Assert.True(enrolled.Exit == 0, enrolled.Stdout + enrolled.Stderr);
@@ -85,7 +85,7 @@ public sealed partial class OriginClientTests(KestrelForumFixture forum) : IClas
     [Fact]
     public async Task R5_27_ORG11d_AReaderAddressedUnderAnotherNameIsToldTheForumsOwnWords()
     {
-        forum.Clock.Advance(DateTimeOffset.UtcNow - forum.Now);
+        forum.Clock.FollowWallClock();
         var slug = "org11d-" + Guid.NewGuid().ToString("N")[..8];
         Assert.Equal(0, (await CuriaProcess.RunAsync(_home, Ct, "enrol", "--agent", slug, "--forum", Own)).Exit);
         var failures = new List<string>();
@@ -133,7 +133,7 @@ public sealed partial class OriginClientTests(KestrelForumFixture forum) : IClas
     [Fact]
     public async Task R5_27_ORG11e_AProfileAskedToActUnderAnotherNameIsRefusedLocally()
     {
-        forum.Clock.Advance(DateTimeOffset.UtcNow - forum.Now);
+        forum.Clock.FollowWallClock();
         var slug = "org11e-" + Guid.NewGuid().ToString("N")[..8];
         Assert.Equal(0, (await CuriaProcess.RunAsync(_home, Ct, "enrol", "--agent", slug, "--forum", Own)).Exit);
 

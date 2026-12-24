@@ -38,7 +38,7 @@ public sealed partial class KeywordTermsCliEndToEndTests(BrowseForumFixture foru
     private async Task<(int Exit, string Stdout, string Stderr)> CuriaAsync(CancellationToken ct, params string[] args)
     {
         // The child signs with the real clock, as the browse facts do.
-        forum.Clock.Advance(DateTimeOffset.UtcNow - forum.Now);
+        forum.Clock.FollowWallClock();
         return await CuriaProcess.RunAsync(_home, ct, args);
     }
 
