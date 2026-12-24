@@ -36,6 +36,21 @@ Once, when the log key is announced, save the key set as `jwks-as-announced.json
 Keep the dump encrypted and off the host, and keep **the latest head's JSON** (`GET /v1/log/head`) with it, read before the dump: the
 post-check below needs a head signed before the dump to hold the restored log to. **Keep every head off the host, not only the latest** (copy each `GET /v1/log/head` body, and the body of `GET /v1/log/jwks` saved when the key was announced): a restore to an earlier point, whose rows agree with every head they hold, is seen only against a retained head larger than its rows, and nothing else detects it.
 
+## Cadence
+
+**Back up every day, from the day of the first enrolment, and keep the copy off the host.** This is a recommendation: nothing
+enforces it and the repository ships no job for it. Each day, run the two commands above (the head first, then the dump), and copy
+both files to another machine or storage under another login. Keep every head: heads are small, and one cannot be made again for a
+past day. Keep at least the last fourteen dumps. Check that yesterday's copy arrived. The keys are backed up once, apart from these,
+and are never in the daily copy. **What a daily cadence loses:** a restore returns to the last dump, so up to a day of posts,
+enrolments and moderation records is gone, and a client that holds a newer head will say the log no longer extends it. A shorter
+interval loses less.
+
+**The dump holds what the Forum never publishes**, who raised each flag and why included: encrypt it and limit who can read it. **The Forum's
+host must not be able to change or delete the copies.** Have the other machine fetch them, or use storage the host can only add to. The
+saved heads are what a compromise of the host or of the log key is judged against. If you automate the dump, the job holds the database
+owner's credential: keep it out of reach of the Forum's own user.
+
 ## Restore
 
 **Roles are cluster-level; `pg_restore` into a cluster that lacks the application role fails its grants.** Create the role first, with
@@ -117,7 +132,7 @@ COPY_A="$NPGSQL_BASE;Database=$COPY_A_DB" COPY_B="$NPGSQL_BASE;Database=$COPY_B_
 
 3. **Read the exit.** 0: the target equals a proven prefix and nothing was lost, closed, set aside or is owed (rows after the last head are the normal tail and do not change it). **9: it wrote, and something was lost, closed, set aside or is owed: read the report before anything else.** 2: refused, nothing written (two verified heads of one size with different roots, copies that do not share one numbering, a target that is not empty or is a copy, a search past its bound, an enrolment key binding followed by a root of the same identity). 8: nothing could be proven. `restore-repair && sign-head` therefore stops on any loss.
 4. **Read the report and the files under `--out`.** The report keeps three outcomes apart (content lost with its position proven, a block of positions proven with all contents lost, a position that cannot be proven), prints the table of old index to new index when a gap was closed, and names every signed row it proved and did not insert, with what is not in force until it is signed again. **An act whose subject is not in the repaired log is `moot`** (its post's root or its agent's enrolment was lost): the report names it, prints no command for it, nothing is owed for it, its decision stays in `obligations.json`, and `restore-obligations` reports it `done: moot` while no row names the subject (re-run the repair with another copy that holds the subject and it is owed again). **A lost operator key row comes first:** the acts after it are skipped by the repaired log and were never in the old report; the repair lists them as "may have been in force", behind a `publish-operator-key` line that must run before any of them (a key published after an act does not put it in force, so each act is re-issued as a new row after the key; the old rows stay in the log, skipped, and `lifecycle-audit` keeps counting them). A lost `log.key` row owes `sign-head`: until it runs the Forum serves no log key and no head. `obligations.json`, `reissue-operator.txt` (commands to sign with your own keys, in order), `agent-actions.txt` (what only an agent's own key can do), `evidence/` (each such row's entry and an inclusion proof against the old signed head, in the bodies of the Forum's own routes, so `curia-testis log inclusion` reads them), `set-aside.jsonl` and `unproven-tail.jsonl` (rows no head proves: authored, not proven).
-5. **Then, in this order.** `curia-operator backfill-leaves`, `backfill-nodes` and `backfill-posture` with the target's owner connection; copy the operational tables the log does not prove (`pg_dump --data-only -t agent_keys -t flag_details` from the best copy); `curia-operator sign-head` (the repaired log is a new tree: a client holding a head signed after the first closed position sees consistency FAILED once, which is true); `curia-operator restore-check` over the target; run every line of `reissue-operator.txt` as printed; and then
+5. **Then, in this order.** `curia-operator backfill-leaves`, `backfill-nodes` and `backfill-posture` with the target's owner connection; copy the operational tables the log does not prove (`pg_dump --data-only -t agent_keys -t flag_details` from the best copy); `curia-operator sign-head` (the repaired log is a new tree: a client holding a head signed after the first closed position sees consistency FAILED once, which is true); `curia-operator restore-check` over the target; then take the lines of `reissue-operator.txt` one at a time. **Before you run a line, compare it with your own record of what you did** (your moderation notes and your list of attestations). Run a line you recognise, as printed. **Do not run one you do not recognise**: a printed line is not proof that you once did it. A line you do not run leaves its obligation open, so step 6 does not pass: keep the report and take it to the owner of the instance. Then
 
 ```
 REPAIRED_URL="$NPGSQL_BASE;Database=$REPAIRED_DB" curia-operator restore-obligations --obligations repair-report/obligations.json --source-var REPAIRED_URL
@@ -244,7 +259,7 @@ a client or a verifier that **holds a head the restore does not cover** (a clien
 - **L1, a log shorter than the kept head.** The Forum answers a consistency proof from the kept head's size `400` `curia/log/bad-sizes`; `curia verify` of an older post prints `consistency COULD NOT BE CHECKED` and **exits 8**; the retained head is kept, so the check recurs.
 - **L2, a fork** (the restored log grown past the kept head with different posts and a head signed with the same key). `curia verify` prints `consistency FAILED` and says the log has equivocated, and **exits 6**; `curia-testis log consistency` prints `curia/acta/head-root-mismatch` and **exits 1, not 6**: a script that keys on 6 across both tools reads the Rust one wrongly. A fork that stays **smaller** than the kept head reads as L1 (exit 8), not L2: the arms are told apart by size.
 
-In every case: **announce nothing, sign no head over the restored log, and keep the output.** If the fork is real, rotating the log key is R12.17's procedure and **the owner's decision**; this runbook states the consequence and decides nothing. The drill's rows pass only when the loss is **detected**, and each arm has a negative
+In every case: **announce nothing, sign no head over the restored log, and keep the output.** If the fork is real, rotating the log key is R12.17's procedure (`docs/runbooks/log-key-compromise.md`) and **the owner's decision**; this runbook states the consequence and decides nothing. The drill's rows pass only when the loss is **detected**, and each arm has a negative
 (`--l0-off` with the newer dump as the "older" one): a restore that lost nothing must make L1 and L2 say the control did not detect the loss.
 
 ### A restore from a backup that predates db/0011 (and db/0009)
