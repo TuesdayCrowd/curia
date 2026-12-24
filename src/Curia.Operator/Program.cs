@@ -1030,13 +1030,14 @@ public static class OperatorCommands
                         known.Add(new ReconcilableObligation(label, item.Type, item.Subject, item.Why, item.Moot, done, keyKid));
                     }
 
-                reconciled = AuditReconciliation.Reconcile(skipped, known, row => SigningKidOf(log!, row));
+                var listedLeaves = obligationFiles.SelectMany(f => f.SuspensionLeaves).ToHashSet(StringComparer.Ordinal);
+                reconciled = AuditReconciliation.Reconcile(skipped, known, row => SigningKidOf(log!, row), row => ListedSuspension(log!, row, listedLeaves, publishedKeys));
                 skipped = reconciled.Remaining;
             }
 
             var firstLine = $"honoured {verified.AllHonouredCount().ToString(CultureInfo.InvariantCulture)}  skipped {skipped.Length.ToString(CultureInfo.InvariantCulture)}";
             if (reconciled is not null)
-                firstLine += $"  superseded {reconciled.Superseded.Length.ToString(CultureInfo.InvariantCulture)}  orphaned {reconciled.Orphaned.Length.ToString(CultureInfo.InvariantCulture)}";
+                firstLine += $"  superseded {(reconciled.Superseded.Length + reconciled.Suspensions.Length).ToString(CultureInfo.InvariantCulture)}  orphaned {reconciled.Orphaned.Length.ToString(CultureInfo.InvariantCulture)}";
             // Errata G161: the third word is said only when there is a moot row, so a report without one reads as it did (R6.79).
             if (reconciled is { Moot.IsEmpty: false })
                 firstLine += $"  moot {reconciled.Moot.Length.ToString(CultureInfo.InvariantCulture)}";
@@ -1051,6 +1052,17 @@ public static class OperatorCommands
 
             if (skipped.Length > AuditListed)
                 await stdout.WriteLineAsync($"and {(skipped.Length - AuditListed).ToString(CultureInfo.InvariantCulture)} more").ConfigureAwait(false);
+
+            if (reconciled is { Suspensions.IsEmpty: false })
+            {
+                foreach (var row in reconciled.Suspensions.Take(AuditListed))
+                    await stdout.WriteLineAsync(
+                        $"superseded  log_index={row.LogIndex.ToString(CultureInfo.InvariantCulture)}  type={TerminalText.Line(row.Type)}  aggregate={DisplayLiteral.Of(row.Aggregate)}  by the suspension state")
+                        .ConfigureAwait(false);
+                if (reconciled.Suspensions.Length > AuditListed)
+                    await stdout.WriteLineAsync($"and {(reconciled.Suspensions.Length - AuditListed).ToString(CultureInfo.InvariantCulture)} more superseded").ConfigureAwait(false);
+                await stdout.WriteLineAsync(RestoreRepairSuspensionWording.SupersededBySuspension).ConfigureAwait(false);
+            }
 
             if (reconciled is not null)
             {
@@ -1165,6 +1177,13 @@ public static class OperatorCommands
     }
 
     /// <summary>The kid in the protected header of a skipped act row's own authorization (unauthenticated: the row is inert and only the audit's excuse rests on it), or null when it cannot be read.</summary>
+    /// <summary>Errata G163 (third part): the repair's list holds this row's leaf hash and its signature verifies under an operator key the log now publishes.</summary>
+    private static bool ListedSuspension(IReadOnlyList<AppendedEvent> log, SkippedRow row, HashSet<string> leaves, PublishedKeys keys) =>
+        row.LogIndex >= 0 && row.LogIndex < log.Count
+        && LogLeaf.Hash(log[(int)row.LogIndex]).TryGetValue(out var leaf, out _)
+        && leaves.Contains(LogEntries.Prefixed(leaf))
+        && Verifier.SignatureHolds(log[(int)row.LogIndex], keys);
+
     private static string? SigningKidOf(IReadOnlyList<AppendedEvent> log, SkippedRow row)
     {
         if (row.LogIndex < 0 || row.LogIndex >= log.Count || log[(int)row.LogIndex].Event.Payload is not JsonValue.Object payload) return null;

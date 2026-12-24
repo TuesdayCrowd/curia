@@ -726,8 +726,14 @@ def skipped_acts(audit_text):
     return sum(1 for line in audit_text.splitlines() if line.startswith("skipped") and any(f"type={t}" in line for t in ACT_TYPES))
 
 
+def reissue_lines(text):
+    """The commands of reissue-operator.txt that the drill runs, in file order, and how many it printed commented out. A commented line is never run: the repair checks every act against the saved key body, so on a corpus this drill built a commented command means the body holds no operator key, or a row did not verify."""
+    lines = text.splitlines()
+    return [line for line in lines if line.startswith("curia-operator ")], sum(line.startswith("# curia-operator ") for line in lines)
+
+
 def reissue_row(report, row, loss_sql, mode, admin_url, restored, args, work, readiness, new, off, on):
-    """P3 to P5 on their own copies: the printed re-issues, run as printed with the operator-acts key, discharge every obligation. `mode` is `owed` (P3: an act is owed and runs), `moot` (P4: the act is moot, nothing is printed for it, nothing is owed) or `key` (P5: a lost key row, the key published first and then each act; the open state is read before the re-issues)."""
+    """P3 to P5 on their own copies: the printed re-issues, run as printed with the operator-acts key, discharge every obligation. `mode` is `owed` (P3: an act is owed and runs), `moot` (P4: the act is moot, nothing is printed for it, nothing is owed) or `key` (P5: a lost key row, the key published first and then each act, which the repair checks against the saved key body although the row is gone; the open state is read before the re-issues)."""
     if not args.operator_acts_key_file:
         report.add(row, NOT_CHECKED, "not given: --operator-acts-key-file")
         return
@@ -785,7 +791,10 @@ def reissue_row(report, row, loss_sql, mode, admin_url, restored, args, work, re
     env["CURIA_EVENTS_POSTGRES"] = f"{args.npgsql_base};Database={target}"
     with open(args.operator_acts_key_file, encoding="utf-8") as f:
         env["CURIA_OPERATOR_ACTS_SIGNING_KEY_PEM"] = f.read()
-    printed = [line for line in open(os.path.join(out, "reissue-operator.txt"), encoding="utf-8").read().splitlines() if line.strip() and not line.startswith("#") and not line.startswith("after ")]
+    printed, commented = reissue_lines(open(os.path.join(out, "reissue-operator.txt"), encoding="utf-8").read())
+    if commented:
+        report.add(row, FAIL, f"{commented} command(s) are printed commented out: the file --log-keys-file names holds no operator key (save GET /v1/log/jwks after the key is published), or a row does not verify")
+        return
     before = run_obligations(args, target, obligations) if mode in ("key", "superseded") else None
     before_row = r18(args, readiness, target, obligations) if mode in ("key", "superseded") else None
     failures, ran = [], 0

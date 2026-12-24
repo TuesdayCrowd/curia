@@ -1,5 +1,6 @@
 using Curia.Application.Ports;
 using System.Collections.Immutable;
+using System.Globalization;
 using Curia.Application.Credentials;
 using Curia.Application.Projections;
 using Curia.Canon.Jws;
@@ -7,6 +8,7 @@ using Curia.Canon.Json;
 using Curia.Canon.Sodium;
 using Curia.Domain;
 using Curia.Domain.Acta;
+using Curia.Domain.Credentials;
 
 namespace Curia.OperatorTool;
 
@@ -14,7 +16,7 @@ namespace Curia.OperatorTool;
 internal sealed record ObligationItem(int Ordinal, string Type, string Subject, string Why, long? Old, long? New, ImmutableDictionary<string, string> Decision, bool Moot, int? After);
 
 /// <summary>An obligations file: its obligations and the count of honoured enrolment roots the repair left.</summary>
-internal sealed record ObligationsFile(IReadOnlyList<ObligationItem> Items, long RootsAtRepair);
+internal sealed record ObligationsFile(IReadOnlyList<ObligationItem> Items, long RootsAtRepair, IReadOnlyList<string> SuspensionLeaves);
 
 /// <summary>
 /// Errata G122, G126: the one reading of the file <c>restore-repair</c> wrote and the one content decision over it, called by <c>restore-obligations</c> and by <c>lifecycle-audit --obligations</c> so that
@@ -34,7 +36,7 @@ internal static class ObligationsFileReader
 
     internal static bool TryRead(string path, out ObligationsFile file)
     {
-        file = new ObligationsFile([], 0);
+        file = new ObligationsFile([], 0, []);
         var items = new List<ObligationItem>();
         try
         {
@@ -52,7 +54,15 @@ internal static class ObligationsFileReader
                 items.Add(new ObligationItem((int)ordinal, type, subject, why, Number(e, "old"), Number(e, "new"), decision.ToImmutable(), e.Members.FirstOrDefault(m => m.Key == "moot").Value is JsonValue.Bool { Value: true }, Number(e, "after") is { } after ? (int)after : null));
             }
 
-            file = new ObligationsFile(items, r);
+            var leaves = new List<string>();
+            if (o.Members.FirstOrDefault(m => m.Key == "suspension_rows").Value is JsonValue.Array excused)
+                foreach (var entry in excused.Items)
+                {
+                    if (entry is not JsonValue.Object e || Text(e, "leaf_hash") is not { } leaf) return false;
+                    leaves.Add(leaf);
+                }
+
+            file = new ObligationsFile(items, r, leaves);
             return true;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
@@ -85,6 +95,15 @@ internal static class ObligationsFileReader
 
         switch (item.Type)
         {
+            case AgentStandingProjector.SuspensionAppliedType:
+            {
+                // Counted, not the state: a later lift does not reopen it (errata G163, third part).
+                var before = int.TryParse(item.Decision.GetValueOrDefault("honoured_suspends"), NumberStyles.None, CultureInfo.InvariantCulture, out var n) ? n : int.MaxValue;
+                var now = rows.Count(t => t.Row.AggregateId.Value == item.Subject
+                    && GapClosure.StatementOf(t.Row.Event.Payload).TryGetValue(out var st, out _) && Text(st!, "effect") == SuspensionTerms.Suspend);
+                return (now > before, RestoreRepairSuspensionWording.Discharge);
+            }
+
             case "agent.owner-attested":
                 return (rows.Any(t => Text(t.Payload!, "agent_id") == item.Subject && Text(t.Payload!, "owner_id") == item.Decision.GetValueOrDefault("owner_id")
                     && (t.Payload!.Members.FirstOrDefault(m => m.Key == "owner_verified").Value is JsonValue.Bool b ? b.Value : true) == (item.Decision.GetValueOrDefault("owner_verified", "true") == "true")),

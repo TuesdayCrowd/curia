@@ -324,6 +324,32 @@ internal sealed class LifecycleFold
         return null;
     }
 
+    /// <summary>
+    /// Errata G163 (third part), D168: whether the row is a declaration the log's first published declaration key signed, whatever its place in the chain and whatever it names: the closed form, the members
+    /// agreeing with the statement, the aggregate, the header <c>typ</c> and <c>kid</c>, and the signature. It honours nothing.
+    /// </summary>
+    internal static bool DeclarationSignatureHolds(AppendedEvent appended, PublishedKeys published, IReadOnlyDictionary<string, IContentVerifier> verifiers)
+    {
+        if (appended.Event.Payload is not JsonValue.Object o || !HasExactly(o, DeclarationMembers) || Text(o, "statement") is not { } statementText) return false;
+        if (!KeyStatements.ReadCompromise(Encoding.UTF8.GetBytes(statementText)).TryGetValue(out var statement, out _)) return false;
+        if (!string.Equals(statement!.AgentId, appended.AggregateId.Value, StringComparison.Ordinal)
+            || !string.Equals(Text(o, AgentStandingProjector.AgentIdField), statement.AgentId, StringComparison.Ordinal)
+            || !IsInteger(Member(o, "from_index"), statement.FromIndex)
+            || !IsInteger(Member(o, "prev"), statement.Prev)
+            || !string.Equals(Text(o, "reason"), CompromiseReasons.Wire(statement.Reason), StringComparison.Ordinal)
+            || Member(o, "kids") is not JsonValue.Array kids
+            || !kids.Items.Select(k => (k as JsonValue.String)?.Value).SequenceEqual(statement.Kids, StringComparer.Ordinal))
+            return false;
+
+        var declaration = Signature(o, "declaration");
+        var keys = new KeyWorld(published).DeclarationKeys;
+        return HasHeaderTyp(declaration, KeyStatements.CompromiseHeaderTyp)
+            && !keys.IsEmpty && HasHeaderKid(declaration, keys[0].Kid)
+            && keys[0].Key.Material(keys[0].Kid) is { } material
+            && KeyActs.CanonicalOf(statementText).TryGetValue(out var canonical, out _)
+            && new DetachedJws(NoSigners, verifiers, KeyStatements.CompromiseHeaderTyp).Verify(canonical, declaration, material).IsOk;
+    }
+
     /// <summary>The key is bound by the honoured prefix and neither retired nor compromised in it.</summary>
     private bool IsLive(string kid, out Bound bound)
     {

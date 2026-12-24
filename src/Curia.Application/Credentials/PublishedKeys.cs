@@ -35,6 +35,9 @@ public sealed class PublishedKeys
         OperatorKeys = operatorKeys;
     }
 
+    /// <summary>The keys acts are checked against where they come from two places (<see cref="ActKeys"/>): a signature check only, which reads no log key.</summary>
+    internal static PublishedKeys OfActs(ImmutableArray<DeclarationKey> declarationKeys, ImmutableArray<OperatorKey> operatorKeys) => new([], declarationKeys, operatorKeys);
+
     /// <summary>The key set a Forum serves as <c>GET /v1/log/jwks</c>: its <c>keys</c> are the log keys, its <c>declaration_keys</c> the declaration keys and its <c>operator_keys</c> the operator keys (a document without the member lists none), each entry read as a key and one that does not read left out.</summary>
     public PublishedKeys(JsonValue jwks)
     {

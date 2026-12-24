@@ -28,7 +28,7 @@ public sealed class RestoreRepairMootTests
 
     private const string Post = "01K4CQ4B0000000000000000P1";
 
-    private sealed record Row(string EventId, string Type, string Aggregate, string Actor, string Payload, string ServerTs);
+    internal sealed record Row(string EventId, string Type, string Aggregate, string Actor, string Payload, string ServerTs);
 
     private static string Root()
     {
@@ -45,7 +45,7 @@ public sealed class RestoreRepairMootTests
     }
 
     /// <summary>A well-formed post of <paramref name="id"/>, as the projection the moderate verb reads requires it.</summary>
-    private static Row PostRow(string id, string serverTs)
+    internal static Row PostRow(string id, string serverTs)
     {
         var canonical = CanonicalJson.CanonicalizeWithNfc(new JsonValue.Object([
             new("v", new JsonValue.Number(PostEnvelope.CurrentVersion)),

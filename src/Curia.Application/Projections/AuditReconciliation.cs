@@ -10,7 +10,7 @@ public sealed record ReconcilableObligation(string Label, string Type, string Su
 public sealed record ExplainedRow(SkippedRow Row, string By);
 
 /// <summary>What <see cref="AuditReconciliation.Reconcile"/> found: the rows an obligation explains, superseded, orphaned or moot, and the rows nothing explains.</summary>
-public sealed record Reconciled(ImmutableArray<ExplainedRow> Superseded, ImmutableArray<ExplainedRow> Orphaned, ImmutableArray<ExplainedRow> Moot, ImmutableArray<SkippedRow> Remaining);
+public sealed record Reconciled(ImmutableArray<ExplainedRow> Superseded, ImmutableArray<ExplainedRow> Orphaned, ImmutableArray<ExplainedRow> Moot, ImmutableArray<SkippedRow> Remaining, ImmutableArray<SkippedRow> Suspensions);
 
 /// <summary>
 /// Errata G126, R6.79: which skipped rows of a repaired log a repair's own record explains. Pure: the content decision (<c>done</c>) is made by the caller, by the one function
@@ -18,7 +18,8 @@ public sealed record Reconciled(ImmutableArray<ExplainedRow> Superseded, Immutab
 /// each such obligation explaining at most one row. It is <b>orphaned</b> iff its predicate is the lifecycle's <c>broken-link</c>, its type is an agent-signed one, and a <c>KeptNotHonoured</c> obligation names its
 /// aggregate, open or done (the row is inert either way), each such obligation explaining at most one row. It is <b>moot</b> (errata G161, R6.79 (rev.)) iff a done, moot obligation of a not-in-force act has its type and
 /// names its aggregate as its subject, and its predicate is one a lost row can cause (<c>act-broken-link</c> or <c>act-key-not-first</c> for an act, <c>act-key-unpublished</c> under the signing-kid condition above,
-/// <c>declaration-key-unpublished</c> or <c>kid-not-bound-to-agent</c> for a declaration), each obligation explaining at most one row. Every other skipped row, and every row beyond a bound, remains a finding.
+/// <c>declaration-key-unpublished</c> or <c>kid-not-bound-to-agent</c> for a declaration), each obligation explaining at most one row. A suspension row is explained only by <c>listedSuspension</c> (errata G163, third part: the repair's list holds its leaf hash and
+/// its signature verifies under a key the log publishes), with a predicate a lost row can cause and no open suspension obligation for its agent; no obligation explains one by type and subject. Every other skipped row, and every row beyond a bound, remains a finding.
 /// </summary>
 public static class AuditReconciliation
 {
@@ -28,7 +29,7 @@ public static class AuditReconciliation
     private const string KeptNotHonoured = nameof(RowFateKind.KeptNotHonoured);
     private const string ActNotInForce = nameof(RowFateKind.ActNotInForce);
 
-    public static Reconciled Reconcile(IReadOnlyList<SkippedRow> skipped, IReadOnlyList<ReconcilableObligation> obligations, Func<SkippedRow, string?>? signingKidOf = null)
+    public static Reconciled Reconcile(IReadOnlyList<SkippedRow> skipped, IReadOnlyList<ReconcilableObligation> obligations, Func<SkippedRow, string?>? signingKidOf = null, Func<SkippedRow, bool>? listedSuspension = null)
     {
         ArgumentNullException.ThrowIfNull(skipped);
         ArgumentNullException.ThrowIfNull(obligations);
@@ -37,8 +38,18 @@ public static class AuditReconciliation
         var orphaned = ImmutableArray.CreateBuilder<ExplainedRow>();
         var moot = ImmutableArray.CreateBuilder<ExplainedRow>();
         var remaining = ImmutableArray.CreateBuilder<SkippedRow>();
+        var suspensions = ImmutableArray.CreateBuilder<SkippedRow>();
         foreach (var row in skipped)
         {
+            if (string.Equals(row.Type, AgentStandingProjector.SuspensionAppliedType, StringComparison.Ordinal))
+            {
+                var excused = listedSuspension?.Invoke(row) == true
+                    && GapClosure.PredicatesALostRowCanCause(row.Type)?.Contains(row.Predicate) == true
+                    && obligations.Where(o => o.Type == row.Type && string.Equals(o.Subject, row.Aggregate, StringComparison.Ordinal)).All(o => o.Done);
+                (excused ? suspensions : remaining).Add(row);
+                continue;
+            }
+
             ReconcilableObligation? by = null;
             var bucket = superseded;
             var brokenLink = string.Equals(row.Predicate, ActBrokenLink, StringComparison.Ordinal);
@@ -72,7 +83,7 @@ public static class AuditReconciliation
             bucket.Add(new ExplainedRow(row, by.Label));
         }
 
-        return new Reconciled(superseded.ToImmutable(), orphaned.ToImmutable(), moot.ToImmutable(), remaining.ToImmutable());
+        return new Reconciled(superseded.ToImmutable(), orphaned.ToImmutable(), moot.ToImmutable(), remaining.ToImmutable(), suspensions.ToImmutable());
     }
 
     private static bool SignedUnderTheAwaitedKey(SkippedRow row, ReconcilableObligation o, Func<SkippedRow, string?>? signingKidOf) =>

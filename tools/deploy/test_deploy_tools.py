@@ -677,6 +677,21 @@ class RestoredSideMatrix(unittest.TestCase):
 
 
 
+class ReissueLines(unittest.TestCase):
+    """Defect D168: the drill runs what reissue-operator.txt prints to be run and nothing else, and counts the commands printed commented out."""
+
+    FILE = "\n".join([
+        "# obligation 1: log.operator-key",
+        "curia-operator publish-operator-key --by drill",
+        "# obligation 2: moderation.applied",
+        "# unverified: this row is not signed by the first operator key of the announced file",
+        "# curia-operator moderate --post p --category spam --effect dismiss --reason r --by drill",
+    ]) + "\n"
+
+    def test_D168a_a_commented_line_is_not_run_and_is_counted(self):
+        self.assertEqual((["curia-operator publish-operator-key --by drill"], 1), load_module("drill_d168", DRILL).reissue_lines(self.FILE))
+
+
 class MootVerdict(unittest.TestCase):
     """RDL10 (F-B3): P4 counts moderations from the log. The corpus the drill ran on held three; the row assumed one and failed on the two others' printed `moderate`."""
 
