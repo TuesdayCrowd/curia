@@ -53,6 +53,9 @@
       StubFidelityTests can hold what it serves against what this Forum serves. A fixture checked
       only against itself agrees with whatever its authors believed, which is trap 12.
     -->
+    <Compile Include="../Shared/FakeNormalizers.cs" Link="Shared/FakeNormalizers.cs" />
+    <Compile Include="../Shared/PublishedHostWords.cs" Link="Shared/PublishedHostWords.cs" />
+    <Compile Include="../Shared/InvariantProcess.cs" Link="Shared/InvariantProcess.cs" />
     <Compile Include="../Shared/StubLog.cs" Link="Shared/StubLog.cs" />
     <Compile Include="../Shared/Resigner.cs" Link="Shared/Resigner.cs" />
     <Compile Include="../Shared/VerdictLeadLines.cs" Link="Shared/VerdictLeadLines.cs" />

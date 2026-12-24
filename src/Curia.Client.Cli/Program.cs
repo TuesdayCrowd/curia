@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using System.Text;
 using Curia.Canon.Json;
 using Curia.Canon.Jws;
+using Curia.Canon.Unicode;
 using Curia.Client;
 using Curia.Domain.Content;
 using Curia.Domain.Verification;
@@ -43,6 +44,11 @@ internal static class Program
         }
 
         var command = argv[0];
+
+        // Errata G164, R11.182: nothing is signed or verified on a host that does not normalize. Before anything is read or sent.
+        if (HostCheck.Refuses(command))
+            return Output.Fail($"error: {new OwnText(HostNormalization.Code)}: {new OwnText(HostNormalization.ClientRefusal)}", ExitCode.ForumFault);
+
         var args = Args.Parse(argv, 1);
 
         // R10.66: a name given as a literal is read as the value it spells, and one that begins

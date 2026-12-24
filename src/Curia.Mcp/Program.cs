@@ -1,4 +1,6 @@
+using Curia.Canon.Unicode;
 using Curia.Client;
+using Curia.Domain.Primitives;
 using Curia.Mcp;
 using Microsoft.Extensions.Logging.Abstractions;
 using ModelContextProtocol.Server;
@@ -13,6 +15,14 @@ using ModelContextProtocol.Server;
 // provider writes to stdout by default and would corrupt every session silently. Curia.Client.Cli
 // suppresses CA1303 precisely because it writes to stdout; that suppression is deliberately not
 // copied here.
+
+// Errata G164, R11.182: the adapter signs and verifies, so it does not start on a host that does not normalize.
+if (!HostNormalization.Normalizes())
+{
+    await Console.Error.WriteAsync(StartupError.Describe(new Error(HostNormalization.Code, HostNormalization.ClientRefusal))).ConfigureAwait(false);
+
+    return 1;
+}
 
 var configured = McpConfiguration.FromEnvironment();
 if (!configured.TryGetValue(out var config, out var error))

@@ -8,6 +8,7 @@ using Curia.Application.Retrieval;
 using Curia.Canon.Envelope;
 using Curia.Canon.Json;
 using Curia.Canon.Jws;
+using Curia.Canon.Unicode;
 using Curia.Canon.Sodium;
 using Curia.Domain;
 using Curia.Domain.Acta;
@@ -121,6 +122,15 @@ public static class Program
         // every verb that works still reaches the two refusals below.
         if (OperatorCommands.IsHelpRequest(args))
             return await OperatorCommands.HelpAsync(args, Console.Out).ConfigureAwait(false);
+
+        // Errata G164, R11.182: every verb that works signs or reads signed text, so none runs on a host whose normalizer is not Unicode 16.0's. Before any variable is read.
+        if (!HostNormalization.ComposesUnicode16())
+        {
+            await Console.Error.WriteLineAsync($"error: {HostNormalization.Code}: {HostNormalization.ForumRefusal}").ConfigureAwait(false);
+            if (args[0] == "restore-repair")
+                await Console.Error.WriteLineAsync(RestoreRepairVerb.ExitMeaning(ExitCode.Environment)).ConfigureAwait(false);
+            return ExitCode.Environment;
+        }
 
         // Errata G120, R11.139's rule for a verb that opens other databases: restore-check takes its sources by variable name and does not read CURIA_EVENTS_POSTGRES.
         var opensItsOwnSources = args.Length > 0 && args[0] is "restore-check" or "restore-repair" or "restore-obligations" or "abandon-agent";

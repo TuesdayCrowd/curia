@@ -14,4 +14,8 @@
     <ProjectReference Include="../../src/Curia.Canon/Curia.Canon.csproj" />
     <ProjectReference Include="../../src/Curia.Canon.Sodium/Curia.Canon.Sodium.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <Compile Include="../Shared/FakeNormalizers.cs" Link="Shared/FakeNormalizers.cs" />
+  </ItemGroup>
+
 </Project>
