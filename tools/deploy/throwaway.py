@@ -52,6 +52,14 @@ def check_admin_url(url):
     query = urllib.parse.parse_qs(parsed.query)
     hosts.extend(query.get("host", []))
     hosts.extend(query.get("hostaddr", []))
+    # What libpq adds from outside the URL: PGHOST where the URL names no host, PGHOSTADDR beside any host, and a service file, which this does not read and so refuses.
+    if "service" in query or os.environ.get("PGSERVICE"):
+        raise Refused("a connection service (service= or PGSERVICE) can name any host: unset it (refused before anything ran)")
+    if not hosts:
+        hosts.append(os.environ.get("PGHOST", ""))
+    if "hostaddr" not in query:
+        hosts.append(os.environ.get("PGHOSTADDR", ""))
+    hosts = [h for h in hosts if h]
     for h in hosts:
         for part in h.split(","):
             if not host_is_loopback(part):
@@ -69,7 +77,23 @@ def url_for(admin_url, database, fenced=True):
     if fenced:
         check_admin_url(admin_url)
     parsed = urllib.parse.urlparse(admin_url)
-    return urllib.parse.urlunparse(parsed._replace(path="/" + database))
+    # Written out, not urlunparse'd: that drops the empty host of postgresql:///db and gives postgresql:/db.
+    return f"{parsed.scheme}://{parsed.netloc}/{database}" + (f"?{parsed.query}" if parsed.query else "")
+
+
+def npgsql_address(admin_url):
+    """The (host, port) Npgsql reaches the admin URL's server at. A URL with no host is psql's local socket, which Npgsql takes as Host=<directory>: the URL's ?host=, else the server's own setting."""
+    parsed = urllib.parse.urlparse(admin_url)
+    query = urllib.parse.parse_qs(parsed.query)
+    named = (query.get("hostaddr") or query.get("host") or [parsed.hostname])[0]
+    if named:
+        host = named.split(",")[0]
+    else:
+        # A login that may not read the setting, or a server with no socket, is left on TCP localhost.
+        rc, out, _ = psql(admin_url, "postgres", "SHOW unix_socket_directories", fenced=False)
+        first = out.split(",")[0].strip() if rc == 0 else ""
+        host = first if first.startswith("/") else "localhost"
+    return host, query.get("port", [parsed.port or 5432])[0]
 
 
 def psql(admin_url, database, sql, stdin=None, timeout=600, fenced=True):
@@ -161,8 +185,8 @@ class World:
         return self
 
     def npgsql_base(self):
-        parsed = urllib.parse.urlparse(self.admin_url)
-        return f"Host={parsed.hostname or 'localhost'};Port={parsed.port or 5432};Username={self.role};Password={PASSWORD}"
+        host, port = npgsql_address(self.admin_url)
+        return f"Host={host};Port={port};Username={self.role};Password={PASSWORD}"
 
     def npgsql(self, database=None):
         return f"{self.npgsql_base()};Database={database or self.name}"

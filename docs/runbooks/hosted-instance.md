@@ -123,11 +123,11 @@ Hosted services start in sequence, so one refusal is printed at a time and fixin
 
 > Curia:PublicOrigin is refused: the scheme must be http or https, in lower case, followed by ://
 
-3. An origin with a trailing slash:
+3. An origin with a trailing slash (`https://forum.example/`):
 
-> Curia:PublicOrigin is refused: an origin has no path, query or fragment, and no trailing slash
+> Curia:PublicOrigin is refused: the value has a path, a query or a fragment, which an origin does not carry. Configure the origin as scheme://host[:port] with no path, query or fragment.
 
-4. Where the canonical spelling can be computed, the message ends by naming it:
+4. Where the canonical spelling can be computed, the message ends by naming it (for `https://Forum.example`, say):
 
 > Curia:PublicOrigin must read exactly
 
@@ -197,7 +197,7 @@ install -d -m 0750 -o root -g curia /etc/curia
 
 `/etc/curia/forum.env` and `/etc/curia/sign-head.env` are made later (Start order, steps 3 and 7), each mode 0600 and owned by the user that runs its unit.
 The reference client reaches a Forum; `curia verify` also wants `curia-testis` on the path or `CURIA_TESTIS_BIN` set (a Rust build, `cargo build --release --bin curia-testis`
-in `rust/curia-testis`), and neither is needed to run the Forum.
+in `rust/curia-testis`, which also needs a C linker: `build-essential` on Debian and Ubuntu), and neither is needed to run the Forum.
 
 ## Start order
 
@@ -225,7 +225,16 @@ APP_ROLE_PASSWORD=$(openssl rand -hex 24)
 **Keep the password** in your secret store before you close the shell: it goes into `CURIA_EVENTS_POSTGRES` and into `APP_ROLE_CONNECTION` ("The environment"). On a database host that is not this
 machine, `createdb` takes the same host and user as `OWNER_CONNECTION` (`-h`, `-U`). `stopped at <file>` means that file was rolled back whole and the files before it stay applied: fix the cause and apply from that file on, not from db/0001.
 
-2. **The model** (the operator). `python3 tools/model/fetch-model.py --out /srv/curia/model`, then `CURIA_EMBEDDING_MODEL_DIR=/srv/curia/model`.
+2. **The model** (the operator). The login that fetches must be able to write the directory and the Forum's user, `curia`, must be able to read it. A clone made as root leaves `/srv/curia` root's, so make the directory for your own login first, then fetch as that login:
+
+```bash
+sudo install -d -m 0755 -o "$(id -un)" /srv/curia/model
+cd /srv/curia/src
+python3 tools/model/fetch-model.py --out /srv/curia/model
+sudo runuser -u curia -- sh -c 'cat /srv/curia/model/* > /dev/null'
+```
+
+   The last line prints nothing and exits 0 where `curia` can read every file. Then `CURIA_EMBEDDING_MODEL_DIR=/srv/curia/model`.
 3. **The Forum** (the operator), under `deploy/systemd/curia-forum.service`, bound to loopback behind the edge. Generate the issuer's key once, on the host, and back it up (`docs/runbooks/backup-restore.md`):
 
 ```bash

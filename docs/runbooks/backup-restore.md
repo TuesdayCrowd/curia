@@ -166,8 +166,8 @@ A row that reads `NOT CHECKED` is not a pass: without `--log-keys-file` the rows
 | P1 | that, and a signed head after the first enrolment |
 | P3 | a moderation record, and a post other than the moderated one, accepted before that record |
 | P4 | a moderation record |
-| P5, P7 | a moderation record or an attestation, after the operator key's publication |
-| P6, P8 | a moderation record or an attestation after the first enrolment, on something other than that agent |
+| P5, P7 | a moderation record, an attestation or a suspension in force, after the operator key's publication |
+| P6, P8 | a moderation record, an attestation or a suspension in force after the first enrolment, on something other than that agent |
 
 **What you may conclude, before announcing.** Three things, and not "every row `PASS`" on a new Forum's data:
 
@@ -195,7 +195,7 @@ You may, but need not, attest the smoke agent and withhold and restore a smoke p
 | L0 to L2 | the lossy-restore control (below) |
 | D13 | `curia-operator restore-check` over the restored copy with the announced key (`--log-keys-file`): exit 0 is `PASS`; without the key the row is `NOT CHECKED` and never `PASS` |
 | K1 to K4 | the damage rows, each on a copy of the restored copy: an altered row, a deleted row and an extra row inside a signed head's range each make `restore-check` exit 7 and a Forum started on the copy refuse (exit 78); derived state alone (stored leaves and nodes lost) leaves exit 0 and a Forum that starts and logs 7039 |
-| P1 to P8 | the repair rows (errata G122, G123; P8, a lost agent let go by a signed statement), each on copies of the restored copy that the drill makes and drops: a repair from two copies (P1), a repair of a lost row whose node remains with `restore-obligations` and readiness R18 agreeing (P2), and the printed re-issues run through the real operator tool with `--operator-acts-key-file` (P3), the moderated post's own root lost so the act is moot and no command is printed (P4), the operator key's row lost so the key is published first and then each act, checked against the saved key body; a command printed commented out fails the row (P5; P7 the same), an agent's enrolment root lost so that only the agent owes and readiness exits 9 with R18 warning and R10 clean (P6), and P5's world again with `lifecycle-audit --obligations` naming every old act superseded so that R10 passes with the file and fails without it (P7); without the announced key, the operator tool or the connection base they are `NOT CHECKED` |
+| P1 to P8 | the repair rows (errata G122, G123; P8, a lost agent let go by a signed statement), each on copies of the restored copy that the drill makes and drops: a repair from two copies (P1), a repair of a lost row whose node remains with `restore-obligations` and readiness R18 agreeing (P2), and the printed re-issues run through the real operator tool with `--operator-acts-key-file` (P3), the moderated post's own root lost so the act is moot and no command is printed (P4), the operator key's row lost so the key is published first and then each act, checked against the saved key body; a command printed commented out fails the row (P5; P7 the same), an agent's enrolment root lost so that only the agent owes and readiness exits 9 with R18 warning and R10 clean (P6), and P5's world again with `lifecycle-audit --obligations` naming every old act, and every suspension or lift row, superseded so that R10 passes with the file and fails without it (P7); without the announced key, the operator tool or the connection base they are `NOT CHECKED` |
 
 The SQL of D8, D9 and D12 is these three blocks, read by the drill by their first-line tag, so what you paste is what it ran. The role is the literal `curia_app`, replaced by the application role's name.
 

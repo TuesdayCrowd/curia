@@ -17,6 +17,7 @@ The comparison is enumerated from the database and held against the names db/*.s
 blocks, read from docs/runbooks/backup-restore.md by their first-line tag, so the SQL an operator pastes is the SQL this ran. D9 states each table it excludes.
 """
 import argparse
+import getpass
 import importlib.util
 import json
 import os
@@ -68,7 +69,7 @@ CHECKS = [
     ("P4", "a copy that lost the moderated post's own root: the moderation is named as moot and no command is printed for it; restore-obligations exits 0 and readiness R18 passes (needs --operator-acts-key-file)"),
     ("P5", "a copy that lost the operator key's row: the key publication is owed first, then each act, as printed; restore-obligations exits 7 and R18 FAIL before, 0 and PASS after; a repair that owes nothing while lifecycle-audit skips acts is the failure (needs --operator-acts-key-file)"),
     ("P6", "a copy that lost an agent's enrolment root and, behind it, shifted an operator act: the operator's re-issues run as printed, then restore-obligations exits 9 (only the agent owes), readiness R18 passes with a warning naming the identity and R10 passes clean, the lost agent's key binding named orphaned by the repair's own file (needs --operator-acts-key-file)"),
-    ("P7", "a copy that lost the operator key's row, repaired and its re-issues run as printed: lifecycle-audit with the repair's obligations file exits 0 and names every old act superseded, readiness R10 passes clean with the file and fails without it (needs --operator-acts-key-file)"),
+    ("P7", "a copy that lost the operator key's row, repaired and its re-issues run as printed: lifecycle-audit with the repair's obligations file exits 0 and names every old act, and every suspension or lift row, superseded, readiness R10 passes clean with the file and fails without it (needs --operator-acts-key-file)"),
     ("P8", "the P6 world, its re-issues run as printed: curia-operator abandon-agent over the lost agent writes a signed statement; restore-obligations --abandoned exits 0 and readiness R18 passes with no warning naming the identity; the same without the statement reads exit 9 and a warning; one byte of the statement edited reads exit 9 and R18 warns of a refused statement; the log holds the same number of rows throughout (needs --operator-acts-key-file)"),
 ]
 CHECK_IDS = [c for c, _ in CHECKS]
@@ -116,8 +117,13 @@ def first_line(text):
 
 # ---- what a row needs in the log before it damages anything (errata G161) --------------------------------------------------------------------------------------
 
-ACT_TYPES = ("moderation.applied", "agent.owner-attested")
+SUSPENSION = "agent.suspension-applied"
+ACT_TYPES = ("moderation.applied", "agent.owner-attested", SUSPENSION)  # every kind the Forum's operator-act fold decides (a test holds the two together)
 ACTS_SQL = ", ".join(f"'{t}'" for t in ACT_TYPES)
+# The acts a repair owes again when they are lost. A lift is never owed (errata G163), nor is a suspension that was later lifted: only the suspension in force, which is the agent's last suspension row and says suspend.
+OWED_ACT_SQL = (f"(a.event_type IN ({ACTS_SQL}) AND (a.event_type <> '{SUSPENSION}' OR (a.payload->>'effect' = 'suspend' AND NOT EXISTS "
+                f"(SELECT 1 FROM events later WHERE later.event_type = '{SUSPENSION}' AND later.aggregate_id = a.aggregate_id AND later.seq > a.seq))))")
+SUSPENSION_ROWS_SQL = f"SELECT count(*) FROM events WHERE event_type = '{SUSPENSION}'"
 ENROLLED = "SELECT seq, aggregate_id FROM events WHERE event_type = 'agent.enrolled' ORDER BY seq LIMIT 1"
 ENROLMENT = ("SELECT EXISTS (SELECT 1 FROM events WHERE event_type = 'agent.enrolled')", "agent.enrolled row")
 HEAD_AFTER_ENROLMENT = ("SELECT EXISTS (SELECT 1 FROM events WHERE event_type = 'log.head' AND seq > (SELECT min(seq) FROM events WHERE event_type = 'agent.enrolled'))",
@@ -126,10 +132,10 @@ EARLIER_POST = ("SELECT EXISTS (SELECT 1 FROM (SELECT seq, aggregate_id FROM eve
                 "WHERE p.event_type = 'post.accepted' AND p.aggregate_id <> m.aggregate_id AND p.seq < m.seq)",
                 "moderation record with a post other than the moderated one before it")
 MODERATION = ("SELECT EXISTS (SELECT 1 FROM events WHERE event_type = 'moderation.applied')", "moderation.applied row")
-ACT_UNDER_A_KEY = (f"SELECT EXISTS (SELECT 1 FROM events k, events a WHERE k.event_type = 'log.operator-key' AND a.event_type IN ({ACTS_SQL}) AND a.seq > k.seq)",
-                   "operator act under a published operator key")
-ACT_ON_ANOTHER_SUBJECT = (f"SELECT EXISTS (SELECT 1 FROM ({ENROLLED}) e, events a WHERE a.event_type IN ({ACTS_SQL}) AND a.seq > e.seq AND a.aggregate_id <> e.aggregate_id)",
-                          "operator act after the first enrolment on a subject other than that agent")
+ACT_UNDER_A_KEY = (f"SELECT EXISTS (SELECT 1 FROM events k, events a WHERE k.event_type = 'log.operator-key' AND {OWED_ACT_SQL} AND a.seq > k.seq)",
+                   "moderation record, attestation or suspension in force under a published operator key")
+ACT_ON_ANOTHER_SUBJECT = (f"SELECT EXISTS (SELECT 1 FROM ({ENROLLED}) e, events a WHERE {OWED_ACT_SQL} AND a.seq > e.seq AND a.aggregate_id <> e.aggregate_id)",
+                          "moderation record, attestation or suspension in force after the first enrolment, on a subject other than that agent")
 # K4 is not here: it damages derived state only, which every log has.
 NEEDS = {"K1": ENROLMENT, "K2": ENROLMENT, "K3": ENROLMENT, "P1": HEAD_AFTER_ENROLMENT, "P2": ENROLMENT, "P3": EARLIER_POST, "P4": MODERATION,
          "P5": ACT_UNDER_A_KEY, "P6": ACT_ON_ANOTHER_SUBJECT, "P7": ACT_UNDER_A_KEY, "P8": ACT_ON_ANOTHER_SUBJECT}
@@ -670,7 +676,10 @@ def make_copy(admin_url, template, sql=None):
 def owner_connection(admin_url, database):
     """An Npgsql connection string for the database's owner: the admin login that made the target copy owns it (the backfill verbs refuse the Forum's role)."""
     parsed = urllib.parse.urlparse(admin_url)
-    parts = [f"Host={parsed.hostname or 'localhost'}", f"Port={parsed.port or 5432}", f"Username={urllib.parse.unquote(parsed.username or '')}"]
+    query = urllib.parse.parse_qs(parsed.query)
+    host, port = throwaway.npgsql_address(admin_url)
+    username = urllib.parse.unquote(parsed.username or "") or query.get("user", [""])[0] or os.environ.get("PGUSER") or getpass.getuser()
+    parts = [f"Host={host}", f"Port={port}", f"Username={username}"]
     if parsed.password:
         parts.append(f"Password={urllib.parse.unquote(parsed.password)}")
     return ";".join(parts + [f"Database={database}"])
@@ -795,6 +804,8 @@ def reissue_row(report, row, loss_sql, mode, admin_url, restored, args, work, re
     if commented:
         report.add(row, FAIL, f"{commented} command(s) are printed commented out: the file --log-keys-file names holds no operator key (save GET /v1/log/jwks after the key is published), or a row does not verify")
         return
+    # Read before the re-issues, one of which may write a suspension: the repaired log publishes no operator key, so it holds every one of these rows and skips it.
+    suspension_rows = int(psql(admin_url, target, SUSPENSION_ROWS_SQL)[1]) if mode == "superseded" else 0
     before = run_obligations(args, target, obligations) if mode in ("key", "superseded") else None
     before_row = r18(args, readiness, target, obligations) if mode in ("key", "superseded") else None
     failures, ran = [], 0
@@ -833,10 +844,13 @@ def reissue_row(report, row, loss_sql, mode, admin_url, restored, args, work, re
         r10_with = r10(args, readiness, target, [obligations])
         r10_without = r10(args, readiness, target, [])
         if mode == "superseded":
-            want = sum(1 for o in json.load(open(obligations, encoding="utf-8"))["obligations"] if o["type"] in ACT_TYPES and not o.get("moot"))
-            got = sum(1 for line in named.stdout.splitlines() if line.startswith("superseded  "))
-            ok = ok and base_audit.returncode == 7 and named.returncode == 0 and got == want > 0 and r10_with[0] == PASS and not r10_with[1].startswith(readiness.WARNING) and r10_without[0] == FAIL
-            extra += (f"lifecycle-audit exit {base_audit.returncode} without the file (expected 7) and {named.returncode} with it (expected 0), {got} of {want} act(s) superseded; R10 {r10_with[0]} with the file and {r10_without[0]} without (expected PASS and FAIL); "
+            # An act is superseded by the obligation that owes it again. A suspension or lift row is superseded by the suspension state, one line a row, whether or not anything is owed.
+            want = sum(1 for o in json.load(open(obligations, encoding="utf-8"))["obligations"] if o["type"] in ACT_TYPES and o["type"] != SUSPENSION and not o.get("moot"))
+            lines = [line for line in named.stdout.splitlines() if line.startswith("superseded  ")]
+            by_state = sum(1 for line in lines if line.endswith("  by the suspension state"))
+            got = len(lines) - by_state
+            ok = ok and base_audit.returncode == 7 and named.returncode == 0 and got == want and by_state == suspension_rows and want + suspension_rows > 0 and r10_with[0] == PASS and not r10_with[1].startswith(readiness.WARNING) and r10_without[0] == FAIL
+            extra += (f"lifecycle-audit exit {base_audit.returncode} without the file (expected 7) and {named.returncode} with it (expected 0), {got} of {want} act(s) superseded and {by_state} of {suspension_rows} suspension row(s); R10 {r10_with[0]} with the file and {r10_without[0]} without (expected PASS and FAIL); "
                       + ("" if ok else "the audit with the file began: " + " | ".join(named.stdout.splitlines()[:4])[:300] + "; "))
         else:
             orphaned = sum(1 for line in named.stdout.splitlines() if line.startswith("orphaned  "))
