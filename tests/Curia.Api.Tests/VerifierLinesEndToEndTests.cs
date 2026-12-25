@@ -15,34 +15,38 @@ namespace Curia.Api.Tests;
 /// through the Forum's own event store, never an edit of <c>events</c>: <b>v</b> an honestly enrolled identity's post (the control); <b>m</b> a post alice signed, served as bob, whose key set holds alice's key under alice's
 /// <c>kid</c> (the planted state of G140, so the real verifier exits 0 for it: <b>m is a state an honest Forum does not produce</b>). A forwarding proxy in front of the Forum counts the key-route requests and, for
 /// <c>m</c>, answers 503 for bob's key set (a stand-in for a refusing Forum, not a Forum's page). The expected lines are the errata's spans; the exits are literals.
+/// Each test has its own Forum and database: UV8 drops the key store's constraint, after which no agent can enrol there.
 /// </summary>
 [SuppressMessage("Naming", "CA1707:Identifiers should not contain underscores", Justification = "Test names carry the requirement IDs they enforce verbatim.")]
 [SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope", Justification = "Scratch listener owned by the test's using.")]
 [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "A proxy's accept loop ends when its listener closes.")]
-public sealed class VerifierLinesEndToEndTests(MissingKeyKestrelFixture forum) : IClassFixture<MissingKeyKestrelFixture>, IDisposable
+public sealed class VerifierLinesEndToEndTests : IAsyncLifetime
 {
     private static readonly string LogKeyPem = LogSigningKey.GeneratePem();
 
     private readonly string _agents = Directory.CreateTempSubdirectory("curia-uv8-agents-").FullName;
     private readonly string _home = Directory.CreateTempSubdirectory("curia-uv8-home-").FullName;
     private readonly List<IDisposable> _owned = [];
+    private readonly MissingKeyKestrelFixture _forum = new();
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private string Address => forum.Client.BaseAddress!.GetLeftPart(UriPartial.Authority);
+    private string Address => _forum.Client.BaseAddress!.GetLeftPart(UriPartial.Authority);
 
-    public void Dispose()
+    public ValueTask InitializeAsync() => _forum.InitializeAsync();
+
+    public async ValueTask DisposeAsync()
     {
         foreach (var owned in _owned) owned.Dispose();
         Directory.Delete(_agents, recursive: true);
         Directory.Delete(_home, recursive: true);
-        GC.SuppressFinalize(this);
+        await _forum.DisposeAsync();
     }
 
     private EnrolledAgent NewAgent(string stem)
     {
         var slug = $"{stem}-{Guid.NewGuid().ToString("N")[..8]}";
-        Assert.True(new ProfileStore(_agents).Create(slug, $"urn:curia:agent:{slug}", $"{slug}-k", forum.Client.BaseAddress!).TryGetValue(out var agent, out var error), error?.Detail);
+        Assert.True(new ProfileStore(_agents).Create(slug, $"urn:curia:agent:{slug}", $"{slug}-k", _forum.Client.BaseAddress!).TryGetValue(out var agent, out var error), error?.Detail);
         _owned.Add(agent!);
         return agent!;
     }
@@ -50,7 +54,7 @@ public sealed class VerifierLinesEndToEndTests(MissingKeyKestrelFixture forum) :
     private async Task<EnrolledAgent> EnrolledAsync(string stem)
     {
         var agent = NewAgent(stem);
-        var enrolled = await new ForumClient(forum.Client, forum.Client.BaseAddress!).EnrolAsync(agent, Ct, forum.Clock);
+        var enrolled = await new ForumClient(_forum.Client, _forum.Client.BaseAddress!).EnrolAsync(agent, Ct, _forum.Clock);
         Assert.True(enrolled.TryGetValue(out _, out var refusal), refusal?.Summary);
         return agent;
     }
@@ -73,14 +77,14 @@ public sealed class VerifierLinesEndToEndTests(MissingKeyKestrelFixture forum) :
         using var stdout = new StringWriter();
         using var stderr = new StringWriter();
         var exit = await OperatorCommands.RunAsync(
-            ["sign-head", "--by", "ops"], forum.ConnectionString, forum.Clock, forum.PermissiveGate(), OperatorCommands.LoadDeclarationSigner, stdout, stderr, Ct, readLogSigningKeyPem: () => LogKeyPem);
+            ["sign-head", "--by", "ops"], _forum.ConnectionString, _forum.Clock, _forum.PermissiveGate(), OperatorCommands.LoadDeclarationSigner, stdout, stderr, Ct, readLogSigningKeyPem: () => LogKeyPem);
         Assert.True(exit == 0, stderr.ToString());
     }
 
     private Task<(int Exit, string Stdout, string Stderr)> CuriaAsync(string forumAddress, params string[] args)
     {
         Environment.SetEnvironmentVariable("CURIA_TESTIS_BIN", TestisBinary.Locate());
-        return CuriaProcess.RunAsync(forum, _home, Ct, [.. args, "--forum", forumAddress]);
+        return CuriaProcess.RunAsync(_forum, _home, Ct, [.. args, "--forum", forumAddress]);
     }
 
     private static string Line(string text, string prefix) =>
@@ -92,17 +96,17 @@ public sealed class VerifierLinesEndToEndTests(MissingKeyKestrelFixture forum) :
         var honest = await EnrolledAsync("v");
         var alice = await EnrolledAsync("alice");
         var bob = NewAgent("bob");
-        await using (var admin = new Npgsql.NpgsqlConnection(forum.ConnectionString))
+        await using (var admin = new Npgsql.NpgsqlConnection(_forum.ConnectionString))
         {
             await admin.OpenAsync(Ct);
             await using var drop = new Npgsql.NpgsqlCommand("ALTER TABLE agent_keys DROP CONSTRAINT IF EXISTS agent_keys_pkey;", admin);
             await drop.ExecuteNonQueryAsync(Ct);
         }
 
-        await forum.EnrollBeforeKeyBindingAsync(bob.Profile.AgentId, alice.Profile.Kid, Spki(alice), Ct);
-        await forum.BindKeyAfterItsPostsAsync(bob.Profile.AgentId, alice.Profile.Kid, Spki(alice), Ct);
-        var v = (await forum.AppendStoredPostAsync(Signed(honest, "An honest question, signed by an identity whose key the Forum serves."), Ct)).PostId;
-        var m = (await forum.AppendStoredPostAsync(Signed(alice, "Alice signed this and the Forum serves it as bob's."), Ct, servedAs: bob.Profile.AgentId)).PostId;
+        await _forum.EnrollBeforeKeyBindingAsync(bob.Profile.AgentId, alice.Profile.Kid, Spki(alice), Ct);
+        await _forum.BindKeyAfterItsPostsAsync(bob.Profile.AgentId, alice.Profile.Kid, Spki(alice), Ct);
+        var v = (await _forum.AppendStoredPostAsync(Signed(honest, "An honest question, signed by an identity whose key the Forum serves."), Ct)).PostId;
+        var m = (await _forum.AppendStoredPostAsync(Signed(alice, "Alice signed this and the Forum serves it as bob's."), Ct, servedAs: bob.Profile.AgentId)).PostId;
         await SignHeadAsync();
 
         // The control: an honest post reads the plain line, scoped to the signature, exit 0 (the real verifier).
@@ -149,7 +153,7 @@ public sealed class VerifierLinesEndToEndTests(MissingKeyKestrelFixture forum) :
         var author = await EnrolledAsync("u");
         var wire = Encoding.UTF8.GetString(Signed(author, "A body with a MARK in it."))
             .Replace("MARK", char.ConvertFromUtf32(0x1ACF), StringComparison.Ordinal);
-        var id = (await forum.AppendStoredPostAsync(Encoding.UTF8.GetBytes(wire), Ct)).PostId;
+        var id = (await _forum.AppendStoredPostAsync(Encoding.UTF8.GetBytes(wire), Ct)).PostId;
         await SignHeadAsync();
 
         var verify = await CuriaAsync(Address, "verify", id);
