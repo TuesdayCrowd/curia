@@ -76,7 +76,13 @@ public sealed record Passage(ProvenancePost Post, SignatureVerdict Verdict)
     /// the canonical form the signature covers; otherwise <see cref="SignatureOutcome"/>. The value every reader's word
     /// and exit code is taken from.
     /// </summary>
-    public CheckOutcome Outcome => SpanCheck.RendersCanonical(Post) ? SignatureOutcome : CheckOutcome.Failed;
+    public CheckOutcome Outcome => SpanDiffers ? CheckOutcome.Failed : SignatureOutcome;
+
+    /// <summary>
+    /// Whether the Forum's span is not the rendering of the covered form (R10.71). A text this client cannot normalize has no covered form to hold the span to, so it is not compared (R6.89, errata G164); nothing of such
+    /// a post is shown (<see cref="ContentWithheld"/>). Every reader of a passage asks this and not <see cref="SpanCheck.RendersCanonical"/>.
+    /// </summary>
+    public bool SpanDiffers => Verdict.TextCause is TextCause.None && !SpanCheck.RendersCanonical(Post);
 
     /// <summary>
     /// <see cref="SignatureVerdict.DescribeRead"/>, except for a post only the Forum's provenance marks disputed, which
@@ -261,10 +267,10 @@ public sealed record Passage(ProvenancePost Post, SignatureVerdict Verdict)
         if (ContentWithheld)
         {
             // Errata G143 (R10.136): nothing of the post's content, the Forum's span and this client's rendering included; the span line first where the Forum's span is also not the rendering.
-            if (!SpanCheck.RendersCanonical(Post)) frame.Line($"{new OwnText(UnshownWords.SpanLine)}");
+            if (SpanDiffers) frame.Line($"{new OwnText(UnshownWords.SpanLine)}");
             frame.Line($"{new OwnText(UnshownWords.For(this))}");
         }
-        else if (FrameBuilder.IsDelimitedSpan(Post.Rendered) && !SpanCheck.RendersCanonical(Post))
+        else if (FrameBuilder.IsDelimitedSpan(Post.Rendered) && SpanDiffers)
         {
             if (SpanCheck.Rendering(Post) is { } rendering)
             {

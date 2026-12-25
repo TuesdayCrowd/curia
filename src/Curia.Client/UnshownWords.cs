@@ -86,7 +86,10 @@ public static class UnshownWords
             CheckOutcome.Failed when passage.Verdict.ColumnsDiffer => ColumnMismatch,
             CheckOutcome.Failed => Failed,
             CheckOutcome.Disputed => Disputed,
+            // Before the text causes: with no key, no other client or system would show it either.
             CheckOutcome.CouldNotCheck when passage.Verdict.KeyAbsent => NoSuchKey,
+            CheckOutcome.CouldNotCheck when passage.Verdict.TextCause is TextCause.NewerThanClient => UncheckedTextWords.NotShownNewer,
+            CheckOutcome.CouldNotCheck when passage.Verdict.TextCause is TextCause.SystemTooOld => UncheckedTextWords.NotShownSystemOld,
             CheckOutcome.CouldNotCheck when passage.Verdict.KeysUnreachable => NotFetched,
             CheckOutcome.CouldNotCheck when passage.Verdict.WindowNotEvaluable => Window,
             CheckOutcome.CouldNotCheck when passage.Verdict.LifecycleNotEvaluable => DisputeMark.Of(passage.Post.Provenance) is { } mark ? LifecycleMarked(mark) : Lifecycle,

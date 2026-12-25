@@ -217,6 +217,10 @@ public static class SubmissionBuilder
         if (PostEnvelope.AdmissionRefusal(read!) is { } admission)
             return Result<(JsonValue.Object, Curia.Canon.Canonical.CanonicalBytes)>.Fail(ClientErrors.EnvelopeInvalid(admission));
 
+        // R6.89 (errata G164): a host that cannot normalize the draft's characters would sign bytes another host does not make.
+        if (CheckableText.OldSystemRefusal(envelope) is { } tooOld)
+            return Result<(JsonValue.Object, Curia.Canon.Canonical.CanonicalBytes)>.Fail(tooOld);
+
         if (!CanonicalJson.CanonicalizeWithNfc(envelope).TryGetValue(out var canonical, out var canonError))
             return Result<(JsonValue.Object, Curia.Canon.Canonical.CanonicalBytes)>.Fail(
                 ClientErrors.EnvelopeInvalid($"{canonError!.Type}: {canonError.Title}"));

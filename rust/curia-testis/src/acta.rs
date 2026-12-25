@@ -903,9 +903,10 @@ fn author_under(
         detail: json_error(&e),
     })?;
     let submission = format!("{{\"envelope\":{canonical},\"signature\":{signature_json}}}");
-    // ADMIT, as the signature check does: an envelope no Forum could have
-    // accepted fails here, before the binding's type or order is read.
-    crate::json::admit(submission.as_bytes()).map_err(|e| ActaError::Malformed {
+    // ADMIT's checks, as the signature check does: an envelope no Forum could have
+    // accepted fails here, before the binding's type or order is read. Not the
+    // unassigned-code-point rule, which is for what is being written (R6.88).
+    crate::json::admit_stored(submission.as_bytes()).map_err(|e| ActaError::Malformed {
         what: "post entry",
         detail: e.to_string(),
     })?;

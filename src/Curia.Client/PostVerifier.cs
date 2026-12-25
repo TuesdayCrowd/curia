@@ -209,6 +209,10 @@ public sealed record PostVerification(
             CheckOutcome.CouldNotCheck when Signature.KeyAbsent =>
                 "COULD NOT BE CHECKED. Nothing failed, and something could not be checked. This is not a "
                 + "verification and must not be read as one; the line above says what was missing. " + NoKeyNext + "\n",
+            // R6.89 (errata G164): a text this client cannot normalize; asking again changes nothing, so this closing replaces the two below.
+            CheckOutcome.CouldNotCheck when Signature.TextUncheckable || Lifecycle.TextUncheckable || KeyBinding.TextUncheckable =>
+                "COULD NOT BE CHECKED. Nothing failed, and something could not be checked. This is not a "
+                + "verification and must not be read as one; the line above says what was missing. " + UncheckedTextWords.Closing + "\n",
             CheckOutcome.CouldNotCheck when PastHeadTreeSize is { } pastHead =>
                 // R11.74 (b): the cause, from a typed fact, and never a sole cause where another check could not be made either.
                 HeadSignedWords.Closing(pastHead, PastHeadTimestamp, CheckBegan, OtherCheckCouldNotBeMade) + "\n",
@@ -401,7 +405,9 @@ public sealed class PostVerifier
         var check = verdict.Outcome switch
         {
             CheckOutcome.Verified => Check.Verified(verdict.Detail + $" (kid={Check.Quote(verdict.Kid)})"),
-            CheckOutcome.CouldNotCheck => verdict.KeyAbsent ? Check.NoKey(verdict.Detail) : Check.CouldNotCheck(verdict.Detail),
+            CheckOutcome.CouldNotCheck => verdict.KeyAbsent ? Check.NoKey(verdict.Detail)
+                : verdict.TextCause is not TextCause.None ? Check.TextNotCheckable(verdict.Detail)
+                : Check.CouldNotCheck(verdict.Detail),
             CheckOutcome.Failed => Check.Failed(verdict.Detail),
             CheckOutcome.Disputed => Check.Failed(verdict.Detail), // a verdict never says disputed (ReadOutcome does); fail closed
             _ => Check.Failed(verdict.Detail),

@@ -302,6 +302,23 @@ public sealed class DeclareCompromiseTests
         Assert.Equal(VectorKids, declared.Kids);
     }
 
+    /// <summary>Errata G164 (R6.88, T7): the declaration's writer refuses a statement holding a code point Unicode 16.0 does not assign, before anything is signed or appended.</summary>
+    [Fact]
+    public async Task G164_T7_ADeclarationHoldingAnUnassignedCodePointIsRefusedAndNothingIsAppended()
+    {
+        var harness = new KeyActHarness();
+        var first = TestIdentity.New("alice-" + char.ConvertFromUtf32(0x1ACF));
+        await harness.SeedEnrolledAsync(Alice, first).ConfigureAwait(true);
+        using var signer = new InMemoryLifecycleStatementSigner();
+        await PublishAsync(harness, signer).ConfigureAwait(true);
+        var before = await LogSizeAsync(harness).ConfigureAwait(true);
+
+        var refused = await DeclareAsync(harness, signer, first.Kid, fromIndex: 1).ConfigureAwait(true);
+
+        Assert.Equal("curia/admit/unassigned-code-point kids[0]", Describe(refused));
+        Assert.Equal(before, await LogSizeAsync(harness).ConfigureAwait(true));
+    }
+
     private static readonly string[] VectorKids = ["conformance-ed25519-second"];
 
     private static readonly string[] VectorMembers = ["agent_id", "from_index", "kids", "prev", "reason", "statement"];

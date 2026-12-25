@@ -130,6 +130,33 @@ public sealed class ClientKeyActTests(KeyRouteKestrelFixture forum) : IClassFixt
         Assert.Equal(oldKid, Assert.Single(rotated.Retained).Kid);
     }
 
+    /// <summary>
+    /// Errata G164 (R6.88, T7): the key-act route refuses a body member holding a code point Unicode 16.0 does not assign, naming the member and not the value; the same code point spelled as an escape inside the
+    /// statement's own text is ASCII in the body and is refused by the statement's reader. Neither is recorded.
+    /// </summary>
+    [Fact]
+    public async Task G164_T7_AKeyActBodyHoldingAnUnassignedCodePointIsRefused()
+    {
+        var agentId = $"urn:curia:agent:uni-{Guid.NewGuid().ToString("N")[..8]}";
+        using var agent = await EnrolAsync(agentId);
+        var prev = (await KeySetOfAsync(agentId)).Lifecycle!.Value.Max();
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        using var next = new InProcessSigner(key, agent.Profile.Slug + "-n");
+        Assert.True(Curia.Client.KeyActs.BuildRotation(agent, next, prev).TryGetValue(out var request, out var buildError), buildError?.Title);
+        var unassigned = char.ConvertFromUtf32(0x1ACF);
+
+        var literal = await SessionFor(agent).RotateKeyAsync(agentId, request! with { Statement = request.Statement.Insert(1, "\"z\":\"" + unassigned + "\",") }, Ct);
+        Assert.False(literal.TryGetValue(out _, out var refusal));
+        Assert.Equal(("curia/admit/unassigned-code-point", 400), (refusal!.Error.Type, refusal.Status));
+        Assert.DoesNotContain(unassigned, refusal.Summary, StringComparison.Ordinal);
+
+        var escaped = await SessionFor(agent).RotateKeyAsync(agentId, request with { Statement = request.Statement.Insert(1, "\"z\":\"\\u1acf\",") }, Ct);
+        Assert.False(escaped.TryGetValue(out _, out var refused));
+        Assert.Equal(400, refused!.Status);
+
+        Assert.Single((await KeySetOfAsync(agentId)).Keys);
+    }
+
     /// <summary>A rotation this profile did not record is, to its owner, an entry the profile did not make (R4.39).</summary>
     [Fact]
     public async Task R4_39_ARotationTheProfileDidNotRecordIsForeign()

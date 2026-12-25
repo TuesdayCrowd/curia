@@ -1,6 +1,8 @@
 using System.Globalization;
 using System.Text;
+using Curia.Canon;
 using Curia.Canon.Json;
+using Curia.Canon.Unicode;
 
 namespace Curia.Client;
 
@@ -44,6 +46,8 @@ public static class AdmitWording
                 $"Nothing was signed, kept or sent. This draft nests {Figure(Depth(tree))} containers deep, and the Forum refuses a submission (the whole request) that nests more than {Figure(limits.MaxDepth)}. Simplify the draft.",
             MembersExceeded when tree is not null =>
                 $"Nothing was signed, kept or sent. This draft has an object of {Figure(Widest(tree))} members, and the Forum refuses an object of more than {Figure(limits.MaxMembersPerObject)}. Simplify the draft.",
+            CanonErrors.UnassignedCodePointType when tree is not null && AssignedCodePoints.PathOfUnassigned(tree) is { } path =>
+                $"Nothing was signed, kept or sent. This draft holds, in {path}, a character that Unicode 16.0 does not assign, and the Forum refuses it (R6.88). Remove that character.",
             _ =>
                 "Nothing was signed, kept or sent. The Forum's admission check refuses this draft for a reason that is not a size limit; the type given with it names the reason.",
         };

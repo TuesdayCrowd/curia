@@ -24,8 +24,8 @@ fn vectors() -> Vec<OperatorActsVector> {
         let corpus = Corpus::load(&conformance_dir()).expect("the corpus loads");
         assert_eq!(
             corpus.operator_acts.len(),
-            100,
-            "conformance/operator-acts/ holds 100 cases"
+            101,
+            "conformance/operator-acts/ holds 101 cases"
         );
         return corpus.operator_acts;
     };

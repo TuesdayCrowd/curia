@@ -11,7 +11,7 @@
 //!
 //! ## Ruling #1: ADMIT runs on the submission bytes, before anything else
 //!
-//! [`verify_envelope`] calls [`json::admit`] on `submission` first, full
+//! [`verify_envelope`] calls [`json::admit_stored`] on `submission` first, full
 //! stop — before the bytes are parsed for any other purpose, before the
 //! `envelope` sub-object is extracted, before canonicalization or digesting
 //! or signature verification ever run. The verifier's input is
@@ -118,6 +118,10 @@ pub enum VerifyEnvelopeError {
     Jwks(JwkError),
     /// The detached JWS over the canonicalized envelope did not verify.
     Jws(JwsError),
+    /// The signature did not verify and the envelope holds a code point Unicode 16.0 does not assign (R6.89):
+    /// this verifier's normalization of it is not the one the canonicalization version fixes, so neither a failed
+    /// check nor a passed one.
+    TextNotCheckable,
 }
 
 impl VerifyEnvelopeError {
@@ -147,6 +151,7 @@ impl VerifyEnvelopeError {
             VerifyEnvelopeError::Canonicalize(e) => e.predicate(),
             VerifyEnvelopeError::Jwks(e) => e.predicate(),
             VerifyEnvelopeError::Jws(e) => e.predicate(),
+            VerifyEnvelopeError::TextNotCheckable => "curia/verify/text-not-checkable",
         }
     }
 }
@@ -193,6 +198,13 @@ impl std::fmt::Display for VerifyEnvelopeError {
             VerifyEnvelopeError::Canonicalize(e) => write!(f, "{e}"),
             VerifyEnvelopeError::Jwks(e) => write!(f, "{e}"),
             VerifyEnvelopeError::Jws(e) => write!(f, "{e}"),
+            VerifyEnvelopeError::TextNotCheckable => write!(
+                f,
+                "{}: the signature did not verify over this text as this verifier normalizes it, and the text \
+                 holds a code point that Unicode 16.0 does not assign, whose normalization the canonicalization \
+                 version does not fix; this is neither a failed check nor a passed one",
+                self.predicate()
+            ),
         }
     }
 }
@@ -208,7 +220,8 @@ impl std::error::Error for VerifyEnvelopeError {
             | VerifyEnvelopeError::MissingSubmissionField(_)
             | VerifyEnvelopeError::SignatureNotString
             | VerifyEnvelopeError::EnvelopeNotObject
-            | VerifyEnvelopeError::AuthorMissing => None,
+            | VerifyEnvelopeError::AuthorMissing
+            | VerifyEnvelopeError::TextNotCheckable => None,
         }
     }
 }
@@ -237,7 +250,7 @@ fn find<'a>(members: &'a [(String, Value)], key: &str) -> Option<&'a Value> {
 pub fn verify_envelope(submission: &[u8], jwks: &[u8]) -> Result<Provenance, VerifyEnvelopeError> {
     // Ruling #1: ADMIT runs first, over the whole submission, before
     // anything else touches it.
-    let admitted = json::admit(submission).map_err(VerifyEnvelopeError::Admit)?;
+    let admitted = json::admit_stored(submission).map_err(VerifyEnvelopeError::Admit)?;
 
     let root = match &admitted {
         Value::Object(members) => members,
@@ -286,8 +299,15 @@ pub fn verify_envelope(submission: &[u8], jwks: &[u8]) -> Result<Provenance, Ver
 
     let jwk_set = JwkSet::parse(jwks).map_err(VerifyEnvelopeError::Jwks)?;
 
-    let verified =
-        jws::verify(signature, &canonical, &jwk_set).map_err(VerifyEnvelopeError::Jws)?;
+    // R6.89: only a signature that fails is excused, and only over a text this verifier cannot normalize as
+    // the canonicalization version fixes it. A post whose signature verifies verifies, and every other
+    // failure (no such key, another algorithm) is a failure whatever the text holds.
+    let verified = jws::verify(signature, &canonical, &jwk_set).map_err(|error| match error {
+        JwsError::SignatureInvalid if json::unassigned_at(envelope_value, "").is_some() => {
+            VerifyEnvelopeError::TextNotCheckable
+        }
+        other => VerifyEnvelopeError::Jws(other),
+    })?;
 
     Ok(Provenance {
         author,

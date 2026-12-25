@@ -64,6 +64,7 @@
 
 use std::collections::HashSet;
 use std::fmt;
+use std::sync::OnceLock;
 
 use crate::display;
 
@@ -662,7 +663,91 @@ impl fmt::Display for AdmitError {
 
 impl std::error::Error for AdmitError {}
 
-/// The ADMIT phase: reject-or-pass, no repair (CLAUDE.md's "no mutation
+/// The ADMIT phase, for bytes being written: [`admit_stored`], and then no code point Unicode 16.0 does not
+/// assign in any string value or member name (errata G164, R6.88; `curia/admit/unassigned-code-point`). The
+/// refusal names the member's path and never the value or the code point. The table is the C# implementation's
+/// own file, so the two cannot list different code points.
+///
+/// **No verifier of stored bytes calls this**: [`crate::verify_envelope`] and the log check call
+/// [`admit_stored`], so a document accepted before the rule keeps whatever verdict it had. It runs after every
+/// other refusal, as the C# implementation's `ParseAuthored` does, so the two name one input's fault alike
+/// (R6.43).
+pub fn admit(input: &[u8]) -> Result<Value, AdmitError> {
+    let value = admit_stored(input)?;
+    match unassigned_at(&value, "") {
+        None => Ok(value),
+        Some(path) => Err(AdmitError::new(
+            "curia/admit/unassigned-code-point",
+            format!("a code point Unicode 16.0 does not assign, at {path}"),
+        )),
+    }
+}
+
+/// Where the first member name or string holding an unassigned code point is, or `None`. A member name that holds
+/// one is not written in the path.
+pub(crate) fn unassigned_at(value: &Value, path: &str) -> Option<String> {
+    match value {
+        Value::String(s) => (!all_assigned(s)).then(|| match path {
+            "" => "the document".to_string(),
+            _ => path.to_string(),
+        }),
+        Value::Array(items) => items
+            .iter()
+            .enumerate()
+            .find_map(|(i, item)| unassigned_at(item, &format!("{path}[{i}]"))),
+        Value::Object(members) => members.iter().find_map(|(name, member)| {
+            if !all_assigned(name) {
+                return Some(match path {
+                    "" => "a member name at the top level".to_string(),
+                    _ => format!("a member name in {path}"),
+                });
+            }
+            let plain =
+                !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
+            let shown = if plain {
+                name.clone()
+            } else {
+                display::literal(name)
+            };
+            match path {
+                "" => unassigned_at(member, &shown),
+                _ => unassigned_at(member, &format!("{path}.{shown}")),
+            }
+        }),
+        _ => None,
+    }
+}
+
+/// The ranges of code points Unicode 16.0 assigns, from the table the C# implementation embeds.
+fn assigned_ranges() -> &'static [(u32, u32)] {
+    static RANGES: OnceLock<Vec<(u32, u32)>> = OnceLock::new();
+    RANGES.get_or_init(|| {
+        include_str!("../../../src/Curia.Canon/Unicode/assigned-16.0.tsv")
+            .lines()
+            .filter(|line| !line.starts_with('#'))
+            .filter_map(|line| {
+                let (first, last) = line.split_once('\t')?;
+                Some((
+                    u32::from_str_radix(first, 16).ok()?,
+                    u32::from_str_radix(last, 16).ok()?,
+                ))
+            })
+            .collect()
+    })
+}
+
+/// Whether Unicode 16.0 assigns every code point of `s`.
+fn all_assigned(s: &str) -> bool {
+    let ranges = assigned_ranges();
+    s.chars().all(|c| {
+        let c = u32::from(c);
+        ranges
+            .get(ranges.partition_point(|&(_, last)| last < c))
+            .is_some_and(|&(first, _)| first <= c)
+    })
+}
+
+/// The checks of the ADMIT phase that hold of stored bytes too: reject-or-pass, no repair (CLAUDE.md's "no mutation
 /// between verify and persist" — ADMIT never returns a corrected value,
 /// only the original input or a typed rejection). Runs, in order:
 ///
@@ -708,7 +793,7 @@ impl std::error::Error for AdmitError {}
 /// On success, returns the parsed [`Value`] — admitted, but not yet
 /// canonicalized or NFC-normalized. No `admit-reject/` vector expects
 /// acceptance, so every vector in that family exercises the `Err` path.
-pub fn admit(input: &[u8]) -> Result<Value, AdmitError> {
+pub fn admit_stored(input: &[u8]) -> Result<Value, AdmitError> {
     if input.len() > ADMIT_MAX_SUBMISSION_BYTES {
         return Err(AdmitError::new(
             "curia/admit/size-exceeded",

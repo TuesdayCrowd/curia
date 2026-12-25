@@ -224,13 +224,13 @@ public sealed class TitledIndexTests : IDisposable
     /// One piece of a generated title: a hostile member, printable ASCII, a character of the Basic
     /// Multilingual Plane, or an astral one. <b>No surrogate without its pair</b>: such a title has
     /// no covered form (the strict decoder throws, so <see cref="TitledIndex.Title"/> is null), and
-    /// this fact is about titles that print, so lone surrogates are excluded from the pool.
+    /// this fact is about titles that print, so lone surrogates are excluded from the pool. So are code points Unicode 16.0 does not assign, which no draft may hold (R6.88).
     /// </summary>
     private static readonly Gen<string> GenPiece = Gen.Frequency(
         (4, Gen.OneOfConst(HostilePieces)),
         (4, Gen.Char[' ', '~'].Select(c => c.ToString())),
-        (1, Gen.Char[(char)0x00A0, (char)0xD7FF].Select(c => c.ToString())),
-        (1, Gen.Int[0x10000, 0x10FFFF].Select(char.ConvertFromUtf32)));
+        (1, Gen.Char[(char)0x00A0, (char)0xD7FF].Where(c => Curia.Canon.Unicode.AssignedCodePoints.IsAssigned(c)).Select(c => c.ToString())),
+        (1, Gen.Int[0x10000, 0x10FFFF].Where(Curia.Canon.Unicode.AssignedCodePoints.IsAssigned).Select(char.ConvertFromUtf32)));
 
     /// <summary>
     /// A title's distinctive printable-ASCII marker, which survives a display literal, datamarking and

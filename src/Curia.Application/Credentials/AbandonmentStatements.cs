@@ -5,6 +5,7 @@ using Curia.Canon.Canonical;
 using Curia.Canon.Envelope;
 using Curia.Canon.Json;
 using Curia.Canon.Jws;
+using Curia.Canon.Unicode;
 using Curia.Domain;
 using Curia.Domain.Acta;
 using Curia.Domain.Primitives;
@@ -96,6 +97,10 @@ public static class AbandonmentStatements
             new("signed_at", new JsonValue.String(signedAt)),
             new("v", new JsonValue.Number(1)),
         ]);
+        // R6.88 (errata G164): refused before anything is signed. Reading a statement file back applies no such rule.
+        if (AssignedCodePoints.Refusal(statement) is { } unassigned)
+            return Result<string>.Fail(unassigned);
+
         if (!CanonicalJson.CanonicalizeWithNfc(statement).TryGetValue(out var canonical, out var error))
             return Result<string>.Fail(error!);
 

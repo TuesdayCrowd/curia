@@ -136,6 +136,12 @@ public static class ClientErrors
         "The envelope is not a valid Table 9 document",
         detail);
 
+    /// <summary>Errata G164 (R6.89): the draft holds a character this host's normalizer may not act on.</summary>
+    public static Error SystemTooOldForText() => new(SystemTooOldForTextType, UncheckedTextWords.DraftSystemOld);
+
+    /// <inheritdoc cref="SystemTooOldForText"/>
+    public const string SystemTooOldForTextType = "curia/client/unicode-too-old";
+
     /// <summary>A rotation or retirement statement could not be built or signed (errata G21): nothing was sent.</summary>
     public static Error KeyStatementInvalid(string detail) => new(
         "curia/client/key-statement-invalid",

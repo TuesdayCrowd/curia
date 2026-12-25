@@ -66,10 +66,9 @@ pub use nfc::canonicalize_with_nfc;
 /// discarded here rather than threaded through, so that later tasks
 /// building on top of ADMIT are free to call `json::admit` directly for the
 /// value when they need it, without this function's shape constraining
-/// them. [`envelope::verify_envelope`] is exactly such a caller: it calls
-/// [`json::admit`] directly (Task 6, Ruling #1) rather than through this
-/// crate-level wrapper, because it needs the admitted [`json::Value`], not
-/// just the accept/reject outcome.
+/// them. [`envelope::verify_envelope`] needs the value too, and calls
+/// [`json::admit_stored`] (Task 6, Ruling #1): a verifier of stored bytes
+/// does not apply the unassigned-code-point rule (errata G164, R6.88).
 pub fn admit(input: &[u8]) -> Result<(), json::AdmitError> {
     json::admit(input).map(|_| ())
 }

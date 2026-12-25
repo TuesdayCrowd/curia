@@ -743,6 +743,28 @@ function genMalformedUnbalanced(rng) {
 }
 
 // ---------------------------------------------------------------------------
+// Category: code points Unicode 16.0 does not assign (R6.88, errata G164), beside ones assigned
+// late. `admit` only: the canonicalize ops do not apply the rule, and what a host's normalizer
+// makes of an unassigned code point is not something two implementations owe each other. Built
+// from code points so no such character is in this file.
+// ---------------------------------------------------------------------------
+
+const UNASSIGNED_CODEPOINTS = [0x0378, 0x1acf, 0x0a00, 0x16ea0, 0x1fbfa, 0x323b0, 0xe0000];
+const LATE_ASSIGNED_CODEPOINTS = [0x0897, 0x1ace, 0x105d2, 0x1fbf9, 0xe000, 0x10fffd];
+
+function genUnassignedDoc(rng) {
+  const unassigned = rng.chance(0.75);
+  const cp = rng.choice(unassigned ? UNASSIGNED_CODEPOINTS : LATE_ASSIGNED_CODEPOINTS);
+  const text = 'a' + String.fromCodePoint(cp);
+  const where = rng.choice(['value', 'name', 'nested']);
+  const node =
+    where === 'value' ? Obj([['k', S(text)]])
+    : where === 'name' ? Obj([[text, Num('1')]])
+    : Obj([['k', Obj([['j', S(text)]])]]);
+  return { node, note: `U+${cp.toString(16).toUpperCase()} in a ${where}` };
+}
+
+// ---------------------------------------------------------------------------
 // Category table, corpus planning, and the CLI/main loop.
 // ---------------------------------------------------------------------------
 
@@ -756,7 +778,8 @@ const CATEGORIES = [
   { name: 'numbers', bucket: 'benign', weight: 10, gen: genNumberDoc },
   { name: 'escaping', bucket: 'benign', weight: 10, gen: genEscapingDoc },
   { name: 'admit-accept-boundary', bucket: 'benign', weight: 7, gen: genAcceptBoundaryDoc },
-  { name: 'admit-reject-boundary', bucket: 'adversarial', weight: 9, gen: genRejectBoundaryDoc },
+  { name: 'admit-reject-boundary', bucket: 'adversarial', weight: 6, gen: genRejectBoundaryDoc },
+  { name: 'unassigned-code-point', bucket: 'adversarial', weight: 3, gen: genUnassignedDoc, ops: ['admit'] },
   { name: 'malformed-utf8', bucket: 'adversarial', weight: 8, gen: genMalformedUtf8 },
   { name: 'malformed-surrogate', bucket: 'adversarial', weight: 8, gen: genMalformedSurrogate },
   { name: 'malformed-nul', bucket: 'adversarial', weight: 7, gen: genMalformedNul },
@@ -830,13 +853,14 @@ function parseArgs(argv) {
 function printHelp() {
   process.stderr.write(`usage: node generate.mjs [--seed <int|0xHEX>] [--count <n>]
 
-Writes NDJSON to stdout: for each of <n> generated documents, three lines
-(op=admit, op=canonicalize, op=canonicalize_nfc), per the differential-oracle
+Writes NDJSON to stdout: for each of <n> generated documents, one line per op
+of its category (op=admit, op=canonicalize, op=canonicalize_nfc; the
+unassigned-code-point category is op=admit only), per the differential-oracle
 wire protocol. Deterministic for a given --seed. A distribution summary is
 written to stderr.
 
   --seed   PRNG seed (splitmix64). Default: 1.
-  --count  Number of documents to generate (3x this many output lines). Default: 300.
+  --count  Number of documents to generate. Default: 300.
 `);
 }
 
@@ -855,7 +879,7 @@ function main() {
     const { bytes } = materialize(cat.gen(rng));
     const docId = `${String(docIndex).padStart(6, '0')}.${cat.name}`;
     const inputB64 = bytes.toString('base64');
-    for (const op of OPS) {
+    for (const op of cat.ops ?? OPS) {
       process.stdout.write(JSON.stringify({ id: `${docId}.${op}`, op, input_b64: inputB64 }) + '\n');
       totalLines++;
     }

@@ -162,6 +162,41 @@ fn r6_54_a_key_bound_after_the_post_is_not_established() {
     );
 }
 
+/// Errata G164 (R6.89): the unassigned-code-point rule is not applied to an entry the log already holds, and where
+/// the signature then fails over such a text, `log author` could not check it: exit 3, neither pass nor failure.
+#[test]
+fn g164_an_entry_holding_an_unassigned_code_point_could_not_be_checked() {
+    let key = key_entry(|s| s);
+    let post = post_entry_with(|s| {
+        let unassigned = char::from_u32(0x1ACF).expect("a scalar value");
+        let edited = s.replace("Minimal fixture", &format!("Minimal{unassigned} fixture"));
+        assert_ne!(edited, s);
+        edited
+    });
+    let log = log(&[Some(&key), None, Some(&post)]);
+
+    let output = log_author_without_a_head(
+        "unassigned",
+        [
+            &log.documents[2].0,
+            &log.documents[2].1,
+            &log.documents[0].0,
+            &log.documents[0].1,
+        ],
+    );
+
+    assert_eq!(
+        author(&log, 2, 0).unwrap_err().predicate(),
+        "curia/verify/text-not-checkable"
+    );
+    let said = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(3), "{said}");
+    assert!(
+        said.starts_with("error: curia/verify/text-not-checkable: "),
+        "{said}"
+    );
+}
+
 #[test]
 fn r6_54_a_binding_carrying_another_key_fails_at_the_signature() {
     // envelope/ed25519-full's key: a real Ed25519 key, and not the one that signed the post.

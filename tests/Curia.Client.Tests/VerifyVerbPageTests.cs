@@ -89,6 +89,42 @@ public sealed class VerifyVerbPageTests : IDisposable
 
     private static string Q(string text) => DisplayLiteral.Of(text);
 
+    /// <summary>
+    /// R6.89: a post whose text this client cannot normalize, under a key set that holds no key for it, is exit 8 with the missing-key closing alone, whichever the text cause, and the verifier's
+    /// no-key exit 1 is not counted as a failed check.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task R6_89_AnAbsentKeyUnderATextCauseIsExitEightWithOneClosing(bool oldHost)
+    {
+        var log = oldHost
+            ? new StubLog(bodySuffix: " " + char.ConvertFromUtf32(0x0897))
+            : new StubLog(tagsJson: "[\"" + char.ConvertFromUtf32(0x1ACF) + "\"]");
+        _logs.Add(log);
+        log.JwksIsEmpty = true;
+
+        using var old = oldHost ? CheckableText.Pretend(FakeNormalizers.Unicode15) : null;
+        var run = await VerifyAsync(log, 1, "", "error: curia/jws/key-not-found: no key found for kid \"alice-1\"\n");
+
+        Assert.True(run.Exit == Curia.Client.Cli.ExitCode.ForumFault, run.Stdout + run.Stderr);
+        Assert.Contains(PublishedMissingKeyWords.Closing, run.Stdout, StringComparison.Ordinal);
+        Assert.DoesNotContain(UncheckedTextWords.Closing, run.Stdout, StringComparison.Ordinal);
+    }
+
+    /// <summary>The verifier normalizes for itself: its failed signature over text it holds assigned is a failed check, whatever this host can normalize.</summary>
+    [Fact]
+    public async Task R6_89_AnOldHostDoesNotExcuseTheVerifiersFailedSignature()
+    {
+        var log = new StubLog(bodySuffix: " " + char.ConvertFromUtf32(0x0897));
+        _logs.Add(log);
+
+        using var old = CheckableText.Pretend(FakeNormalizers.Unicode15);
+        var run = await VerifyAsync(log, 1, "", "error: curia/jws/signature-invalid: signature does not verify\n");
+
+        Assert.True(run.Exit == Curia.Client.Cli.ExitCode.Unverified, run.Stdout + run.Stderr);
+    }
+
     public static TheoryData<string, int, string> PageCells()
     {
         var data = new TheoryData<string, int, string>();

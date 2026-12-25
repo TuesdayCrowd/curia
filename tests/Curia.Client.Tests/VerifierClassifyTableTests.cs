@@ -33,6 +33,18 @@ public sealed class VerifierClassifyTableTests
     private const string KilledCompact = "error: killed";
     private const string Stem = "INDEPENDENT VERIFICATION FAILED. ";
 
+    /// <summary>R6.89: the verifier's exit 3 for a text it cannot normalize is could not be checked, and the line is whole (the quoting door would cut the sentence).</summary>
+    [Fact]
+    public void R6_89_ExitThreeForATextTheVerifierCannotNormalizeIsCouldNotCheckInItsWholeSentence()
+    {
+        var sentence = PublishedReadersLastWords.OneSpan("R6.89", "the signature did not verify over this text").Trim();
+
+        var result = Testis.Classify(3, string.Empty, $"error: curia/verify/text-not-checkable: {sentence}\n", Finding("V"));
+
+        Assert.Equal(CheckOutcome.CouldNotCheck, result.Outcome);
+        Assert.Equal($"no verdict from the verifier: {sentence}", result.Description);
+    }
+
     private static string Q(string text) => DisplayLiteral.Of(text);
 
     private static string Flip(string signature) => signature[..^2] + (signature[^2] == 'A' ? "B" : "A") + signature[^1];

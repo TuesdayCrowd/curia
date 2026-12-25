@@ -1,0 +1,5 @@
+{
+  "profile": "admit",
+  "requirement": "R6.88",
+  "note": "the same code point as literal UTF-8 bytes, before a combining mark, inside an array"
+}

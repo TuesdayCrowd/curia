@@ -10,6 +10,11 @@ public static class CanonErrors
     public static Error RawControlCharacter() => new("curia/admit/raw-control-character", "Input contains an unescaped C0 control byte (other than NUL) inside a JSON string");
     public static Error UnpairedSurrogate() => new("curia/admit/unpaired-surrogate", "Input contains an unpaired surrogate");
     public static Error Noncharacter() => new("curia/admit/noncharacter", "Input contains a Unicode noncharacter (Unicode 16.0 section 23.7: permanently reserved, not for interchange)");
+    /// <summary>R6.88 (errata G164). The detail is the member's path: never the value or the code point.</summary>
+    public const string UnassignedCodePointType = "curia/admit/unassigned-code-point";
+
+    /// <inheritdoc cref="UnassignedCodePointType"/>
+    public static Error UnassignedCodePoint(string path) => new(UnassignedCodePointType, "Input contains a code point that Unicode 16.0 does not assign", path);
     public static Error DuplicateKey(string key) => new("curia/admit/duplicate-key", "Duplicate object key", key);
     public static Error DepthExceeded(int max) => new("curia/admit/depth-exceeded", "Nesting depth exceeded", $"max {max}");
     public static Error SizeExceeded(int max) => new("curia/admit/size-exceeded", "Payload too large", $"max {max} bytes");

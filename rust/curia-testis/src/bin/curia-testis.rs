@@ -15,6 +15,9 @@
 //! only checks for a nonzero exit code should not have to guess which one it
 //! got.
 //!
+//! `verify` exits 3, neither a pass nor a failure, for one refusal alone (R6.89): the signature did not verify and
+//! the envelope holds a code point Unicode 16.0 does not assign (`curia/verify/text-not-checkable`).
+//!
 //! Task 1 fixed this contract; Task 6 makes it real:
 //! [`curia_testis::verify_envelope`] is fully implemented, so `verify` exits
 //! 0 on success (printing author/kid/alg/digest to stdout) or 1 on failure,
@@ -184,6 +187,11 @@ fn main() -> ExitCode {
             eprintln!("error: {message}");
             eprint!("{USAGE}");
             ExitCode::from(2)
+        }
+        // R6.89: neither a failed check nor a passed one, so neither 1 nor 0.
+        Err(CliError::Verification(err @ VerifyEnvelopeError::TextNotCheckable)) => {
+            eprintln!("error: {err}");
+            ExitCode::from(3)
         }
         Err(CliError::Verification(err)) => {
             eprintln!("error: {err}");
@@ -480,7 +488,10 @@ fn take_lifecycle_flags(args: &[String]) -> Result<LifecycleFlags, CliError> {
 /// nothing either way about it -- is not a failure (exit 3); every other
 /// refusal is (exit 1).
 fn author_refusal(err: ActaError) -> CliError {
-    if err.not_established() {
+    if let ActaError::Author(inner @ VerifyEnvelopeError::TextNotCheckable) = err {
+        // As `verify` says it, with its exit (R6.89).
+        CliError::Verification(inner)
+    } else if err.not_established() {
         CliError::NotAnchored(format!(
             "{err}: the log carries no key for this post's kid from before the post, \
              so which key signed it cannot be established from the log"

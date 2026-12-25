@@ -421,7 +421,8 @@ public sealed class JsonReaderTests
         // shell -- a different document than the one published, exercising a different code
         // path (errata E6, E4). That test is gone; this is the single place both vectors are
         // now exercised, as published.
-        Assert.Equal(slug, Parse(input).Match(_ => "ok", e => e.Type));
+        // R6.88 (errata G164): the ADMIT phase is ParseAuthored, which is Parse and then the unassigned-code-point rule.
+        Assert.Equal(slug, JsonReader.ParseAuthored(input, AdmitLimits.Default).Match(_ => "ok", e => e.Type));
     }
 
     public static TheoryData<string, byte[], string> RejectionVectors()

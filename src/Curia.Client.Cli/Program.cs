@@ -765,6 +765,10 @@ internal static class Program
                         $"error: {buildError.Title}{Detail(buildError.Detail)}\n       Nothing was sent. If it is real, rotate the credential -- there is no redaction primitive in this system, so a submission carrying one could never be undone. {new OwnText(CredentialWording.PlaceNote)} {new OwnText(CredentialWording.OffsetNote)}{ReferenceSentence(buildError)}",
                         ExitCode.Rejected);
 
+                // R6.89 (errata G164): the host cannot normalize the draft's text; nothing was signed, and the fault is this host's (exit 8).
+                if (buildError.Type == ClientErrors.SystemTooOldForTextType)
+                    return Output.Fail($"error: {new OwnText(UncheckedTextWords.DraftSystemOld)} ({new OwnText(ClientErrors.SystemTooOldForTextType)})", ExitCode.ForumFault);
+
                 // Errata G110 (R11.137, R10.111): ADMIT's own check refused the draft before it was signed, kept or sent; the Forum's type, then R10.111's sentence.
                 if (AdmitWording.IsAdmitRefusal(buildError))
                     return Output.Fail($"error: {new OwnText(buildError.Title)} ({new OwnText(buildError.Type)})\n       {new OwnText(buildError.Detail ?? string.Empty)}\n       {new OwnText(AdmitWording.CliNext)}", ExitCode.Rejected);
@@ -1994,6 +1998,13 @@ internal static class Program
         {
             Output.Blank();
             Output.Line($"{new OwnText(MissingKeyWords.Closing)}");
+        }
+
+        // R6.89 (errata G164): so is a text this client cannot normalize. One closing: with no key either, the one above is the one that holds.
+        if (exit == ExitCode.ForumFault && local.TextCause is not TextCause.None && !local.KeyAbsent)
+        {
+            Output.Blank();
+            Output.Line($"{new OwnText(UncheckedTextWords.Closing)}");
         }
 
         return exit;
