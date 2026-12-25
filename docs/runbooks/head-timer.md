@@ -27,7 +27,7 @@ on the next boot.
 
 **Exit 6 is deliberate and is not retried.** A head over a row that verifies under no published key cannot be taken back: the log is
 append-only and clients retain the heads they have seen. While it holds, every run signs nothing and the head ages (readiness R7 goes
-red when it is older than its bound). What clears it is a person: read the rows with `lifecycle-audit`, decide, and sign a head by hand
+red once the head is older than its bound and an entry has waited more than an hour under no head). What clears it is a person: read the rows with `lifecycle-audit`, decide, and sign a head by hand
 without `--if-grown`, which covers them:
 
 ```bash
@@ -72,8 +72,10 @@ sudo systemctl enable --now curia-sign-head.timer
 ```
 
 **`curia-alert.service` alerts no one.** It writes one line to the journal and says so in its description. A stub that claimed to alert
-would be a probe that passes with nothing behind it. Supply a unit of your own under that name (a pager, a mail, a chat hook), or point `OnFailure=` at it. Until you do, nobody is told that heads have stopped, except by readiness R7 (`tools/deploy/readiness.py`), which reads the head's
-own timestamp from outside and fails when it is older than its bound.
+would be a probe that passes with nothing behind it. Supply a unit of your own under that name (a pager, a mail, a chat hook), or point `OnFailure=` at it. Until you do, nobody is told that heads have stopped, except by readiness R7 (`tools/deploy/readiness.py`), which fails
+from outside when the head is older than its bound and an entry has waited more than an hour under no head. On a quiet log it reads NOT CHECKED: from outside, a stopped timer
+and one with nothing to sign look the same. A monitor that runs R7 alone (`--only R7`) must read the R7 line and not the exit code: every check it left out is NOT CHECKED, so a PASS and a
+NOT CHECKED both exit 8.
 
 ## The soak: a developer gate, and what it has and has not shown (errata G106, R11.134, D130)
 

@@ -16,7 +16,10 @@ Checks (the runbook docs/runbooks/hosted-instance.md says what each is for):
   R4  the discovery document's token_endpoint and jwks_uri are under the origin
   R5  https with a certificate that verifies for the origin's host and does not expire within 14 days
   R6  /v1/log/jwks carries the announced kids (--declaration-kid, --operator-kid, --log-kid)
-  R7  /v1/log/head exists and is no older than --max-head-age seconds
+  R7  /v1/log/head exists and is no older than --max-head-age seconds. An older head is never a PASS: NOT CHECKED when nothing but heads
+      and log keys follows it (the shipped timer then signs nothing, and a stopped one looks the same) or when the first other entry has
+      waited an hour or less; FAIL when it has waited longer, when that cannot be read, or when a head or an entry is dated more than 300 s
+      ahead of this machine's clock (register item 510)
   R8  X-Forwarded-Host and X-Forwarded-Proto change nothing
   R9  with --probe-limits: the edge answers 429 on GET /v1/enroll/nonce and POST /oauth/token
   R10 lifecycle-audit exits 0 (needs CURIA_EVENTS_POSTGRES and the operator tool); a PASS that warns, naming the counts, when its report holds a `positionless` or `cross-class` line
@@ -184,7 +187,7 @@ class Target:
             return ssl.create_default_context(cafile=self.ca_file)
         return ssl.create_default_context()
 
-    def request(self, method, path, host=None, headers=None, body=None):
+    def request(self, method, path, host=None, headers=None, body=None, limit=65536):
         """One request with the Host header written as given (never the library's), answered as (status, headers, text)."""
         if self.scheme == "https":
             conn = http.client.HTTPSConnection(self.dial_host, self.dial_port, timeout=self.timeout, context=self.context())
@@ -200,7 +203,7 @@ class Target:
                 conn.putheader("Content-Length", str(len(payload)))
             conn.endheaders(payload)
             response = conn.getresponse()
-            text = response.read(65536).decode("utf-8", "replace")
+            text = response.read(limit).decode("utf-8", "replace")
             return response.status, {k.lower(): v for k, v in response.getheaders()}, text
         finally:
             conn.close()
@@ -214,7 +217,7 @@ def fault(error):
 def as_json(text):
     try:
         value = json.loads(text)
-    except ValueError:
+    except (ValueError, RecursionError):
         return None
     return value if isinstance(value, dict) else None
 
@@ -317,6 +320,59 @@ def check_r6(t, args):
     return PASS, "the declaration, operator-acts and log kids are the announced ones"
 
 
+MAX_UNCOVERED_WAIT = 3600  # seconds an entry may wait under no head: R6.24's interval, four runs of the shipped timer
+CLOCK_SKEW = 300  # seconds a served time may be ahead of this machine's clock and still count as now
+ENTRY_LIMIT = 8 * 1024 * 1024  # an entry carries its post's envelope before its server_ts
+ENTRIES_READ = 4
+
+
+def is_count(value):
+    return isinstance(value, int) and not isinstance(value, bool) and 0 <= value < 2 ** 63
+
+
+def seconds_since(moment):
+    return (datetime.datetime.now(datetime.timezone.utc) - moment).total_seconds()
+
+
+def uncovered_wait(t, doc):
+    """The seconds the first entry that is no head and no log key has waited after the head, None when there is none; or, second, why that cannot be read."""
+    size, current = doc["head"].get("tree_size"), doc.get("current_tree_size")
+    if not is_count(size) or not is_count(current) or current <= size:
+        return None, "GET /v1/log/head states no current_tree_size above the head's tree_size"
+    for index in range(size, min(current, size + ENTRIES_READ)):
+        status, _, text = t.request("GET", f"/v1/log/entries/{index}", limit=ENTRY_LIMIT)
+        entry = (as_json(text) or {}).get("entry")
+        try:
+            kind, written = entry["event_type"], datetime.datetime.fromisoformat(entry["server_ts"])
+        except (TypeError, KeyError, ValueError):
+            kind, written = None, None
+        if status != 200 or not isinstance(kind, str) or written is None or written.tzinfo is None:
+            return None, f"GET /v1/log/entries/{index} answered {status} with no readable entry"
+        if kind not in ("log.head", "log.key"):
+            return seconds_since(written), None
+    if current > size + ENTRIES_READ:
+        return None, "more than four head and key entries follow the head"
+    return None, None
+
+
+def old_head_verdict(t, args, doc, age):
+    """R7 for a head past its bound (item 510). Never a PASS: `--if-grown` signs nothing on a quiet log, and nothing outside the host sees the timer."""
+    signed = f"the latest head was signed {int(age)} s ago"
+    wait, unreadable = uncovered_wait(t, doc)
+    if unreadable is not None:
+        return FAIL, f"{signed}, more than --max-head-age {args.max_head_age}, and whether the log has grown since could not be read ({unreadable}): a quiet log cannot be told from a stopped head timer"
+    if wait is None:
+        return NOT_CHECKED, (f"{signed}, more than --max-head-age {args.max_head_age}, and the Forum's own unsigned count and entries show nothing after it but heads and log keys: on a quiet log a stopped "
+                             "head timer and a working one look the same. Write one entry and run this again after the timer's next run: only a PASS shows that the timer signed")
+    if wait < -CLOCK_SKEW:
+        return FAIL, f"{signed} and the first entry under no head is dated {int(-wait)} s ahead of this machine's clock: how long it has waited cannot be told; check both clocks"
+    if wait > MAX_UNCOVERED_WAIT:
+        return FAIL, (f"{signed} and an entry written {int(wait)} s ago is under no head, past the {MAX_UNCOVERED_WAIT} s an entry may wait: the head timer is not signing (it is stopped, or it runs and "
+                      "withholds or fails: read systemctl status curia-sign-head.service and its journal)")
+    return NOT_CHECKED, (f"{signed}; the first entry under no head was written {max(int(wait), 0)} s ago, within the {MAX_UNCOVERED_WAIT} s an entry may wait: run this again after the timer's next run "
+                         "(the shipped timer runs every fifteen minutes)")
+
+
 def check_r7(t, args):
     status, _, text = t.request("GET", "/v1/log/head")
     if status == 404:
@@ -332,9 +388,11 @@ def check_r7(t, args):
         return FAIL, "the head's timestamp is not a time this check can read"
     if signed.tzinfo is None:
         signed = signed.replace(tzinfo=datetime.timezone.utc)
-    age = (datetime.datetime.now(datetime.timezone.utc) - signed).total_seconds()
+    age = seconds_since(signed)
+    if age < -CLOCK_SKEW:
+        return FAIL, f"the latest head is dated {int(-age)} s ahead of this machine's clock: its age cannot be told; check both clocks"
     if age > args.max_head_age:
-        return FAIL, f"the latest head was signed {int(age)} s ago, more than --max-head-age {args.max_head_age}: the head timer is not running"
+        return old_head_verdict(t, args, doc, age)
     return PASS, f"the latest head was signed {max(int(age), 0)} s ago (bound {args.max_head_age})"
 
 

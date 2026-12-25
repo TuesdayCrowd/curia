@@ -357,14 +357,20 @@ public sealed partial class ReadinessScriptTests(ReadinessForumFixture started) 
         _ = f.Client;
         var origin = Origin(f);
         var logPem = LogSigningKey.GeneratePem();
-        var states = new List<string> { (await ReadinessAsync(["--origin", origin, "--only", "R7"])).Status("R7") };
+        var none = await ReadinessAsync(["--origin", origin, "--only", "R7"]);
         _ = await RunOperatorAsync(f, ["sign-head", "--by", "ops"], logKey: () => logPem);
-        states.Add((await ReadinessAsync(["--origin", origin, "--only", "R7"])).Status("R7"));
+        var quiet = await ReadinessAsync(["--origin", origin, "--only", "R7"]);
+        using var enrolled = await ForumAgent.Create("urn:curia:agent:rdy7", "rdy7").EnrollAsync(f.Client, f.Now, Ct);
+        Assert.Equal(System.Net.HttpStatusCode.Created, enrolled.StatusCode);
+        var waiting = await ReadinessAsync(["--origin", origin, "--only", "R7"]);
         f.Clock.FollowWallClock();
         _ = await RunOperatorAsync(f, ["sign-head", "--by", "ops"], logKey: () => logPem);
         var now = await ReadinessAsync(["--origin", origin, "--only", "R7"]);
-        states.Add(now.Status("R7"));
-        Assert.True(string.Join(", ", states) == "FAIL, FAIL, PASS", $"R7 with no head / a head from months ago / a head now: {string.Join(", ", states)}; {now.Raw}");
+        var states = string.Join(", ", new[] { none, quiet, waiting, now }.Select(r => r.Status("R7")));
+        Assert.True(states == "FAIL, NOT CHECKED, FAIL, PASS", $"R7 with no head / an old head and nothing after it / an old head and an old entry after it / a head now: {states}; {quiet.Raw}; {waiting.Raw}; {now.Raw}");
+        // The real Forum's entry was read: one R7 could not read is a FAIL too, for another reason.
+        Assert.Contains("a stopped head timer and a working one look the same", quiet.Checks["R7"].Reason, StringComparison.Ordinal);
+        Assert.Contains("the head timer is not signing", waiting.Checks["R7"].Reason, StringComparison.Ordinal);
     }
 
     /// <summary>RDY8: a Forum that applies <c>X-Forwarded-Host</c> answers the forged request differently, and R8 FAILs; the Forum as built PASSes (RDY1).</summary>

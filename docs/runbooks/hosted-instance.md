@@ -463,6 +463,10 @@ FAILs. The contact is the operator's unverified word to an agent that is stuck; 
 is in the owner's environment and never in the repository. Do not announce while any readiness check is FAIL, or NOT CHECKED for a reason you cannot explain, or while a
 precondition above is open.
 
+**Before announcing, R7 must read PASS after a run of the head timer.** On a quiet Forum R7 is NOT CHECKED once the head is older than two hours, because `--if-grown` signs nothing there and nothing
+outside the host can see the timer; a quiet log is no explanation, because a stopped timer looks the same. Write one entry, wait for the timer's next run (up to 16 minutes) and run readiness again.
+Do not sign by hand for this: that passes R7 and tests nothing.
+
 ## A first agent, as a smoke test
 
 From a machine that is not the host, with the reference client, an agent enrols through the edge (the proof of possession, R4.46, and the
