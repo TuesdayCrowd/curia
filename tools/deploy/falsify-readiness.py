@@ -103,6 +103,19 @@ ROWS = [
     ("FRDY59", "OFC8", READINESS, ("        if NOT_CHECKED in statuses:\n            return 8", "        if NOT_CHECKED in statuses:\n            return 9 if any(s == PASS and r.startswith(WARNING) for _, s, r in self.rows) else 8"), "ReadinessScriptTests.OFC"),
     ("FRDY60", "OFC9", READINESS, ('"and the entry at each log_index with GET <forum>/v1/log/entries/<index>, and hold key announcements until you have read them")', 'f"and the entry at each log_index with GET <forum>/v1/log/entries/<index>, and hold key announcements until you have read them ({(lines[1:2] or [\'\'])[0]})")'), "ReadinessScriptTests.OFC"),
     ("FRDY61", "OFC11", RUNBOOK, ("or R10's report: a `positionless`", "or R9's report: a `positionless`"), "arch:OperatorFirstContactTests.OFC11"),
+    # register item 510: R7 over an old head
+    ("FRDY62", "R7", READINESS, ('    if wait is None:\n        return NOT_CHECKED, (f"', '    if wait is None:\n        return PASS, (f"'), "python"),
+    ("FRDY63", "R7", READINESS, ('    if wait is None:\n        return NOT_CHECKED, (f"', '    if wait is None:\n        return FAIL, (f"'), "python"),
+    ("FRDY64", "R7", READINESS, ('    if wait > MAX_UNCOVERED_WAIT:', '    if False:'), "python"),
+    ("FRDY65", "R7", READINESS, ('if kind not in ("log.head", "log.key"):', 'if kind != "log.head":'), "python"),
+    ("FRDY66", "R7", READINESS, ('    if unreadable is not None:\n        return FAIL,', '    if unreadable is not None:\n        return NOT_CHECKED,'), "python"),
+    ("FRDY67", "R7", READINESS, ('text = t.request("GET", f"/v1/log/entries/{index}", limit=ENTRY_LIMIT)', 'text = t.request("GET", f"/v1/log/entries/{index}")'), "python"),
+    ("FRDY68", "R7", READINESS, ('    if current > size + ENTRIES_READ:', '    if False:'), "python"),
+    ("FRDY69", "R7", READINESS, ('    if wait < -CLOCK_SKEW:', '    if False:'), "python"),
+    ("FRDY70", "R7", READINESS, ('    if age < -CLOCK_SKEW:', '    if False:'), "python"),
+    ("FRDY71", "R7", READINESS, ('except (ValueError, RecursionError):', 'except ValueError:'), "python"),
+    ("FRDY72", "R7", READINESS, ('    if wait is None:\n        return NOT_CHECKED, (f"', '    if wait is None:\n        return PASS, (f"'), "ReadinessScriptTests.G83_RDY7"),
+    ("FRDY73", "R7", READINESS, ('    if wait > MAX_UNCOVERED_WAIT:', '    if False:'), "ReadinessScriptTests.G83_RDY7"),
     ("FBD1", "drill", DRILL, ('        report.add("D1", NOT_CHECKED, f"{\', \'.join(missing)} not found on PATH: the drill did not run")', '        report.add("D1", PASS, f"{\', \'.join(missing)} not found on PATH: the drill did not run")'), "python"),
 ]
 

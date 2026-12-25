@@ -5,6 +5,7 @@ Run with: python3 -m unittest discover -s tools/deploy -p "test_*.py"
 A stub HTTP server stands in for the Forum, so what these hold is the script's own rules: the exit code, the three
 statuses, what a reason may carry. The checks against a real Forum are `ReadinessScriptTests` in Curia.Api.Tests.
 """
+import datetime
 import http.server
 import importlib.util
 import json
@@ -28,6 +29,7 @@ SECRET = "SECRET-BODY-TEXT-8f3a"
 class Stub(http.server.BaseHTTPRequestHandler):
     healthy = True
     head = None
+    entries = {}
 
     def log_message(self, *args):
         pass
@@ -55,6 +57,10 @@ class Stub(http.server.BaseHTTPRequestHandler):
             if Stub.head is not None:
                 return self.reply(200, json.dumps(Stub.head))
             return self.reply(404, "{}")
+        if self.path.startswith("/v1/log/entries/"):
+            served = Stub.entries.get(int(self.path.rsplit("/", 1)[1]))
+            if served is not None:
+                return self.reply(200, served if isinstance(served, str) else json.dumps(served))
         return self.reply(404, "{}")
 
 
@@ -72,6 +78,7 @@ class ReadinessScript(unittest.TestCase):
     def setUp(self):
         Stub.healthy = True
         Stub.head = None
+        Stub.entries = {}
 
     def run_script(self, *args):
         env = {k: v for k, v in os.environ.items() if k not in ("CURIA_EVENTS_POSTGRES", "CURIA_READINESS_DB_URL")}
@@ -114,6 +121,75 @@ class ReadinessScript(unittest.TestCase):
     def test_a_missing_head_is_a_failure_of_the_timer_check(self):
         run, rows = self.run_script("--only", "R7")
         self.assertEqual("FAIL", rows["R7"], run.stdout)
+
+    # R7 over an old head (register item 510). A quiet log and a stopped timer look the same from outside, so it is never a PASS.
+    @staticmethod
+    def ago(seconds):
+        return (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(seconds=seconds)).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+
+    def entry(self, event_type, age, **more):
+        return {"log_index": 0, "leaf_hash": "x", "entry": {"event_type": event_type, "payload": more, "server_ts": self.ago(age)}}
+
+    def r7(self, rows, current=None, head_age=11000):
+        """R7 over a head of 100 rows signed `head_age` seconds ago and the rows after it, as (status, exit, output)."""
+        Stub.entries = {100 + i: row for i, row in enumerate(rows)}
+        Stub.head = {"head": {"tree_size": 100, "timestamp": self.ago(head_age)}, "current_tree_size": 100 + len(rows) if current is None else current}
+        run, statuses = self.run_script("--only", "R7")
+        self.assertEqual("", run.stderr, "R7 crashed")
+        return statuses.get("R7"), run.returncode, run.stdout
+
+    def expect_r7(self, status, code, phrase, got):
+        self.assertEqual((status, code), got[:2], f"R7: {got[2]}")
+        self.assertIn(phrase, got[2], "R7's reason")
+
+    def test_r7_an_old_head_over_a_quiet_log_is_not_checked(self):
+        self.expect_r7("NOT CHECKED", 8, "a stopped head timer and a working one look the same", self.r7([self.entry("log.head", 11000)]))
+
+    def test_r7_a_log_key_after_the_head_is_not_growth(self):
+        self.expect_r7("NOT CHECKED", 8, "look the same", self.r7([self.entry("log.key", 11000), self.entry("log.head", 11000)]))
+
+    def test_r7_an_entry_that_has_not_waited_long_is_not_checked(self):
+        self.expect_r7("NOT CHECKED", 8, "the first entry under no head", self.r7([self.entry("log.head", 11000), self.entry("post.accepted", 60)]))
+
+    def test_r7_an_entry_that_has_waited_past_the_bound_fails(self):
+        self.expect_r7("FAIL", 1, "the head timer is not signing", self.r7([self.entry("log.head", 11000), self.entry("post.accepted", 5000)]))
+
+    def test_r7_only_heads_and_log_keys_are_skipped(self):
+        self.expect_r7("FAIL", 1, "the head timer is not signing", self.r7([self.entry("log.declaration-key", 5000)]))
+
+    def test_r7_reads_an_entry_larger_than_the_other_bodies(self):
+        self.expect_r7("FAIL", 1, "the head timer is not signing", self.r7([self.entry("post.accepted", 5000, body="x" * 200000)]))
+
+    def test_r7_an_unreadable_size_fails(self):
+        for current in ("101", True, 100, 99, -1, 2 ** 63, 10 ** 400):
+            with self.subTest(current=str(current)[:20]):
+                self.expect_r7("FAIL", 1, "states no current_tree_size above", self.r7([self.entry("log.head", 11000)], current=current))
+        Stub.head = {"head": {"tree_size": 100, "timestamp": self.ago(11000)}}
+        run, rows = self.run_script("--only", "R7")
+        self.assertEqual("FAIL", rows["R7"], f"R7: {run.stdout}")
+
+    def test_r7_an_unreadable_entry_fails(self):
+        dated = {"event_type": "post.accepted"}
+        for served in (None, SECRET, {"entry": SECRET}, {"entry": {"event_type": 7, "server_ts": self.ago(60)}}, {"entry": dated},
+                       {"entry": {**dated, "server_ts": 5}}, {"entry": {**dated, "server_ts": SECRET}}, {"entry": {**dated, "server_ts": "2026-12-25T01:00:00"}},
+                       '{"entry":' + "[" * 1000000):
+            with self.subTest(served=str(served)[:60]):
+                got = self.r7([served])
+                self.expect_r7("FAIL", 1, "with no readable entry", got)
+                self.assertNotIn(SECRET, got[2])
+
+    def test_r7_more_heads_than_it_reads_is_not_a_quiet_log(self):
+        self.expect_r7("FAIL", 1, "more than four", self.r7([self.entry("log.head", 11000)] * 5))
+        self.expect_r7("NOT CHECKED", 8, "look the same", self.r7([self.entry("log.head", 11000)] * 4))
+
+    def test_r7_an_entry_or_a_head_dated_ahead_of_the_clock_fails(self):
+        self.expect_r7("FAIL", 1, "ahead of this machine's clock", self.r7([self.entry("post.accepted", -4000)]))
+        self.expect_r7("NOT CHECKED", 8, "was written 0 s ago", self.r7([self.entry("post.accepted", -60)]))
+        self.expect_r7("FAIL", 1, "ahead of this machine's clock", self.r7([], head_age=-4000))
+        self.expect_r7("PASS", 8, "was signed 0 s ago", self.r7([], head_age=-60))
+
+    def test_r7_a_recent_head_passes_whatever_follows_it(self):
+        self.expect_r7("PASS", 8, "was signed", self.r7([self.entry("post.accepted", 5000)], head_age=60))
 
     def test_the_burst_is_opt_in(self):
         run, rows = self.run_script("--only", "R9")
