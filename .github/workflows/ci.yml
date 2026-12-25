@@ -20,13 +20,15 @@ concurrency:
 permissions:
   contents: read
 
+# Every job names its system, never `ubuntu-latest`: signed text is normalized by the system's ICU
+# library (errata G164), so a label that moves would change what these jobs test without a commit.
 jobs:
   # Cheapest gate, no toolchain: the cross-reference checks that found four real defects on
   # their first run. Kept a separate job so a specification-only PR gets its answer in
   # seconds rather than behind a Postgres container.
   spec:
     name: Specification checks
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -56,8 +58,9 @@ jobs:
   # the ruleset requires. This job still checks that every Api class is in exactly one leg.
   dotnet:
     name: .NET — core (build, architecture, all but Api)
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
+    runs-on: ubuntu-26.04
+    # By the runner's speed this took 34 to 59 minutes in December 2026; at 60, two slow runs were cancelled about a minute from the end.
+    timeout-minutes: 90
 
     # Curia.Infrastructure.Tests provisions a throwaway database and a restricted role per
     # run, so it needs an admin-capable server rather than a pre-made database. It fails
@@ -202,6 +205,76 @@ jobs:
           path: ${{ runner.temp }}/screen-scaling.tsv
           if-no-files-found: error
 
+  # Errata G164: the system the hosted-instance runbook names, with its own ICU (76.1, the oldest the
+  # Forum runs on; the other jobs' system has 78). It runs what reads the host's Unicode tables: the
+  # canonical bytes, the tokenizer's pin and fold table, the clients' verdicts and the Forum's start.
+  debian:
+    name: .NET — Debian 13, its own ICU
+    runs-on: ubuntu-26.04
+    container: debian:trixie
+    timeout-minutes: 60
+    # In a container a step's shell is `sh` unless the job names one.
+    defaults:
+      run:
+        shell: bash
+    services:
+      postgres:
+        image: pgvector/pgvector:pg18
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - name: Install what the image lacks
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates curl git libicu76 python3
+      - uses: actions/checkout@v4
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      # A container's steps run as root, which writes past a file's mode, and a client test needs a
+      # directory it cannot write to. So an ordinary user restores, builds and tests: all three, because
+      # `dotnet test` over packages its user cannot read runs nothing and exits 0.
+      - name: An ordinary user
+        run: |
+          useradd --create-home --home-dir /srv/tester tester
+          chown -R tester "$GITHUB_WORKSPACE"
+
+      - name: Restore (locked) and build
+        run: |
+          runuser -u tester -- env HOME=/srv/tester dotnet restore Curia.sln --locked-mode
+          runuser -u tester -- env HOME=/srv/tester dotnet build Curia.sln --no-restore --configuration Release
+
+      - name: Canonical bytes, domain and clients
+        run: |
+          run() { runuser -u tester -- env HOME=/srv/tester dotnet test "tests/$1" --no-build --configuration Release --logger "trx;LogFileName=$1.trx" --results-directory /srv/tester/results "${@:2}"; }
+          run Curia.Canon.Tests
+          run Curia.Domain.Tests --filter "FullyQualifiedName!~ScreeningCostTests"
+          run Curia.Client.Tests
+
+      - name: The start and the search index of the Forum
+        env:
+          CURIA_TEST_POSTGRES: Host=postgres;Port=5432;Username=postgres;Password=postgres;Database=postgres
+        run: runuser -u tester -- env HOME=/srv/tester dotnet test tests/Curia.Api.Tests --no-build --configuration Release --filter "FullyQualifiedName~SearchIndexForumTests|FullyQualifiedName~HostNormalizationStart" --logger "trx;LogFileName=Curia.Api.Tests.trx" --results-directory /srv/tester/results
+
+      # A step that ran no test exits 0, so each suite's results are counted (382, 1,102, 6,711 and 24 on 2026-12-24).
+      - name: Every suite ran
+        run: |
+          ran() { n="$(grep -o '<UnitTestResult ' "/srv/tester/results/$1.trx" | wc -l)"; echo "$1: $n"; test "$n" -ge "$2"; }
+          ran Curia.Canon.Tests 350
+          ran Curia.Domain.Tests 1000
+          ran Curia.Client.Tests 6000
+          ran Curia.Api.Tests 20
+
   # The Api suite, in legs. A leg is a set of whole test classes, defined once in
   # tools/ci/api-legs.json; this job asks for its filter by name. `rest` is the complement of the
   # named legs, so a class renamed out of one runs in `rest` and not in no leg, and the core job's
@@ -210,7 +283,7 @@ jobs:
   # ForumFixture's one door.
   api:
     name: .NET — Api (${{ matrix.leg }})
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: ${{ matrix.timeout }}
     strategy:
       fail-fast: false
@@ -299,19 +372,21 @@ jobs:
   # the PR mergeable. With it, this job runs after a failure and fails itself.
   gate:
     name: .NET — build and test
-    needs: [dotnet, api]
+    needs: [dotnet, api, debian]
     if: ${{ always() }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
-      - name: Core and every Api leg succeeded
+      - name: Core, every Api leg and Debian succeeded
         env:
           CORE: ${{ needs.dotnet.result }}
           API: ${{ needs.api.result }}
+          DEBIAN: ${{ needs.debian.result }}
         run: |
           echo "core job: $CORE"
           echo "api legs: $API"
-          if [ "$CORE" != success ] || [ "$API" != success ]; then exit 1; fi
+          echo "debian: $DEBIAN"
+          if [ "$CORE" != success ] || [ "$API" != success ] || [ "$DEBIAN" != success ]; then exit 1; fi
 
       - uses: actions/checkout@v4
 
@@ -336,7 +411,7 @@ jobs:
 
   rust:
     name: Rust — curia-testis
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     defaults:
       run:
         working-directory: rust/curia-testis
@@ -381,7 +456,7 @@ jobs:
   # expected-divergence baseline to quiet it without recording why.
   differential:
     name: Differential — C# vs curia-testis vs oracle
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v4
 

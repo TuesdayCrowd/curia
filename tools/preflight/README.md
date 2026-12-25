@@ -9,10 +9,11 @@ python3 tools/preflight/preflight.py
 It runs CI's own steps on this machine, read from `.github/workflows/ci.yml` and never copied, so a step
 added to CI runs here with no edit. A job CI **fans out** is left out: one whose block carries `strategy:`
 (a matrix, run once per entry) or `needs:` (joins other jobs). Its steps hold expressions only CI can fill
-(`${{ matrix.leg }}`, `${{ needs.x.result }}`), and a single local run would not mirror its several. The
+(`${{ matrix.leg }}`, `${{ needs.x.result }}`), and a single local run would not mirror its several. A job with `container:` is left out too: its commands
+are for another system (the Debian 13 job installs packages with `apt-get`). The
 summary lists each such job as left out, and `--list` prints what would run and what would not, running
 nothing. Today those are the Api suite's three legs (`api`, one job per leg named in
-`tools/ci/api-legs.json`: `fuzz`, `bursts`, `rest`) and the `gate` that joins the core job and the legs.
+`tools/ci/api-legs.json`: `fuzz`, `bursts`, `rest`) the `debian` job, and the `gate` that joins them with the core job.
 In their place preflight runs the Api test classes this branch changed: committed since `--base`,
 changed and not yet committed, or untracked. It always prints a line for that step, saying why when it runs none
 (no class changed, `--no-api`, or the core job failed). The core job's `Api legs: every
@@ -29,8 +30,8 @@ Release build of `tests/Curia.Api.Tests`; `--leg fuzz` is about an hour and a ha
 it. `--list` prints each job's run steps and the jobs left out, and exits. `--base <ref>` compares against
 something other than `origin/main`.
 
-`python3 tools/preflight/falsify-preflight.py` shows the reading of the workflow going red on a matrix job
-and a `needs` job when they are not left out; CI runs it in the `spec` job.
+`python3 tools/preflight/falsify-preflight.py` shows the reading of the workflow going red on a matrix job,
+a `needs` job and a `container` job when they are not left out; CI runs it in the `spec` job.
 
 ## What it cannot catch
 

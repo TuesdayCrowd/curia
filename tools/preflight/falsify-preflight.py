@@ -56,6 +56,13 @@ jobs:
         env:
           CORE: ${{ needs.plain.result }}
         run: test "$CORE" = success
+  boxed:
+    name: Boxed
+    runs-on: ubuntu-latest
+    container: debian:trixie
+    steps:
+      - name: Install
+        run: apt-get install -y something
 """
 
 NO_RUN = """\
@@ -103,14 +110,14 @@ def _():
     return True, ""
 
 
-@row("(i) a strategy job and a needs job are listed as left out, with the reason")
+@row("(i) a strategy job, a needs job and a container job are listed as left out, with the reason")
 def _():
     try:
         _, left = read(FANNED)
     except SystemExit as stop:
         return False, str(stop)
     named = {job: reason for job, reason in left}
-    ok = set(named) == {"api", "gate"} and "strategy" in named.get("api", "") and "needs" in named.get("gate", "")
+    ok = set(named) == {"api", "gate", "boxed"} and "strategy" in named.get("api", "") and "needs" in named.get("gate", "") and "container" in named.get("boxed", "")
     return ok, left
 
 
