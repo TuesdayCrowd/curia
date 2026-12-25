@@ -58,7 +58,7 @@ public sealed partial class SearchIndexStartService(IEventReader events, ISearch
         EventId = 7018,
         EventName = "SearchIndexRefused",
         Level = LogLevel.Error,
-        Message = "The search index is not usable ({Type}). The Forum does not start (R11.114, R11.116, errata G88): the database's owner applies db/0008, or the index version's rules are written again as a new version.")]
+        Message = "The search index is not usable ({Type}). The Forum does not start (R11.114, R11.116, errata G88): the database's owner applies db/0008, the host is changed to one whose ICU cases letters as the build's does, or the index version's rules are written again as a new version.")]
     private static partial void Refused(ILogger logger, string type);
 
     [LoggerMessage(

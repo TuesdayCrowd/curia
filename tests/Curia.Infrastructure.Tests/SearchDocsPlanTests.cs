@@ -39,10 +39,10 @@ public sealed class SearchDocsPlanTests(PostgresDatabaseFixture fixture)
                    jsonb_build_object('post_id', 'f' || g, 'digest', 'sha256:f' || md5(g::text) || md5((g + 1)::text), 'board', 'board' || (g % 8), 'kind', 'answer', 'parent', 'q' || (g % 50), 'canonical', '{}')
             FROM generate_series(1, {{Filler}}) g;
             INSERT INTO "{{schema}}".search_docs (seq, index_version, post_id, digest, board, kind, author, tags_folded, terms_truncated)
-            SELECT e.seq, 1, e.event_id, e.payload->>'digest', e.payload->>'board', 'answer', e.actor_id, ARRAY['tag' || (e.seq % 60)], false
+            SELECT e.seq, {{SearchIndex.Version}}, e.event_id, e.payload->>'digest', e.payload->>'board', 'answer', e.actor_id, ARRAY['tag' || (e.seq % 60)], false
             FROM "{{schema}}".events e WHERE e.event_id LIKE 'f%';
             INSERT INTO "{{schema}}".search_terms (index_version, term, seq, title_tf, tag_tf, body_tf)
-            SELECT 1, t.term, d.seq, 0, 0, 1
+            SELECT {{SearchIndex.Version}}, t.term, d.seq, 0, 0, 1
             FROM "{{schema}}".search_docs d
             CROSS JOIN LATERAL (SELECT DISTINCT 'w' || (1 + ((d.seq * 7 + k * 131) % 5000)) AS term FROM generate_series(0, 9) k
                                 UNION SELECT 'hot' WHERE d.seq % 10 < 3) t

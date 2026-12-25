@@ -56,11 +56,11 @@
   </ItemGroup>
   <ItemGroup>
     <!--
-      Errata G88 (R9.75, R11.116): the tag-fold table of index version 1 and the digest of the tokenizer's letter-and-case tables, the files conformance/retrieval holds and a test regenerates
+      Errata G88 (R9.75, R11.116): the tag-fold table of index version 2 and the digest of the tokenizer's letter-and-case tables, the files conformance/retrieval holds and a test regenerates
       from the runtime. Embedded so the build carries the files the Forum compares its own runtime with at start.
     -->
-    <EmbeddedResource Include="../../conformance/retrieval/tagfold-v1.tsv">
-      <LogicalName>Curia.Infrastructure.Search.tagfold-v1.tsv</LogicalName>
+    <EmbeddedResource Include="../../conformance/retrieval/tagfold-v2.tsv">
+      <LogicalName>Curia.Infrastructure.Search.tagfold-v2.tsv</LogicalName>
     </EmbeddedResource>
     <EmbeddedResource Include="../../conformance/retrieval/tokenizer-units.sha256">
       <LogicalName>Curia.Infrastructure.Search.tokenizer-units.sha256</LogicalName>

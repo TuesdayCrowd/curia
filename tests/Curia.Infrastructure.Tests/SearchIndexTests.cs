@@ -268,9 +268,9 @@ public sealed class SearchIndexTests(PostgresDatabaseFixture fixture)
         Assert.Equal((4L, 0L), (clean.Posts, clean.FindingCount));   // the control: a clean index is no finding
 
         await AdminAsync($"UPDATE \"{schema}\".search_terms SET body_tf = 9 WHERE seq = {a.Seq.Value} AND term = 'alpha';");
-        await AdminAsync($"INSERT INTO \"{schema}\".search_terms (index_version, term, seq, title_tf, tag_tf, body_tf) VALUES (1, '{SearchIndex.Key(new string('q', 65))}', {b.Seq.Value}, 0, 1, 0);");
+        await AdminAsync($"INSERT INTO \"{schema}\".search_terms (index_version, term, seq, title_tf, tag_tf, body_tf) VALUES ({SearchIndex.Version}, '{SearchIndex.Key(new string('q', 65))}', {b.Seq.Value}, 0, 1, 0);");
         await AdminAsync($"DELETE FROM \"{schema}\".search_terms WHERE seq = {c.Seq.Value}; DELETE FROM \"{schema}\".search_docs WHERE seq = {c.Seq.Value};");
-        await AdminAsync($"INSERT INTO \"{schema}\".search_docs (seq, index_version, post_id, digest, board, kind, author, tags_folded, terms_truncated) VALUES (9999, 1, 'ghost', 'sha-256:ghost', 'b', 'question', 'x', '{{}}', false);");
+        await AdminAsync($"INSERT INTO \"{schema}\".search_docs (seq, index_version, post_id, digest, board, kind, author, tags_folded, terms_truncated) VALUES (9999, {SearchIndex.Version}, 'ghost', 'sha-256:ghost', 'b', 'question', 'x', '{{}}', false);");
 
         var audited = Require(await SearchIndexAudit.RunAsync(store, index, Rules, Ct));
         var reconciled = Require(await SearchIndexReconcile.RunAsync(store, index, Rules, cancellationToken: Ct));
@@ -341,13 +341,13 @@ public sealed class SearchIndexTests(PostgresDatabaseFixture fixture)
         var zero = "decode(repeat('00', 32), 'hex')";
         var tokenizer = tokenizerDiffers ? zero : $"decode('{Convert.ToHexStringLower([.. Rules.RuntimeTokenizerDigest()])}', 'hex')";
         var fold = foldDiffers ? zero : $"decode('{Convert.ToHexStringLower([.. Rules.FoldDigest])}', 'hex')";
-        await AdminAsync($"INSERT INTO \"{schema}\".search_index_versions (index_version, tokenizer_digest, fold_digest) VALUES (1, {tokenizer}, {fold});");
+        await AdminAsync($"INSERT INTO \"{schema}\".search_index_versions (index_version, tokenizer_digest, fold_digest) VALUES ({SearchIndex.Version}, {tokenizer}, {fold});");
 
         var answer = await SearchIndexStartCheck.RunAsync(store, index, Rules, cancellationToken: Ct);
 
         Assert.False(answer.TryGetValue(out _, out var error));
         Assert.Equal("curia/search-index/version-digests-differ", error!.Type);
-        Assert.Contains("index_version=1", error.Detail, StringComparison.Ordinal);
+        Assert.Contains($"index_version={SearchIndex.Version}", error.Detail, StringComparison.Ordinal);
     }
 
     /// <summary>SI7, R11.114: inserting the rows of a post that already has them writes nothing and raises nothing, and a row that exists is never replaced, whatever the new rows say.</summary>
@@ -424,7 +424,7 @@ public sealed class SearchIndexTests(PostgresDatabaseFixture fixture)
 
     /// <summary>
     /// SI10, R11.114: a new index version is written beside the old; the old version's rows are not read as the new one's, not changed and not removed. Red when the seqs a reconcile counts as held are those of
-    /// every version (it would write nothing under version 2).
+    /// every version (it would write nothing under the next version).
     /// </summary>
     [Fact]
     public async Task R11_114_SI10_ANewVersionIsWrittenBesideTheOldAndTheOldIsLeftAlone()
@@ -432,13 +432,14 @@ public sealed class SearchIndexTests(PostgresDatabaseFixture fixture)
         var (store, index, schema) = await NewAsync();
         for (var i = 0; i < 3; i++) await AppendPostAsync(store, "si10-" + i);
         var first = await SnapshotAsync(schema);
-        var next = new SearchIndexRules(Rules.Fold, Rules.FoldDigest, Rules.CommittedTokenizerDigest, version: 2);
+        var current = SearchIndex.Version.ToString(CultureInfo.InvariantCulture);
+        var next = new SearchIndexRules(Rules.Fold, Rules.FoldDigest, Rules.CommittedTokenizerDigest, version: SearchIndex.Version + 1);
 
         var reconciled = Require(await SearchIndexReconcile.RunAsync(store, index, next, cancellationToken: Ct));
 
         Assert.Equal((3L, 0L, 3L, 0L), (reconciled.Posts, reconciled.AlreadyIndexed, reconciled.Inserted, reconciled.StillMissing));
-        Assert.Equal((3L, 3L), (await CountAsync($"SELECT count(*) FROM \"{schema}\".search_docs WHERE index_version = 1;"), await CountAsync($"SELECT count(*) FROM \"{schema}\".search_docs WHERE index_version = 2;")));
-        Assert.Equal(first, string.Join('\n', (await SnapshotAsync(schema)).Split('\n').Where(l => l.StartsWith("doc|", StringComparison.Ordinal) ? l.Split('|')[2] == "1" : l.Split('|')[1] == "1")));
+        Assert.Equal((3L, 3L), (await CountAsync($"SELECT count(*) FROM \"{schema}\".search_docs WHERE index_version = {SearchIndex.Version};"), await CountAsync($"SELECT count(*) FROM \"{schema}\".search_docs WHERE index_version = {SearchIndex.Version + 1};")));
+        Assert.Equal(first, string.Join('\n', (await SnapshotAsync(schema)).Split('\n').Where(l => l.StartsWith("doc|", StringComparison.Ordinal) ? l.Split('|')[2] == current : l.Split('|')[1] == current)));
     }
 
     // ---- SI7 (collation) ----

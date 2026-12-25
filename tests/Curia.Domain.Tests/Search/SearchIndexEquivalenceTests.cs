@@ -14,7 +14,7 @@ namespace Curia.Domain.Tests.Search;
 [SuppressMessage("Naming", "CA1707:Identifiers should not contain underscores", Justification = "Test names carry the requirement IDs they enforce verbatim.")]
 public sealed class SearchIndexEquivalenceTests
 {
-    private static readonly TagFoldTable Fold = TagFoldTable.Parse(File.ReadAllText(SearchIndexFiles.Retrieval("tagfold-v1.tsv"), Encoding.UTF8)).Match(t => t, e => throw new InvalidOperationException(e.Type));
+    private static readonly TagFoldTable Fold = TagFoldTable.Parse(File.ReadAllText(SearchIndexFiles.Retrieval("tagfold-v2.tsv"), Encoding.UTF8)).Match(t => t, e => throw new InvalidOperationException(e.Type));
 
     private static readonly ImmutableArray<SearchablePost> Corpus = SearchIndexCorpus.Build();
 

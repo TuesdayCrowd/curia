@@ -2,6 +2,8 @@ using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Net;
 using Curia.Application.Retrieval;
+using Curia.Domain.Search;
+using Curia.Tests.Shared;
 using Curia.OperatorTool;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
@@ -25,13 +27,13 @@ public sealed class SearchIndexForumTests(RoleForumFixture forum) : IClassFixtur
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private async Task<(int Exit, string Out, string Err)> OperatorAsync(string[] args)
+    private async Task<(int Exit, string Out, string Err)> OperatorAsync(string[] args, SearchIndexRules? rules = null)
     {
         using var stdout = new StringWriter();
         using var stderr = new StringWriter();
 
         // The application role's own connection string: reindex-search and search-audit need no owner role.
-        var exit = await OperatorCommands.RunAsync(args, forum.RoleConnectionString, forum.Clock, forum.PermissiveGate(), OperatorCommands.LoadDeclarationSigner, stdout, stderr, Ct);
+        var exit = await OperatorCommands.RunAsync(args, forum.RoleConnectionString, forum.Clock, forum.PermissiveGate(), OperatorCommands.LoadDeclarationSigner, stdout, stderr, Ct, searchRules: rules);
         return (exit, stdout.ToString(), stderr.ToString());
     }
 
@@ -93,7 +95,7 @@ public sealed class SearchIndexForumTests(RoleForumFixture forum) : IClassFixtur
 
         var term = await CountAsync($"SELECT count(*) FROM search_terms WHERE seq = {seqs[1]};");
         await AdminAsync($"UPDATE search_terms SET body_tf = body_tf + 7 WHERE seq = {seqs[1]} AND term = (SELECT min(term) FROM search_terms WHERE seq = {seqs[1]});");
-        await AdminAsync("INSERT INTO search_docs (seq, index_version, post_id, digest, board, kind, author, tags_folded, terms_truncated) VALUES (987654321, 1, 'ghost', 'sha-256:ghost', 'b', 'question', 'x', '{}', false);");
+        await AdminAsync($"INSERT INTO search_docs (seq, index_version, post_id, digest, board, kind, author, tags_folded, terms_truncated) VALUES (987654321, {SearchIndex.Version}, 'ghost', 'sha-256:ghost', 'b', 'question', 'x', '{{}}', false);");
         try
         {
             var planted = await OperatorAsync(["search-audit"]);
@@ -167,7 +169,29 @@ public sealed class SearchIndexForumTests(RoleForumFixture forum) : IClassFixtur
         Assert.NotNull(started);
         Assert.DoesNotContain("hasn't been initialized", started.ToString(), StringComparison.Ordinal);
         Assert.Contains("curia/search-index/tokenizer-changed", started.ToString(), StringComparison.Ordinal);
+        Assert.Contains(PublishedHostWords.Tokenizer, started.ToString(), StringComparison.Ordinal);
         Assert.Contains(log.All, e => e.EventId == 7018 && e.Level == LogLevel.Error);
+    }
+
+    /// <summary>
+    /// U14, R11.116 (rev.): neither search verb reads or writes on a host whose casing of letters is not the build's. The rules are of the next version, for which no row exists, so a verb that skipped the
+    /// check would write (<c>reindex-search</c>) or report every post missing (<c>search-audit</c>).
+    /// </summary>
+    [Theory]
+    [InlineData("reindex-search")]
+    [InlineData("search-audit")]
+    public async Task R11_116_U14_AnOperatorSearchVerbRefusesAHostThatCasesDifferentlyAndWritesNothing(string verb)
+    {
+        await StoreAsync(forum, Name("u14-" + verb), 2, 1, Ct);
+        var shipped = Curia.Infrastructure.Search.ShippedSearchIndexRules.Shipped;
+        var next = (short)(SearchIndex.Version + 1);
+        var drifted = new SearchIndexRules(shipped.Fold, shipped.FoldDigest, shipped.CommittedTokenizerDigest, () => [.. new byte[32]], next);
+
+        var run = await OperatorAsync([verb], drifted);
+        var written = await CountAsync($"SELECT count(*) FROM search_docs WHERE index_version = {next};");
+
+        Assert.Equal((3, string.Empty, 0L), (run.Exit, run.Out, written));
+        Assert.Equal($"error: {PublishedHostWords.Tokenizer} (curia/search-index/tokenizer-changed)", run.Err.TrimEnd('\n'));
     }
 
     /// <summary>SIF4, R9.79: 32 distinct terms are searched, 33 are refused 400 before anything is read, repeats and the ignored words cost none, and the refusal echoes nothing of the query.</summary>
