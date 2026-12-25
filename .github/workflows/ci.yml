@@ -213,6 +213,10 @@ jobs:
     runs-on: ubuntu-26.04
     container: debian:trixie
     timeout-minutes: 60
+    # In a container a step's shell is `sh` unless the job names one.
+    defaults:
+      run:
+        shell: bash
     services:
       postgres:
         image: pgvector/pgvector:pg18
