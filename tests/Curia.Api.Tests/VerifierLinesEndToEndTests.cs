@@ -84,7 +84,7 @@ public sealed class VerifierLinesEndToEndTests : IAsyncLifetime
     private Task<(int Exit, string Stdout, string Stderr)> CuriaAsync(string forumAddress, params string[] args)
     {
         Environment.SetEnvironmentVariable("CURIA_TESTIS_BIN", TestisBinary.Locate());
-        return CuriaProcess.RunAsync(_forum, _home, Ct, [.. args, "--forum", forumAddress]);
+        return CuriaProcess.RunAsync(forum: _forum, _home, Ct, [.. args, "--forum", forumAddress]);
     }
 
     private static string Line(string text, string prefix) =>
