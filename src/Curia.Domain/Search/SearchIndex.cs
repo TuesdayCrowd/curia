@@ -31,7 +31,7 @@ public sealed record IndexedPost(
     ImmutableArray<IndexedTerm> Terms);
 
 /// <summary>
-/// The tag fold of index version 1 (errata G88, R9.75): a committed table, <c>conformance/retrieval/tagfold-v1.tsv</c>, one line per scalar whose representative is not itself,
+/// The tag fold of index version 2 (errata G88, R9.75; G164): a committed table, <c>conformance/retrieval/tagfold-v2.tsv</c>, over the code points Unicode 16.0 assigns, one line per scalar whose representative is not itself,
 /// <c>&lt;scalar hex&gt; TAB &lt;representative hex&gt;</c>, sorted by scalar. The representative of an <c>OrdinalIgnoreCase</c> class is its least scalar value. <c>OrdinalIgnoreCase</c> is a
 /// comparison and has no per-unit function to hash, and it is neither <c>ToUpperInvariant</c> nor <c>ToLowerInvariant</c> (26 and 30 pairs differ), so the index folds through the table and the
 /// runtime is the table's oracle: a test regenerates it and a runtime whose table moved turns the equivalence red on purpose.
@@ -93,7 +93,7 @@ public static class SearchIndex
     /// The index version this build writes. Any change to <see cref="LexicalSearch.Tokenize"/>, <see cref="IndexTerms"/>, <see cref="Key"/>, <see cref="TagFoldTable"/>'s table, the cap or the frequency semantics
     /// is a new version written beside the old (R11.114); a change to R9.72's list never is.
     /// </summary>
-    public const short Version = 1;
+    public const short Version = 2;
 
     /// <summary>R9.77: a post indexes at most this many distinct keys, title and tags first.</summary>
     public const int MaximumTerms = 4096;
@@ -170,23 +170,28 @@ public static class SearchIndex
 }
 
 /// <summary>
-/// R11.116: the tokenizer is defined by the runtime (<c>char.IsLetterOrDigit</c> and <c>char.ToLowerInvariant</c> over UTF-16 units), so an upgrade that assigns a new letter changes it under rows
-/// already written. The pin is a SHA-256 over every unit from 0x0000 to 0xFFFF (surrogates included): one byte <c>IsLetterOrDigit</c> (0 or 1), then two bytes big-endian <c>ToLowerInvariant</c>.
+/// R11.116 (rev.): the tokenizer is defined by the runtime (<c>char.IsLetterOrDigit</c>, and <c>char.ToLowerInvariant</c> of the units that pass it, over UTF-16 units), so an upgrade that assigns a new
+/// letter changes it under rows already written. The pin is a SHA-256 over every unit from 0x0000 to 0xFFFF (surrogates included): one byte <c>IsLetterOrDigit</c> (0 or 1), then two bytes big-endian,
+/// the lower-case form of a letter or digit and the unit itself otherwise. The casing of any other unit is the host's ICU's and the tokenizer never asks for it (errata G164).
 /// It is a drift detector and not a derivation: it restates the runtime, so it says "unchanged" and never "right" (that is <c>tokenize.jsonl</c>'s).
 /// </summary>
 public static class TokenizerPin
 {
-    /// <summary>The digest of the running runtime's letter and case tables.</summary>
-    public static byte[] Compute()
+    /// <summary>The digest of the running runtime's letter and case tables. A test passes a function that differs, to stand in another host.</summary>
+    public static byte[] Compute(Func<char, bool>? isLetterOrDigit = null, Func<char, char>? lower = null)
     {
+        isLetterOrDigit ??= char.IsLetterOrDigit;
+        lower ??= char.ToLowerInvariant;
+
         var table = new byte[65_536 * 3];
         for (var unit = 0; unit < 65_536; unit++)
         {
             var c = (char)unit;
-            var lower = char.ToLowerInvariant(c);
-            table[unit * 3] = char.IsLetterOrDigit(c) ? (byte)1 : (byte)0;
-            table[(unit * 3) + 1] = (byte)(lower >> 8);
-            table[(unit * 3) + 2] = (byte)(lower & 0xFF);
+            var word = isLetterOrDigit(c);
+            var cased = word ? lower(c) : c;
+            table[unit * 3] = word ? (byte)1 : (byte)0;
+            table[(unit * 3) + 1] = (byte)(cased >> 8);
+            table[(unit * 3) + 2] = (byte)(cased & 0xFF);
         }
 
         return SHA256.HashData(table);

@@ -11,7 +11,10 @@ internal static class PublishedHostWords
 
     internal static string Client => Span("Client");
 
-    private static string Span(string label)
+    /// <summary>R11.116's refusal of a host whose casing of letters is not the build's.</summary>
+    internal static string Tokenizer => Span("Forum and operator", "**R11.116 words.**");
+
+    private static string Span(string label, string anchor = "**R11.182 words.**")
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
         while (dir is not null && !File.Exists(Path.Combine(dir.FullName, Errata)))
@@ -20,7 +23,6 @@ internal static class PublishedHostWords
             ? throw new InvalidOperationException($"{Errata} not found above {AppContext.BaseDirectory}")
             : File.ReadAllText(Path.Combine(dir.FullName, Errata));
 
-        const string anchor = "**R11.182 words.**";
         var start = text.IndexOf(anchor, StringComparison.Ordinal);
         if (start < 0) throw new InvalidOperationException($"{Errata} has no paragraph that begins \"{anchor}\"");
 

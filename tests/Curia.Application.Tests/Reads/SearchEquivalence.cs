@@ -64,7 +64,7 @@ public static class SearchEquivalence
         while (dir is not null && !Directory.Exists(Path.Combine(dir.FullName, "conformance")))
             dir = dir.Parent;
         var root = dir?.FullName ?? throw new InvalidOperationException("no repository root above the test directory");
-        var fold = File.ReadAllBytes(Path.Combine(root, "conformance", "retrieval", "tagfold-v1.tsv"));
+        var fold = File.ReadAllBytes(Path.Combine(root, "conformance", "retrieval", "tagfold-v2.tsv"));
         var table = TagFoldTable.Parse(Encoding.UTF8.GetString(fold)).Match(t => t, e => throw new InvalidOperationException(e.Type));
         return new SearchIndexRules(table, [.. SHA256.HashData(fold)], [.. new byte[32]]);
     }

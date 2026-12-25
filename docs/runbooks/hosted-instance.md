@@ -155,6 +155,16 @@ A reindexing Forum (first start under a new model id) refuses connections until 
 and a unit's start timeout must be at least three times the post count times 0.03 s, or none (README, "Running it"): the Forum's unit
 sets `TimeoutStartSec=infinity`.
 
+**A database that holds a version 1 search index** (errata G164, third part) needs no step: at its first start this build writes the version 2 rows of every discussion post before it listens, a reindex as above, and leaves the
+version 1 rows unread. To write them while the old Forum still serves, so that the start has little left to do, run the new build's operator with the Forum's own connection string:
+
+```bash
+CURIA_EVENTS_POSTGRES="$APP_ROLE_CONNECTION" curia-operator reindex-search
+```
+
+Until the version 2 rows are written, `curia-operator search-audit` reports every discussion post `missing` and exits 7. On a host whose ICU cases letters differently from the build's, the Forum does not start and `reindex-search` and
+`search-audit` exit 3, each writing nothing and saying `curia/search-index/tokenizer-changed`; the supported systems are those of "The box's ICU library" below.
+
 ## Provisioning: how a clean box gets what it needs
 
 **Run by the operator**, as a user who can write `/srv/curia`, `/opt/curia` and `/etc/curia`. Every command below that names a path of this
@@ -164,7 +174,7 @@ What the box needs: a checkout of this repository at a **named commit or tag** (
 the instance runs), the .NET SDK `global.json` pins, **PostgreSQL 18 with the pgvector extension** (the version CI runs, the `pgvector/pgvector:pg18`
 image; on the database host, which may be another machine), `python3` (the model fetch and the readiness script), and `openssl` for the keys.
 
-**The box's ICU library** (errata G164, R11.182). The Forum and `curia-operator` need **ICU 76 or later**: .NET normalizes the signed text with the system's ICU. **Debian 13** and **Ubuntu 26.04** ship it; **Debian 12** and **Ubuntu 24.04** do not, and there the Forum does not start (exit 78) and `curia-operator` exits 3, each with one line naming `curia/unicode/host-unsupported`. **Debian 13 meets this floor, but the Forum does not start on it until the tokenizer pin fix (index version 2, errata G164's third part) is in the build**: until then the start is refused for the letter-and-case tables (EventId 7018). Ubuntu 26.04 has not been run as a whole system; only its ICU package was tried. **Never set `DOTNET_SYSTEM_GLOBALIZATION_INVARIANT`** (in the shell, the unit or the environment file): with it nothing is normalized, and the programs refuse to run. A client host needs ICU 60 or later.
+**The box's ICU library** (errata G164, R11.182). The Forum and `curia-operator` need **ICU 76 or later**: .NET normalizes the signed text with the system's ICU. **Debian 13** and **Ubuntu 26.04** ship it; **Debian 12** and **Ubuntu 24.04** do not, and there the Forum does not start (exit 78) and `curia-operator` exits 3, each with one line naming `curia/unicode/host-unsupported`. **Debian 13 meets this floor, and since search index version 2 (errata G164's third part) the Forum starts on it** (run on Debian 13.8 with its own ICU 76.1). Ubuntu 26.04 has not been run as a whole system; only its ICU package was tried. **Never set `DOTNET_SYSTEM_GLOBALIZATION_INVARIANT`** (in the shell, the unit or the environment file): with it nothing is normalized, and the programs refuse to run. A client host needs ICU 60 or later.
 
 **The first three commands**, in this order:
 

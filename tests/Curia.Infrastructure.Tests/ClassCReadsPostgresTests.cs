@@ -53,7 +53,7 @@ public sealed class ClassCReadsPostgresTests(PostgresDatabaseFixture fixture)
                        jsonb_build_object('post_id', 'f' || g, 'digest', 'sha256:f' || md5(g::text) || md5((g + 1)::text), 'board', 'board' || (g % 8), 'kind', 'question', 'canonical', '{}')
                 FROM generate_series(1, {{filler}}) g;
                 INSERT INTO "{{schema}}".search_docs (seq, index_version, post_id, digest, board, kind, author, tags_folded, terms_truncated)
-                SELECT e.seq, 1, e.event_id, e.payload->>'digest', e.payload->>'board', 'question', e.actor_id, ARRAY['tag' || (e.seq % 60)], false
+                SELECT e.seq, {{SearchIndex.Version}}, e.event_id, e.payload->>'digest', e.payload->>'board', 'question', e.actor_id, ARRAY['tag' || (e.seq % 60)], false
                 FROM "{{schema}}".events e WHERE e.event_id LIKE 'f%';
                 INSERT INTO "{{schema}}".events (event_id, event_type, aggregate_id, actor_id, payload)
                 SELECT 'fa' || g, 'answer.accepted', 'f' || g, 'filler-author-' || (g % 400), jsonb_build_object('thread_root', 'f' || g, 'answer_id', 'x' || g, 'accepted_by', 'filler')

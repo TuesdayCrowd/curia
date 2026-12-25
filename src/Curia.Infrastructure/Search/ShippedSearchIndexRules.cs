@@ -20,7 +20,7 @@ public static class ShippedSearchIndexRules
 
     private static SearchIndexRules Load()
     {
-        var fold = ReadResource("tagfold-v1.tsv");
+        var fold = ReadResource("tagfold-v2.tsv");
         var table = TagFoldTable.Parse(Encoding.UTF8.GetString(fold)).Match(t => t, e => throw new InvalidOperationException($"The embedded tag-fold table is unusable ({e.Type})."));
 
         var committed = Encoding.UTF8.GetString(ReadResource("tokenizer-units.sha256")).Trim();

@@ -547,7 +547,8 @@ public static class OperatorCommands
         CancellationToken cancellationToken,
         Func<string?>? readLogSigningKeyPem = null,
         Func<string?>? readDeclarationSigningKeyPem = null,
-        Func<string?>? readOperatorActsSigningKeyPem = null)
+        Func<string?>? readOperatorActsSigningKeyPem = null,
+        SearchIndexRules? searchRules = null)
     {
         ArgumentNullException.ThrowIfNull(args);
         ArgumentNullException.ThrowIfNull(stderr);
@@ -556,7 +557,7 @@ public static class OperatorCommands
         // unhandled exception. The caller's own cancellation is not a fault.
         try
         {
-            return await RunVerbAsync(args, connectionString, clock, lifecycleGate, declarationSigner, stdout, stderr, readLogSigningKeyPem, readDeclarationSigningKeyPem, readOperatorActsSigningKeyPem, cancellationToken)
+            return await RunVerbAsync(args, connectionString, clock, lifecycleGate, declarationSigner, stdout, stderr, readLogSigningKeyPem, readDeclarationSigningKeyPem, readOperatorActsSigningKeyPem, searchRules ?? Curia.Infrastructure.Search.ShippedSearchIndexRules.Shipped, cancellationToken)
                 .ConfigureAwait(false);
         }
         catch (Exception e) when (e is not OperationCanceledException && !cancellationToken.IsCancellationRequested
@@ -598,6 +599,7 @@ public static class OperatorCommands
         Func<string?>? readLogSigningKeyPem,
         Func<string?>? readDeclarationSigningKeyPem,
         Func<string?>? readOperatorActsSigningKeyPem,
+        SearchIndexRules searchRules,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(args);
@@ -671,11 +673,11 @@ public static class OperatorCommands
                 .ConfigureAwait(false);
 
         if (args[0] == "reindex-search")
-            return await ReindexSearchAsync(args.Skip(1).ToArray(), connectionString, clock, lifecycleGate, stdout, stderr, cancellationToken)
+            return await ReindexSearchAsync(args.Skip(1).ToArray(), connectionString, clock, lifecycleGate, searchRules, stdout, stderr, cancellationToken)
                 .ConfigureAwait(false);
 
         if (args[0] == "search-audit")
-            return await SearchAuditAsync(args.Skip(1).ToArray(), connectionString, clock, lifecycleGate, stdout, stderr, cancellationToken)
+            return await SearchAuditAsync(args.Skip(1).ToArray(), connectionString, clock, lifecycleGate, searchRules, stdout, stderr, cancellationToken)
                 .ConfigureAwait(false);
 
         if (args[0] == "flags")
@@ -1305,17 +1307,28 @@ public static class OperatorCommands
         }
     }
 
+    /// <summary>R11.116 (rev.): neither search verb reads or writes a row on a host whose casing of letters is not the build's. A refusal of the host, so exit 3 as the Unicode refusal is (R11.182).</summary>
+    private static async Task<int?> RefusedTokenizerAsync(SearchIndexRules rules, TextWriter stderr)
+    {
+        if (SearchIndexStartCheck.CheckTokenizer(rules) is not { } changed) return null;
+        await RefuseAsync(stderr, changed).ConfigureAwait(false);
+        return ExitCode.Environment;
+    }
+
     /// <summary>Errata G88: <c>reindex-search</c>. The reconcile the Forum runs at start, on demand: insert-only, with the Forum's own role.</summary>
     private static async Task<int> ReindexSearchAsync(
-        string[] argv, string connectionString, TimeProvider clock, ILifecycleAppendGate lifecycleGate, TextWriter stdout, TextWriter stderr, CancellationToken cancellationToken)
+        string[] argv, string connectionString, TimeProvider clock, ILifecycleAppendGate lifecycleGate, SearchIndexRules searchRules, TextWriter stdout, TextWriter stderr, CancellationToken cancellationToken)
     {
         if (argv.Length != 0)
             return await UsageErrorAsync(stderr, $"unexpected argument '{argv[0]}'. reindex-search takes no argument.").ConfigureAwait(false);
 
+        if (await RefusedTokenizerAsync(searchRules, stderr).ConfigureAwait(false) is { } refused)
+            return refused;
+
         var adapters = new PostgresAdapters(connectionString, clock, lifecycleGate);
         await using (adapters.ConfigureAwait(false))
         {
-            var reconciled = await SearchIndexReconcile.RunAsync(adapters.EventStore, adapters.SearchIndex, Curia.Infrastructure.Search.ShippedSearchIndexRules.Shipped, cancellationToken: cancellationToken).ConfigureAwait(false);
+            var reconciled = await SearchIndexReconcile.RunAsync(adapters.EventStore, adapters.SearchIndex, searchRules, cancellationToken: cancellationToken).ConfigureAwait(false);
             if (!reconciled.TryGetValue(out var report, out var error))
                 return await RefuseAsync(stderr, error!).ConfigureAwait(false);
 
@@ -1328,15 +1341,18 @@ public static class OperatorCommands
 
     /// <summary>Errata G88: <c>search-audit</c>. Reads the log and the index and says where they differ. Writes nothing.</summary>
     private static async Task<int> SearchAuditAsync(
-        string[] argv, string connectionString, TimeProvider clock, ILifecycleAppendGate lifecycleGate, TextWriter stdout, TextWriter stderr, CancellationToken cancellationToken)
+        string[] argv, string connectionString, TimeProvider clock, ILifecycleAppendGate lifecycleGate, SearchIndexRules searchRules, TextWriter stdout, TextWriter stderr, CancellationToken cancellationToken)
     {
         if (argv.Length != 0)
             return await UsageErrorAsync(stderr, $"unexpected argument '{argv[0]}'. search-audit takes no argument.").ConfigureAwait(false);
 
+        if (await RefusedTokenizerAsync(searchRules, stderr).ConfigureAwait(false) is { } refused)
+            return refused;
+
         var adapters = new PostgresAdapters(connectionString, clock, lifecycleGate);
         await using (adapters.ConfigureAwait(false))
         {
-            var audited = await SearchIndexAudit.RunAsync(adapters.EventStore, adapters.SearchIndex, Curia.Infrastructure.Search.ShippedSearchIndexRules.Shipped, cancellationToken).ConfigureAwait(false);
+            var audited = await SearchIndexAudit.RunAsync(adapters.EventStore, adapters.SearchIndex, searchRules, cancellationToken).ConfigureAwait(false);
             if (!audited.TryGetValue(out var report, out var error))
                 return await RefuseAsync(stderr, error!).ConfigureAwait(false);
 

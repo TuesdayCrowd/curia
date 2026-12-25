@@ -1,6 +1,7 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Text.Json;
+using Curia.Domain.Search;
 using Curia.Application.Ports;
 using Curia.OperatorTool;
 using Npgsql;
@@ -57,7 +58,7 @@ public sealed class ClassCIndexInterplayTests(RoleForumFixture forum) : IClassFi
             await AdminAsync("INSERT INTO events (event_id, event_type, aggregate_id, actor_id, payload) VALUES ('rl11-noise', 'rl11.noise', 'rl11-noise', 'rl11', '{}'::jsonb);");
             await using var seqRead = new NpgsqlCommand("SELECT seq FROM events WHERE event_id = 'rl11-noise';", admin);
             var seq = Convert.ToInt64(await seqRead.ExecuteScalarAsync(Ct), CultureInfo.InvariantCulture);
-            await AdminAsync($"INSERT INTO search_docs (seq, index_version, post_id, digest, board, kind, author, tags_folded, terms_truncated) VALUES ({seq}, 1, 'ghost-rl11', 'sha256:ghost-rl11', '{planted}', 'question', 'ghost', '{{}}', false);");
+            await AdminAsync($"INSERT INTO search_docs (seq, index_version, post_id, digest, board, kind, author, tags_folded, terms_truncated) VALUES ({seq}, {SearchIndex.Version}, 'ghost-rl11', 'sha256:ghost-rl11', '{planted}', 'question', 'ghost', '{{}}', false);");
             try
             {
                 Assert.Equal(1, await TotalAsync(planted));

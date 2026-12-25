@@ -11,14 +11,26 @@ public sealed record SearchIndexStartReport(SearchIndexSchema Schema, bool Recor
 /// Errata G88, R11.114, R11.116: what the Forum settles about the keyword channel's index before it listens, in this order, each refusal naming what is wrong and never a value.
 /// <list type="number">
 /// <item>db/0008 is applied (tables, indexes, <c>SELECT</c> and <c>INSERT</c>): <c>curia/search-index/not-applied</c>.</item>
-/// <item>The running runtime's letter-and-case digest is the one the build commits: <c>curia/search-index/tokenizer-changed</c>. A runtime upgrade that assigns a new letter fails here, at deploy, and not as a post
-/// that tokenizes differently on the two sides.</item>
+/// <item>The running runtime's letter-and-case digest is the one the build commits (<see cref="CheckTokenizer"/>): <c>curia/search-index/tokenizer-changed</c>. A host that assigns or cases a letter differently fails here, at
+/// deploy, and not as a post that tokenizes differently on the two sides.</item>
 /// <item>The digests recorded for this index version are the running ones (recorded now when the version has none): <c>curia/search-index/version-digests-differ</c>.</item>
 /// <item>The reconcile (insert-only) leaves no discussion post without its rows: <c>curia/search-index/incomplete</c>.</item>
 /// </list>
 /// </summary>
 public static class SearchIndexStartCheck
 {
+    /// <summary>The one definition of errata G164's R11.116 words.</summary>
+    public const string TokenizerChangedWords = "This host's ICU cases letters differently from the build's; the hosted-instance runbook names the supported systems.";
+
+    /// <summary>R11.116 (rev.): null when this host's letter-and-case digest is the build's committed one. The start asks, and so does every operator verb that reads or writes the index.</summary>
+    public static Error? CheckTokenizer(SearchIndexRules rules)
+    {
+        ArgumentNullException.ThrowIfNull(rules);
+        return rules.RuntimeTokenizerDigest().SequenceEqual(rules.CommittedTokenizerDigest)
+            ? null
+            : new Error("curia/search-index/tokenizer-changed", TokenizerChangedWords);
+    }
+
     public static async Task<Result<SearchIndexStartReport>> RunAsync(
         IEventReader events,
         ISearchIndex index,
@@ -39,11 +51,7 @@ public static class SearchIndexStartCheck
                 "db/0008 is not applied to this database",
                 $"tables={Said(schema.TablesPresent)}; indexes={Said(schema.IndexesPresent)}; select_and_insert={Said(schema.CanSelectAndInsert)}; the database's owner applies db/0008 before this build runs");
 
-        if (!rules.RuntimeTokenizerDigest().SequenceEqual(rules.CommittedTokenizerDigest))
-            return Fail(
-                "curia/search-index/tokenizer-changed",
-                "The runtime's letter and case tables are not those this build was committed with",
-                $"index_version={rules.Version.ToString(CultureInfo.InvariantCulture)}; write version {(rules.Version + 1).ToString(CultureInfo.InvariantCulture)} with the files regenerated, or run the build's runtime");
+        if (CheckTokenizer(rules) is { } changed) return Result<SearchIndexStartReport>.Fail(changed);
 
         var recordedAnswer = await index.ReadVersionAsync(rules.Version, cancellationToken).ConfigureAwait(false);
         if (!recordedAnswer.TryGetValue(out var recorded, out var recordedError)) return Result<SearchIndexStartReport>.Fail(recordedError!);
