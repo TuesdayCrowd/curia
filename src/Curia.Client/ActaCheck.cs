@@ -94,6 +94,11 @@ public sealed record Check(CheckOutcome Outcome, string Detail)
     /// <summary>The signature line's could-not-be-checked for a missing key (R6.81, R10.133): <see cref="KeyAbsent"/> is set.</summary>
     internal static Check NoKey(string detail) => new(CheckOutcome.CouldNotCheck, detail) { KeyAbsent = true };
 
+    /// <summary>True only for a check that could not be made because this client cannot normalize a text (R6.89): asking again changes nothing here.</summary>
+    public bool TextUncheckable { get; private init; }
+
+    internal static Check TextNotCheckable(string detail) => new(CheckOutcome.CouldNotCheck, detail) { TextUncheckable = true };
+
     /// <summary>The outcome as a word a reader cannot misread, then the predicate.</summary>
     public string Describe => Outcome switch
     {
@@ -417,6 +422,10 @@ public static class ActaCheck
         if (ServedColumns.LogSentence(
                 post.Provenance.Author, post.Kind, post.Board, post.Parent, post.ServerTs, payload, ClientJson.String(postEntry.Entry, LogLeaf.ServerTimestampMember)) is { } differs)
             return (Check.Failed(Text(differs)), null);
+
+        // R6.89 (errata G164): the author and the columns have been compared above, and none of that normalizes, so it kept its verdict. What follows may normalize the text, and a text this client cannot normalize is could not be checked, never failed.
+        if (CheckableText.Of(envelope) is var cause && cause is not TextCause.None)
+            return (Check.TextNotCheckable(UncheckedTextWords.Detail(UncheckedTextWords.Entry, cause)), null);
 
         return (Check.Verified(Text(
             $"leaf {index} is the log's record of this post's acceptance: the envelope of {Check.Quote(author)}, signed under kid={Check.Quote(header!.Kid)}")),

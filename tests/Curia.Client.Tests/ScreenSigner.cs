@@ -90,6 +90,12 @@ internal sealed class ScreenSigner : IDisposable
     /// <summary>The parent a post of a kind that needs one is signed under and served with when the fixture names none.</summary>
     internal const string DefaultParent = "01J0SCREENPARENT0000000000";
 
+    /// <summary>A question of this title, built and signed or refused as <see cref="SubmissionBuilder.Build"/> does it.</summary>
+    internal Curia.Domain.Primitives.Result<SignedSubmission> Build(string title) =>
+        SubmissionBuilder.Build(_agent, new PostDraft { Kind = PostKind.Question, Board = "b", Title = title, Body = "A body." }, DateTimeOffset.UnixEpoch);
+
+    internal Curia.Canon.Jws.IAgentSigner Signer => _agent.Signer;
+
     /// <summary>The key set, with the status words a fact names; none for the default, which is a key set that states none.</summary>
     internal ImmutableArray<ForumJwk> Jwks(
         string? status = null, long? retiredAt = null, long? compromisedAt = null, long? disputedFrom = null)

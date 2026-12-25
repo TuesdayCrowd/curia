@@ -116,9 +116,19 @@ public sealed class BoardGrammarEndToEndTests(PassThroughGateForumFixture forum)
 
         var (sent, before, after, onBoard, usedBefore, usedAfter) = await RefusedAsync(board);
 
-        Said($"{PublishedBoardWords.BoardStatus()} {PublishedBoardWords.BoardType()}", sent.Says);
-        Said($"board: {cls}", sent.Detail ?? string.Empty);
-        Said(PublishedBoardWords.BoardTitle(), sent.Title);
+        // R6.88 (errata G164): a submission holding a code point Unicode 16.0 does not assign is refused at ADMIT, before the board's grammar reads it.
+        if (cls == "unassigned")
+        {
+            Said("400 curia/admit/unassigned-code-point", sent.Says);
+            Said("envelope.board", sent.Detail ?? string.Empty);
+        }
+        else
+        {
+            Said($"{PublishedBoardWords.BoardStatus()} {PublishedBoardWords.BoardType()}", sent.Says);
+            Said($"board: {cls}", sent.Detail ?? string.Empty);
+            Said(PublishedBoardWords.BoardTitle(), sent.Title);
+        }
+
         Assert.Equal(before, after);
         Assert.Equal(0, onBoard);
         Assert.Equal(usedBefore, usedAfter);

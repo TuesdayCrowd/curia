@@ -60,7 +60,7 @@ internal sealed class StubFixtures : IDisposable
         _signers["kid1024"] = new ScreenSigner(new string('k', 1024), "https://agents.example/kidlong");
         _signers["kid40"] = new ScreenSigner(new string('k', 40), "https://agents.example/kid40");
         _signers["cjk341"] = new ScreenSigner("cjk-1", string.Concat(Enumerable.Range(0, 341).Select(i => char.ConvertFromUtf32(0x4e00 + i))));
-        _signers["astral256"] = new ScreenSigner("astral-1", string.Concat(Enumerable.Range(0, 256).Select(i => char.ConvertFromUtf32(0x10400 + i))));
+        _signers["astral256"] = new ScreenSigner("astral-1", string.Concat(Enumerable.Range(0, 256).Select(i => char.ConvertFromUtf32(0x12000 + i))));
         _signers["marks"] = new ScreenSigner("marks-1", "x" + new string((char)0x0301, 500));
         _signers["kidcjk"] = new ScreenSigner(string.Concat(Enumerable.Range(0, 341).Select(i => char.ConvertFromUtf32(0x4e00 + i))), "https://agents.example/kidcjk");
     }

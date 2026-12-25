@@ -19,6 +19,9 @@ internal static class VerifierWords
 
     internal const string ClientCouldNotCheck = "no verdict from the two checks together: the verifier verified the signature under a key in the key set it was given and this client could not check the post (the client line above says why), so nothing is verified by both. Do not cite this post as verified. The verifier does not check when a key was in force, or whether it was retired or declared compromised.";
 
+    /// <summary>R6.89: <c>curia-testis</c>'s own sentence for its exit 3, said here whole because quoting its stderr would cut it (held to the errata, and by the end-to-end probe to the binary).</summary>
+    internal const string TextNotCheckable = "the signature did not verify over this text as this verifier normalizes it, and the text holds a code point that Unicode 16.0 does not assign, whose normalization the canonicalization version does not fix; this is neither a failed check nor a passed one";
+
     internal const string NotRun = "not run: the author's key set could not be fetched, so the verifier had no key set to read. This is a fault reaching the keys, not a statement about the signature.";
 
     internal const string Plain = "independently verified the signature under the key set the Forum served.";

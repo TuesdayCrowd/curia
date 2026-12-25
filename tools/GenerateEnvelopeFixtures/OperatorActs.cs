@@ -152,6 +152,7 @@ internal static partial class LifecycleCases
         public string Moderator { get; init; } = "human";
         public string StatementTyp { get; init; } = OaModerationTyp;
         public string Category { get; init; } = "spam";
+        public string Rationale { get; init; } = "moderated by conformance";
         public string StatementDigest { get; init; } = OaDigest;
         public string? RowDigest { get; init; }
         public P256LogKey? Signer { get; init; }
@@ -416,6 +417,9 @@ internal static partial class LifecycleCases
             // 26 to 37: moderation
             OaM("moderation-honoured", "A genuine human withhold of post P, prev naming the post's root at 3: honoured, and the post is not served.",
                 Q(k0, o), log => log.Add(w, o), [OaRow.Honoured(4, OaModerated)], false),
+            // Errata G164 (R6.88): the unassigned-code-point rule is for what is being written, never for what is folded.
+            OaM("moderation-rationale-holds-an-unassigned-code-point", "A genuine withhold whose rationale holds U+1ACF, which Unicode 16.0 does not assign, signed before writers refused it: honoured, and the post is not served.",
+                Q(k0, o), log => log.Add(w with { Rationale = "moderated " + char.ConvertFromUtf32(0x1ACF) }, o), [OaRow.Honoured(4, OaModerated)], false),
             OaM("moderation-withhold-then-restore", "A genuine withhold at 4 and a genuine restore at 5 (prev 4): both honoured, and the post is served.",
                 Q(k0, o), log => { log.Add(w, o); log.Add(new OaModerate("restore", 4), o); }, [OaRow.Honoured(4, OaModerated), OaRow.Honoured(5, OaModerated)], true),
             OaM("moderation-replayed-withhold-after-restore", "As the withhold-then-restore case, then the withhold's statement and signature again at 6: its prev is 3 and the previous honoured act is 5.",
@@ -736,7 +740,7 @@ internal static partial class LifecycleCases
         ("moderator", Str(m.Moderator)),
         ("post_id", Str(m.Post)),
         ("prev", Num(m.Prev)),
-        ("rationale", Str("moderated by conformance")),
+        ("rationale", Str(m.Rationale)),
         ("typ", Str(m.StatementTyp))]);
 
     private static JsonValue ModerationPayload(OaModerate m, P256LogKey operatorKey)
@@ -751,7 +755,7 @@ internal static partial class LifecycleCases
             ("moderator", Str(m.Moderator)),
             ("post_id", Str(m.Post)),
             ("prev", Num(m.Prev)),
-            ("rationale", Str("moderated by conformance")),
+            ("rationale", Str(m.Rationale)),
         };
         return Signed(row, ModerationStatement(m), m.Signer ?? operatorKey, m.HeaderKid, null, m.NoStatement, operatorKey, m.Form);
     }

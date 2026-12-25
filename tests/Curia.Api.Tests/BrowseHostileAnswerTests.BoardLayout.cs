@@ -92,7 +92,7 @@ public sealed partial class BrowseHostileAnswerTests
         Assert.True(sequences > 100, $"only {sequences} sequences: the screen was not drawn");
 
         // Non-vacuity: the stranger's escapes were drawn as text.
-        foreach (var drawn in new[] { "\\u001b]52", "\\u001b]8;;", "\\u202e", "\\u2028", "\\u009b", "\\u0301\\u0301", "\\ue000", "\\u0378" })
+        foreach (var drawn in new[] { "\\u001b]52", "\\u001b]8;;", "\\u202e", "\\u2028", "\\u009b", "\\u0301\\u0301", "\\ue000" })
             Assert.Contains(drawn, remainder, StringComparison.Ordinal);
 
         // The frames: row writes up to and including the footer; the last write to a row wins.

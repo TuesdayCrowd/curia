@@ -906,6 +906,10 @@ internal sealed partial class ForumTools
     /// <summary>A local refusal: nothing was sent, and for credential material that is the point.</summary>
     private static string NotSent(Error error)
     {
+        // R6.89 (errata G164).
+        if (error.Type == ClientErrors.SystemTooOldForTextType)
+            return new FrameBuilder().Append($"NOT SENT: {new OwnText(UncheckedTextWords.DraftSystemOld)} ({new OwnText(ClientErrors.SystemTooOldForTextType)})").ToString();
+
         // Errata G110 (R11.137, R10.111): ADMIT's own check refused the draft before it was signed, kept or sent; the Forum's type, then R10.111's sentence.
         if (AdmitWording.IsAdmitRefusal(error))
             return new FrameBuilder().Append($"NOT SENT: {new OwnText(error.Title)} ({new OwnText(error.Type)}). {new OwnText(error.Detail ?? string.Empty)} {new OwnText(AdmitWording.McpNext)}").ToString();

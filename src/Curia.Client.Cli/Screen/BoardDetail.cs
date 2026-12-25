@@ -68,7 +68,7 @@ internal static class BoardDetail
         if (computed is not null && !string.Equals(post.Digest, computed, StringComparison.Ordinal))
             integrity.Add(new Row("⚠", string.Empty, "the Forum reported a different value for digest: " + post.Digest, Tone.Red));
         integrity.Add(new Row(outcome == CheckOutcome.Verified ? "✓" : "⚠", "signature", passage.DescribeRead, tone));
-        if (!SpanCheck.RendersCanonical(post))
+        if (passage.SpanDiffers)
             integrity.Add(new Row("⚠", "content", "FAILED: the Forum's own rendering of this post is not its signed bytes; this screen lays out the signed bytes, never the Forum's span", Tone.Red));
         integrity.Add(new Row("·", string.Empty, PassageHeader.KeyRow(passage), Tone.Plain));
         integrity.Add(new Row(string.Empty, string.Empty, "A key's status is the Forum's word, not a verdict on this post.", Tone.Dim));

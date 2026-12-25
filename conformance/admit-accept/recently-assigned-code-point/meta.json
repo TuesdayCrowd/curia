@@ -1,0 +1,6 @@
+{
+  "profile": "admit-accept",
+  "requirement": "R6.88",
+  "pairs-with": "admit-reject/unassigned-code-point",
+  "note": "U+0897, assigned in Unicode 16.0 with combining class 230, is admitted; NFC moves U+0323 (class 220) before it and composes it with the a (errata G164)"
+}

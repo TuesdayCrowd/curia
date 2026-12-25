@@ -68,9 +68,10 @@ internal readonly record struct ClientFinding(
 /// <para><b>An unavailable verifier is not a verification failure.</b> "I could not run the second
 /// opinion" and "the second opinion says no" are different claims, and collapsing them would
 /// train a caller to ignore the one that matters -- the same distinction <c>curia-testis</c>'s own
-/// CLI draws between exit 1, a verdict, and exits 2 and 3, which are not one. (3 is the Acta verbs'
-/// "could not be checked"; <c>verify</c> does not currently produce it, which is why the arm below
-/// reports the code rather than naming a condition it would be guessing at.)</para>
+/// CLI draws between exit 1, a verdict, and exits 2 and 3, which are not one. (3 is "could not be
+/// checked": the Acta verbs' third outcome, and <c>verify</c>'s for one case alone, a signature that fails
+/// over a text holding a code point Unicode 16.0 does not assign, R6.89. Any other 3 is reported by its
+/// code rather than by naming a condition it would be guessing at.)</para>
 /// </summary>
 internal static class Testis
 {
@@ -210,6 +211,9 @@ internal static class Testis
                 return Accepted(stdout, client);
             case 1 when client.KeyAbsent && stderr.StartsWith(KeyNotFoundPrefix, StringComparison.Ordinal):
                 return new TestisResult(CheckOutcome.CouldNotCheck, Said($"{new OwnText(MissingKeyWords.VerifierNoKey)} {ServedValue.Detail(Compact(stderr))}"));
+            // R6.89: the one refusal that is neither a failed check nor a passed one.
+            case 3 when stderr.StartsWith(TextNotCheckablePrefix, StringComparison.Ordinal):
+                return new TestisResult(CheckOutcome.CouldNotCheck, Said($"no verdict from the verifier: {new OwnText(VerifierWords.TextNotCheckable)}"));
             case 1:
                 return new TestisResult(CheckOutcome.Failed, Said($"INDEPENDENT VERIFICATION FAILED. {ServedValue.Detail(Compact(stderr))}"));
             default:
@@ -251,6 +255,9 @@ internal static class Testis
 
     /// <summary>The first thing <c>curia-testis verify</c> prints to stderr when no key in its key set has the signature's <c>kid</c> (<c>rust/curia-testis/src/jws.rs</c>), held by the real binary's probe.</summary>
     private const string KeyNotFoundPrefix = "error: curia/jws/key-not-found:";
+
+    /// <summary>What <c>curia-testis verify</c> prints first for a text it cannot normalize (R6.89), held by the real binary's probe.</summary>
+    private const string TextNotCheckablePrefix = "error: curia/verify/text-not-checkable:";
 
     private static string Said(FrameText text) => text.ToString();
 

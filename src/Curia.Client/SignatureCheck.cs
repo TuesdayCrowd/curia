@@ -71,6 +71,7 @@ namespace Curia.Client;
 /// Errata G144 (R11.165): the <c>author</c> the signed envelope names, as the comparison read it from the bytes this client re-canonicalized; set at the one return of <see cref="SignatureCheck.Verify"/> that finds an
 /// author mismatch and nowhere else (null where the envelope names none), so a reader quoting it quotes the value the comparison used.
 /// </param>
+/// <param name="TextCause">Errata G164 (R6.89): why this client could not normalize the post's text; set at the one return of <see cref="SignatureCheck.Verify"/> that finds it and nowhere else.</param>
 /// <param name="LifecycleNotEvaluable">Errata G154 (R6.84): the key the signature names carries a lifecycle member this client could not read; set at the one branch of <see cref="SignatureCheck.Verify"/> that finds it and nowhere else.</param>
 /// <param name="ReadFailedNote">
 /// The client's own sentence, set only when the key set's declaration index is at or before this post's log index
@@ -96,7 +97,8 @@ public sealed record SignatureVerdict(
     bool WindowNotEvaluable = false,
     string? SignedAuthor = null,
     ImmutableArray<string> ColumnMismatch = default,
-    bool LifecycleNotEvaluable = false)
+    bool LifecycleNotEvaluable = false,
+    TextCause TextCause = TextCause.None)
 {
     /// <summary>Errata G145 (R11.166): whether the served kind, board or parent differs from the signed envelope's, set at the one return of <see cref="SignatureCheck.Verify"/> that finds it and nowhere else.</summary>
     public bool ColumnsDiffer => !ColumnMismatch.IsDefaultOrEmpty;
@@ -232,6 +234,10 @@ public static class SignatureCheck
         // A signed envelope that names another author than the attribution is failed whatever the key set would have said (R6.81): it needs no key.
         if (unkeyed.AuthorMismatch || unkeyed.ColumnsDiffer) return unkeyed;
 
+        // R6.89: nor does a text this client cannot normalize. The empty set above says nothing about the key: it was not fetched.
+        if (unkeyed.TextCause is not TextCause.None)
+            return unkeyed with { KeyAbsent = false, Detail = UncheckedTextWords.Detail(UncheckedTextWords.Post, unkeyed.TextCause) };
+
         // The refusal's type is the Forum's, so it is quoted; its summary quoted the Forum's words
         // where it was composed (R10.63, errata G17).
         return new SignatureVerdict(
@@ -303,6 +309,17 @@ public static class SignatureCheck
                 digest,
                 prefixed,
                 ColumnMismatch: [.. differences.Select(d => d.Member)]);
+
+        // R6.89 (errata G164): after the two comparisons above, which need no key and keep their verdict, and before a key is looked up: a text this client cannot normalize has no verdict on its signature.
+        // No digest is stated: the bytes this host would make of the text are not the bytes another makes.
+        if (CheckableText.Of(tree!) is var cause && cause is not TextCause.None)
+        {
+            // R6.89: a key the set does not hold is still reported as absent. That takes no normalization.
+            var noKey = !jwks.Any(k => string.Equals(k.Kid, header!.Kid, StringComparison.Ordinal));
+            var detail = UncheckedTextWords.Detail(UncheckedTextWords.Post, cause);
+            return new SignatureVerdict(
+                false, header!.Kid, noKey ? detail + " " + NoKeySuffix : detail, CouldNotCheck: true, KeyAbsent: noKey, TextCause: cause);
+        }
 
         // What the Forum's key set says of this key now (R6.54 (add.)): its word, kept as such.
         var keySays = jwks.FirstOrDefault(k => string.Equals(k.Kid, header!.Kid, StringComparison.Ordinal));

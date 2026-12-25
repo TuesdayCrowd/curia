@@ -6,6 +6,11 @@
     <InternalsVisibleTo Include="Curia.Canon.Tests" />
   </ItemGroup>
   <ItemGroup>
+    <!-- Errata G164: written by tools/unicode/generate.py; curia-testis includes the first of them. -->
+    <EmbeddedResource Include="Unicode/assigned-16.0.tsv" LogicalName="Curia.Canon.Unicode.assigned-16.0.tsv" />
+    <EmbeddedResource Include="Unicode/normalizes-since-10.tsv" LogicalName="Curia.Canon.Unicode.normalizes-since-10.tsv" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="../Curia.Domain.Primitives/Curia.Domain.Primitives.csproj" />
   </ItemGroup>
 </Project>

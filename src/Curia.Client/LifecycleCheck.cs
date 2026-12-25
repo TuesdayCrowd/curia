@@ -117,7 +117,7 @@ public static class LifecycleCheck
             return Failed("post-entry-mismatch", "the log entry does not carry this post's canonical bytes (R11.29)");
 
         var (record, logged) = ActaCheck.ReadLoggedPost(post, postEntry, postEntry.LogIndex);
-        if (logged is null) return new LifecycleVerdict(record, "post-entry-mismatch");
+        if (logged is null) return new LifecycleVerdict(record, record.TextUncheckable ? "text-not-checkable" : "post-entry-mismatch");
 
         if (lifecycle.Count == 0)
             return CouldNotCheck("lifecycle-not-supplied", "the Forum's key set lists no lifecycle for the author");
@@ -260,6 +260,12 @@ public static class LifecycleCheck
 
             if (PrevIndex is { } previous && entry.LogIndex <= previous)
                 return BrokenLink(entry.LogIndex, null);
+
+            // R6.89 (errata G164): before any reader of the statement normalizes it. A client that cannot normalize it cannot say it is wrong.
+            if (statementText is not null
+                && JsonReader.Parse(Encoding.UTF8.GetBytes(statementText), AdmitLimits.Default).TryGetValue(out var statementTree, out _)
+                && CheckableText.Of(statementTree!) is var cause && cause is not TextCause.None)
+                return new LifecycleVerdict(Check.TextNotCheckable(UncheckedTextWords.Detail(UncheckedTextWords.Statement, cause)), "statement-text-not-checkable");
 
             var refusal = kind switch
             {

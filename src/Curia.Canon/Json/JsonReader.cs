@@ -3,6 +3,7 @@ using System.Text;               // Encoding.UTF8.GetByteCount
 using System.Text.Json;
 using System.Text.Unicode;          // Utf8.IsValid
 using Curia.Canon.Canonical;        // CanonicalJson.HasUnpairedSurrogate, for CheckString
+using Curia.Canon.Unicode;
 using Curia.Domain.Primitives;
 
 namespace Curia.Canon.Json;
@@ -57,6 +58,19 @@ public static class JsonReader
             return Result<JsonValue>.Fail(CanonErrors.SizeExceeded(limits.MaxBytes));
 
         return ParseCore(utf8, Policy.Admit(limits));
+    }
+
+    /// <summary>
+    /// R6.88 (errata G164): <see cref="Parse"/>, and then no code point Unicode 16.0 does not assign, in any string value or member name. For what is being written: a submission, and a key act's body.
+    /// <b>Nothing that reads stored or served bytes calls it</b> (grep the name): a document accepted before the rule still reads, folds and verifies. The rule is applied after every other refusal of
+    /// <see cref="Parse"/>, as <c>curia-testis</c>'s <c>json::admit</c> applies it, so two implementations name one input's fault alike (R6.43).
+    /// </summary>
+    public static Result<JsonValue> ParseAuthored(ReadOnlySpan<byte> utf8, AdmitLimits limits)
+    {
+        var parsed = Parse(utf8, limits);
+        return parsed.TryGetValue(out var tree, out _) && AssignedCodePoints.Refusal(tree!) is { } refusal
+            ? Result<JsonValue>.Fail(refusal)
+            : parsed;
     }
 
     /// <summary>

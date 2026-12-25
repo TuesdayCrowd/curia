@@ -128,7 +128,7 @@ public static class TitledIndex
     {
         ArgumentNullException.ThrowIfNull(passage);
 
-        if (SpanCheck.RendersCanonical(passage.Post)) return null;
+        if (!passage.SpanDiffers) return null;
 
         return titleShown
             ? new OwnText("content   FAILED: the Forum's span is not the rendering of this post's canonical form; the title shown is from the canonical form (R10.71).")

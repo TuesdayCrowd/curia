@@ -100,6 +100,7 @@ internal static partial class LifecycleCases
             HRetirementPayloadNotAnObject(k0, k1),
             HRetirementNamesAnotherAgent(k0, k1, ky),
             HRotationHonoured(k0, k1),
+            HRotationToAKidHoldingAnUnassignedCodePoint(k0, Ed("conformance-ed25519-" + char.ConvertFromUtf32(0x1ACF), Enumerable.Repeat((byte)0x0C, 32).ToArray())),
             HRotationGarbagePossession(k0, k1),
             HRotationPossessionByWrongKey(k0, k1, kz),
             HRotationSelfAuthorized(k0, k1),
@@ -376,6 +377,15 @@ internal static partial class LifecycleCases
         var log = RotatedOnce(k0, k1);
         return new HCase("rotation-honoured",
             "The enrolled key authorizes a second key, which signs possession of its own binding, prev naming the enrolment's binding.",
+            log, Agent_(rows: [HRow.Honoured(2, KeyBound)], keys: [(k0.Kid, "active"), (k1.Kid, "active")], bound: [k0.Kid, k1.Kid]));
+    }
+
+    /// <summary>Errata G164 (R6.88): a statement written before writers refused an unassigned code point folds as it did.</summary>
+    private static HCase HRotationToAKidHoldingAnUnassignedCodePoint(Key k0, Key k1)
+    {
+        var log = RotatedOnce(k0, k1);
+        return new HCase("rotation-to-a-kid-holding-an-unassigned-code-point",
+            "A genuine rotation whose new kid holds U+1ACF, which Unicode 16.0 does not assign: honoured, as the unassigned-code-point rule is for what is being written and not for what is folded (errata G164).",
             log, Agent_(rows: [HRow.Honoured(2, KeyBound)], keys: [(k0.Kid, "active"), (k1.Kid, "active")], bound: [k0.Kid, k1.Kid]));
     }
 

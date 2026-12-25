@@ -6,6 +6,7 @@ using Curia.Canon.Canonical;
 using Curia.Canon.Envelope;
 using Curia.Canon.Json;
 using Curia.Canon.Jws;
+using Curia.Canon.Unicode;
 using Curia.Domain;
 using Curia.Domain.Primitives;
 
@@ -103,6 +104,10 @@ internal static class OperatorActStatements
     /// </summary>
     private static Result<Signed> Sign(JsonValue.Object statement, IOperatorActSigner signer)
     {
+        // R6.88 (errata G164): refused before anything is signed. The fold that reads the row back applies no such rule.
+        if (AssignedCodePoints.Refusal(statement) is { } unassigned)
+            return Result<Signed>.Fail(unassigned);
+
         if (!CanonicalJson.CanonicalizeWithNfc(statement).TryGetValue(out var canonical, out var canonicalError))
             return Result<Signed>.Fail(canonicalError!);
 

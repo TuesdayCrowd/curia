@@ -13,6 +13,7 @@ using Curia.Application.Projections;
 using Curia.Application.Reads;
 using Curia.AuthN;
 using Curia.AuthN.Ports;
+using Curia.Canon;
 using Curia.Canon.Json;
 using Curia.Canon.Jws;
 using Curia.Domain;
@@ -3978,9 +3979,12 @@ public static class ForumEndpoints
         if (length > KeyActBodyLimits.MaxBytes)
             return (null, Problem(StatusCodes.Status413PayloadTooLarge, new Error("curia/request/too-large", "The request is larger than this route reads")));
 
-        if (!JsonReader.Parse(buffer.AsSpan(0, length), KeyActBodyLimits).TryGetValue(out var root, out _)
-            || root is not JsonValue.Object body
-            || body.Members.Length != names.Length)
+        // R6.88 (errata G164): a key act's body is being written. Its refusal is returned only where the path is one of the route's own member names, so nothing the caller sent is echoed.
+        if (!JsonReader.ParseAuthored(buffer.AsSpan(0, length), KeyActBodyLimits).TryGetValue(out var root, out var refused)
+            && refused!.Type == CanonErrors.UnassignedCodePointType && names.Contains(refused.Detail, StringComparer.Ordinal))
+            return (null, Problem(StatusCodes.Status400BadRequest, refused));
+
+        if (root is not JsonValue.Object body || body.Members.Length != names.Length)
             return (null, Problem(StatusCodes.Status400BadRequest, KeyActBodyUnreadable));
 
         var members = new Dictionary<string, string>(StringComparer.Ordinal);

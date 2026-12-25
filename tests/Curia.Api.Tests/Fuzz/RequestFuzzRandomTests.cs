@@ -264,9 +264,10 @@ internal sealed class HostileText
     private static Gen<Unit> CodePoints(Gen<int> gen) => gen.Select(c => new Unit(c, null));
 
     /// <summary>
-    /// Every class in spec §4.10's list except the four that ADMIT refuses wherever they appear (raw
+    /// Every class in spec §4.10's list except those ADMIT refuses wherever they appear (raw
     /// invalid bytes, lone surrogates and both noncharacter classes, curia/admit/noncharacter; review of
-    /// 6cbfa9f), weighted toward each hostile class, with printable ASCII the largest single class. C0,
+    /// 6cbfa9f; and, in a submission, code points Unicode 16.0 does not assign, R6.88, which the astral
+    /// class of the mixture below still draws), weighted toward each hostile class, with printable ASCII the largest single class. C0,
     /// U+0000 included, stays: an escaped NUL passes the JSON parser and reaches the reader after it.
     /// </summary>
     private static readonly Gen<Unit> CleanUnitGen = Gen.Frequency(
@@ -275,7 +276,7 @@ internal sealed class HostileText
         (2, CodePoints(Gen.OneOfConst(Format))),                                          // Cf
         (1, CodePoints(Gen.OneOfConst(0x2028, 0x2029))),                                  // Zl, Zp
         (2, CodePoints(Gen.Int[0x0300, 0x036F])),                                         // combining marks
-        (2, CodePoints(Gen.Int[0x10000, 0x10FFFF])),                                      // astral
+        (2, CodePoints(Gen.Int[0x10000, 0x10FFFF].Where(Curia.Canon.Unicode.AssignedCodePoints.IsAssigned))), // astral, assigned
         (6, CodePoints(Gen.Int[0x20, 0x7E])));                                            // printable ASCII
 
     /// <summary>

@@ -8,7 +8,7 @@ namespace Curia.Canon.Envelope;
 /// bound is no longer checked here: it applies to every number ADMIT parses, in any
 /// document, at any depth (errata E4) -- not only fields inside "envelope" -- so it is
 /// enforced once, generically, inside <see cref="JsonReader.Parse"/> itself. The call below
-/// already rejects a submission carrying an out-of-bound number anywhere in the wire
+/// already rejects a submission carrying an out-of-bound number (and, R6.88, an unassigned code point) anywhere in the wire
 /// object, envelope-shaped or not, before this method's own envelope/signature-presence
 /// checks ever run.
 /// </summary>
@@ -16,7 +16,7 @@ public static class EnvelopeParser
 {
     public static Result<SubmissionDocument> Parse(ReadOnlySpan<byte> utf8, AdmitLimits limits)
     {
-        var parsed = JsonReader.Parse(utf8, limits);
+        var parsed = JsonReader.ParseAuthored(utf8, limits);
         if (!parsed.IsOk)
             return parsed.ToFailure<SubmissionDocument>();
 

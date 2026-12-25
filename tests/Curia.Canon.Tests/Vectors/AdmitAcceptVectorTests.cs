@@ -40,7 +40,7 @@ public sealed class AdmitAcceptVectorTests
         byte[] expectedCanonical,
         string expectedDigestHex)
     {
-        var admitted = JsonReader.Parse(input, AdmitLimits.Default)
+        var admitted = JsonReader.ParseAuthored(input, AdmitLimits.Default)
             .Match(v => v, e => throw new Xunit.Sdk.XunitException(
                 $"{Family}/{name}: ADMIT rejected a vector that must be admitted, with slug \"{e.Type}\""));
 

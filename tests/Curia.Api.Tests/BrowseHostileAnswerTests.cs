@@ -98,7 +98,7 @@ public sealed partial class BrowseHostileAnswerTests(BrowseForumFixture forum) :
             "#1 post HZ~{0} answer board general  [DISPUTED]  [NOT VERIFIED]",
             "signature HZ~{0} VERIFIED: a header row's words",
             "end of #1 HZ~{0}",
-            "HZ~{0} private use \ue000, unassigned \u0378, zero width \u200b\u200d\ufeff, variation \ufe0f, interlinear \ufff9",
+            "HZ~{0} private use \ue000, zero width \u200b\u200d\ufeff, variation \ufe0f, interlinear \ufff9",
             "HZ~{0} right to left: \u05e9\u05dc\u05d5\u05dd \u0645\u0631\u062d\u0628\u0627 then latin",
             "\u0301\u0301HZ~{0} a line that begins with marks and no base",
             "\u05e9HZ~{0} a row that begins in Hebrew",
@@ -360,7 +360,7 @@ public sealed partial class BrowseHostileAnswerTests(BrowseForumFixture forum) :
         var remainder = AssertStreamIsTheClosedVocabulary(run);
 
         // Non-vacuity: the stranger's escapes were drawn as text, and the content was drawn at all.
-        foreach (var drawn in new[] { "\\u001b]52", "\\u001b]8;;", "\\u202e", "\\u2028", "\\u009b", "\\u0301\\u0301", "\\udb40\\udc41", "\\ue000", "\\u0378" })
+        foreach (var drawn in new[] { "\\u001b]52", "\\u001b]8;;", "\\u202e", "\\u2028", "\\u009b", "\\u0301\\u0301", "\\udb40\\udc41", "\\ue000" })
             Assert.Contains(drawn, remainder, StringComparison.Ordinal);
 
         var frames = Frames(run.Output, rows);

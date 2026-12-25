@@ -5,6 +5,7 @@ using Curia.Application.Projections;
 using Curia.Canon.Canonical;
 using Curia.Canon.Json;
 using Curia.Canon.Jws;
+using Curia.Canon.Unicode;
 using Curia.Domain;
 using Curia.Domain.Keys;
 using Curia.Domain.Primitives;
@@ -109,6 +110,9 @@ public sealed class DeclareCompromise
             new("reason", new JsonValue.String(CompromiseReasons.Wire(reason))),
             new("typ", new JsonValue.String(KeyStatements.CompromiseStatementTyp)),
         ]);
+        // R6.88 (errata G164): the identifiers are the log's, so this refuses only what was published before the rule; nothing is signed or appended.
+        if (AssignedCodePoints.Refusal(statementObject) is { } unassigned)
+            return Result<CompromiseRecorded>.Fail(unassigned);
         if (!CanonicalJson.CanonicalizeWithNfc(statementObject).TryGetValue(out var canonical, out var canonicalError))
             return Result<CompromiseRecorded>.Fail(canonicalError!);
         var statement = Encoding.UTF8.GetString(canonical!.Span);

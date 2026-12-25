@@ -142,6 +142,25 @@ public sealed class VerifierLinesEndToEndTests(MissingKeyKestrelFixture forum) :
         Assert.StartsWith("error: \"The Forum refused the request and the refusal could not be parsed\"", plain.Stderr, StringComparison.Ordinal);
     }
 
+    /// <summary>R6.89: a stored post holding U+1ACF whose signature does not verify, through the real verifier: could not be checked on every line, exit 8, and no content.</summary>
+    [Fact]
+    public async Task R6_89_TheRealVerifierCannotCheckAStoredPostWhoseTextItCannotNormalize()
+    {
+        var author = await EnrolledAsync("u");
+        var wire = Encoding.UTF8.GetString(Signed(author, "A body with a MARK in it."))
+            .Replace("MARK", char.ConvertFromUtf32(0x1ACF), StringComparison.Ordinal);
+        var id = (await forum.AppendStoredPostAsync(Encoding.UTF8.GetBytes(wire), Ct)).PostId;
+        await SignHeadAsync();
+
+        var verify = await CuriaAsync(Address, "verify", id);
+
+        Assert.True(verify.Exit == 8, verify.Stdout + verify.Stderr);
+        Assert.Equal(
+            "testis    no verdict from the verifier: " + PublishedReadersLastWords.OneSpan("R6.89", "the signature did not verify over this text").Trim(),
+            Line(verify.Stdout, "testis"));
+        Assert.DoesNotContain("A body with a", verify.Stdout, StringComparison.Ordinal);
+    }
+
     /// <summary>A forwarding proxy that answers 503 for one author's key set (a stand-in for a refusing Forum) and counts the key-route requests.</summary>
     private sealed class Forwarder : IDisposable
     {

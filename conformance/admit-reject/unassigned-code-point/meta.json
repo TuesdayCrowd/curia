@@ -1,0 +1,5 @@
+{
+  "profile": "admit",
+  "requirement": "R6.88",
+  "note": "U+1ACF, unassigned in Unicode 16.0 and assigned in 17.0, escaped in a string value (errata G164)"
+}

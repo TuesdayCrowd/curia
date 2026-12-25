@@ -8,7 +8,7 @@ using Curia.Domain.Primitives;
 
 // Curia.Differential is the C# endpoint of Task 7's differential harness
 // (docs/superpowers/plans/2026-08-11-canon-testis.md): an NDJSON pipe driving the real
-// Curia.Canon implementation -- JsonReader.Parse for ADMIT, JsonReader.ParseUnrestricted
+// Curia.Canon implementation -- JsonReader.ParseAuthored for ADMIT, JsonReader.ParseUnrestricted
 // feeding CanonicalJson.Canonicalize for the pure RFC 8785 path and
 // CanonicalJson.CanonicalizeWithNfc for the Curia profile (R6.41) -- so an external
 // comparison script can diff its behavior byte-for-byte against curia-testis (Rust) and a
@@ -102,7 +102,7 @@ static string ProcessLine(string line)
 // MUST be the empty string, because "the input was admitted" is the entire payload.
 static string Admit(string id, byte[] inputBytes)
 {
-    var result = JsonReader.Parse(inputBytes, AdmitLimits.Default);
+    var result = JsonReader.ParseAuthored(inputBytes, AdmitLimits.Default);
     return result.Match(
         _ => Success(id, ReadOnlySpan<byte>.Empty),
         error => Failure(id, error.Type));

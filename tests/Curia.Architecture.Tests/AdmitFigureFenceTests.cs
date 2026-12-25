@@ -150,7 +150,7 @@ public sealed partial class AdmitFigureFenceTests
         var check = File.ReadAllText(Path.Combine(root, "src", "Curia.Client", "AdmitCheck.cs"));
         var builder = File.ReadAllText(Path.Combine(root, "src", "Curia.Client", "SubmissionBuilder.cs"));
 
-        Assert.Contains("JsonReader.Parse(", check, StringComparison.Ordinal);
+        Assert.Contains("JsonReader.ParseAuthored(", check, StringComparison.Ordinal);
         Assert.Contains("AdmitLimits.Default", check, StringComparison.Ordinal);
         Assert.Contains("AdmitCheck.", builder, StringComparison.Ordinal);
     }

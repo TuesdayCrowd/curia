@@ -26,7 +26,7 @@
       "profiles": [
         "admit-accept"
       ],
-      "count": 5
+      "count": 6
     },
     {
       "name": "admit-reject",
@@ -35,7 +35,7 @@
       "profiles": [
         "admit"
       ],
-      "count": 14
+      "count": 18
     },
     {
       "name": "c4",
@@ -80,7 +80,7 @@
       "profiles": [
         "honoured-log"
       ],
-      "count": 73
+      "count": 74
     },
     {
       "name": "operator-acts",
@@ -89,7 +89,7 @@
       "profiles": [
         "operator-acts-log"
       ],
-      "count": 100
+      "count": 101
     },
     {
       "name": "lifecycle",
@@ -145,6 +145,11 @@
         "rfc8785"
       ],
       "count": 6
+    },
+    {
+      "name": "ucd-16.0.0",
+      "family": false,
+      "note": "Unicode 16.0.0 data files under the Unicode License (not CC0), errata G164: read by the table tests and both NormalizationTest runners, not canonicalization vectors (see its README.md)."
     },
     {
       "name": "unicode",

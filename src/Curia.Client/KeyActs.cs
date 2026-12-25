@@ -115,8 +115,9 @@ public static class KeyActs
     internal static string RenderBody((string Name, string Value)[] members) =>
         ClientJson.Render(members.Select(m => new KeyValuePair<string, JsonValue>(m.Name, new JsonValue.String(m.Value))));
 
+    // R6.89 (errata G164): refused before anything is signed.
     private static Result<CanonicalBytes> Canonical(JsonValue.Object statement) =>
-        CanonicalJson.CanonicalizeWithNfc(statement);
+        CheckableText.SigningRefusal(statement) is { } refusal ? Result<CanonicalBytes>.Fail(refusal) : CanonicalJson.CanonicalizeWithNfc(statement);
 
     /// <summary>
     /// One detached JWS over the statement's bytes under header <c>typ</c> <paramref name="typ"/>, signed through

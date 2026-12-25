@@ -73,7 +73,7 @@ internal static class PassageHeader
 
         // The word is Passage.Outcome's and no other (spec 14.5 item 3): a span that does not render the canonical form is
         // Outcome Failed with a signature that held, and is told apart by its own tag.
-        if (passage.Outcome is CheckOutcome.Failed && !SpanCheck.RendersCanonical(passage.Post)) return "[CONTENT FAILED]";
+        if (passage.Outcome is CheckOutcome.Failed && passage.SpanDiffers) return "[CONTENT FAILED]";
 
         return passage.Outcome switch
         {
@@ -166,7 +166,7 @@ internal static class PassageHeader
         // H4
         rows.Add(Row($"signature {new OwnText(passage.DescribeScreen)}"));
         rows.Add(NotCheckedSentence);
-        if (!SpanCheck.RendersCanonical(post))
+        if (passage.SpanDiffers)
             rows.Add("content   FAILED: the Forum's own rendering of this post is not its signed bytes; this screen lays out the signed bytes, never the Forum's span");
 
         // H5

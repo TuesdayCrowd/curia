@@ -6,7 +6,8 @@ namespace Curia.Architecture.Tests;
 
 /// <summary>
 /// UV13c (errata G144, R11.165): the independent verifier's stderr is another program's words, and every quotation of it goes through one door. In <c>src/Curia.Client.Cli/Testis.cs</c> the identifier
-/// <c>stderr</c> appears, outside comments, only in the null check, the missing-key test on the raw argument (<c>stderr.StartsWith(KeyNotFoundPrefix</c>), <c>ServedValue.Detail(Compact(stderr))</c>, and the
+/// <c>stderr</c> appears, outside comments, only in the null check, the missing-key test on the raw argument (<c>stderr.StartsWith(KeyNotFoundPrefix</c>), the same test for the
+/// text the verifier cannot normalize (<c>stderr.StartsWith(TextNotCheckablePrefix</c>, R6.89, whose arm prints this client's own constant), <c>ServedValue.Detail(Compact(stderr))</c>, and the
 /// parameter list and the call that passes it; and <c>Compact(stderr)</c> appears nowhere outside <c>ServedValue.Detail(</c>. A fourth arm that quotes it bare is a build failure. The positive half asserts the
 /// three arms exist (a fence over a file that quotes nothing is red, not green by absence). Source text, so the same in both configurations. <b>What it cannot see:</b> a quotation written in another file
 /// (nothing else runs the verifier), through reflection, or from a copy of the text under another name.
@@ -18,6 +19,7 @@ public sealed class VerifierStderrFenceTests
     [
         "ArgumentNullException.ThrowIfNull(stderr);",
         "stderr.StartsWith(KeyNotFoundPrefix, StringComparison.Ordinal)",
+        "stderr.StartsWith(TextNotCheckablePrefix, StringComparison.Ordinal)",
         "ServedValue.Detail(Compact(stderr))",
         "string stdout, string stderr, ClientFinding client)",
         "Classify(process.ExitCode, stdout, stderr, client)",
@@ -71,5 +73,6 @@ public sealed class VerifierStderrFenceTests
 
         Assert.Equal(3, Regex.Count(text, Regex.Escape("ServedValue.Detail(Compact(stderr))"), RegexOptions.CultureInvariant, TimeSpan.FromSeconds(5)));
         Assert.Equal(1, Regex.Count(text, Regex.Escape("stderr.StartsWith(KeyNotFoundPrefix, StringComparison.Ordinal)"), RegexOptions.CultureInvariant, TimeSpan.FromSeconds(5)));
+        Assert.Equal(1, Regex.Count(text, Regex.Escape("stderr.StartsWith(TextNotCheckablePrefix, StringComparison.Ordinal)"), RegexOptions.CultureInvariant, TimeSpan.FromSeconds(5)));
     }
 }
