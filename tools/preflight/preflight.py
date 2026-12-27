@@ -6,7 +6,7 @@ runs here with no edit. That is the point: twice a branch passed every command a
 to run and went red in CI (D16, and the cost step's line-count pins on #147), and each red costs a
 run of over an hour. What this cannot catch is named in tools/preflight/README.md.
 
-A job CI fans out (a `strategy:` matrix, or `needs:` other jobs) is never run here and is listed as left
+A job CI fans out (a `strategy:` matrix, or `needs:` other jobs) or runs in a `container:` is never run here and is listed as left
 out: its steps hold expressions only CI can fill, and one local run would not mirror its several. The
 Api suite is such a job (its legs); `--leg NAME` runs one leg's filter from tools/ci/api-legs.json.
 
@@ -87,7 +87,7 @@ def parse_workflow(path):
             job, job_cwd = line.strip().rstrip(":"), ""
         elif job and re.fullmatch(r"\s+working-directory: .*", line) and indent(line) == 8:
             job_cwd = line.split(":", 1)[1].strip()
-        elif job and re.match(r"    (needs|strategy):", line):
+        elif job and re.match(r"    (needs|strategy|container):", line):
             fanned.setdefault(job, line.strip().split(":", 1)[0])
         elif job and re.match(r"      - ", line):
             body, end = block(lines, i + 1, 6)
@@ -121,7 +121,8 @@ def parse_workflow(path):
         i += 1
     if not steps and not fanned:
         raise SystemExit(f"preflight: read no step with a run: from {path}; the workflow's shape changed, so this script is wrong")
-    reasons = {"needs": "needs: other jobs, which CI joins", "strategy": "strategy: a matrix, which CI runs once per entry"}
+    reasons = {"needs": "needs: other jobs, which CI joins", "strategy": "strategy: a matrix, which CI runs once per entry",
+               "container": "container: another system's image, whose commands are not this machine's"}
     return [step for step in steps if step.job not in fanned], [(name, reasons[key]) for name, key in fanned.items()]
 
 

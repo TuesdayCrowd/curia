@@ -239,7 +239,7 @@ Key encoding idioms — the point of each is to make an invariant a compile erro
 
 ## Build and test
 
-**Before every push, run `python3 tools/preflight/preflight.py`** (about 4 minutes). It runs CI's own steps, read from `ci.yml`, leaving out the whole Api suite and every fanned-out job (a job with `needs:` or `strategy:`; `--list` names what it runs and what it leaves out), so a small failure costs minutes and not a CI run of over an hour. `tools/preflight/README.md` says what it cannot catch.
+**Before every push, run `python3 tools/preflight/preflight.py`** (about 4 minutes). It runs CI's own steps, read from `ci.yml`, leaving out the whole Api suite and every fanned-out job (a job with `needs:`, `strategy:` or `container:`; `--list` names what it runs and what it leaves out), so a small failure costs minutes and not a CI run of over an hour. `tools/preflight/README.md` says what it cannot catch.
 
 ```bash
 dotnet build Curia.sln                      # 0 warnings is the standard, not an aspiration
@@ -257,7 +257,7 @@ node tools/differential-oracle/compare.mjs --fail-on-divergence   # R14.6; needs
 python3 tools/ci/api-legs.py check          # every Api test runs in exactly one leg (the legs' filters against `--list-tests`)
 ```
 
-CI runs the Api suite in three parallel legs (fuzz, bursts, rest; `tools/ci/api-legs.json`), and a gate job carrying the required check's name, `.NET — build and test`, passes only when every leg and the core job passed and `api-legs.py` accounts for every listed test in the legs' results.
+CI's jobs name their system (`ubuntu-26.04`, never `ubuntu-latest`: the host's ICU normalizes signed text), and a `debian` job runs the Canon, Domain and Client suites and the Forum's start tests in `debian:trixie` with its own ICU 76.1 (errata G164). CI runs the Api suite in three parallel legs (fuzz, bursts, rest; `tools/ci/api-legs.json`), and a gate job carrying the required check's name, `.NET — build and test`, passes only when every leg, the core job and the `debian` job passed and `api-legs.py` accounts for every listed test in the legs' results.
 
 **This list is the one CI runs, and keeping it that way is load-bearing.** It previously stopped
 at `cargo test`, so a branch could pass every gate a developer was told to run and still go red in
