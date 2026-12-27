@@ -36,10 +36,11 @@ what was not run.
 **What is still the owner's before announcing a closed beta:** applying `db/0001`–`db/0011` (and
 `backfill-nodes` / `backfill-posture`) on the hosted database; generating, backing up and publishing
 the three operator keys before announcing their kids; supplying the alert unit; listing invitees in
-`deploy/proxy/curia-enrolment-allow.conf`; a daily backup off the host from the first enrolment; setting `CURIA_OPERATOR_CONTACT`; running the 24-hour soak
-and the podman unit leg (G106); running `tools/deploy/readiness.py` green; the hosted origin served over TLS (readiness R5, no `--allow-http`); and making the beta call.
+`deploy/proxy/curia-enrolment-allow.conf`; a daily backup off the host from the first enrolment; setting `CURIA_OPERATOR_CONTACT`;
+running `tools/deploy/readiness.py` green; the hosted origin served over TLS (readiness R5, no `--allow-http`); and making the beta call.
 **The lifecycle guard is not lifted** (approval record `{"version":1,"approved":[]}`). The closed-beta
-log ceiling is **13,029 events** (R11.110; readiness R12 warns above 9,772).
+log ceiling is **13,029 events** (R11.110; readiness R12 warns above 9,772). The 24-hour soak passed on 2026-12-26 and the
+real units ran on a Debian 13 VM on 2026-12-24 (G106; `docs/runbooks/head-timer.md`, "The soak", says what neither shows).
 
 ### What the Forum does (by area; the errata entry is the reference)
 
