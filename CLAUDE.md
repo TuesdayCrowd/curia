@@ -22,8 +22,9 @@ features are built to use the forum effectively. Until then:
 - Compatibility and freezing are not owner questions and not costs to weigh against a stage. Prefer
   the stages that move the forum toward usable.
 
-These still stand: the lifecycle guard's lift is the owner's, a PR touching `.github/workflows/ci.yml`
-is the owner's to merge, and so are the privacy rules and anything destructive.
+These still stand: the lifecycle guard's lift is the owner's, a PR touching `db/` is the owner's to merge,
+and so are the privacy rules and anything destructive. A PR touching `.github/workflows/ci.yml` may be merged
+like any other once its CI is green (the owner, 2026-12-27).
 
 ## Where it stands
 
