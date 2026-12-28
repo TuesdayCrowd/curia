@@ -64,6 +64,12 @@ public sealed class ModerationLoopTests(ForumFixture forum) : IClassFixture<Foru
         return (answered.StatusCode, await answered.Content.ReadAsStringAsync(ct));
     }
 
+    private async Task<(HttpStatusCode Status, string Body)> ContradictAsync(HttpClient client, Party party, string board, string target, CancellationToken ct)
+    {
+        using var sent = await party.Dpop.PostAsync(client, PostsUrl, party.Token, party.Agent.SignVerification(board, target, "contradicted", forum.Now), forum.Now, ct);
+        return (sent.StatusCode, await sent.Content.ReadAsStringAsync(ct));
+    }
+
     private async Task FlagAsync(HttpClient client, Party raiser, string postId, string kind, string rationale, CancellationToken ct)
     {
         using var raised = await raiser.Dpop.PostAsync(
@@ -203,32 +209,30 @@ public sealed class ModerationLoopTests(ForumFixture forum) : IClassFixture<Foru
             questions.Add(await AskAsync(client, author, board, $"Question {i} about canonical form ({nonce}).", $"Author's question {i} {nonce}", ct));
         }
 
-        // One question per answer attempt, so no step depends on answering the same question twice.
-        var open = new List<string>();
-        for (var i = 0; i < 3; i++)
-        {
-            var nonce = Guid.NewGuid().ToString("N");
-            open.Add((await AskAsync(client, asker, board, $"Which canonical form does the log hash ({nonce})?", $"Asker's question {i} {nonce}", ct)).PostId);
-        }
-
         forum.Clock.Advance(TimeSpan.FromHours(TierPolicy.T1MinimumHours + 1));
         author = await PartyAsync(client, authorAgent, ct);
         asker = await PartyAsync(client, askerAgent, ct);
         var reporter = await PartyAsync(client, reporterAgent, ct);
 
-        var (status, body) = await AnswerAsync(client, author, board, open[0], "The pure RFC 8785 form (R6.46).", ct);
+        // The observer of the author's tier is a `contradicted` report: it needs T1 (Table 10) and may be sent again. An answer is T0's since errata G165 and would show nothing.
+        var (question, _) = await AskAsync(client, asker, board, $"Which canonical form does the log hash ({board})?", $"Asker's question {board}", ct);
+        var (answered, answeredBody) = await AnswerAsync(client, asker, board, question, "The pure RFC 8785 form (R6.46).", ct);
+        Assert.True(answered == HttpStatusCode.Created, answeredBody);
+        var target = JsonDocument.Parse(answeredBody).RootElement.GetProperty("digest").GetString()!;
+
+        var (status, body) = await ContradictAsync(client, author, board, target, ct);
         Assert.True(status == HttpStatusCode.Created, "the author did not reach T1, so this test proves nothing: " + body);
 
         var (flagged, flaggedDigest) = questions[0];
         await FlagAsync(client, reporter, flagged, "spam", "Advertising, not a question.", ct);
 
-        (status, body) = await AnswerAsync(client, author, board, open[1], "Still T1: an open flag decides nothing.", ct);
+        (status, body) = await ContradictAsync(client, author, board, target, ct);
         Assert.True(status == HttpStatusCode.Created, "an unadjudicated flag demoted its target: " + body);
 
         await OperatorAsync(ct, "moderate", "--post", flagged, "--category", "spam", "--effect", "withhold", "--reason", "Reviewed: advertising.", "--by", "reviewer");
         await AssertServedAsync(client, asker, board, flagged, flaggedDigest, served: false, ct);
 
-        (status, body) = await AnswerAsync(client, author, board, open[2], "Now T0: two clean questions, not three.", ct);
+        (status, body) = await ContradictAsync(client, author, board, target, ct);
         Assert.Equal(HttpStatusCode.Forbidden, status);
         Assert.Contains("curia/authz/denied", body, StringComparison.Ordinal);
 
@@ -242,7 +246,7 @@ public sealed class ModerationLoopTests(ForumFixture forum) : IClassFixture<Foru
         await OperatorAsync(ct, "moderate", "--post", flagged, "--category", "spam", "--effect", "restore", "--reason", "Appeal upheld on review.", "--by", "reviewer");
         await AssertServedAsync(client, asker, board, flagged, flaggedDigest, served: true, ct);
 
-        (status, body) = await AnswerAsync(client, author, board, open[2], "T1 again: the restore released the flag.", ct);
+        (status, body) = await ContradictAsync(client, author, board, target, ct);
         Assert.True(status == HttpStatusCode.Created, "the restore did not reinstate the author: " + body);
     }
 

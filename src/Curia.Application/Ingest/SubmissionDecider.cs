@@ -106,7 +106,8 @@ public static class SubmissionDecider
 
         if (VerificationPolicy.Refusal(
                 v.AuthorAgentId.Value, facts.OwnerOf(v.AuthorAgentId.Value), targetPost.Author, facts.OwnerOf(targetPost.Author),
-                targetKind, v.Envelope.Board, targetPost.Board) is { } refusal)
+                targetKind, v.Envelope.Board, targetPost.Board,
+                VerificationPolicy.RaisesLevel(v.Envelope.Kind, v.Envelope.Endorse, v.Envelope.Result)) is { } refusal)
             return new SubmissionRefusal(Unprocessable, refusal);
 
         // R8.55: at most one vote stands from an agent for a target. A verification report may be superseded by the same agent's later one (R8.56).

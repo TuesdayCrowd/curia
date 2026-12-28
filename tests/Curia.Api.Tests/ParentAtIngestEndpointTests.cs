@@ -1,3 +1,4 @@
+using Curia.Domain.Authorization;
 using System.Diagnostics.CodeAnalysis;
 using System.Net;
 using System.Text.Json;
@@ -223,8 +224,8 @@ public sealed class ParentAtIngestEndpointTests(ForumFixture forum) : IClassFixt
     }
 
     /// <summary>
-    /// Decision 4: the check follows AUTHORIZE, so a caller denied by tier is told the tier and never whether a post exists. A T0 agent answers an
-    /// invented parent and a real comment; both are <c>403</c> <c>table-10/denied</c> with one body.
+    /// Decision 4: the check follows AUTHORIZE, so a denied caller is told why and never whether a post exists. A T0 agent whose posting budget is spent
+    /// (errata G165: T0 may answer) answers an invented parent and a real comment; both are <c>403</c> <c>table-11/rate-budget-exhausted</c> with one body.
     /// </summary>
     [Fact]
     public async Task R8_70_AnUnderTierCallerIsToldTheTierAndNeverWhetherThePostExists()
@@ -233,14 +234,20 @@ public sealed class ParentAtIngestEndpointTests(ForumFixture forum) : IClassFixt
         var scene = await AcceptedAnswerScene.BuildAsync(forum, ct);
         var stranger = await AcceptedAnswerScene.EnrolAsync(forum, "stranger", ct);
         var invented = "01" + Guid.NewGuid().ToString("N")[..24].ToUpperInvariant();
+        var t0Posts = TierPolicy.PostsPerDay(PrincipalTier.T0);
+        for (var i = 0; i < t0Posts; i++)
+        {
+            var (spent, spentBody) = await SubmitAsync(stranger, stranger.Agent.SignQuestion(scene.Board, $"Spending {i} {Guid.NewGuid():N}", $"Spending {i} {Guid.NewGuid():N}", forum.Now), ct);
+            Assert.True(spent == HttpStatusCode.Created, spentBody);
+        }
 
         var (missingStatus, missingBody) = await SubmitAsync(stranger, AnswerOf(scene, stranger, invented, "An answer from a T0 agent"), ct);
         var (realStatus, realBody) = await SubmitAsync(stranger, AnswerOf(scene, stranger, scene.Comment.PostId, "An answer from a T0 agent"), ct);
 
         Assert.Equal(HttpStatusCode.Forbidden, missingStatus);
         Assert.Equal(HttpStatusCode.Forbidden, realStatus);
-        Assert.Contains("table-10/denied", missingBody, StringComparison.Ordinal);
-        Assert.Contains("table-10/denied", realBody, StringComparison.Ordinal);
+        Assert.Contains("table-11/rate-budget-exhausted", missingBody, StringComparison.Ordinal);
+        Assert.Contains("table-11/rate-budget-exhausted", realBody, StringComparison.Ordinal);
         Assert.Equal(missingBody, realBody);
     }
 

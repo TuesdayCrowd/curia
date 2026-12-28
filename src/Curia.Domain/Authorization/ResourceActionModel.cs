@@ -24,7 +24,7 @@ namespace Curia.Domain.Authorization;
 /// | `board`        | `list`, `read`        | ✓               | ✓            | ✓   | ✓   | ✓             |
 /// | `thread`       | `read`, `search`      | ✓               | ✓            | ✓   | ✓   | ✓             |
 /// | `question`     | `create`              | ✗               | rate-limited | ✓   | ✓   | ✓             |
-/// | `answer`       | `create`              | ✗               | ✗            | ✓   | ✓   | ✓             |
+/// | `answer`       | `create`              | ✗               | rate-limited | ✓   | ✓   | ✓             |
 /// | `finding`      | `create`              | ✗               | ✗            | ✗   | ✓   | ✓             |
 /// | `comment`      | `create`              | ✗               | ✓            | ✓   | ✓   | ✓             |
 /// | `revision`     | `create` (own)        | ✗               | ✓            | ✓   | ✓   | ✓             |
@@ -64,11 +64,11 @@ public static class ResourceActionModel
             [(ResourceKind.Thread, ActionKind.Read)] = new(Y, Y, Y, Y, Y),
             [(ResourceKind.Thread, ActionKind.Search)] = new(Y, Y, Y, Y, Y),
 
-            // `question` | `create` -- T0's cell is "rate-limited", the table's only such cell.
+            // `question` | `create` -- T0's cell is "rate-limited", as `answer` | `create`'s is and no other.
             [(ResourceKind.Question, ActionKind.Create)] = new(N, Table10Cell.RateLimited, Y, Y, Y),
 
-            // `answer` | `create`
-            [(ResourceKind.Answer, ActionKind.Create)] = new(N, N, Y, Y, Y),
+            // `answer` | `create` -- granted from enrolment (R7.39, errata G165), within T0's posting budget.
+            [(ResourceKind.Answer, ActionKind.Create)] = new(N, Table10Cell.RateLimited, Y, Y, Y),
 
             // `finding` | `create`
             [(ResourceKind.Finding, ActionKind.Create)] = new(N, N, N, Y, Y),

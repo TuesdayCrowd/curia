@@ -265,17 +265,16 @@ public sealed class WriteToolTests : IDisposable
     }
 
     /// <summary>
-    /// The plan's row: "A T0 agent calling <c>curia_answer</c> is refused with the tier requirement
-    /// stated, not a bare 403." The Forum's own words come first, and then what reaches the tier,
-    /// composed from Tables 10 and 11 (R11.26) — so the number in the refusal moves when the table
-    /// does, and the test reads it from the same constant rather than writing it out.
+    /// The plan's row, "refused with the tier requirement stated, not a bare 403": the Forum's own words come first, and then what reaches the tier,
+    /// composed from Tables 10 and 11 (R11.26) — so the number in the refusal moves when the table does. No write tool is above T0 since errata G165,
+    /// so the page is composed for an act that is: casting a vote.
     /// </summary>
     [Fact]
-    public async Task R11_26_AT0AnswerIsRefusedWithWhatReachesT1()
+    public void R11_26_AT0ActAboveItsTierIsRefusedWithWhatReachesT1()
     {
-        _log.DeniesSubmissionsAtTier = "T0";
+        var denied = new Refusal(RefusalKind.Authorization, 403, new Error("curia/authz/denied", AccessPolicy.TitleFor("table-10/denied"), "table-10/denied tier=T0"));
 
-        var refused = await Assert.ThrowsAsync<McpException>(() => Tools().AnswerAsync(StubLog.PostId, "Too soon.", null, Ct));
+        var refused = ForumTools.WriteRefused(denied, ResourceKind.Vote, ActionKind.Cast);
 
         Assert.Contains("table-10/denied tier=T0", refused.Message, StringComparison.Ordinal);
         Assert.Contains("Requires trust tier T1 or above", refused.Message, StringComparison.Ordinal);
@@ -284,6 +283,19 @@ public sealed class WriteToolTests : IDisposable
         Assert.Contains("owner verified by the Forum's operator", refused.Message, StringComparison.Ordinal);
         Assert.Contains(PublishedLists.RetryClause(), refused.Message, StringComparison.Ordinal);
         Assert.DoesNotContain("Retrying will not change this", refused.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>R7.39 (errata G165): <c>curia_answer</c>'s own refusal page names T0 as the tier that answers, and never T1's criteria as what an answer needs.</summary>
+    [Fact]
+    public async Task R7_39_TheAnswerToolsRefusalDoesNotSayAnsweringNeedsT1()
+    {
+        _log.DeniesSubmissionsAtTier = "T0";
+
+        var refused = await Assert.ThrowsAsync<McpException>(() => Tools().AnswerAsync(StubLog.PostId, "Too soon.", null, Ct));
+
+        Assert.Contains("table-10/denied tier=T0", refused.Message, StringComparison.Ordinal);
+        Assert.Contains("Requires trust tier T0 or above", refused.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("Requires trust tier T1 or above", refused.Message, StringComparison.Ordinal);
     }
 
     /// <summary>

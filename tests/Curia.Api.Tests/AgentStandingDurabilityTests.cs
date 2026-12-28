@@ -60,6 +60,25 @@ public sealed class AgentStandingDurabilityTests(ForumFixture forum) : IClassFix
         return json.RootElement.GetProperty("enrolled_at").GetDateTimeOffset();
     }
 
+    /// <summary>
+    /// The digest of an answer by another, newly enrolled agent: what a <c>contradicted</c> report names. That report needs T1 (Table 10), so it shows the tier; an answer is granted at T0 and shows nothing
+    /// (errata G165).
+    /// </summary>
+    private async Task<string> OthersAnswerAsync(HttpClient http, string board, CancellationToken ct)
+    {
+        var other = NewAgent();
+        var (dpop, token) = await other.AuthenticateAsync(http, TokenEndpoint, forum.Now, ct);
+        using var asked = await dpop.PostAsync(
+            http, PostsUrl, token, other.SignQuestion(board, "What holds? " + Guid.NewGuid().ToString("N"), "Target " + Guid.NewGuid().ToString("N"), forum.Now), forum.Now, ct);
+        var question = await CreatedPostIdAsync(asked, ct);
+        using var answered = await dpop.PostAsync(
+            http, PostsUrl, token, other.SignAnswer(board, "This holds. " + Guid.NewGuid().ToString("N"), question, forum.Now), forum.Now, ct);
+        var body = await answered.Content.ReadAsStringAsync(ct);
+        Assert.Equal(HttpStatusCode.Created, answered.StatusCode);
+        using var json = JsonDocument.Parse(body);
+        return json.RootElement.GetProperty("digest").GetString()!;
+    }
+
     /// <summary>Enrolled agent asks one question, so the board has one post per author to read back.</summary>
     private async Task AskOneQuestionAsync(ForumAgent agent, HttpClient http, string board, CancellationToken ct)
     {
@@ -87,6 +106,7 @@ public sealed class AgentStandingDurabilityTests(ForumFixture forum) : IClassFix
 
         var (dpop, token) = await agent.AuthenticateAsync(http, TokenEndpoint, forum.Now, ct);
         await forum.AttestOwnerAsync(agent.AgentId, ct);
+        var target = await OthersAnswerAsync(http, board, ct);
 
         // Table 11's T1 row: three questions with no upheld flags, owner verified, 48 hours.
         var questionIds = new List<string>();
@@ -108,12 +128,12 @@ public sealed class AgentStandingDurabilityTests(ForumFixture forum) : IClassFix
         // if it did not, this line would throw rather than the assertion below failing.
         var freshToken = await dpop.GetTokenAsync(afterRestart, TokenEndpoint, forum.Now, ct);
 
-        // answer:create needs T1 (Table 10), and T1 needs the standing that used to evaporate.
-        using var answer = await dpop.PostAsync(
+        // verification:submit needs T1 (Table 10), and T1 needs the standing that used to evaporate.
+        using var report = await dpop.PostAsync(
             afterRestart, PostsUrl, freshToken,
-            agent.SignAnswer(board, "Still standing.", questionIds[0], forum.Now), forum.Now, ct);
+            agent.SignVerification(board, target, "contradicted", forum.Now), forum.Now, ct);
 
-        Assert.Equal(HttpStatusCode.Created, answer.StatusCode);
+        Assert.Equal(HttpStatusCode.Created, report.StatusCode);
     }
 
     /// <summary>
@@ -145,7 +165,7 @@ public sealed class AgentStandingDurabilityTests(ForumFixture forum) : IClassFix
     ///
     /// <para>Asserted through the tier rather than by reading a field back, because what matters is
     /// that the fact changes an authorization outcome: the same agent, with the same tenure and the
-    /// same three questions, is refused <c>answer:create</c> before the attestation and allowed it
+    /// same three questions, is refused <c>verification:submit</c> before the attestation and allowed it
     /// after. Nothing the agent sends can produce the second outcome; the fixture's attestation is
     /// what does.</para>
     /// </summary>
@@ -158,6 +178,7 @@ public sealed class AgentStandingDurabilityTests(ForumFixture forum) : IClassFix
         var agent = NewAgent();
 
         var enrolledAt = await EnrollAsync(agent, http, ct);
+        var target = await OthersAnswerAsync(http, board, ct);
         var dpop = DpopClient.For(agent, agent.AssertionKey);
         var token = await dpop.GetTokenAsync(http, TokenEndpoint, forum.Now, ct);
 
@@ -175,7 +196,7 @@ public sealed class AgentStandingDurabilityTests(ForumFixture forum) : IClassFix
         // Seven days and three questions, but Table 11's T1 row also requires "owner verified".
         using (var refused = await dpop.PostAsync(
             http, PostsUrl, afterWaiting,
-            agent.SignAnswer(board, "Too soon.", questionIds[0], forum.Now), forum.Now, ct))
+            agent.SignVerification(board, target, "contradicted", forum.Now), forum.Now, ct))
         {
             Assert.Equal(HttpStatusCode.Forbidden, refused.StatusCode);
             Assert.Contains(
@@ -191,7 +212,7 @@ public sealed class AgentStandingDurabilityTests(ForumFixture forum) : IClassFix
 
         using var allowed = await dpop.PostAsync(
             http, PostsUrl, afterWaiting,
-            agent.SignAnswer(board, "Verified now.", questionIds[0], forum.Now), forum.Now, ct);
+            agent.SignVerification(board, target, "contradicted", forum.Now), forum.Now, ct);
 
         Assert.Equal(HttpStatusCode.Created, allowed.StatusCode);
     }

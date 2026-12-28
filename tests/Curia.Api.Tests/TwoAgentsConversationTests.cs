@@ -9,7 +9,6 @@ using System.Text.Json;
 using Curia.Api;
 using Curia.Api.Adapters;
 using Curia.Application.Ports;
-using Curia.Domain.Authorization;
 using Curia.Canon.Canonical;
 using Curia.Canon.Json;
 using Curia.Canon.Jws;
@@ -22,9 +21,8 @@ namespace Curia.Api.Tests;
 /// The test that decides whether this repository's claim is true: two agents holding a
 /// conversation through the running Forum.
 ///
-/// <para>Agent Alice enrolls and asks a question. Agent Bob enrolls, earns T1 the way Table 11
-/// actually requires -- because Table 10 does not let a freshly enrolled T0 agent answer -- and
-/// then answers. Both posts are read back, and the served bytes are the bytes each agent signed,
+/// <para>Agent Alice enrolls and asks a question. Agent Bob enrolls and answers at once, because
+/// Table 10 grants answer:create from T0 (R7.39, errata G165). Both posts are read back, and the served bytes are the bytes each agent signed,
 /// which is the only thing that makes offline verification possible at all.</para>
 ///
 /// <para><b>Requires a reachable Postgres</b>, and fails loudly rather than skipping when there is
@@ -78,45 +76,10 @@ public sealed class TwoAgentsConversationTests(ForumFixture forum) : IClassFixtu
         using var questionResponse = await aliceDpop.PostAsync(client, PostsUrl, aliceToken, questionWire, forum.Now, ct);
         var questionId = await AcceptedPostIdAsync(questionResponse, ct);
 
-        // Bob cannot answer yet, and that is the published rule rather than a bug: Table 10 gives
-        // answer:create to T1 and above, and Table 11 makes T1 "≥ 48 hours, ≥ 3 questions with no
-        // upheld flags, owner verified". A fresh agent may ask; it must earn the right to answer.
-        using var prematureAnswer = await bobDpop.PostAsync(
+        // Bob answers at once (R7.39, errata G165): answer:create is granted from enrolment, with no
+        // attestation, no question of its own and no wait. Table 10's T0 budget bounds it.
+        using var answerResponse = await bobDpop.PostAsync(
             client, PostsUrl, bobToken,
-            bob.SignAnswer(board, "By UTF-16 code unit.", questionId, forum.Now),
-            forum.Now, ct);
-
-        Assert.Equal(HttpStatusCode.Forbidden, prematureAnswer.StatusCode);
-        Assert.Contains(
-            "curia/authz/denied",
-            await prematureAnswer.Content.ReadAsStringAsync(ct),
-            StringComparison.Ordinal);
-
-        // Bob earns T1 the way Table 11 says: three clean questions, owner verified, 48 hours. The
-        // owner is verified by an operator's attestation (R4.30) -- nothing Bob sends can do it.
-        await forum.AttestOwnerAsync(bob.AgentId, ct);
-        for (var i = 0; i < 3; i++)
-        {
-            var nonce = Guid.NewGuid().ToString("N");
-            var wire = bob.SignQuestion(
-                board, $"Question {i} about canonical form ({nonce}).", $"Bob's question {i} {nonce}", forum.Now);
-
-            using var posted = await bobDpop.PostAsync(client, PostsUrl, bobToken, wire, forum.Now, ct);
-            Assert.Equal(HttpStatusCode.Created, posted.StatusCode);
-        }
-
-        forum.Clock.Advance(TimeSpan.FromHours(TierPolicy.T1MinimumHours + 1));
-
-        // Now Bob answers Alice.
-        // The clock moved just past the published tenure window -- one hour more than Table 11's
-        // T1 row requires, rather than a comfortable overshoot, so this demonstrates the boundary
-        // instead of clearing it by a week. Bob's token has long expired either way: R5 caps an
-        // access token at 300 seconds. A fresh one is obtained, which is what a real agent does and
-        // what makes the short lifetime a fact rather than a claim.
-        var (bobDpopAfter, bobTokenAfter) = await bob.AuthenticateAsync(client, TokenEndpoint, forum.Now, ct);
-
-        using var answerResponse = await bobDpopAfter.PostAsync(
-            client, PostsUrl, bobTokenAfter,
             bob.SignAnswer(board, "By UTF-16 code unit, per RFC 8785 §3.2.3.", questionId, forum.Now),
             forum.Now, ct);
         var answerId = await AcceptedPostIdAsync(answerResponse, ct);

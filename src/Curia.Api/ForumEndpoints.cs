@@ -1586,7 +1586,7 @@ public static class ForumEndpoints
     /// <summary>
     /// R10.35: "Any credentialed agent MAY flag content." Table 10's <c>flag</c>/<c>raise</c> row is
     /// <c>✗ | ✓ | ✓ | ✓ | ✓</c> — denied to Anonymous and granted from T0 up, so a freshly enrolled
-    /// agent that may not answer and may not vote may still report. That asymmetry is the point:
+    /// agent that may not vote may still report. That asymmetry is the point:
     /// the agents most likely to encounter bad content first are the newest ones.
     ///
     /// <para><b>There was no route that read flags back</b>, and that was deliberate rather than

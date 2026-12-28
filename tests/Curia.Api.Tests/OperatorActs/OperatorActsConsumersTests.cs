@@ -83,10 +83,10 @@ public sealed class OperatorActsConsumersTests(ForumFixture forum) : IClassFixtu
         var postAfter = await PostConsumersAsync();
         for (var i = 0; i < names.Length; i++) rows.Add((names[i], postBefore[i], postAfter[i]));
 
-        // An attestation for an aged agent: C1 (the token's tier claim), C2 (provenance), C13 (re-announcement), C19 (the write gate).
+        // An attestation for an aged agent: C1 (the token's tier claim), C2 (provenance), C13 (re-announcement), C19 (the write gate, read with a report that needs T1).
         var board = OperatorActsApi.Board();
         var asker = await api.GenuineAsync("asker", Ct);
-        var target = await api.QuestionByAsync(asker, board, Ct);
+        var target = await api.ResultByAsync(asker, board, Ct);
         var x = await api.GenuineAsync("aged", Ct);
         var first = await api.AskAsync(x, board, Ct);
         for (var i = 0; i < 2; i++) await api.AskAsync(x, board, Ct);
@@ -96,9 +96,9 @@ public sealed class OperatorActsConsumersTests(ForumFixture forum) : IClassFixtu
             (await api.TokenAsync(x, Ct)).Tier ?? "no token",
             (await api.ProvenanceAsync(first.PostId, Ct)).OwnerVerified?.ToString().ToLowerInvariant() ?? "no provenance",
             await api.EnrollBodyMemberAsync(x.Agent, "owner_verified", Ct),
-            OperatorActsApi.Said(await api.AnswerAsync(x, board, target, Ct)),
+            OperatorActsApi.Said(await api.ContradictAsync(x, board, target, Ct)),
         ];
-        string[] agentNames = ["C1 token tier", "C2 provenance owner_verified", "C13 re-announcement owner_verified", "C19 write gate (answer)"];
+        string[] agentNames = ["C1 token tier", "C2 provenance owner_verified", "C13 re-announcement owner_verified", "C19 write gate (contradicted report)"];
         var agentBefore = await AgentConsumersAsync();
         await AttestAsync(x.Agent.AgentId, "owner:aged-" + OperatorActsApi.Suffix());
         var agentAfter = await AgentConsumersAsync();

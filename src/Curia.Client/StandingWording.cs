@@ -68,7 +68,7 @@ public static class StandingWording
     public const string AddsClause = "the next tier, which adds";
 
     /// <summary>R10.117 words: what T1 adds (Table 10).</summary>
-    public const string AddsT1 = "answer, endorse, reproduce and contradict";
+    public const string AddsT1 = "endorse, reproduce and contradict";
 
     /// <summary>R10.117 words: what T2 adds (Table 10).</summary>
     public const string AddsT2 = "finding";

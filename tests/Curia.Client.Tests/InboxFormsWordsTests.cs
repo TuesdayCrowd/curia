@@ -51,7 +51,7 @@ public sealed class InboxFormsWordsTests
 
         Assert.Equal(1, Occurrences(banner, clause));
         Assert.Equal(1, Occurrences(banner, gloss));
-        Assert.Equal(1, Occurrences(banner, "Answering needs T1"));
+        Assert.Equal(1, Occurrences(banner, "Answering needs no tier above T0"));
 
         var chose = banner.IndexOf(InboxWording.WhatChoseTheRows, StringComparison.Ordinal);
         Assert.True(chose >= 0, "the banner says what chose the rows");

@@ -21,12 +21,12 @@ public sealed class OperatorActsForgeryTests(ForumFixture forum) : IClassFixture
 
     private static string Denied => "403 curia/authz/denied (reason table-10/denied)";
 
-    /// <summary>The first post's <c>owner_verified</c> and, with it, the answer's outcome: the observer every OAS1 reading shares.</summary>
-    private async Task<string> AnswerAndStandingAsync(OperatorActsApi api, OperatorActsApi.Actor who, string board, string target, string firstQuestion)
+    /// <summary>The first post's <c>owner_verified</c> and, with it, a T1 act's outcome: the observer every OAS1 reading shares.</summary>
+    private async Task<string> ReportAndStandingAsync(OperatorActsApi api, OperatorActsApi.Actor who, string board, string target, string firstQuestion)
     {
-        var answer = await api.AnswerAsync(who, board, target, Ct);
+        var report = await api.ContradictAsync(who, board, target, Ct);
         var prov = await api.ProvenanceAsync(firstQuestion, Ct);
-        return $"{OperatorActsApi.Said(answer)}; owner_verified={prov.OwnerVerified?.ToString().ToLowerInvariant()}";
+        return $"{OperatorActsApi.Said(report)}; owner_verified={prov.OwnerVerified?.ToString().ToLowerInvariant()}";
     }
 
     // ---- OAS1 ----------------------------------------------------------------------------------
@@ -37,22 +37,22 @@ public sealed class OperatorActsForgeryTests(ForumFixture forum) : IClassFixture
         var api = Api;
         var board = OperatorActsApi.Board();
         var asker = await api.GenuineAsync("asker", Ct);
-        var target = await api.QuestionByAsync(asker, board, Ct);
+        var target = await api.ResultByAsync(asker, board, Ct);
 
-        // Control, the genuine path: an attestation, three questions, an aged enrolment: the answer is accepted and the envelope says verified.
+        // Control, the genuine path: an attestation, three questions, an aged enrolment: the report is accepted and the envelope says verified.
         var genuine = await api.GenuineAsync("genuine", Ct);
         await api.GenuineAttest(genuine.Agent.AgentId, Ct, "owner:genuine-" + OperatorActsApi.Suffix());
         var first = (await api.AskAsync(genuine, board, Ct)).PostId;
         for (var i = 0; i < 2; i++) Assert.Equal(201, (await api.AskAsync(genuine, board, Ct)).Status);
         forum.Clock.Advance(TimeSpan.FromHours(49));
-        WholeText.Same("201 (accepted); owner_verified=true", await AnswerAndStandingAsync(api, genuine, board, target, first));
+        WholeText.Same("201 (accepted); owner_verified=true", await ReportAndStandingAsync(api, genuine, board, target, first));
 
         // The forgery: a backdated enrolment root, the statement-less key pair, a forged attestation and three questions, as the application role alone.
         var forged = await api.ForgeAsync("forged", TimeSpan.FromHours(72), attest: true, "owner:forged-" + OperatorActsApi.Suffix(), Ct);
         var forgedFirst = (await api.AskAsync(forged, board, Ct)).PostId;
         for (var i = 0; i < 2; i++) await api.AskAsync(forged, board, Ct);
         var before = await api.EventCountAsync(Ct);
-        var actual = await AnswerAndStandingAsync(api, forged, board, target, forgedFirst);
+        var actual = await ReportAndStandingAsync(api, forged, board, target, forgedFirst);
         WholeText.Same($"{Denied}; owner_verified=false", actual);
         Assert.Equal(before, await api.EventCountAsync(Ct));
     }
@@ -108,7 +108,7 @@ public sealed class OperatorActsForgeryTests(ForumFixture forum) : IClassFixture
         var api = Api;
         var board = OperatorActsApi.Board();
         var asker = await api.GenuineAsync("asker", Ct);
-        var target = await api.QuestionByAsync(asker, board, Ct);
+        var target = await api.ResultByAsync(asker, board, Ct);
         var demotee = await api.GenuineAsync("demotee", Ct);
         await api.GenuineAttest(demotee.Agent.AgentId, Ct, "owner:d-" + OperatorActsApi.Suffix());
         var first = await api.AskAsync(demotee, board, Ct);
@@ -119,14 +119,14 @@ public sealed class OperatorActsForgeryTests(ForumFixture forum) : IClassFixture
 
         // Control, same observer: with the flag only raised the agent is T1 (accepted) and the flag is open.
         var openState = await api.FlagStateAsync(first.PostId, Ct);
-        WholeText.Same("answer 201 (accepted)", "answer " + OperatorActsApi.Said(await api.AnswerAsync(demotee, board, target, Ct)));
+        WholeText.Same("report 201 (accepted)", "report " + OperatorActsApi.Said(await api.ContradictAsync(demotee, board, target, Ct)));
         Assert.Contains("open", openState, StringComparison.Ordinal);
 
         await api.ForgeModerationAsync(first.PostId, first.Digest, "withhold", Ct, adjudicates: [flagId]);
-        var answer = OperatorActsApi.Said(await api.AnswerAsync(demotee, board, target, Ct));
+        var report = OperatorActsApi.Said(await api.ContradictAsync(demotee, board, target, Ct));
         var state = await api.FlagStateAsync(first.PostId, Ct);
         OperatorActsApi.Log($"OAS4 flag state before {openState}; after the forged record {state}");
-        WholeText.Same($"answer 201 (accepted); flag {openState}", $"answer {answer}; flag {state}");
+        WholeText.Same($"report 201 (accepted); flag {openState}", $"report {report}; flag {state}");
     }
 
     // ---- OAS5 ----------------------------------------------------------------------------------

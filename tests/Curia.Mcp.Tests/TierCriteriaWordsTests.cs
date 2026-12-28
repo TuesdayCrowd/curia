@@ -19,7 +19,7 @@ public sealed class TierCriteriaWordsTests
 
     /// <summary>WAT2: for each tier the adapter's first-send refusal and the reference client's summary of the same refusal both hold the errata's one sentence, byte for byte.</summary>
     [Theory]
-    [InlineData("T1", ResourceKind.Answer, ActionKind.Create)]
+    [InlineData("T1", ResourceKind.Vote, ActionKind.Cast)]
     [InlineData("T2", ResourceKind.Finding, ActionKind.Create)]
     public void WAT2_BothClientsPrintTheErratasSentenceForTheTierTheRefusalNames(string tier, ResourceKind resource, ActionKind action)
     {
@@ -32,7 +32,7 @@ public sealed class TierCriteriaWordsTests
 
     /// <summary>WAT2b: the same sentence is what a tool's description says of the tier its row requires (the third place the sentence was written by hand).</summary>
     [Theory]
-    [InlineData("T1", ResourceKind.Answer, ActionKind.Create)]
+    [InlineData("T1", ResourceKind.Vote, ActionKind.Cast)]
     [InlineData("T2", ResourceKind.Finding, ActionKind.Create)]
     public void WAT2b_TheTierSpanHoldsTheSameSentence(string tier, ResourceKind resource, ActionKind action) =>
         Assert.Contains(PublishedWordsAfter15.TierSentence(tier), TierSpan.For(resource, action), StringComparison.Ordinal);

@@ -260,10 +260,10 @@ public sealed class BoardGrammarEndToEndTests(PassThroughGateForumFixture forum)
     // ---- NAM5 -----------------------------------------------------------------------------------
 
     /// <summary>
-    /// NAM5, flipped on purpose by errata G61 (finding 2): a T0 agent's answer with a refused board is 403 (the tier), no longer 400 (the grammar is not asked of a reply, so the board is judged
+    /// NAM5, flipped on purpose by errata G61 (finding 2): a denied T0 agent's answer with a refused board is 403 (since errata G165 T0 may answer, so the denial here is its spent posting budget), no longer 400 (the grammar is not asked of a reply, so the board is judged
     /// after AUTHORIZE with the other relations to the log: an under-tier caller is told the tier and never what the log holds); the control, the same answer with a credential and a good board,
-    /// is 403 (the tier before the screener, M5), and a T1 agent's with the board that is not its parent's is 400 <c>board-not-parents</c>. The T0 refusals are asserted as the tier's own denial
-    /// (ruling 37b): the type <c>curia/authz/denied</c> the Api suite's other T0 denials name, a detail that begins <c>table-10/denied</c>, and a body that names neither board, the post nor a reply rule.
+    /// is 403 (the denial before the screener, M5), and a T1 agent's with the board that is not its parent's is 400 <c>board-not-parents</c>. The T0 refusals are asserted as the policy's own denial
+    /// (ruling 37b): the type <c>curia/authz/denied</c> the Api suite's other T0 denials name, a detail that begins <c>table-11/rate-budget-exhausted</c>, and a body that names neither board, the post nor a reply rule.
     /// </summary>
     [Fact]
     public async Task R8_85_NAM5_TheTierBeatsAReplysBoard()
@@ -273,16 +273,18 @@ public sealed class BoardGrammarEndToEndTests(PassThroughGateForumFixture forum)
         var question = await AskAsync(forum, asker, board, Ct);
         var t0 = await NewAsync("t0");
         var t1 = await AcceptedAnswerScene.T1Async(forum, board, Ct);
+        for (var i = 0; i < Curia.Domain.Authorization.TierPolicy.PostsPerDay(Curia.Domain.Authorization.PrincipalTier.T0); i++)
+            Assert.Equal(201, (await SendAsync(t0, t0.Agent.SignQuestion(board, "Spending " + Unrelated(), "Spending " + Unrelated(), forum.Now))).Status);
 
         var t0Refused = await SendAsync(t0, t0.Agent.SignAnswer("Meta", "An answer " + Unrelated(), question.PostId, forum.Now));
         var t0Control = await SendAsync(t0, t0.Agent.SignAnswer(board, Credential, question.PostId, forum.Now));
         var t1Refused = await SendAsync(t1, t1.Agent.SignAnswer("Meta", "An answer " + Unrelated(), question.PostId, forum.Now));
 
-        // The tier's own denial, whose type the Api suite's other T0 denials name (curia/authz/denied) and whose detail begins with Table 10's reason, and which says nothing of a board or the post.
+        // The policy's denial, whose type the Api suite's other T0 denials name (curia/authz/denied) and whose detail begins with Table 11's reason, and which says nothing of a board or the post.
         const string tier = "403 curia/authz/denied";
         Said(tier, t0Control.Says);
         Said(tier, t0Refused.Says);
-        Assert.StartsWith("table-10/denied", t0Refused.Detail, StringComparison.Ordinal);
+        Assert.StartsWith("table-11/rate-budget-exhausted", t0Refused.Detail, StringComparison.Ordinal);
         foreach (var leak in new[] { "Meta", board, question.PostId, "board-not-parents", "board-not-canonical" })
             Assert.DoesNotContain(leak, t0Refused.Body, StringComparison.Ordinal);
         Said($"{PublishedReplyBoardWords.Status()} {PublishedReplyBoardWords.Type()}", t1Refused.Says);

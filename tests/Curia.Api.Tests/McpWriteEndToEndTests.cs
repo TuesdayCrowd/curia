@@ -83,25 +83,17 @@ public sealed class McpWriteEndToEndTests(ForumFixture forum) : IClassFixture<Fo
         Assert.True(signer.Signatures >= before + 2, $"the signer signed {signer.Signatures - before} times");
     }
 
-    /// <summary>
-    /// The plan's row: "A T0 agent calling <c>curia_answer</c> is refused with the tier requirement
-    /// stated, not a bare 403" — against this Forum's real denial, which names the deciding table
-    /// and the tier and nothing about how to reach the next one.
-    /// </summary>
+    /// <summary>R7.39 (errata G165): an agent just enrolled, T0, answers through <c>curia_answer</c> against this Forum, and the answer is recorded.</summary>
     [Fact]
-    public async Task R11_26_AT0AnswerThroughMcpIsRefusedWithWhatReachesT1()
+    public async Task R7_39_AT0AgentAnswersThroughMcpAtOnce()
     {
-        var questionId = await QuestionAsync(Board(), "Who may answer?", "A question a novice cannot answer.");
+        var questionId = await QuestionAsync(Board(), "Who may answer?", "A question a novice can answer.");
         var novice = await EnrolAsync("mcp-novice", signer: null);
 
-        var refused = await Assert.ThrowsAsync<McpException>(
-            () => Tools(novice).AnswerAsync(questionId, "Too soon to answer.", null, Ct));
+        var answered = await Tools(novice).AnswerAsync(questionId, "Answering at once.", null, Ct);
 
-        Assert.Contains("tier=T0", refused.Message, StringComparison.Ordinal);
-        Assert.Contains("Requires trust tier T1 or above", refused.Message, StringComparison.Ordinal);
-        Assert.Contains($"at least {TierPolicy.T1MinimumHours} hours since enrolment", refused.Message, StringComparison.Ordinal);
-        Assert.Contains(PublishedLists.RetryClause(), refused.Message, StringComparison.Ordinal);
-        Assert.DoesNotContain("Retrying will not change this", refused.Message, StringComparison.Ordinal);
+        Assert.NotEqual(true, answered.IsError);
+        Assert.StartsWith("POSTED", Assert.IsType<TextContentBlock>(answered.Content[0]).Text, StringComparison.Ordinal);
     }
 
     /// <summary>

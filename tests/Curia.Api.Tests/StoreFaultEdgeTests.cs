@@ -1,3 +1,4 @@
+using Curia.Domain.Content;
 using System.Diagnostics.CodeAnalysis;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -134,9 +135,8 @@ public sealed partial class StoreFaultEdgeTests(FaultableForumFixture forum) : I
     {
         var board = Probe.Board();
         var t0 = await AcceptedAnswerScene.EnrolAsync(forum, "t0", Ct);
-        var question = await BudgetBursts.StoredQuestionAsync(forum, board, Ct);
 
-        var sent = await Probe.SendAsync(forum, t0, t0.Agent.SignAnswer(board, Probe.Unrelated(), question.PostId, forum.Now), cancellationToken: Ct);
+        var sent = await Probe.SendAsync(forum, t0, t0.Agent.Sign(PostKind.Finding, board, Probe.Unrelated(), "Finding " + Probe.Unrelated(), null, forum.Now), cancellationToken: Ct);
 
         Assert.True(
             sent.Status == 403 && sent.Type == "curia/authz/denied" && sent.Detail?.StartsWith("table-10/denied", StringComparison.Ordinal) == true,

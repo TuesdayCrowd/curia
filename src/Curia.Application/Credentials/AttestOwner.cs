@@ -28,7 +28,7 @@ public sealed record OwnerAttestation(
 /// used to carry the flag, which put the one control §4.6 leans on in the hands of the party it
 /// constrains. It no longer does; <see cref="EnrollAgent"/> records nothing about the owner, and
 /// nothing an agent presents can. What an agent can do is ask, out of band, and be refused
-/// <c>answer:create</c> until someone with standing to say so has said so.</para>
+/// <c>vote:cast</c> and <c>verification:submit</c> until someone with standing to say so has said so.</para>
 ///
 /// <para><b>What the use case can check, and what it cannot.</b> It refuses an attestation whose
 /// actor is the agent it would promote, because that is the exact shape of the defect and the one

@@ -13,7 +13,7 @@ namespace Curia.Api.Tests;
 
 /// <summary>
 /// Errata G141 (R10.134 words, TRT5): the loop closed against the Forum itself. The client's tier sentence is read from the Forum's own detail (<c>table-10/denied tier=&lt;T&gt;</c>), which the client unit tests hand-build, so a Forum
-/// that changed its token would be caught here and nowhere else. A T0 agent runs <c>answer</c> and a T1 agent runs <c>finding</c> through the shipped command against a real Forum, and each page states the tier the Forum computed, in the
+/// that changed its token would be caught here and nowhere else. A T0 agent and a T1 agent each run <c>finding</c> through the shipped command against a real Forum, and each page states the tier the Forum computed, in the
 /// errata's words (<see cref="PublishedSweepWords.ComputedTier"/>).
 /// </summary>
 [SuppressMessage(
@@ -67,7 +67,7 @@ public sealed class TierRefusalEndToEndTests(KestrelForumFixture forum) : IClass
 
     private static string Folded(string text) => string.Join(' ', text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
 
-    /// <summary>TRT5. A T0 agent refused <c>answer</c> and a T1 agent refused <c>finding</c>, each by the shipped command: the page states the tier the Forum computed, T0 and T1, in the errata's words.</summary>
+    /// <summary>TRT5. A T0 agent and a T1 agent each refused <c>finding</c>, each by the shipped command: the page states the tier the Forum computed, T0 and T1, in the errata's words.</summary>
     [Fact]
     public async Task R10_134_TRT5_ARefusalByARealForumStatesTheTierTheForumComputed()
     {
@@ -82,15 +82,12 @@ public sealed class TierRefusalEndToEndTests(KestrelForumFixture forum) : IClass
             await t1Tools.AskAsync(board, $"Warmup {i} {Guid.NewGuid():N}", $"warmup body {i} {Guid.NewGuid():N}", null, null, Ct);
         forum.Clock.FollowWallClock();
 
-        var t0 = await EnrolAsync("tier-zero");
-        var asked = Flatten(await ToolsFor(t0).AskAsync(board, $"Which finch {Guid.NewGuid():N}", "A question about a finch.", null, null, Ct));
-        Assert.StartsWith("POSTED", asked, StringComparison.Ordinal);
-        var questionId = System.Text.Json.JsonSerializer.Deserialize<string>(asked.Split('\n').First(l => l.StartsWith("post ", StringComparison.Ordinal))["post".Length..].Trim())!;
+        await EnrolAsync("tier-zero");
 
-        var answer = await CuriaProcess.RunAsync(forum, _home, Ct, "answer", "--agent", "tier-zero", "--board", board, "--parent", questionId, "--body", "An answer a T0 may not give.", "--forum", Address);
-        var answerPage = Folded(answer.Stdout + " " + answer.Stderr);
-        Assert.NotEqual(0, answer.Exit);
-        Assert.Contains(Folded(PublishedSweepWords.ComputedTier.Replace("<T>", "T0", StringComparison.Ordinal)), answerPage, StringComparison.Ordinal);
+        var refusedAtT0 = await CuriaProcess.RunAsync(forum, _home, Ct, "finding", "--agent", "tier-zero", "--board", board, "--title", "A finding a T0 may not give", "--body", "A body from tier zero.", "--forum", Address);
+        var t0Page = Folded(refusedAtT0.Stdout + " " + refusedAtT0.Stderr);
+        Assert.NotEqual(0, refusedAtT0.Exit);
+        Assert.Contains(Folded(PublishedSweepWords.ComputedTier.Replace("<T>", "T0", StringComparison.Ordinal)), t0Page, StringComparison.Ordinal);
 
         var finding = await CuriaProcess.RunAsync(forum, _home, Ct, "finding", "--agent", "tier-one", "--board", board, "--title", "A finding a T1 may not give", "--body", "A body.", "--forum", Address);
         var findingPage = Folded(finding.Stdout + " " + finding.Stderr);

@@ -730,7 +730,7 @@ public sealed class AgentWriteGateEndpointTests(AgentWriteGateForumFixture forum
         using var anonymous = await forum.Client.PostAsync(new Uri(Probe.PostsUrl), anonymousBody, Ct);
         var enteredByRefusals = forum.Gate.Entered.Count(e => e == id) - enteredByValid;
 
-        var denied = await Probe.SendAsync(forum, actor, BudgetBursts.Wire(actor.Agent, PostKind.Answer, board, parent.PostId, forum.Now), null, Ct);
+        var denied = await Probe.SendAsync(forum, actor, BudgetBursts.Wire(actor.Agent, PostKind.Finding, board, parent.PostId, forum.Now), null, Ct);
         var enteredByDenial = forum.Gate.Entered.Count(e => e == id) - enteredByValid - enteredByRefusals;
         var heldAfterDenial = forum.Gate.HeldCount;
 

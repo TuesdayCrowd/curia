@@ -117,7 +117,8 @@ public static class VerificationProjector
             if (!PostKinds.TryParse(targetPost.Kind, out var targetKind)) continue;
 
             if (VerificationPolicy.Refusal(
-                    post.Author, owner, targetPost.Author, OwnerOf(targetPost.Author), targetKind, post.Board, targetPost.Board) is not null)
+                    post.Author, owner, targetPost.Author, OwnerOf(targetPost.Author), targetKind, post.Board, targetPost.Board,
+                    VerificationPolicy.RaisesLevel(kind, envelope.Endorse, envelope.Result)) is not null)
                 continue;
 
             var key = (post.Author, target, kind is PostKind.Vote);

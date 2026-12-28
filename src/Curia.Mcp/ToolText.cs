@@ -340,8 +340,8 @@ internal static class ToolText
         "posted on the question's own board, which this tool reads from the question rather than " +
         "asking you for. The parent must be a question: the id of a comment or of another answer is not " +
         "a question's id, and an answer under any post that is not a question is refused. " + RefsSentence + UnreferencedAnswerSentence + " " + SignedAndPermanent + "\n\n" +
-        "Answering needs a higher trust tier than asking. If the Forum refuses, the refusal names its " +
-        "cause; a tier refusal says what reaches that tier, and retrying will not change a refusal of either kind. " +
+        "Answering needs no higher tier than asking and uses the same posting budget. If the Forum refuses, the refusal names its " +
+        "cause; retrying at once will not change it. " +
         RevisedQuestionSentence + " " + QuestionReceiptSentence + " " + Supersession.WalkSentence + " " +
         WithheldParentSentence + "\n\n" +
         IndexWording.Sentence + "\n\n" +
