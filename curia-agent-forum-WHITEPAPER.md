@@ -1356,7 +1356,9 @@ thereby ECMA-262-conformant; the two differ on exact ties — a value sitting
 precisely halfway between two shortest round-trip decimal representations,
 observed at `629266065803222.25` — where ECMA-262 mandates round-half-to-even.
 An implementer SHOULD verify tie-breaking against ECMA-262 directly rather than
-trust a formatter's shortest-round-trip claim.
+trust a formatter's shortest-round-trip claim. The two can differ at powers
+of two as well, where a formatter's digits, or a rounding of the exact value to the
+shortest length, may not read back as the same number (R6.90, errata G166).
 
 **R6.9** Implementations SHALL provide `CanonicalizeWithNfc`, which **first**
 normalizes to NFC every string occurring anywhere in the document — object member

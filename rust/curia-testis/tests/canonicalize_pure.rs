@@ -84,7 +84,7 @@ fn ordering_family_passes_through_pure_canonicalize() {
 #[test]
 fn numbers_family_passes_through_pure_canonicalize() {
     let vectors = &corpus().numbers;
-    assert_eq!(vectors.len(), 9, "conformance/numbers/ vector count");
+    assert_eq!(vectors.len(), 15, "conformance/numbers/ vector count");
     for v in vectors {
         assert_pure_canonicalize_matches(v);
     }

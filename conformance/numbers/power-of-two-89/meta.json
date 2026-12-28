@@ -1,0 +1,5 @@
+{
+  "profile": "canonicalize-with-nfc",
+  "requirement": "R6.90",
+  "note": "2^89. As 2^-97, above one"
+}

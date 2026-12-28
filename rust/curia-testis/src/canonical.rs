@@ -191,8 +191,10 @@ fn render_string(s: &str, out: &mut Vec<u8>) {
 /// expansion, "round to `k` significant digits, ties to even" is answered
 /// by simple digit inspection: look at the digit immediately after the kept
 /// `k`, and everything after it. [`shortest_round_trip_digits_ties_to_even`]
-/// does exactly this, and no longer reads digits from `{:e}` at all — only
-/// `k`, its one trusted fact.
+/// does this, and no longer reads digits from `{:e}` at all — only `k`, its
+/// one trusted fact. It then checks that the result reads back as `x`, and
+/// takes the next `k`-digit decimal above where it does not: rounding alone
+/// was wrong for 46 powers of two (R6.90, errata G166).
 fn format_number(x: f64) -> String {
     if x == 0.0 {
         // Covers both +0.0 and -0.0 (IEEE 754 equality treats them equal);
@@ -261,8 +263,10 @@ fn exact_decimal_digits(x: f64) -> (Vec<u8>, i64) {
 
 /// Computes ECMA-262 `Number::toString`'s `s` (as ASCII digit bytes) and
 /// `n` for `x` (positive, finite, nonzero): the `k`-digit decimal string
-/// nearest `x`, **ties broken to even**, where `k` is
-/// [`shortest_round_trip_len`]'s trusted digit count. This is the function
+/// nearest `x` **among those that read back as `x`**, **ties broken to
+/// even**, where `k` is [`shortest_round_trip_len`]'s trusted digit count.
+/// The nearest of all does not always read back: at a power of two it can
+/// lie below `x`, where the gap is half as wide (R6.90, errata G166). This is the function
 /// the round-1 fix report is about — see [`format_number`]'s doc comment
 /// for why it no longer reads digits from `{:e}`.
 ///
@@ -281,7 +285,7 @@ fn shortest_round_trip_digits_ties_to_even(x: f64) -> (Vec<u8>, i64) {
         exact.len()
     );
 
-    let mut kept: Vec<u8> = exact[..k].to_vec();
+    let kept: Vec<u8> = exact[..k].to_vec();
     let remainder = &exact[k..];
 
     let round_up = if remainder[0] < b'5' {
@@ -298,24 +302,48 @@ fn shortest_round_trip_digits_ties_to_even(x: f64) -> (Vec<u8>, i64) {
         (kept[k - 1] - b'0') % 2 == 1
     };
 
-    // If `round_up` carries all the way through `kept` (every kept digit
-    // was '9'), the rounded value is an exact power of ten -- which
-    // collapses to a *single* significant digit "1" at `n+1`, not to a
-    // (k+1)-digit "1" followed by k trailing zeros. This is not a cosmetic
-    // choice: dropping the trailing zeros is what keeps `k` the *shortest*
-    // round-trip length, matching what `shortest_round_trip_len` (Rust's
-    // trusted `{:e}`) would itself report for the rounded value. Caught as
-    // a genuine regression while fixing this function (`numbers/exponent-switch`,
-    // `1e-7`, whose exact expansion is `9.999999999999999...e-8` — an
-    // initial version of this fix grew the digit count to 2 ("10") here
-    // instead of collapsing to 1 ("1"), producing `1.0e-7` instead of
-    // `1e-7`; see the fix report for the full trace).
-    let (kept, n) = if round_up && increment_decimal_digits(&mut kept) {
-        (vec![b'1'], exact_n + 1)
+    let nearest = if round_up {
+        next_decimal_up(kept, exact_n)
     } else {
         (kept, exact_n)
     };
-    (kept, n)
+    if reads_back_as(&nearest, x) {
+        return nearest;
+    }
+
+    // `x` is a power of two: the gap below it is half the gap above, and the
+    // nearest `k`-digit decimal lies below `x`, outside that smaller gap. The
+    // one above is then the `k`-digit decimal that reads back (R6.90).
+    let above = next_decimal_up(nearest.0, nearest.1);
+    debug_assert!(reads_back_as(&above, x));
+    above
+}
+
+/// Whether `0.<digits> * 10^n` parses to exactly `x`.
+fn reads_back_as((digits, n): &(Vec<u8>, i64), x: f64) -> bool {
+    let s = std::str::from_utf8(digits).expect("digits are always ASCII '0'..='9' bytes");
+    format!("{s}e{}", n - digits.len() as i64).parse::<f64>() == Ok(x)
+}
+
+/// The next decimal of the same length above `0.<digits> * 10^n`.
+///
+/// If the carry runs all the way through (every digit was '9'), the rounded
+/// value is an exact power of ten -- which collapses to a *single* significant digit "1" at `n+1`, not to a
+/// (k+1)-digit "1" followed by k trailing zeros. This is not a cosmetic
+/// choice: dropping the trailing zeros is what keeps `k` the *shortest*
+/// round-trip length, matching what `shortest_round_trip_len` (Rust's
+/// trusted `{:e}`) would itself report for the rounded value. Caught as
+/// a genuine regression while fixing this function (`numbers/exponent-switch`,
+/// `1e-7`, whose exact expansion is `9.999999999999999...e-8` — an
+/// initial version of this fix grew the digit count to 2 ("10") here
+/// instead of collapsing to 1 ("1"), producing `1.0e-7` instead of
+/// `1e-7`; see the fix report for the full trace).
+fn next_decimal_up(mut digits: Vec<u8>, n: i64) -> (Vec<u8>, i64) {
+    if increment_decimal_digits(&mut digits) {
+        (vec![b'1'], n + 1)
+    } else {
+        (digits, n)
+    }
 }
 
 /// Adds 1 to the decimal integer `digits` (ASCII `'0'..='9'` bytes, most

@@ -822,11 +822,11 @@ fn corpus_size_matches_charter() {
             + c.honoured.len()
             + c.operator_acts.len()
             + c.enroll_proof.len(),
-        485,
+        491,
         "conformance/ vector directories (c4 + ordering + unicode + numbers \
          + admit-reject + admit-accept + envelope + merkle + acta-nodes + acta + display + lifecycle + honoured + operator-acts + enroll-proof)"
     );
-    assert_eq!(c.total_len(), 491, "every vector in conformance/");
+    assert_eq!(c.total_len(), 497, "every vector in conformance/");
 
     // `Index::load` already refuses a family entry with no `count`, so
     // `filter_map` here drops only the non-family entries (`red-team/`).
@@ -838,7 +838,7 @@ fn corpus_size_matches_charter() {
         .filter_map(|e| e.count)
         .sum();
     assert_eq!(
-        declared, 491,
+        declared, 497,
         "conformance/index.json's declared family counts"
     );
 }

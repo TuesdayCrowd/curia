@@ -1,0 +1,5 @@
+{
+  "profile": "canonicalize-with-nfc",
+  "requirement": "R6.90",
+  "note": "2^-958. As 2^-25: 16 digits do not read back, 17 do"
+}

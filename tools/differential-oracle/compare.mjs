@@ -261,6 +261,30 @@ function buildSupplementalCases() {
   //    "canonical" bytes contain two members sharing one key: not valid I-JSON.
   add('nfc-collision-duplicate-key', 'canonicalize_nfc', Buffer.from('{"café":1,"café":2}', 'utf8'));
 
+  // 6a. Every power of two a double holds, and its neighbours one unit away (R6.90, errata G166). The gap
+  //    below a power of two is half the gap above it, so the nearest decimal of the shortest length can fail
+  //    to read back; both implementations were wrong there, on different values. No random literal and no
+  //    random bit pattern lands on one often enough to find this, so they are constructed. Arrays of 64 keep
+  //    a failing case small.
+  {
+    const bits = new DataView(new ArrayBuffer(8));
+    const step = (x, by) => {
+      bits.setFloat64(0, x);
+      bits.setBigInt64(0, bits.getBigInt64(0) + by);
+      return bits.getFloat64(0);
+    };
+    const values = [];
+    for (let e = -1074; e <= 1023; e++) {
+      const power = 2 ** e;
+      values.push(...[step(power, -1n), power, step(power, 1n)].filter((x) => x !== 0));
+    }
+    for (let i = 0; i < values.length; i += 64) {
+      const doc = Buffer.from(`[${values.slice(i, i + 64).map((x) => x.toPrecision(17)).join(',')}]`, 'utf8');
+      add(`powers-of-two-${i / 64}`, 'canonicalize', doc);
+      add(`powers-of-two-${i / 64}`, 'canonicalize_nfc', doc);
+    }
+  }
+
   // 7. R6.39's submission-size cap, ACCEPTED side. Case 1 above covers cap+1;
   //    nothing anywhere covered the cap itself, in either implementation --
   //    admit_fuzz.rs's "submission-size-boundary" sweep looks like it does, but

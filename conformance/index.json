@@ -116,7 +116,7 @@
       "profiles": [
         "canonicalize-with-nfc"
       ],
-      "count": 9
+      "count": 15
     },
     {
       "name": "ordering",

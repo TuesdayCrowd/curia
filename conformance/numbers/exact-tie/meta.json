@@ -1,0 +1,5 @@
+{
+  "profile": "canonicalize-with-nfc",
+  "requirement": "R6.90",
+  "note": "the value is exactly halfway between two 16-digit decimals that both read back: the even last digit is chosen"
+}

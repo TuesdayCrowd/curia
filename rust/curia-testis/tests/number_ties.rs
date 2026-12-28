@@ -141,9 +141,9 @@ fn full_carry_through_collapses_to_one_significant_digit() {
 }
 
 // ---------------------------------------------------------------------
-// Regression pins for all nine conformance/numbers/ vectors, so the
+// Regression pins for the first nine conformance/numbers/ vectors, so the
 // tie-break rewrite of format_number is checked against every case the
-// family already covers, self-contained in this file (in addition to
+// family covered then, self-contained in this file (in addition to
 // tests/canonicalize_pure.rs's own corpus-driven coverage of the same
 // nine vectors). Values transcribed from conformance/numbers/*/input.json
 // and expected.canonical; the object-wrapper shape matches those fixtures

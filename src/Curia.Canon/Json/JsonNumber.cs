@@ -17,15 +17,18 @@ namespace Curia.Canon.Json;
 ///     values like 1e-5 and 1e-6 land on the wrong side of .NET's threshold even though
 ///     1e-7 happens to agree by coincidence.
 ///
-/// The fix obtains the shortest round-trip *digits* from .NET's own shortest-round-trip
-/// formatter ("R", guaranteed shortest on .NET Core 3.0+) — the digits themselves are
-/// already correct — and re-lays them out per ECMAScript's rule rather than trusting
-/// .NET's choice of fixed vs. exponential notation or its exact-value expansion.
+/// The digits come from <see cref="ShortestDigitsAndExponent"/>, which checks that what it returns reads back as the
+/// same double (R6.90, errata G166). .NET's "R" format was relied on for that and is not enough: on .NET 10 it prints
+/// 2^-25 and 2^-958 with 16 digits that read back as another number.
 /// </summary>
 public static class JsonNumber
 {
+    /// <summary>Every double reads back from its nearest decimal of this many significant digits.</summary>
+    private const int MaxSignificantDigits = 17;
+
     public static string Serialize(double value)
     {
+        if (!double.IsFinite(value)) throw new ArgumentOutOfRangeException(nameof(value), value, "JSON has no text for a non-finite number; every reader refuses one first.");
         if (value == 0) return "0";                       // ECMAScript renders -0 as "0"
 
         var negative = value < 0;
@@ -35,47 +38,31 @@ public static class JsonNumber
     }
 
     /// <summary>
-    /// Recovers the shortest round-trip significant digits (no leading or trailing
-    /// zeros) and the decimal exponent <c>n</c> such that <c>value == 0.&lt;digits&gt; *
-    /// 10^n</c> — i.e. <c>n</c> is the position of the decimal point counted from the
-    /// left of <c>digits</c>. Parses whichever layout .NET's "R" format chose (fixed or
-    /// exponential; both occur depending on magnitude) uniformly, so the result does not
-    /// depend on .NET's own fixed/exponential threshold.
+    /// The shortest significant digits (no trailing zeros) that read back as <paramref name="absValue"/>, and the
+    /// decimal exponent <c>n</c> such that <c>value == 0.&lt;digits&gt; * 10^n</c>.
+    ///
+    /// <para>For each length from 1 to 17, the nearest decimal of that length is tried first ("E" rounds the exact
+    /// value, ties to even). At a power of two the gap below is half the gap above, so the nearest can lie below the
+    /// value and not read back while its neighbour above does; that neighbour is the only other candidate.</para>
     /// </summary>
     private static (string Digits, int N) ShortestDigitsAndExponent(double absValue)
     {
-        var s = absValue.ToString("R", CultureInfo.InvariantCulture);
+        for (var length = 1; length <= MaxSignificantDigits; length++)
+        {
+            var text = absValue.ToString("E" + (length - 1).ToString(CultureInfo.InvariantCulture), CultureInfo.InvariantCulture);
+            var e = text.IndexOf('E', StringComparison.Ordinal);
+            var nearest = long.Parse(text[..e].Replace(".", "", StringComparison.Ordinal), CultureInfo.InvariantCulture);
+            var scale = int.Parse(text[(e + 1)..], CultureInfo.InvariantCulture) - (length - 1);
 
-        var eIndex = s.IndexOf('E', StringComparison.Ordinal);
-        var mantissa = eIndex < 0 ? s : s[..eIndex];
-        var exponent = eIndex < 0 ? 0 : int.Parse(s[(eIndex + 1)..], CultureInfo.InvariantCulture);
+            foreach (var candidate in (ReadOnlySpan<long>)[nearest, nearest + 1])
+            {
+                var digits = candidate.ToString(CultureInfo.InvariantCulture);
+                if (double.Parse($"{digits}E{scale.ToString(CultureInfo.InvariantCulture)}", CultureInfo.InvariantCulture) == absValue)
+                    return (digits.TrimEnd('0'), digits.Length + scale);
+            }
+        }
 
-        var dotIndex = mantissa.IndexOf('.', StringComparison.Ordinal);
-        var intPart = dotIndex < 0 ? mantissa : mantissa[..dotIndex];
-        var fracPart = dotIndex < 0 ? "" : mantissa[(dotIndex + 1)..];
-
-        var allDigits = intPart + fracPart;
-        var pointOffset = intPart.Length;
-
-        // Leading zeros are formatting only (e.g. "0.0001234"'s leading "0"); strip them
-        // and shift pointOffset to match. Never strips the sole surviving digit, since
-        // absValue > 0 guarantees at least one significant digit exists.
-        var firstNonZero = 0;
-        while (firstNonZero < allDigits.Length - 1 && allDigits[firstNonZero] == '0')
-            firstNonZero++;
-        allDigits = allDigits[firstNonZero..];
-        pointOffset -= firstNonZero;
-
-        // Trailing zeros are magnitude, not extra precision -- shortest-round-trip
-        // digits never need a redundant trailing zero for correctness, so any that
-        // appear are pure formatting (e.g. "R" printing an integer like "1230") and are
-        // folded into pointOffset/n instead via the digit count, not the zero itself.
-        var lastNonZero = allDigits.Length - 1;
-        while (lastNonZero > 0 && allDigits[lastNonZero] == '0')
-            lastNonZero--;
-        allDigits = allDigits[..(lastNonZero + 1)];
-
-        return (allDigits, pointOffset + exponent);
+        throw new InvalidOperationException("17 significant digits always read back as the same double.");
     }
 
     /// <summary>ECMA-262 Number::toString digit layout, §6.1.6.1.20 steps 6-16.</summary>

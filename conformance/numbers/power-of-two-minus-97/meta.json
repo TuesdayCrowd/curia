@@ -1,0 +1,5 @@
+{
+  "profile": "canonicalize-with-nfc",
+  "requirement": "R6.90",
+  "note": "2^-97. The nearest 16-digit decimal lies below the value and does not read back; its neighbour above does"
+}
