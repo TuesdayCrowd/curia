@@ -1,0 +1,5 @@
+{
+  "profile": "canonicalize-with-nfc",
+  "requirement": "R6.90",
+  "note": "2^-25. The nearest 16-digit decimal does not read back; 17 digits are needed. .NET 10 printed the 16-digit one"
+}

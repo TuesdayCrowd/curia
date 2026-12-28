@@ -1,0 +1,5 @@
+{
+  "profile": "canonicalize-with-nfc",
+  "requirement": "R6.90",
+  "note": "every power of two a double holds, 2^-1074 to 2^1023, in order, each spelled with 17 significant digits; expected text from ECMAScript String(x)"
+}

@@ -34,7 +34,7 @@
 //! Every vector whose `meta.json` declares `"profile":
 //! "canonicalize-with-nfc"` per `conformance/README.md`'s profile table:
 //! `c4/` (10), `ordering/` (3), `unicode/` (6, one of them a reject vector),
-//! `numbers/` (9) — 27 canonical-bytes vectors,
+//! `numbers/` (15) — 33 canonical-bytes vectors,
 //! loaded via `Corpus`'s existing per-family `Vec<DirectoryVector>` fields,
 //! all of which carry that one profile (Task 2's report confirmed this by
 //! grep before either task assumed it). The `envelope/` family's eight
@@ -130,7 +130,7 @@ fn unicode_matches_expected_canonical() {
 
 #[test]
 fn numbers_matches_expected_canonical() {
-    assert_family_matches("numbers", &corpus().numbers, 9);
+    assert_family_matches("numbers", &corpus().numbers, 15);
 }
 
 /// The `envelope/` family's `expected.canonical` is the canonical form of
