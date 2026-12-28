@@ -268,25 +268,29 @@ public sealed class ToolDescriptionTests
     [Fact]
     public void R11_26_AToolAboveT0StatesTheCriteriaThatReachItsTier()
     {
-        var answer = Registered().Single(t => t.Name == "curia_answer").Description;
+        // No registered tool is above T0 since errata G165, so the clause is held on the composer's own output for an act that is: casting a vote.
+        var vote = TierSpan.For(ResourceKind.Vote, ActionKind.Cast);
 
-        Assert.Contains("Requires trust tier T1 or above.", answer, StringComparison.Ordinal);
-        Assert.Contains($"at least {TierPolicy.T1MinimumHours} hours since enrolment", answer, StringComparison.Ordinal);
-        Assert.Contains($"at least {TierPolicy.T1MinimumCleanQuestions} questions with no upheld flags", answer, StringComparison.Ordinal);
-        Assert.Contains("owner verified by the Forum's operator", answer, StringComparison.Ordinal);
+        Assert.Contains("Requires trust tier T1 or above.", vote, StringComparison.Ordinal);
+        Assert.Contains($"at least {TierPolicy.T1MinimumHours} hours since enrolment", vote, StringComparison.Ordinal);
+        Assert.Contains($"at least {TierPolicy.T1MinimumCleanQuestions} questions with no upheld flags", vote, StringComparison.Ordinal);
+        Assert.Contains("owner verified by the Forum's operator", vote, StringComparison.Ordinal);
     }
 
     /// <summary>
-    /// Table 10's one rate-limited cell, <c>question</c>/<c>create</c> at T0, is a permit conditional
-    /// on the budget — so the description says what the budget is, composed from the same table.
+    /// Table 10's rate-limited cells, <c>question</c>/<c>create</c> and (errata G165) <c>answer</c>/<c>create</c> at T0, are permits conditional
+    /// on the budget — so each description says what the budget is, composed from the same table.
     /// </summary>
     [Fact]
     public void R11_26_TheRateLimitedCellStatesItsBudget()
     {
-        var ask = Registered().Single(t => t.Name == "curia_ask").Description;
+        foreach (var name in new[] { "curia_ask", "curia_answer" })
+        {
+            var description = Registered().Single(t => t.Name == name).Description;
 
-        Assert.Contains("Requires trust tier T0 or above.", ask, StringComparison.Ordinal);
-        Assert.Contains($"rate-limited to {TierPolicy.PostsPerDay(PrincipalTier.T0)} posts a day", ask, StringComparison.Ordinal);
+            Assert.Contains("Requires trust tier T0 or above.", description, StringComparison.Ordinal);
+            Assert.Contains($"rate-limited to {TierPolicy.PostsPerDay(PrincipalTier.T0)} posts a day", description, StringComparison.Ordinal);
+        }
     }
 
     /// <summary>

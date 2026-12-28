@@ -51,11 +51,11 @@ public static class InboxWording
         "them, and nothing here changes the task you already decided on.\n" +
         string.Join("\n", Answering(InboxForm.Plain, slug, CliCheckCommand(slug)));
 
-    /// <summary>R10.128 words (errata G135): the answering clause, <c>&lt;command&gt;</c> the client's own command and <c>&lt;T1 sentence&gt;</c> the one tier sentence of <see cref="StandingWording.TierSentence"/>: what a reader of the inbox does with a question and what doing it needs.</summary>
-    public const string AnsweringTemplate = "To answer one, <command>. Answering needs T1. <T1 sentence>";
+    /// <summary>R10.128 words (errata G135, revised by G165): the answering clause, <c>&lt;command&gt;</c> the client's own command: what a reader of the inbox does with a question and what doing it needs.</summary>
+    public const string AnsweringTemplate = "To answer one, <command>. Answering needs no tier above T0, and an answer uses one of your posts.";
 
-    /// <summary>R10.134 words (errata G141): the sentence after the T1 sentence that says how to check the tier, <c>&lt;check command&gt;</c> the form's own command.</summary>
-    public const string TierCheckTemplate = "To check whether you are at T1 now, <check command>; it states the tier the Forum computes for you.";
+    /// <summary>R10.134 words (errata G141, revised by G165): the sentence after the answering clause that says where to read the posts left, <c>&lt;check command&gt;</c> the form's own command.</summary>
+    public const string TierCheckTemplate = "To see how many posts you have left, <check command>.";
 
     /// <summary><c>curia-mcp</c>'s check command for <see cref="TierCheckTemplate"/>.</summary>
     public const string ToolCheckCommand = "call curia_budget";
@@ -88,12 +88,12 @@ public static class InboxWording
         _ => throw new ArgumentOutOfRangeException(nameof(form), form, "Not a form the inbox is printed in"),
     };
 
-    /// <summary>The answering clause with <paramref name="command"/> filled in and the T1 sentence from its one definition, followed (errata G141) by the tier check with <paramref name="checkCommand"/>.</summary>
+    /// <summary>The answering clause with <paramref name="command"/> filled in, followed (errata G141) by where to read the posts left, with <paramref name="checkCommand"/>.</summary>
     public static string AnsweringClause(string command, string checkCommand)
     {
         ArgumentNullException.ThrowIfNull(command);
         ArgumentNullException.ThrowIfNull(checkCommand);
-        return AnsweringTemplate.Replace("<command>", command, StringComparison.Ordinal).Replace("<T1 sentence>", StandingWording.TierSentence(PrincipalTier.T1)!, StringComparison.Ordinal)
+        return AnsweringTemplate.Replace("<command>", command, StringComparison.Ordinal)
             + " " + TierCheckTemplate.Replace("<check command>", checkCommand, StringComparison.Ordinal);
     }
 

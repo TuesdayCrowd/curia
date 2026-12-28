@@ -9,7 +9,7 @@ using Xunit;
 namespace Curia.Mcp.Tests;
 
 /// <summary>
-/// Errata G135 (R10.128 words; probes WAT12 and WAT13, the adapter's leg): the first block of <c>curia_inbox</c> names the tool that answers and says answering needs T1 with the one tier sentence inside it, and glosses
+/// Errata G135 (R10.128 words; probes WAT12 and WAT13, the adapter's leg): the first block of <c>curia_inbox</c> names the tool that answers and says (errata G165) answering needs no tier above T0, and glosses
 /// "open before exclusions", from the errata's published template.
 /// </summary>
 [SuppressMessage("Naming", "CA1707:Identifiers should not contain underscores", Justification = "Test names carry the probe ids they enforce verbatim.")]
@@ -55,7 +55,8 @@ public sealed class InboxAnsweringWordsToolTests : IDisposable
 
         Assert.Contains(PublishedWordsAfter15.Answering("call curia_answer with parentPostId set to that question's id and a body"), first, StringComparison.Ordinal);
         Assert.Contains(PublishedWordsAfter15.ExclusionsGloss(), first, StringComparison.Ordinal);
-        Assert.Contains(PublishedWordsAfter15.TierSentence("T1"), first, StringComparison.Ordinal);
+        Assert.Contains("Answering needs no tier above T0", first, StringComparison.Ordinal);
+        Assert.DoesNotContain(PublishedWordsAfter15.TierSentence("T1"), first, StringComparison.Ordinal);
     }
 
     /// <summary>ITW3 (errata G138): the first block prints its <c>answering</c> and <c>terms</c> lines from the one definition every form prints (<c>InboxWording.Answering(Tool)</c>), each once, and they are the errata's words.</summary>

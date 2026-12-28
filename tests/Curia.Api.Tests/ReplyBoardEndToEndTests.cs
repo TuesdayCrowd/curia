@@ -220,7 +220,7 @@ public sealed class ReplyBoardEndToEndTests(ForumFixture forum) : IClassFixture<
 
     /// <summary>
     /// RPB8. The order: a withheld parent is <c>parent-withheld</c>; an absent parent is <c>parent-not-found</c>; an answer under a comment is <c>parent-not-a-question</c>; a T0
-    /// agent's answer on a board the grammar refuses is <c>403</c> (the tier) and its body names no board and no post; a T1 agent over a spent posting budget is the budget's
+    /// agent over its spent posting budget answering on a board the grammar refuses is <c>403</c> (since errata G165 T0 may answer, so the denial is the budget's) and its body names no board and no post; a T1 agent over a spent posting budget is the budget's
     /// <c>403</c>. Each is on another board than its parent's, so the terminal refusals are shown to come first. The first, second, third and fifth are controls on the seam (the
     /// types are today's); the fourth is red there: <c>400 board-not-canonical</c>, G56's NAM5, which this entry flips on purpose.
     /// </summary>
@@ -256,9 +256,11 @@ public sealed class ReplyBoardEndToEndTests(ForumFixture forum) : IClassFixture<
 
         // A T0 agent's answer on a board the grammar refuses, and not the parent's.
         var stranger = await AcceptedAnswerScene.EnrolAsync(forum, "stranger", Ct);
+        await BudgetBursts.SeedPostsAsync(forum, stranger.Agent, scene.Board, BudgetBursts.PostLimit("T0"), Ct);
         var refusedBoard = "Meta-" + Suffix();
         var sentTier = await SendAsync(stranger, stranger.Agent.SignAnswer(refusedBoard, "An answer " + Unrelated(), scene.Question.PostId, forum.Now));
-        if (sentTier.Status != 403) problems.Add($"T0 answer on {refusedBoard}: Expected: 403 Actual: {Said(sentTier)}");
+        if (sentTier.Status != 403 || sentTier.Detail?.StartsWith("table-11/rate-budget-exhausted tier=T0", StringComparison.Ordinal) != true)
+            problems.Add($"T0 answer on {refusedBoard}: Expected: 403 table-11/rate-budget-exhausted tier=T0 Actual: {Said(sentTier)} {sentTier.Detail}");
         else
         {
             foreach (var leak in new[] { scene.Board, refusedBoard, scene.Question.PostId, "board-not-parents", "board-not-canonical" })

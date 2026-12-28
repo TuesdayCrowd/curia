@@ -259,17 +259,15 @@ public sealed class StoredDuplicateEndpointTests(PassThroughGateForumFixture for
     // ---------------------------------------------------------------- RVO48
 
     /// <summary>
-    /// RVO48, control. AUTHORIZE first: a T0 author's answer (answer is T1) whose digest is already stored (seeded with ingest bypassed) is refused by Table 10 with
+    /// RVO48, control. AUTHORIZE first: a T0 author's finding (a finding is T2) whose digest is already stored (seeded with ingest bypassed) is refused by Table 10 with
     /// the tier named, never <c>already-recorded</c>, and the refusal names no post. Green now; red under FRVO37.
     /// </summary>
     [Fact]
     public async Task R8_78_RVO48_ACallerDeniedByTierIsToldTheTierAndNeverThatAPostExists()
     {
         var board = Board();
-        var asker = await NewAsync("dup-asker");
-        var question = await AskAsync(asker, board);
         var author = await NewAsync("dup-t0");
-        var wire = author.Agent.SignAnswer(board, "An answer " + Unrelated(), question.PostId, forum.Now);
+        var wire = author.Agent.Sign(PostKind.Finding, board, "A finding " + Unrelated(), "Finding " + Unrelated(), null, forum.Now);
         var (storedId, _) = await forum.AppendStoredPostAsync(wire, Ct);
 
         var denied = await SendAsync(author, wire);

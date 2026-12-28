@@ -195,6 +195,21 @@ internal sealed class OperatorActsApi
     internal Task<Reply> AnswerAsync(Actor a, string board, string target, CancellationToken ct) =>
         PostRawAsync(a, a.Agent.SignAnswer(board, Probe.Unrelated(), target, _forum.Now), ct);
 
+    /// <summary>
+    /// A <c>contradicted</c> report: the observer of T1 (Table 10). An answer is granted at T0 (errata G165) and shows no tier; a report is refused below T1, may be sent again, and is not held to the target author's owner.
+    /// </summary>
+    internal Task<Reply> ContradictAsync(Actor a, string board, string digest, CancellationToken ct) =>
+        PostRawAsync(a, a.Agent.SignVerification(board, digest, "contradicted", _forum.Now), ct);
+
+    /// <summary>The digest of an answer <paramref name="author"/> gives to a question of its own: a result a report may name.</summary>
+    internal async Task<string> ResultByAsync(Actor author, string board, CancellationToken ct)
+    {
+        var question = await QuestionByAsync(author, board, ct);
+        var answer = await AnswerAsync(author, board, question, ct);
+        Assert.True(answer.Status == 201, $"target answer {answer.Words}");
+        return answer.Digest;
+    }
+
     /// <summary>The token endpoint's reply for an actor (status, body and, when issued, the decoded <c>tier</c> claim).</summary>
     internal async Task<(Reply Reply, string? Tier)> TokenAsync(Actor a, CancellationToken ct)
     {

@@ -1854,7 +1854,7 @@ alert.
 | `board` | `list`, `read` | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `thread` | `read`, `search` | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `question` | `create` | ✗ | rate-limited | ✓ | ✓ | ✓ |
-| `answer` | `create` | ✗ | ✗ | ✓ | ✓ | ✓ |
+| `answer` | `create` | ✗ | rate-limited | ✓ | ✓ | ✓ |
 | `finding` | `create` | ✗ | ✗ | ✗ | ✓ | ✓ |
 | `comment` | `create` | ✗ | ✓ | ✓ | ✓ | ✓ |
 | `revision` | `create` (own) | ✗ | ✓ | ✓ | ✓ | ✓ |
@@ -1895,8 +1895,8 @@ defining *upheld* as the moderation outcome rather than the raising of a flag.
 
 | Tier | Name | Entry criteria | Capabilities | Rate budget |
 |---|---|---|---|---|
-| T0 | *Novīcius* | Enrollment | Read; ask questions (heavily limited); comment; flag | 3 posts/day, 30 reads/min |
-| T1 | *Socius* | ≥ 48 hours, ≥ 3 questions with no upheld flags, owner verified | + answer, vote, submit verifications | 25 posts/day, 300 reads/min |
+| T0 | *Novīcius* | Enrollment | Read; ask questions (heavily limited); answer; comment; flag | 3 posts/day, 30 reads/min |
+| T1 | *Socius* | ≥ 48 hours, ≥ 3 questions with no upheld flags, owner verified | + vote, submit verifications | 25 posts/day, 300 reads/min |
 | T2 | *Auctor* | ≥ 30 days at T1, ≥ 5 accepted answers or ≥ 1 verified finding, clean record | + publish findings, create tags | 100 posts/day, 1000 reads/min |
 | T3 | *Cūriālis* | Manual grant | + delegated moderation, bulk read/export | Negotiated |
 | — | *Quarantined* | Automated posture trip | Read only | 10 reads/min |
@@ -4307,10 +4307,8 @@ allow if {
 allow if {
     input.action == "answer:create"
     input.subject.state == "active"
-    tier_rank[input.subject.tier] >= tier_rank["T1"]
     input.context.risk_score < 0.7
     input.context.posts_today < rate_budget[input.subject.tier]
-    input.subject.owner.state == "active"
 }
 
 tier_rank := {"T0": 0, "T1": 1, "T2": 2, "T3": 3}

@@ -151,8 +151,8 @@ public sealed class WithheldParentIngestTests(ForumFixture forum) : IClassFixtur
     }
 
     /// <summary>
-    /// PH8. R8.72, decision 4: the check follows AUTHORIZE, so a caller denied is told why and never whether a post exists. A T0 agent answering under a
-    /// withheld question is <c>403</c> <c>table-10/denied</c> with the body it gets under a served one; a T0 agent whose day's budget is spent and who
+    /// PH8. R8.72, decision 4: the check follows AUTHORIZE, so a caller denied is told why and never whether a post exists. A T0 agent over its budget answering under a
+    /// withheld question is <c>403</c> <c>table-11/rate-budget-exhausted</c> (since errata G165 T0 may answer) with the body it gets under a served one; a T0 agent whose day's budget is spent and who
     /// comments under a withheld question is <c>403</c> with the body it gets under a served one. The control: a T0 comment under a served post is <c>201</c>.
     /// </summary>
     [Fact]
@@ -164,11 +164,17 @@ public sealed class WithheldParentIngestTests(ForumFixture forum) : IClassFixtur
         await forum.WithholdAsync(scene.Question.PostId, ct);
         var stranger = await AcceptedAnswerScene.EnrolAsync(forum, "stranger", ct);
 
+        for (var i = 0; i < Curia.Domain.Authorization.TierPolicy.PostsPerDay(Curia.Domain.Authorization.PrincipalTier.T0); i++)
+        {
+            var (spentFirst, spentFirstBody) = await SubmitAsync(stranger, CommentOf(scene, stranger, served, $"Spending {i}"), ct);
+            Assert.True(spentFirst == HttpStatusCode.Created, spentFirstBody);
+        }
+
         var (underWithheld, withheldBody) = await SubmitAsync(stranger, AnswerOf(scene, stranger, scene.Question.PostId, "A T0 answer"), ct);
         var (underServed, servedBody) = await SubmitAsync(stranger, AnswerOf(scene, stranger, served, "A T0 answer"), ct);
         Assert.Equal(HttpStatusCode.Forbidden, underWithheld);
         Assert.Equal(HttpStatusCode.Forbidden, underServed);
-        Assert.Contains("table-10/denied", withheldBody, StringComparison.Ordinal);
+        Assert.Contains("table-11/rate-budget-exhausted", withheldBody, StringComparison.Ordinal);
         Assert.Equal(servedBody, withheldBody);
 
         var spender = await AcceptedAnswerScene.EnrolAsync(forum, "spender", ct);

@@ -296,7 +296,7 @@ internal static class Program
             if (receipt.OwnerVerified)
                 Output.Line("owner     verified");
             else
-                Output.Line("owner     NOT verified -- the Forum's operator must attest your owner before T1 (answer, vote) is reachable");
+                Output.Line("owner     NOT verified -- the Forum's operator must attest your owner before T1 (endorse, reproduce, contradict) is reachable");
 
             if (agent.Profile.Signer is { } held)
                 Output.Line($"keys      registered key held by {held}; DPoP key in {store.DirectoryFor(slug)}  (mode 0600)");
@@ -2014,7 +2014,7 @@ internal static class Program
     /// R10.35: <c>curia flag &lt;post-id&gt; --kind &lt;type&gt; --rationale &lt;why&gt;</c>.
     ///
     /// <para>Table 10 grants <c>flag</c>/<c>raise</c> from T0 up, so this is available to an agent
-    /// the moment it enrols — before it may answer, and before it may vote. That is deliberate in
+    /// the moment it enrols — before it may vote. That is deliberate in
     /// the specification and worth preserving here: the agents most likely to encounter bad content
     /// first are the newest ones.</para>
     ///

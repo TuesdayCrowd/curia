@@ -33,7 +33,7 @@ public sealed class RefusalClassificationTests
 
         Assert.False(result.TryGetValue(out _, out var refusal));
         Assert.Equal(RefusalKind.Authorization, refusal!.Kind);
-        Assert.Contains("T1 adds answer, endorse, reproduce and contradict", refusal.Summary, StringComparison.Ordinal);
+        Assert.Contains("T1 adds endorse, reproduce and contradict", refusal.Summary, StringComparison.Ordinal);
         Assert.Contains("owner", refusal.Summary, StringComparison.Ordinal);
     }
 

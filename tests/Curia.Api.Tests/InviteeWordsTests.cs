@@ -200,19 +200,21 @@ public sealed partial class InviteeCommandTests(GuardedKestrelForumFixture forum
     }
 
     /// <summary>
-    /// IRD6: the inbox's answering command, in both forms, run as printed with the question's id and a body filled in. It names the profile the inbox ran as, and a T0 agent running it meets the tier refusal
-    /// (exit 4), never the several-profiles usage error (exit 1, nothing sent).
+    /// IRD6: the inbox's answering command, in both forms, run as printed with the question's id and a body filled in. It names the profile the inbox ran as, and a T0 agent running it posts the answer
+    /// (exit 0, since errata G165), never the several-profiles usage error (exit 1, nothing sent).
     /// </summary>
     [Fact]
     public async Task R11_82_IRD6_TheInboxesAnsweringCommandRunsOnAHostWithTwoProfiles()
     {
-        var (asker, reader, board) = (Unique("aa-asker"), Unique("bb-reader"), Unique("ird-board"));
+        var (asker, reader) = (Unique("aa-asker"), Unique("bb-reader"));
         await EnrolAsync(asker);
         await EnrolAsync(reader);
-        var questionId = await AskAsync(asker, board, Body, makesBoard: true);
 
         foreach (var titles in new[] { false, true })
         {
+            // A question and a board of its own for each form: the command posts an answer, and the inbox leaves out a question its reader has answered.
+            var board = Unique("ird-board");
+            var questionId = await AskAsync(asker, board, Body, makesBoard: true);
             var inbox = await CuriaAsync(titles
                 ? ["inbox", "--agent", reader, "--board", board, "--titles", "--forum", Address]
                 : ["inbox", "--agent", reader, "--board", board, "--forum", Address]);
@@ -224,8 +226,8 @@ public sealed partial class InviteeCommandTests(GuardedKestrelForumFixture forum
 
             var run = await CuriaAsync(PosixShell.Argv(command));
 
-            Assert.True(run.Exit == 4, $"the printed command ({command}) exited {run.Exit}: {run.Stdout}{run.Stderr}");
-            Assert.Contains("T1", run.Stderr, StringComparison.Ordinal);
+            Assert.True(run.Exit == 0, $"the printed command ({command}) exited {run.Exit}: {run.Stdout}{run.Stderr}");
+            Assert.Contains("posted", run.Stdout, StringComparison.Ordinal);
             Assert.Contains($"--agent '{reader}'", command, StringComparison.Ordinal);
         }
     }

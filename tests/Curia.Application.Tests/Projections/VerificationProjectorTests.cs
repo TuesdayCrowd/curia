@@ -177,6 +177,36 @@ public sealed class VerificationProjectorTests
         Assert.Equal([vote.PostId], fold.Anomalies);
     }
 
+    /// <summary>
+    /// R8.58 (rev.) (errata G165): a signal already in a log on an unattested author's post. An endorsement and a reproduction count nothing while the author has no owner,
+    /// and count once it has one; a contradiction counts either way.
+    /// </summary>
+    [Fact]
+    public void R8_58_NAA5_AnUnattestedAuthorsPostIsNotRaisedByEndorsementsOrAReproduction()
+    {
+        var answer = Post("a-d", "answer", AnswerDigest, Dave, """{"body":"x","kind":"answer","parent":"q-1"}""");
+        PostView[] raising = [answer, Vote(Alice), Vote(Bob), Report(Carol, "reproduced")];
+        var attested = Standings.SetItem(Dave, Standing(Dave, "owner:d"));
+
+        var unattested = Fold(raising);
+        var counted = VerificationProjector.Fold([.. raising], attested, _ => true, DisputedPosts.None);
+
+        Assert.Equal(VerificationLevel.V0, unattested.LevelOf(AnswerDigest));
+        Assert.Empty(unattested.StateOf(AnswerDigest).Reproductions);
+        Assert.Equal(0, unattested.StateOf(AnswerDigest).DistinctEndorsingOwners);
+        Assert.Equal(VerificationLevel.V2, counted.LevelOf(AnswerDigest));
+        Assert.Single(counted.StateOf(AnswerDigest).Reproductions);
+        Assert.Equal(2, counted.StateOf(AnswerDigest).DistinctEndorsingOwners);
+
+        var contradiction = Report(Bob, "contradicted");
+        foreach (var standings in new[] { Standings, attested })
+        {
+            var fold = VerificationProjector.Fold([answer, contradiction], standings, _ => true, DisputedPosts.None);
+            Assert.Equal(VerificationLevel.Contradicted, fold.LevelOf(AnswerDigest));
+            Assert.Equal([contradiction.Digest], fold.StateOf(AnswerDigest).Contradictions);
+        }
+    }
+
     /// <summary>R8.58: a signal on a question is not a signal on a result.</summary>
     [Fact]
     public void R8_58_ASignalOnAQuestionDoesNotCount()

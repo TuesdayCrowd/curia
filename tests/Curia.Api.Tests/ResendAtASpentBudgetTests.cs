@@ -131,7 +131,7 @@ public sealed class ResendAtASpentBudgetTests : IClassFixture<LateCommitForumFix
     }
 
     /// <summary>
-    /// ASA32. Only the posting budget gives way, a control (green on the seam; red under FASA14): a tier denial (a T0 agent's own recorded answer, sent again) stays <c>403</c> with its own reason,
+    /// ASA32. Only the posting budget gives way, a control (green on the seam; red under FASA14): a tier denial (a T0 agent's own recorded finding, sent again) stays <c>403</c> with its own reason,
     /// and an own-resource denial (an agent's revision of another's post, recorded, sent again) stays <c>403</c> with its own. (The quarantined-credential leg cannot be built in this fixture, and Task 2 found why: no log event produces a quarantined
     /// credential (the standing fold reads <c>agent.enrolled</c> alone), so seeding one is a production change. R7.32's <c>Active</c> clause is therefore implemented and not discharged by a probe
     /// at the route; the policy's order (the posting budget before the quarantine intersection) is what makes the clause necessary.)
@@ -144,9 +144,9 @@ public sealed class ResendAtASpentBudgetTests : IClassFixture<LateCommitForumFix
         var question = await Probe.AskAsync(_forum, other, board, Ct);
 
         var novice = await T0Async();
-        var answer = novice.Agent.SignAnswer(board, Probe.Unrelated(), question.PostId, _forum.Now);
-        await _forum.AppendStoredPostAsync(answer, Ct);
-        var tier = await SendAsync(novice, answer);
+        var finding = novice.Agent.Sign(PostKind.Finding, board, Probe.Unrelated(), "Finding " + Probe.Unrelated(), null, _forum.Now);
+        await _forum.AppendStoredPostAsync(finding, Ct);
+        var tier = await SendAsync(novice, finding);
 
         var stranger = await T0Async();
         var revision = stranger.Agent.SignRevision(board, "Corrected " + Probe.Unrelated(), question.PostId, question.Digest, _forum.Now);

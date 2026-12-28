@@ -103,7 +103,7 @@ public static class WholeLogSubmission
             return Say(422, VerificationErrors.TargetNotServable(target));
 
         string? OwnerOf(string agent) => standings.TryGetValue(agent, out var s) ? s.OwnerId : null;
-        if (VerificationPolicy.Refusal(v.AuthorAgentId.Value, OwnerOf(v.AuthorAgentId.Value), targetPost.Author, OwnerOf(targetPost.Author), targetKind, v.Envelope.Board, targetPost.Board) is { } refusal)
+        if (VerificationPolicy.Refusal(v.AuthorAgentId.Value, OwnerOf(v.AuthorAgentId.Value), targetPost.Author, OwnerOf(targetPost.Author), targetKind, v.Envelope.Board, targetPost.Board, VerificationPolicy.RaisesLevel(v.Envelope.Kind, v.Envelope.Endorse, v.Envelope.Result)) is { } refusal)
             return Say(422, refusal);
 
         if (v.Envelope.Kind is PostKind.Vote

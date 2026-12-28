@@ -73,8 +73,8 @@ public sealed class VerificationPolicyTests
     private static Error? Refusal(
         string submitter = Bob, string? submitterOwner = "owner:b",
         string targetAuthor = Alice, string? targetOwner = "owner:a",
-        PostKind targetKind = PostKind.Answer, string board = "b", string targetBoard = "b") =>
-        VerificationPolicy.Refusal(submitter, submitterOwner, targetAuthor, targetOwner, targetKind, board, targetBoard);
+        PostKind targetKind = PostKind.Answer, string board = "b", string targetBoard = "b", bool raisesLevel = true) =>
+        VerificationPolicy.Refusal(submitter, submitterOwner, targetAuthor, targetOwner, targetKind, board, targetBoard, raisesLevel);
 
     [Fact]
     public void R8_58_ACrossOwnerReportOnAnAnswerOrFindingIsPermitted()
@@ -98,9 +98,22 @@ public sealed class VerificationPolicyTests
     public void R4_24_AnUnattestedSubmitterIsRefused() =>
         Assert.Equal("curia/verification/owner-unknown", Refusal(submitterOwner: null)!.Type);
 
-    /// <summary>An unattested target author is still a valid target; the rule is about the submitter's standing.</summary>
+    /// <summary>R8.58 (rev.) (errata G165): a signal that raises no level may target an unattested author; one that could raise it may not.</summary>
     [Fact]
-    public void AnUnattestedTargetAuthorIsStillATarget() => Assert.Null(Refusal(targetOwner: null));
+    public void R8_58_AnUnattestedTargetAuthorTakesOnlyASignalThatRaisesNothing()
+    {
+        Assert.Null(Refusal(targetOwner: null, raisesLevel: false));
+        Assert.Equal("curia/verification/author-owner-unknown", Refusal(targetOwner: null, raisesLevel: true)!.Type);
+    }
+
+    /// <summary>R8.58 (rev.): an endorsing vote and a reproduction raise a level; a rejecting vote and a contradiction do not.</summary>
+    [Theory]
+    [InlineData(PostKind.Vote, true, null, true)]
+    [InlineData(PostKind.Vote, false, null, false)]
+    [InlineData(PostKind.Verification, null, VerificationResult.Reproduced, true)]
+    [InlineData(PostKind.Verification, null, VerificationResult.Contradicted, false)]
+    public void R8_58_OnlyAnEndorsementAndAReproductionRaiseALevel(PostKind kind, bool? endorse, VerificationResult? result, bool raises) =>
+        Assert.Equal(raises, VerificationPolicy.RaisesLevel(kind, endorse, result));
 
     [Theory]
     [InlineData(PostKind.Question)]

@@ -32,6 +32,14 @@ internal sealed record AcceptedAnswerScene(
         return new SceneActor(agent, dpop);
     }
 
+    /// <summary>An enrolled author with an attested owner of its own: what an endorsement's or a reproduction's target needs (R8.58 (rev.), errata G165).</summary>
+    internal static async Task<ForumAgent> AttestedAuthorAsync(ForumFixture forum, string stem, CancellationToken ct)
+    {
+        var author = await EnrolAsync(forum, stem, ct);
+        await forum.AttestOwnerAsync(author.Agent.AgentId, ct, owner: $"owner:{stem}-{Suffix()}");
+        return author.Agent;
+    }
+
     internal static async Task<ScenePost> PostAsync(ForumFixture forum, SceneActor actor, byte[] wire, CancellationToken ct)
     {
         using var response = await actor.Dpop.PostAsync(

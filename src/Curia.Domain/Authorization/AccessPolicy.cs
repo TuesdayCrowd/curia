@@ -275,17 +275,17 @@ public static class AccessPolicy
                 AuthorizationErrors.OwnerAuthenticationRequired(request.Resource, request.Action));
 
         // Table 11's "Rate budget" column, applied to every write rather than only to Table 10's
-        // one "rate-limited" cell.
+        // "rate-limited" cells.
         //
         // I read this the other way first, and the earlier reading was wrong in a way that matters.
-        // Table 10 marks T0's `question`/`create` cell "rate-limited" and gives T1 and above a plain
+        // Table 10 marks T0's `question`/`create` cell (and, since errata G165, `answer`/`create`) "rate-limited" and gives T1 and above a plain
         // tick, which I took to mean the budget was that cell's business alone. But Table 11 gives
         // *every* tier a posting budget -- 3/day at T0, 25 at T1, 100 at T2 -- and a budget nothing
         // consults is decoration. Under the old reading a T1 agent could post without limit forever,
         // which is one agent away from flooding the Forum.
         //
         // The two tables say different things and both hold: Table 11 caps how much a tier may post,
-        // and Table 10's "rate-limited" cell marks the one place where the budget is the *deciding*
+        // and Table 10's "rate-limited" cells mark where the budget is the *deciding*
         // factor for whether the action is permitted at all rather than an upper bound on it.
         var tierDecision = FromCell(cell, row.Qualifier, rateBudgetAvailable: true);
 

@@ -69,7 +69,7 @@ public sealed class BudgetReceiptEndpointTests(ForumFixture forum) : IClassFixtu
         var board = Probe.Board();
         var actor = await BudgetBursts.T2Async(forum, board, Ct);
         var other = await BudgetBursts.StoredQuestionAsync(forum, board, Ct);
-        var result = await BudgetBursts.StoreAsync(forum, ForumAgent.Create("urn:curia:agent:result-" + Probe.Suffix(), "result").SignAnswer(board, Probe.Unrelated(), other.PostId, forum.Now), Ct);
+        var result = await BudgetBursts.StoreAsync(forum, (await AcceptedAnswerScene.AttestedAuthorAsync(forum, "result", Ct)).SignAnswer(board, Probe.Unrelated(), other.PostId, forum.Now), Ct);
         var limit = BudgetReadouts.LimitOf("T2", "posting");
         var problems = new List<string>();
 
@@ -176,7 +176,7 @@ public sealed class BudgetReceiptEndpointTests(ForumFixture forum) : IClassFixtu
         var expected = $"table-11/rate-budget-exhausted tier=T0 {token}{BudgetReadouts.Form(instants[2] + BudgetReadouts.Window)}";
         Assert.True(refused.Status == 403 && refused.Detail == expected, $"Expected: 403 {expected} Actual: {refused.Says}");
 
-        var answer = await Probe.SendAsync(forum, acts.Actor, acts.Actor.Agent.SignAnswer(board, Probe.Unrelated(), (await BudgetBursts.StoredQuestionAsync(forum, board, Ct)).PostId, forum.Now), cancellationToken: Ct);
+        var answer = await Probe.SendAsync(forum, acts.Actor, acts.Actor.Agent.Sign(PostKind.Finding, board, Probe.Unrelated(), "Finding " + Probe.Unrelated(), null, forum.Now), cancellationToken: Ct);
         var budgetReasons = AccessPolicy.DenialReasons.Where(r => r.StartsWith("table-11/", StringComparison.Ordinal) && r.EndsWith("-budget-exhausted", StringComparison.Ordinal)).ToHashSet(StringComparer.Ordinal);
         Assert.True(
             answer.Status == 403 && answer.Detail is not null && !answer.Detail.Contains(token, StringComparison.Ordinal) && !budgetReasons.Any(r => answer.Detail.Contains(r, StringComparison.Ordinal)),

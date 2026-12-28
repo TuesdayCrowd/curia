@@ -59,6 +59,7 @@ public static class VerificationPolicy
     /// <param name="targetKind">The target post's kind.</param>
     /// <param name="submissionBoard">The submission's <c>board</c>.</param>
     /// <param name="targetBoard">The target's <c>board</c>.</param>
+    /// <param name="raisesLevel">Whether the signal could raise the target's level: <see cref="RaisesLevel"/>'s answer for it.</param>
     public static Error? Refusal(
         string submitter,
         string? submitterOwner,
@@ -66,7 +67,8 @@ public static class VerificationPolicy
         string? targetOwner,
         PostKind targetKind,
         string submissionBoard,
-        string targetBoard)
+        string targetBoard,
+        bool raisesLevel)
     {
         // R8.4 names "a vote must not be cast by the post's author" as the example of a domain
         // invariant; R8.16 says self-reproduction is not evidence; and a self-contradiction is a
@@ -94,8 +96,18 @@ public static class VerificationPolicy
         if (!string.Equals(submissionBoard, targetBoard, StringComparison.Ordinal))
             return VerificationErrors.BoardMismatch();
 
+        // R8.58 (rev.) (errata G165): since an agent may answer before anyone attests its owner, a target's owner can be unknown, and "a different owner" (R8.16, R8.40) then cannot be shown: the
+        // signal may be the author's own owner's. Only a signal that could raise the level is refused; a contradiction and a rejecting vote raise nothing, and R8.15 wants a contradiction surfaced.
+        if (targetOwner is null && raisesLevel)
+            return VerificationErrors.AuthorOwnerUnknown();
+
         return null;
     }
+
+    /// <summary>R8.58 (rev.) (errata G165): whether a signal could raise its target's level: an endorsing vote or a <c>reproduced</c> report, and nothing else.</summary>
+    public static bool RaisesLevel(PostKind kind, bool? endorse, VerificationResult? result) =>
+        (kind is PostKind.Vote && endorse is true)
+        || (kind is PostKind.Verification && result is VerificationResult.Reproduced);
 }
 
 /// <summary>RFC 9457 problem-type slugs for votes and verification reports.</summary>
@@ -122,6 +134,12 @@ public static class VerificationErrors
     public static Error SameOwner() => new(
         "curia/verification/same-owner",
         "Votes and reports from the target author's own owner are excluded outright",
+        null);
+
+    /// <summary>R8.58 (rev.) (errata G165): the target's author has no attested owner, so a signal that would raise the level cannot be shown independent of it.</summary>
+    public static Error AuthorOwnerUnknown() => new(
+        "curia/verification/author-owner-unknown",
+        "The target's author has no attested owner, so an endorsement or a reproduction of it cannot be counted; you can contradict it or cast a rejecting vote",
         null);
 
     /// <summary>R8.58: Table 13 grades results -- answers and findings.</summary>

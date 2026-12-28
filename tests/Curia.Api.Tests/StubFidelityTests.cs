@@ -325,16 +325,11 @@ public sealed class StubFidelityTests(ForumFixture forum) : IClassFixture<ForumF
         var http = forum.Client;
         var board = Board();
 
-        var asker = ForumAgent.Create(Unique("asker"), "asker-" + Guid.NewGuid().ToString("N")[..8]);
-        var (askerDpop, askerToken) = await asker.AuthenticateAsync(http, TokenEndpoint, forum.Now, ct);
-        using var asked = await askerDpop.PostAsync(http, PostsUrl, askerToken, asker.SignQuestion(board, Body, Title, forum.Now), forum.Now, ct);
-        var questionId = JsonNode.Parse(await asked.Content.ReadAsStringAsync(ct))!["post_id"]!.GetValue<string>();
-
-        // A fresh agent is T0, and Table 10 gives answer/create to T1 and above.
+        // A fresh agent is T0, and Table 10 gives finding/create to T2 and above (an answer is T0's since errata G165).
         var novice = ForumAgent.Create(Unique("novice"), "novice-" + Guid.NewGuid().ToString("N")[..8]);
         var (dpop, token) = await novice.AuthenticateAsync(http, TokenEndpoint, forum.Now, ct);
         using var denied = await dpop.PostAsync(
-            http, PostsUrl, token, novice.SignAnswer(board, "An answer from a novice.", questionId, forum.Now), forum.Now, ct);
+            http, PostsUrl, token, novice.Sign(Curia.Domain.Content.PostKind.Finding, board, "A finding from a novice.", "A novice finding " + board, null, forum.Now), forum.Now, ct);
 
         Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
         var real = JsonNode.Parse(await denied.Content.ReadAsStringAsync(ct))!;

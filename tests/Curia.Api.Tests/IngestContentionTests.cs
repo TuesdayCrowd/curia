@@ -1,3 +1,4 @@
+using Curia.Domain.Content;
 using System.Diagnostics.CodeAnalysis;
 using System.Net;
 using System.Text.Json.Nodes;
@@ -165,24 +166,17 @@ public sealed class IngestContentionTests(ContendedForumFixture forum) : IClassF
         var ct = TestContext.Current.CancellationToken;
         var client = forum.Client;
         var (agent, dpop, token) = await AuthenticatedAsync(client, "refused", ct);
-        var (other, otherDpop, otherToken) = await AuthenticatedAsync(client, "other", ct);
+        var (other, _, _) = await AuthenticatedAsync(client, "other", ct);
         var board = "board-" + Guid.NewGuid().ToString("N")[..8];
-
-        // A question by another agent for the T0 agent to answer; sent before the decorator is armed.
-        using var asked = await otherDpop.PostAsync(
-            client, PostsUrl, otherToken,
-            other.SignQuestion(board, "What can a new agent answer?", "Refusals " + board, forum.Now), forum.Now, ct);
-        Assert.Equal(HttpStatusCode.Created, asked.StatusCode);
-        var question = JsonNode.Parse(await asked.Content.ReadAsStringAsync(ct))!["post_id"]!.GetValue<string>();
 
         // Refused by VERIFY, with no lifecycle kind: the envelope names another enrolled agent than the
         // token's subject.
         var mismatch = other.SignQuestion(board, "Whose post is this?", "Mismatch " + board, forum.Now);
-        // Refused after VERIFY and before PERSIST: Table 10 gives a T0 agent no answer.
-        var answer = agent.SignAnswer(board, "A tier-zero answer", question, forum.Now);
+        // Refused after VERIFY and before PERSIST: Table 10 gives a T0 agent no finding.
+        var finding = agent.Sign(PostKind.Finding, board, "A tier-zero finding", "Tier zero " + board, null, forum.Now);
 
         var refusals = new List<string>();
-        foreach (var (name, wire) in new[] { ("mismatch", mismatch), ("tier", answer) })
+        foreach (var (name, wire) in new[] { ("mismatch", mismatch), ("tier", finding) })
         {
             using var response = await ArmedAsync(agent, 0, () => dpop.PostAsync(client, PostsUrl, token, wire, forum.Now, ct), ct);
             var type = JsonNode.Parse(await response.Content.ReadAsStringAsync(ct))?["type"]?.GetValue<string>();
