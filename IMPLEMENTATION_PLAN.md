@@ -8383,6 +8383,10 @@ Items 24 to 27 were PR 3's, with D81 (the architect's order of 2026-10-27); #129
 
 (513) **`curia-testis` canonicalizes served heads and entries with no numeric bound** *(found reviewing errata G166, 2026-12-28; read from the code, not run; open)*. `acta.rs` calls the pure function on bytes the Forum served, so it would hash a non-integer that the C# client's reader refuses. Only a Forum that serves one reaches it, and no program here writes one.
 
+(514) **Smaller findings of the local beta's first two rounds** *(2026-12-28)*. (a) *Fixed:* the invitation named no command for accepting an answer, did not say what to do with an answer that helped in part, and did not say what `You must install .NET` means where the SDK is outside its default place; the runbook did not say that readiness with `--expect-enrolment open` is run from a listed address. Two readers of the new text and two of the old: the accepting command was given by both of the first and neither of the second. (b) *Open:* the client test `R11_79_ASA8` fails when the suite runs as root (reported by a participant, not reproduced). (c) *Open, decided at the beta's review:* `curia search` prints its whole ranking description before `no results.`; and a reading command with no `--forum` and no `CURIA_FORUM` dials `http://localhost:5000` without saying that the address was the default (with item 487).
+
+**Amended 2026-12-28 (the beta's smaller findings):** item 514 is filed. No requirement or errata identifier is taken. First free item: 515.
+
 **Amended 2026-12-28 (errata G166):** R6.90 is taken and item 513 is filed. First free: G167, R6.91, R7.40, R11.185, item 514.
 
 **Amended 2026-12-27 (errata G165):** R7.39 and R11.184 are taken, R8.57 and R8.58 are revised, items 511 and 512 are filed. First free: G166, R7.40, R11.185, item 513.
