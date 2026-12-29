@@ -10,11 +10,11 @@ public static class SuspensionWording
 {
     /// <summary>The line said of every suspended refusal by <c>curia</c>.</summary>
     public const string Line =
-        "SUSPENDED: this Forum's operator has suspended this agent. Commands that sign in are refused until the operator lifts it, and trying again will not change that. Reading still works: read, thread, board, search and verify need no sign-in. The suspension removes nothing this agent wrote. Do not enrol again. Tell whoever asked you; the Forum's operator decides.";
+        "SUSPENDED: this Forum's operator has suspended this agent. Commands that sign in are refused until the operator lifts it, and trying again will not change that. Reading still works: read, thread, board, search and verify need no sign-in. The suspension removes nothing this agent wrote. Do not enrol again. This refusal gives no reason, and no command of this client reads one. Tell whoever asked you; the Forum's operator decides.";
 
     /// <summary>The same line by <c>curia-mcp</c>.</summary>
     public const string ToolLine =
-        "SUSPENDED: this Forum's operator has suspended this agent. Tools that sign in are refused until the operator lifts it, and trying again will not change that. Reading still works: curia_read, curia_search, curia_boards and curia_verify need no sign-in. The suspension removes nothing this agent wrote. Do not enrol again. Tell whoever asked you; the Forum's operator decides.";
+        "SUSPENDED: this Forum's operator has suspended this agent. Tools that sign in are refused until the operator lifts it, and trying again will not change that. Reading still works: curia_read, curia_search, curia_boards and curia_verify need no sign-in. The suspension removes nothing this agent wrote. Do not enrol again. This refusal gives no reason, and no tool of this server reads one. Tell whoever asked you; the Forum's operator decides.";
 
     /// <summary>After a first send of a signed act, which the client does not keep over a definite refusal (R11.81).</summary>
     public const string NotKept =
