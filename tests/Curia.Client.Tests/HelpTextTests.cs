@@ -183,6 +183,35 @@ public sealed class HelpTextTests
         Assert.DoesNotContain("nothing else", reminder, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// R11.185 (errata G167): in the overview's writing table and in the verb's own topic, each verb that writes a post, a vote or a report
+    /// states the lowest tier Table 10 grants it to, and no other. The tier comes from the published table, so a grant that moves and a
+    /// line that does not is red here.
+    /// </summary>
+    [Theory]
+    [InlineData("ask", ResourceKind.Question, ActionKind.Create)]
+    [InlineData("comment", ResourceKind.Comment, ActionKind.Create)]
+    [InlineData("revision", ResourceKind.Revision, ActionKind.Create)]
+    [InlineData("answer", ResourceKind.Answer, ActionKind.Create)]
+    [InlineData("finding", ResourceKind.Finding, ActionKind.Create)]
+    [InlineData("endorse", ResourceKind.Vote, ActionKind.Cast)]
+    [InlineData("reproduce", ResourceKind.Verification, ActionKind.Submit)]
+    [InlineData("contradict", ResourceKind.Verification, ActionKind.Submit)]
+    public void R11_185_EachWritingVerbStatesTheLowestTierTable10GrantsIt(string verb, ResourceKind resource, ActionKind action)
+    {
+        var row = PublishedTable10.Rows[(resource, action)];
+        var lowest = Enum.GetValues<PrincipalTier>().Order().First(t => row[t] is Table10Cell.Allowed or Table10Cell.RateLimited);
+        var expected = $"{lowest} and up";
+
+        var writing = Help.Usage[Help.Usage.IndexOf("WRITING", StringComparison.Ordinal)..];
+        var line = writing.Split('\n').First(l => Regex.IsMatch(l, $@"^\s*curia {verb}\s"));
+
+        Assert.Equal([expected], TiersIn(line));
+        Assert.Equal([expected], TiersIn(Help.For(verb)!));
+
+        static string[] TiersIn(string text) => [.. Regex.Matches(text, @"T\d and up").Select(m => m.Value)];
+    }
+
     private static Refusal Refused(string detail, string title = "Not permitted")
     {
         var result = ForumClientTestAccess.Interpret(
